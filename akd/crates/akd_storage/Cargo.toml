@@ -8,8 +8,9 @@ keywords.workspace = true
 
 [dependencies]
 akd = "0.11.0"
-async-trait = "0.1.89"
+async-trait = { workspace = true}
 ms_database = { path = "../ms_database" }
+serde = { workspace = true }
 thiserror = "2.0.17"
 tracing.workspace = true
 
