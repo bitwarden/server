@@ -9,10 +9,10 @@ keywords.workspace = true
 [dependencies]
 akd = "0.11.0"
 async-trait = { workspace = true }
-akd_storage = { workspace = true}
+akd_storage = { workspace = true }
 config = { workspace = true }
 serde = { workspace = true }
-thiserror = "2.0.17"
+thiserror.workspace = true
 tracing.workspace = true
 hex = "0.4.3"
 
