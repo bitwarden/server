@@ -163,6 +163,7 @@ public class TeamsIntegrationController(
 
         var teamsIntegration = new TeamsIntegration(TenantId: teams[0].TenantId, Teams: teams);
         integration.Configuration = JsonSerializer.Serialize(teamsIntegration);
+        integration.ClearDisabled();
         await integrationRepository.UpsertAsync(integration);
 
         return new OrganizationIntegrationOAuthCompleteResponseModel(IntegrationOAuthCallbackRedirect.Success);
