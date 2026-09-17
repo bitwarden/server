@@ -151,7 +151,6 @@ public class SlackIntegrationController(
         }
 
         integration.Configuration = JsonSerializer.Serialize(new SlackIntegration(token));
-        integration.ClearDisabled();
         await integrationRepository.UpsertAsync(integration);
 
         return new OrganizationIntegrationOAuthCompleteResponseModel(IntegrationOAuthCallbackRedirect.Success);
