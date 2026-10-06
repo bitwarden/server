@@ -147,6 +147,7 @@ public static partial class FeatureFlagKeys
     public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
     public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
     public const string AuthorizationServices = "pm-35160-authorization-services";
+    public const string DataMigrations = "pm-44490-data-migrations";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
