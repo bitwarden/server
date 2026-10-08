@@ -200,4 +200,12 @@ public enum EventType : int
     Pam_Rotation_Succeeded = 2612,
     Pam_Rotation_Failed = 2613,
     Pam_AccessRequest_SubmissionRejected = 2614,
+
+    PartnershipEntitlement_Provisioned = 2700,
+    PartnershipEntitlement_Activated = 2701,
+    PartnershipEntitlement_Suspended = 2702,
+    PartnershipEntitlement_Deactivated = 2703,
+    PartnershipEntitlement_BindingFailed = 2704,
+    PartnershipEntitlement_ResumeWindowExpired = 2705,
+    PartnershipEntitlement_PlanChanged = 2706,
 }
