@@ -84,6 +84,7 @@ public class OrganizationsController : Controller
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IGetOrganizationTrialQuery _getOrganizationTrialQuery;
     private readonly IStripeAdapter _stripeAdapter;
+    private readonly IOrganizationPartnershipRepository _organizationPartnershipRepository;
 
     public OrganizationsController(
         IOrganizationRepository organizationRepository,
@@ -118,7 +119,8 @@ public class OrganizationsController : Controller
         IOrganizationPlanMigrationCohortAssignmentRepository organizationPlanMigrationCohortAssignmentRepository,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         IGetOrganizationTrialQuery getOrganizationTrialQuery,
-        IStripeAdapter stripeAdapter)
+        IStripeAdapter stripeAdapter,
+        IOrganizationPartnershipRepository organizationPartnershipRepository)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -153,6 +155,7 @@ public class OrganizationsController : Controller
         _featureService = featureService;
         _getOrganizationTrialQuery = getOrganizationTrialQuery;
         _stripeAdapter = stripeAdapter;
+        _organizationPartnershipRepository = organizationPartnershipRepository;
     }
 
     private bool CanManagePlanMigrationCohortAssignment() =>
@@ -218,8 +221,10 @@ public class OrganizationsController : Controller
         var smSeats = organization.UseSecretsManager
             ? await _organizationUserRepository.GetOccupiedSmSeatCountByOrganizationIdAsync(organization.Id)
             : -1;
-        return View(new OrganizationViewModel(organization, provider, billingSyncConnection, users, ciphers, collections, groups, policies,
-            secrets, projects, serviceAccounts, smSeats));
+        var model = new OrganizationViewModel(organization, provider, billingSyncConnection, users, ciphers, collections, groups, policies,
+            secrets, projects, serviceAccounts, smSeats);
+        await SetPartnershipAsync(model);
+        return View(model);
     }
 
     [SelfHosted(NotSelfHostedOnly = true)]
@@ -357,6 +362,7 @@ public class OrganizationsController : Controller
             },
             Trial = await GetTrialAsync(organization),
         };
+        await SetPartnershipAsync(model);
 
         if (provider == null)
         {
@@ -425,6 +431,15 @@ public class OrganizationsController : Controller
                 "Failed to load the Privileged Controls seats for organization {OrganizationId}.",
                 organization.Id);
             return null;
+        }
+    }
+
+    private async Task SetPartnershipAsync(OrganizationViewModel model)
+    {
+        model.PartnershipsEnabled = _featureService.IsEnabled(FeatureFlagKeys.PartnerSponsorships);
+        if (model.PartnershipsEnabled)
+        {
+            model.Partnership = await _organizationPartnershipRepository.GetByOrganizationIdAsync(model.Organization.Id);
         }
     }
 
