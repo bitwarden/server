@@ -44,6 +44,8 @@ using Bit.OrganizationKeys;
 using Bit.Subscriptions.Organization;
 using Bit.Subscriptions.User;
 using Bit.CurrentUser;
+using Microsoft.Extensions.Caching.Memory;
+using StackExchange.Redis;
 
 
 #if !OSS
@@ -131,6 +133,11 @@ public class Startup
         {
             services.AddIpRateLimiting(globalSettings);
         }
+
+        services.TryAddSingleton<IPartnershipRateLimitStore>(sp =>
+            sp.GetKeyedService<IConnectionMultiplexer>("rate-limiter") is { } redis
+                ? new RedisPartnershipRateLimitStore(redis)
+                : new MemoryPartnershipRateLimitStore(sp.GetRequiredService<IMemoryCache>()));
 
         // Identity
         services.AddCustomIdentityServices(globalSettings);
