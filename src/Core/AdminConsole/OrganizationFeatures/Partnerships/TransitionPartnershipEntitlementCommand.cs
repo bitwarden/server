@@ -166,7 +166,7 @@ public class TransitionPartnershipEntitlementCommand(
                     return new EntitlementNotProvisioned();
                 }
                 // Only the partner's resume reopens a held entitlement, so a partner cancel can't be undone by the customer.
-                return IsWithinResumeWindow(entitlement, now)
+                return PartnershipEntitlementRules.IsWithinResumeWindow(entitlement, now)
                     ? new EntitlementAlreadyBound()
                     : new EntitlementNotResumable();
             default:
@@ -194,7 +194,7 @@ public class TransitionPartnershipEntitlementCommand(
                 Rebind(entitlement);
                 return null;
             case PartnershipEntitlementState.Canceled:
-                if (!IsWithinResumeWindow(entitlement, now))
+                if (!PartnershipEntitlementRules.IsWithinResumeWindow(entitlement, now))
                 {
                     return new EntitlementNotResumable();
                 }
@@ -262,14 +262,6 @@ public class TransitionPartnershipEntitlementCommand(
             (PartnershipEntitlementAction.Suspend, PartnershipEntitlementState.Suspended) or
             (PartnershipEntitlementAction.Resume, PartnershipEntitlementState.Active) or
             (PartnershipEntitlementAction.Cancel, PartnershipEntitlementState.Canceled);
-
-    /// <summary>
-    /// Measured against now rather than effectiveAt because the hold can be released once the window ends.
-    /// </summary>
-    private static bool IsWithinResumeWindow(OrganizationPartnershipEntitlement entitlement, DateTime now) =>
-        entitlement.UserId is not null &&
-        entitlement.ResumeWindowExpirationDate is { } expiration &&
-        now < expiration;
 
     private async Task<Error> BindingFailedAsync(OrganizationPartnership partnership, Error error, DateTime now)
     {
