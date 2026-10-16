@@ -51,6 +51,15 @@ public static class PartnershipErrorResults
         new(NotFoundCode, NotFoundMessage, PartnershipRequestId.Get(httpContext));
 
     /// <summary>
+    /// 403 for an authenticated partner whose partnership is inactive.
+    /// </summary>
+    public static ObjectResult PartnershipNotActive(HttpContext httpContext)
+    {
+        var error = new PartnershipNotActive();
+        return Create(StatusCodes.Status403Forbidden, error.Code, error.Message, httpContext);
+    }
+
+    /// <summary>
     /// 429 for a request rejected by partnership rate limiting.
     /// </summary>
     public static ObjectResult RateLimited(HttpContext httpContext) =>

@@ -104,6 +104,8 @@ public class Startup
         services.AddScoped<ICurrentContext, CurrentContext>();
         services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();
         services.AddCurrentUser();
+        services.TryAddScoped<PartnershipRequestContext>();
+        services.TryAddScoped<IPartnershipRequestContext>(sp => sp.GetRequiredService<PartnershipRequestContext>());
 
         // Caching
         services.AddMemoryCache();
