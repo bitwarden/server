@@ -20,7 +20,6 @@ public class PartnershipErrorResultsTests
         { new PartnershipNotFound(), StatusCodes.Status404NotFound, "not_found" },
         { new EntitlementNotProvisioned(), StatusCodes.Status404NotFound, "not_provisioned" },
         { new PartnershipAlreadyExists(), StatusCodes.Status409Conflict, "partnership_already_exists" },
-        { new PartnershipNotActive(), StatusCodes.Status409Conflict, "partnership_not_active" },
         { new EntitlementAlreadyBound(), StatusCodes.Status409Conflict, "already_bound" },
         { new PartnershipNotActive(), StatusCodes.Status403Forbidden, "partnership_not_active" },
     };
@@ -88,6 +87,24 @@ public class PartnershipErrorResultsTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, result.StatusCode);
         Assert.Equal("invalid_request", Assert.IsType<PartnershipErrorResponseModel>(result.Value).Code);
+    }
+
+    [Fact]
+    public void Unauthorized_Returns401WithUnauthorizedCode()
+    {
+        var result = PartnershipErrorResults.Unauthorized(CreateHttpContext());
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, result.StatusCode);
+        Assert.Equal("unauthorized", Assert.IsType<PartnershipErrorResponseModel>(result.Value).Code);
+    }
+
+    [Fact]
+    public void Forbidden_Returns403WithForbiddenCode()
+    {
+        var result = PartnershipErrorResults.Forbidden(CreateHttpContext());
+
+        Assert.Equal(StatusCodes.Status403Forbidden, result.StatusCode);
+        Assert.Equal("forbidden", Assert.IsType<PartnershipErrorResponseModel>(result.Value).Code);
     }
 
     [Fact]
