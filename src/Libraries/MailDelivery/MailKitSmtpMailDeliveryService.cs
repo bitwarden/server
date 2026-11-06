@@ -19,17 +19,20 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
     private readonly Func<ISmtpClient> _smtpClientFactory;
     private readonly string? _replyDomain;
     private readonly string _replyEmail;
+    private readonly ISmtpCredentialProvider _credentialProvider;
 
     public MailKitSmtpMailDeliveryService(
         IOptions<MailDeliveryOptions> options,
-        ILogger<MailKitSmtpMailDeliveryService> logger)
-        : this(options, logger, () => new SmtpClient())
+        ILogger<MailKitSmtpMailDeliveryService> logger,
+        ISmtpCredentialProvider credentialProvider)
+        : this(options, logger, credentialProvider, () => new SmtpClient())
     {
     }
 
     internal MailKitSmtpMailDeliveryService(
         IOptions<MailDeliveryOptions> options,
         ILogger<MailKitSmtpMailDeliveryService> logger,
+        ISmtpCredentialProvider credentialProvider,
         Func<ISmtpClient> smtpClientFactory)
     {
         var settings = options.Value;
@@ -56,6 +59,7 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
         _siteName = settings.SiteName;
         _logger = logger;
         _smtpClientFactory = smtpClientFactory;
+        _credentialProvider = credentialProvider;
     }
 
     public async Task SendEmailAsync(Models.Mail.MailMessage message)
@@ -152,13 +156,31 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
             );
         }
 
-        if (!string.IsNullOrWhiteSpace(_smtp.Username) && !string.IsNullOrWhiteSpace(_smtp.Password))
+        if (_smtp.AuthType == SmtpAuthType.Password)
         {
-            await client.AuthenticateAsync(
-                _smtp.Username,
-                _smtp.Password,
-                cancellationToken
-            );
+            if (!string.IsNullOrWhiteSpace(_smtp.Username) && !string.IsNullOrWhiteSpace(_smtp.Password))
+            {
+                await client.AuthenticateAsync(
+                    _smtp.Username,
+                    _smtp.Password,
+                    cancellationToken
+                );
+            }
+        }
+        else
+        {
+            var credentials = await _credentialProvider.GetCredentialsAsync(cancellationToken);
+            try
+            {
+                await client.AuthenticateAsync(credentials, cancellationToken);
+            }
+            catch (MailKit.Security.AuthenticationException)
+            {
+                await _credentialProvider.InvalidateAsync(credentials, cancellationToken);
+                var retryCredentials = await _credentialProvider.GetCredentialsAsync(cancellationToken);
+                // A second failure propagates to the caller.
+                await client.AuthenticateAsync(retryCredentials, cancellationToken);
+            }
         }
 
         await client.SendAsync(mimeMessage, cancellationToken);
