@@ -810,4 +810,15 @@ public class HandlebarsMailServiceTests
         Assert.DoesNotContain(' ', link);
         Assert.Contains("&token=", link);
     }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_HtmlBody_EscapesLinkForAttribute()
+    {
+        var message = await SendEmergencyAccessInviteAsync("Grant Or");
+
+        var rawHref = Assert.Single(
+            Regex.Matches(message.HtmlContent, @"<a\s[^>]*?href=""(?<h>[^""]*/accept-emergency\?[^""]*)""").Select(m => m.Groups["h"].Value));
+        Assert.Contains("&amp;name=Grant+Or&amp;email=", rawHref);
+        Assert.DoesNotContain("&name=", rawHref);
+    }
 }
