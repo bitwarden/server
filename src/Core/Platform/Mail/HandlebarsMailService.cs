@@ -1234,9 +1234,11 @@ public class HandlebarsMailService : IMailService
         }
 
         var message = CreateDefaultMessage($"Emergency Access Contact Invite", emergencyAccess.Email);
+        var sanitizedName = CoreHelpers.SanitizeForEmail(name);
         var model = new EmergencyAccessInvitedViewModel
         {
-            Name = CoreHelpers.SanitizeForEmail(name),
+            Name = sanitizedName,
+            NameUrlEncoded = WebUtility.UrlEncode(sanitizedName),
             Email = WebUtility.UrlEncode(emergencyAccess.Email),
             Id = emergencyAccess.Id.ToString(),
             Token = WebUtility.UrlEncode(token),
