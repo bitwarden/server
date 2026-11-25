@@ -647,6 +647,11 @@ public class StripePaymentService : IStripePaymentService
                     Expand = ["phases.discounts.coupon.applies_to", "phases.items.price"]
                 });
 
+            // Recorded before any early return below so every caller can tell who owns the schedule. A failed
+            // fetch (the catch below) leaves it null: ownership unknown.
+            var ownership = SubscriptionScheduleOwnershipMapper.MapSchedule(schedule);
+            subscriptionInfo.Subscription.ScheduleOwnership = ownership;
+
             if (schedule.Status != StripeConstants.SubscriptionScheduleStatus.Active || schedule.Phases.Count < 2)
             {
                 return;
@@ -654,8 +659,7 @@ public class StripePaymentService : IStripePaymentService
 
             // An annual-upgrade phase 2 prices at a different interval, so its amounts don't belong
             // on a still-monthly line item.
-            if (SubscriptionScheduleOwnershipMapper.MapSchedule(schedule) ==
-                SubscriptionScheduleOwnership.AnnualUpgrade)
+            if (ownership == SubscriptionScheduleOwnership.AnnualUpgrade)
             {
                 return;
             }

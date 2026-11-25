@@ -21,6 +21,8 @@ using Bit.Core.Billing.Organizations.Repositories;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Commands;
+using Bit.Core.Billing.Subscriptions.Schedules;
+using Bit.Core.Billing.Subscriptions.Schedules.Enums;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -63,6 +65,7 @@ public class OrganizationsControllerTests : IDisposable
     private readonly IReinstateSubscriptionCommand _reinstateSubscriptionCommand;
     private readonly IGetPendingAnnualUpgradeQuery _getPendingAnnualUpgradeQuery;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery;
 
     private readonly OrganizationsController _sut;
 
@@ -90,6 +93,7 @@ public class OrganizationsControllerTests : IDisposable
         _reinstateSubscriptionCommand = Substitute.For<IReinstateSubscriptionCommand>();
         _getPendingAnnualUpgradeQuery = Substitute.For<IGetPendingAnnualUpgradeQuery>();
         _featureService = Substitute.For<Bitwarden.Server.Sdk.Features.IFeatureService>();
+        _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
 
         _sut = new OrganizationsController(
             _organizationRepository,
@@ -109,7 +113,8 @@ public class OrganizationsControllerTests : IDisposable
             _pricingClient,
             _reinstateSubscriptionCommand,
             _getPendingAnnualUpgradeQuery,
-            _featureService);
+            _featureService,
+            _selfServeBlockedQuery);
     }
 
     public void Dispose()
@@ -373,6 +378,61 @@ public class OrganizationsControllerTests : IDisposable
         var response = await _sut.GetSubscription(organizationId);
 
         Assert.Equal(30, response.SmServiceAccountsGrace);
+    }
+
+    [Theory, AutoData]
+    public async Task GetSubscription_Blocked_SetsSelfServeBlockedTrue(
+        Guid organizationId,
+        Organization organization)
+    {
+        var subscriptionInfo = ArrangeCloudSubscription(organizationId, organization, SubscriptionScheduleOwnership.Foreign);
+        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(true);
+
+        var response = await _sut.GetSubscription(organizationId);
+
+        Assert.True(response.SelfServeBlocked);
+    }
+
+    /// <summary>
+    /// A failed schedule fetch leaves the ownership unknown. The page still loads, unblocked, rather than failing
+    /// closed; the change paths refuse on their own.
+    /// </summary>
+    [Theory, AutoData]
+    public async Task GetSubscription_OwnershipNull_SetsSelfServeBlockedFalse(
+        Guid organizationId,
+        Organization organization)
+    {
+        var subscriptionInfo = ArrangeCloudSubscription(organizationId, organization, ownership: null);
+        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(false);
+
+        var response = await _sut.GetSubscription(organizationId);
+
+        Assert.False(response.SelfServeBlocked);
+        _selfServeBlockedQuery.Received(1).Run(subscriptionInfo.Subscription);
+    }
+
+    private SubscriptionInfo ArrangeCloudSubscription(
+        Guid organizationId,
+        Organization organization,
+        SubscriptionScheduleOwnership? ownership)
+    {
+        organization.GatewaySubscriptionId = "sub_123";
+        var subscriptionInfo = new SubscriptionInfo
+        {
+            Subscription = new SubscriptionInfo.BillingSubscription(
+                new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
+            {
+                ScheduleOwnership = ownership
+            }
+        };
+
+        _currentContext.ViewSubscription(organizationId).Returns(true);
+        _currentContext.EditSubscription(organizationId).Returns(true);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(new EnterprisePlan(isAnnual: true));
+        _paymentService.GetSubscriptionAsync(organization).Returns(subscriptionInfo);
+
+        return subscriptionInfo;
     }
 
     [Theory, AutoData]

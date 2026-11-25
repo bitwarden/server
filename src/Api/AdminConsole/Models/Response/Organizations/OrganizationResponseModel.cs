@@ -278,4 +278,11 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
     public DateTime? Expiration { get; set; }
 
     public bool ExemptFromBillingAutomation { get; set; }
+
+    /// <summary>
+    /// True when self-serve subscription changes are blocked because a hand-made schedule is attached or was
+    /// released. False on self-hosted, when there is no gateway subscription, and when the schedule could not be
+    /// read.
+    /// </summary>
+    public bool SelfServeBlocked { get; set; }
 }

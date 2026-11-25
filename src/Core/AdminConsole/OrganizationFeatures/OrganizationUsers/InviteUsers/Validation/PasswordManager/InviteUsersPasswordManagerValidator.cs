@@ -11,8 +11,10 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Utilities.Errors;
 using Bit.Core.AdminConsole.Utilities.Validation;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
+using Bitwarden.Server.Sdk.Features;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Validation.PasswordManager;
 
@@ -24,7 +26,9 @@ public class InviteUsersPasswordManagerValidator(
     IInviteUsersOrganizationValidator inviteUsersOrganizationValidator,
     IProviderRepository providerRepository,
     IStripePaymentService paymentService,
-    IOrganizationRepository organizationRepository
+    IOrganizationRepository organizationRepository,
+    ISelfServeBlockedQuery selfServeBlockedQuery,
+    IFeatureService featureService
     ) : IInviteUsersPasswordManagerValidator
 {
     /// <summary>
@@ -127,6 +131,21 @@ public class InviteUsersPasswordManagerValidator(
         if (paymentValidationResult is Invalid<PaymentsSubscription> invalidPaymentValidation)
         {
             return invalidPaymentValidation.Map(request);
+        }
+
+        // Seats are being added here, so a hand-made schedule blocks the autoscale. The block is checked first so
+        // released-schedule metadata still reports it when the schedule fetch failed.
+        if (selfServeBlockedQuery.Run(paymentSubscription?.Subscription))
+        {
+            return new Invalid<PasswordManagerSubscriptionUpdate>(new PasswordManagerSelfServeBlockedError(request));
+        }
+
+        // A null ownership means the schedule could not be read; fail closed rather than autoscale blind.
+        if (featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) &&
+            paymentSubscription?.Subscription is { ScheduleOwnership: null })
+        {
+            return new Invalid<PasswordManagerSubscriptionUpdate>(
+                new PasswordManagerSubscriptionLookupFailedError(request));
         }
 
         return new Valid<PasswordManagerSubscriptionUpdate>(request);
