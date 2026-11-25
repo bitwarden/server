@@ -319,7 +319,7 @@ public class OrganizationService : IOrganizationService
                 .UpdatePasswordManagerSeats(additionalSeats)
                 .Build();
             var result = await _updateOrganizationSubscriptionCommand.Run(organization, changeSet);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
         }
         else
         {

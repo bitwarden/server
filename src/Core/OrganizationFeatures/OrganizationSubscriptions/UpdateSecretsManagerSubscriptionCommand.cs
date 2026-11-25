@@ -122,7 +122,7 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
                 if (changeSet.Changes.Any())
                 {
                     var result = await _updateOrganizationSubscriptionCommand.Run(update.Organization, changeSet, subscription);
-                    result.GetValueOrThrow();
+                    result.GetValueOrThrowHttpException();
                 }
             }
         }

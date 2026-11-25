@@ -54,7 +54,8 @@ public class UpdateOrganizationSubscriptionCommand(
     IOrganizationPlanMigrationCohortAssignmentRepository assignmentRepository,
     IOrganizationPlanMigrationCohortRepository cohortRepository,
     IPricingClient pricingClient,
-    IStripeAdapter stripeAdapter) : BaseBillingCommand<UpdateOrganizationSubscriptionCommand>(logger), IUpdateOrganizationSubscriptionCommand
+    IStripeAdapter stripeAdapter,
+    ISelfServeBlockedQuery selfServeBlockedQuery) : BaseBillingCommand<UpdateOrganizationSubscriptionCommand>(logger), IUpdateOrganizationSubscriptionCommand
 {
     private static readonly List<string> _validSubscriptionStatusesForUpdate =
     [
@@ -82,6 +83,11 @@ public class UpdateOrganizationSubscriptionCommand(
         if (subscription is null)
         {
             return new BadRequest("We couldn't find your subscription.");
+        }
+
+        if (selfServeBlockedQuery.Run(subscription))
+        {
+            return new BadRequest(SelfServeBlockedQuery.ErrorMessage);
         }
 
         if (!_validSubscriptionStatusesForUpdate.Contains(subscription.Status))
