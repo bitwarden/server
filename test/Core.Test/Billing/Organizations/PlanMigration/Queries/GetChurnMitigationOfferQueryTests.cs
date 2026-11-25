@@ -5,6 +5,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Queries;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Stripe;
@@ -23,6 +24,7 @@ public class GetChurnMitigationOfferQueryTests
     private readonly IOrganizationPlanMigrationCohortRepository _cohortRepository =
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
     private readonly GetChurnMitigationOfferQuery _query;
 
     public GetChurnMitigationOfferQueryTests()
@@ -31,6 +33,7 @@ public class GetChurnMitigationOfferQueryTests
         _query = new GetChurnMitigationOfferQuery(
             membershipQuery,
             _stripeAdapter,
+            _selfServeBlockedQuery,
             Substitute.For<ILogger<GetChurnMitigationOfferQuery>>());
     }
 
@@ -226,11 +229,60 @@ public class GetChurnMitigationOfferQueryTests
     }
 
     [Fact]
+    public async Task Run_MigrationCohort_ForeignSchedule_ReturnsNull()
+    {
+        var organization = CreateOrganization();
+        SetupMigrationCohort(organization);
+
+        var subscription = CreateSubscription();
+        SetupGetSubscription(organization, subscription);
+        SetupActiveSchedule(subscription, phase1Active: true);
+        SetupGetCoupon(CreatePercentOffCoupon());
+        _selfServeBlockedQuery.Run(subscription, Arg.Is<SubscriptionSchedule?>(s => s != null && s.Id == "sub_sched_123"))
+            .Returns(true);
+
+        var result = await _query.Run(organization);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Run_ChurnOnly_KeySet_ReturnsNull()
+    {
+        var organization = CreateOrganization();
+        SetupChurnOnlyCohort(organization);
+        SetupGetCoupon(CreatePercentOffCoupon());
+
+        var subscription = CreateSubscription();
+        SetupGetSubscription(organization, subscription);
+        _selfServeBlockedQuery.Run(subscription).Returns(true);
+
+        var result = await _query.Run(organization);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Run_ChurnOnly_FetchesWithScheduleExpanded()
+    {
+        var organization = CreateOrganization();
+        SetupChurnOnlyCohort(organization);
+        SetupGetCoupon(CreatePercentOffCoupon());
+        SetupGetSubscription(organization, CreateSubscription());
+
+        await _query.Run(organization);
+
+        await _stripeAdapter.Received(1).GetSubscriptionAsync(
+            organization.GatewaySubscriptionId!,
+            Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+    }
+
+    [Fact]
     public async Task Run_MigrationCohort_CouponsGetThrows_ReturnsNullAndLogsWarning()
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _selfServeBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -258,7 +310,7 @@ public class GetChurnMitigationOfferQueryTests
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _selfServeBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);

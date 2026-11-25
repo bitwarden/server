@@ -4,6 +4,7 @@ using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.PlanMigration.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using Stripe;
 
@@ -14,6 +15,7 @@ using static StripeConstants;
 public class GetChurnMitigationOfferQuery(
     IGetChurnOfferCohortMembershipQuery getChurnOfferCohortMembershipQuery,
     IStripeAdapter stripeAdapter,
+    ISelfServeBlockedQuery selfServeBlockedQuery,
     ILogger<GetChurnMitigationOfferQuery> logger) : IGetChurnMitigationOfferQuery
 {
     public async Task<ChurnMitigationOfferResult?> Run(Organization organization)
@@ -51,6 +53,13 @@ public class GetChurnMitigationOfferQuery(
 
         var activeSchedule = schedules.Data.FirstOrDefault(s =>
             s.Status == SubscriptionScheduleStatus.Active && s.SubscriptionId == subscription.Id);
+
+        // A hand-made schedule (or a recorded release of one) blocks self-serve changes, so the
+        // offer is not shown and, because redeem re-runs this query, not redeemable either.
+        if (selfServeBlockedQuery.Run(subscription, activeSchedule))
+        {
+            return null;
+        }
 
         if (activeSchedule is not { Phases.Count: > 0 })
         {
@@ -114,8 +123,13 @@ public class GetChurnMitigationOfferQuery(
 
         var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
             stripeAdapter, logger, organization,
-            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon"]);
+            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon", "schedule"]);
         if (subscription is null)
+        {
+            return null;
+        }
+
+        if (selfServeBlockedQuery.Run(subscription))
         {
             return null;
         }

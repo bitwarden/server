@@ -22,7 +22,8 @@ public class RedeemAnnualUpgradeOfferCommand(
     IPriceIncreaseScheduler priceIncreaseScheduler,
     IPricingClient pricingClient,
     IStripeAdapter stripeAdapter,
-    ISubscriptionScheduleCreator subscriptionScheduleCreator)
+    ISubscriptionScheduleCreator subscriptionScheduleCreator,
+    ISelfServeBlockedQuery selfServeBlockedQuery)
     : BaseBillingCommand<RedeemAnnualUpgradeOfferCommand>(logger), IRedeemAnnualUpgradeOfferCommand
 {
     private readonly ILogger<RedeemAnnualUpgradeOfferCommand> _logger = logger;
@@ -58,6 +59,11 @@ public class RedeemAnnualUpgradeOfferCommand(
             stripeAdapter, _logger, organization,
             ["discounts.source.coupon", "items.data.discounts.source", "schedule"]);
         if (subscription is null)
+        {
+            return new BadRequest(OfferNoLongerAvailable);
+        }
+
+        if (selfServeBlockedQuery.Run(subscription))
         {
             return new BadRequest(OfferNoLongerAvailable);
         }

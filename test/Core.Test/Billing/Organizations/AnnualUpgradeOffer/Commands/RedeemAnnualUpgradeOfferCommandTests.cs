@@ -29,6 +29,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
     private readonly ISubscriptionScheduleCreator _subscriptionScheduleCreator = Substitute.For<ISubscriptionScheduleCreator>();
     private readonly ILogger<RedeemAnnualUpgradeOfferCommand> _logger =
         Substitute.For<ILogger<RedeemAnnualUpgradeOfferCommand>>();
@@ -43,7 +44,8 @@ public class RedeemAnnualUpgradeOfferCommandTests
             _priceIncreaseScheduler,
             _pricingClient,
             _stripeAdapter,
-            _subscriptionScheduleCreator);
+            _subscriptionScheduleCreator,
+            _selfServeBlockedQuery);
     }
 
     private static Organization CreateOrganization(PlanType planType) => new()
@@ -82,6 +84,26 @@ public class RedeemAnnualUpgradeOfferCommandTests
             .Returns(schedule);
 
         return subscription;
+    }
+
+    [Fact]
+    public async Task Redeem_KeySetNoSchedule_ReturnsOfferNoLongerAvailable()
+    {
+        var organization = CreateOrganization(PlanType.TeamsMonthly);
+        var monthlyPlan = new TeamsPlan(false);
+        var annualPlan = new TeamsPlan(true);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsMonthly).Returns(monthlyPlan);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(annualPlan);
+        var subscription = SetupRedeemableSubscription(organization,
+            [new SubscriptionItem { Price = new Price { Id = monthlyPlan.PasswordManager.StripeSeatPlanId }, Quantity = 10 }]);
+        _selfServeBlockedQuery.Run(subscription).Returns(true);
+
+        var result = await _command.Run(organization);
+
+        Assert.True(result.IsT1);
+        Assert.Equal("Offer is no longer available.", result.AsT1.Response);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
+        await _subscriptionScheduleCreator.DidNotReceiveWithAnyArgs().CreateWithPhasesAsync(default!, default!, default!, default);
     }
 
     [Fact]
