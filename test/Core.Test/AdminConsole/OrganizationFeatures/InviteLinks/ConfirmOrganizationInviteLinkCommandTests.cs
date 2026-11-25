@@ -9,6 +9,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -239,6 +240,37 @@ public class ConfirmOrganizationInviteLinkCommandTests
         sutProvider.GetDependency<IOrganizationService>()
             .AutoAddSeatsAsync(organization, 1)
             .ThrowsAsync(businessFailure);
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
+        AssertNoMembershipWritten(sutProvider);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(SeatConsumingMemberships))]
+    public async Task ConfirmAsync_AutoAddBlocked_ReturnsSeatAddFailedError(
+        OrganizationUser? existingOrganizationUser,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider);
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 5;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        sutProvider.GetDependency<IOrganizationService>()
+            .AutoAddSeatsAsync(organization, 1)
+            .ThrowsAsync(new BadRequestException(SelfServeBlockedQuery.ErrorMessage));
 
         // Act
         var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));

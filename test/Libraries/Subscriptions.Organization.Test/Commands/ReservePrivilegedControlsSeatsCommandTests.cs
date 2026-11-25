@@ -3,6 +3,7 @@ using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bit.Subscriptions.Organization.Commands.PrivilegedControls;
 using Bitwarden.Server.Sdk.Environment;
@@ -116,6 +117,21 @@ public class ReservePrivilegedControlsSeatsCommandTests
         Assert.Same(exception, result.Exception);
         Assert.Single(_logger.Warnings);
         Assert.Empty(_logger.Errors);
+    }
+
+    [Fact]
+    public async Task RunAsync_AutoscaleBlocked_ReturnsExpansionFailedWithErrorMessage_NoSeatNeededEmail()
+    {
+        var organization = CreateOrganization();
+        _autoscalePrivilegedControlsSeatsCommand.RunAsync(organization, 3)
+            .ThrowsAsync(new BadRequestException(SelfServeBlockedQuery.ErrorMessage));
+
+        var result = await _sut.RunAsync(organization, 3);
+
+        // Callers send the seat-needed email only for PrivilegedControlsSeatLimitReachedError.
+        Assert.IsNotType<PrivilegedControlsSeatLimitReachedError>(result.Error);
+        var error = Assert.IsType<PrivilegedControlsSeatExpansionFailedError>(result.Error);
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, error.Message);
     }
 
     [Fact]

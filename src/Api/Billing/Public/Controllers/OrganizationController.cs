@@ -6,6 +6,7 @@ using Bit.Api.Billing.Public.Models;
 using Bit.Api.Models.Public.Response;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
+using Bit.Core.Exceptions;
 using Bit.Core.OrganizationFeatures.OrganizationSubscriptions.Interface;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -109,6 +110,10 @@ public class OrganizationController : Controller
             }
 
             return Ok(new { Message = "Subscription updated successfully." });
+        }
+        catch (BadRequestException ex)
+        {
+            return BadRequest(new ErrorResponseModel(ex.Message));
         }
         catch (Exception ex)
         {
