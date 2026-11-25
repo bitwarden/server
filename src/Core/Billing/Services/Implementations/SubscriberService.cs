@@ -1,6 +1,7 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using System.Diagnostics.CodeAnalysis;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Repositories;
@@ -8,12 +9,15 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Subscriptions.Schedules;
+using Bit.Core.Billing.Subscriptions.Schedules.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
+using Bitwarden.Server.Sdk.Features;
 using Braintree;
 using Microsoft.Extensions.Logging;
 using Stripe;
@@ -27,6 +31,7 @@ using static StripeConstants;
 
 public class SubscriberService(
     IBraintreeGateway braintreeGateway,
+    IFeatureService featureService,
     IGlobalSettings globalSettings,
     ILogger<SubscriberService> logger,
     IOrganizationRepository organizationRepository,
@@ -83,8 +88,8 @@ public class SubscriberService(
             : null;
 
         await (cancelImmediately
-            ? CancelSubscriptionImmediatelyAsync(subscription, cancellationDetails, cancellingUserMetadata)
-            : CancelSubscriptionAtPeriodEndAsync(subscription, cancellationDetails, cancellingUserMetadata));
+            ? CancelSubscriptionImmediatelyAsync(subscriber, subscription, cancellationDetails, cancellingUserMetadata)
+            : CancelSubscriptionAtPeriodEndAsync(subscriber, subscription, cancellationDetails, cancellingUserMetadata));
     }
 
     public async Task<string> CreateBraintreeCustomer(
@@ -222,6 +227,7 @@ public class SubscriberService(
     }
 
     private async Task CancelSubscriptionImmediatelyAsync(
+        ISubscriber subscriber,
         Subscription subscription,
         SubscriptionCancellationDetailsOptions? cancellationDetails,
         Dictionary<string, string>? cancellingUserMetadata)
@@ -232,7 +238,18 @@ public class SubscriberService(
             await priceIncreaseScheduler.Release(subscription.CustomerId, subscription.Id);
         }
 
-        if (cancellingUserMetadata != null && subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
+        if (ShouldRecordReleasedManualSchedule(subscriber, activeSchedule))
+        {
+            await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
+                new SubscriptionUpdateOptions
+                {
+                    Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
+                    {
+                        [MetadataKeys.ReleasedManualScheduleId] = activeSchedule.Id
+                    }
+                });
+        }
+        else if (cancellingUserMetadata != null && subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
         {
             await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
                 new SubscriptionUpdateOptions { Metadata = cancellingUserMetadata });
@@ -247,6 +264,7 @@ public class SubscriberService(
     }
 
     private async Task CancelSubscriptionAtPeriodEndAsync(
+        ISubscriber subscriber,
         Subscription subscription,
         SubscriptionCancellationDetailsOptions? cancellationDetails,
         Dictionary<string, string>? cancellingUserMetadata)
@@ -272,14 +290,32 @@ public class SubscriberService(
 
             await stripeAdapter.ReleaseSubscriptionScheduleAsync(activeSchedule.Id);
 
-            updateOptions.Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
-            {
-                [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
-            };
+            updateOptions.Metadata = ShouldRecordReleasedManualSchedule(subscriber, activeSchedule)
+                ? new Dictionary<string, string>(cancellingUserMetadata ?? [])
+                {
+                    [MetadataKeys.ReleasedManualScheduleId] = activeSchedule.Id
+                }
+                : new Dictionary<string, string>(cancellingUserMetadata ?? [])
+                {
+                    [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
+                };
         }
 
         await stripeAdapter.UpdateSubscriptionAsync(subscription.Id, updateOptions);
     }
+
+    /// <summary>
+    /// Whether cancelling should record that it released a schedule created by hand in the Stripe Dashboard, so
+    /// support can find the agreement and self-serve changes stay blocked. Organizations only.
+    /// </summary>
+    private bool ShouldRecordReleasedManualSchedule(
+        ISubscriber subscriber,
+        [NotNullWhen(true)] SubscriptionSchedule? activeSchedule) =>
+        activeSchedule != null &&
+        subscriber is Organization &&
+        featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) &&
+        SubscriptionScheduleOwnershipMapper.MapSchedule(activeSchedule) is
+            SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized;
 
     private async Task<SubscriptionSchedule?> GetActiveScheduleAsync(Subscription subscription)
     {
