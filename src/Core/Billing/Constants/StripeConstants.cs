@@ -129,6 +129,7 @@ public static class StripeConstants
         public const string ManagingSystem = "managing_system";
         public const string CancellingUserId = "cancellingUserId";
         public const string PurchasableReference = "purchasable_reference";
+        public const string ReleasedManualScheduleId = "released_manual_schedule_id";
     }
 
     /// <summary>

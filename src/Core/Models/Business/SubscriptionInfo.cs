@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Subscriptions.Schedules.Enums;
 using Stripe;
 using static Bit.Core.Billing.Constants.StripeConstants;
 
@@ -158,6 +159,11 @@ public class SubscriptionInfo
             ServiceAccountGrace = sub?.GetMigrationGraceServiceAccounts() ?? 0;
             HasPrivilegedControlsSeats = sub?.HasPrivilegedControlsSeats() ?? false;
             ScheduleId = sub?.ScheduleId;
+            if (string.IsNullOrEmpty(sub?.ScheduleId))
+            {
+                ScheduleOwnership = SubscriptionScheduleOwnership.None;
+            }
+            ReleasedManualScheduleId = sub?.Metadata?.GetValueOrDefault(MetadataKeys.ReleasedManualScheduleId);
         }
 
         public DateTime? TrialStartDate { get; set; }
@@ -193,6 +199,20 @@ public class SubscriptionInfo
         /// scheduled subscription.
         /// </summary>
         public string? ScheduleId { get; set; }
+
+        /// <summary>
+        /// Who owns the schedule attached to the subscription. <see cref="SubscriptionScheduleOwnership.None"/>
+        /// when no schedule is attached; null when a schedule is attached but has not been classified. Internal
+        /// only; not mapped to the API response.
+        /// </summary>
+        public SubscriptionScheduleOwnership? ScheduleOwnership { get; set; }
+
+        /// <summary>
+        /// The ID of a hand-made schedule that cancel released, read from the
+        /// <see cref="MetadataKeys.ReleasedManualScheduleId"/> subscription metadata, or null when none was
+        /// recorded. Internal only; not mapped to the API response.
+        /// </summary>
+        public string? ReleasedManualScheduleId { get; set; }
 
         public class BillingSubscriptionItem
         {
