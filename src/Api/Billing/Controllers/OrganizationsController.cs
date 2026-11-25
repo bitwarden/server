@@ -278,7 +278,7 @@ public class OrganizationsController(
             throw new NotFoundException();
         }
 
-        (await reinstateSubscriptionCommand.Run(organization)).GetValueOrThrow();
+        (await reinstateSubscriptionCommand.Run(organization)).GetValueOrThrowHttpException();
     }
 
     /// <summary>

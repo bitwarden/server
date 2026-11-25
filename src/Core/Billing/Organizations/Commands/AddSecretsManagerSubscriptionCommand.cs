@@ -50,7 +50,7 @@ public class AddSecretsManagerSubscriptionCommand(
 
             var changeSet = new OrganizationSubscriptionChangeSet { Changes = changes, ChargeImmediately = true };
             var result = await updateOrganizationSubscriptionCommand.Run(organization, changeSet);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
         }
 
         organization.SmSeats = plan.SecretsManager.BaseSeats + additionalSmSeats;

@@ -535,7 +535,7 @@ public class UpgradeOrganizationPlanCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task UpgradePlan_FeatureFlagOn_VNextFailure_ThrowsBillingException(
+    public async Task UpgradePlan_FeatureFlagOn_VNextFailure_ThrowsBadRequestException(
         Organization organization,
         OrganizationUpgrade upgrade,
         SutProvider<UpgradeOrganizationPlanCommand> sutProvider)
@@ -555,9 +555,9 @@ public class UpgradeOrganizationPlanCommandTests
             .Run(organization, MockPlans.Get(upgrade.Plan), upgrade.Keys)
             .Returns(failureResult);
 
-        var exception = await Assert.ThrowsAsync<BillingException>(
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UpgradePlanAsync(organization.Id, upgrade));
-        Assert.Equal("Something went wrong", exception.Response);
+        Assert.Equal("Something went wrong", exception.Message);
     }
 
     [Theory]

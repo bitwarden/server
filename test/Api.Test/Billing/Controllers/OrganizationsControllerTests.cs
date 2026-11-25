@@ -324,6 +324,22 @@ public class OrganizationsControllerTests : IDisposable
     }
 
     [Theory, AutoData]
+    public async Task PostReinstate_CommandReturnsBadRequest_ThrowsBadRequestException(Guid organizationId)
+    {
+        var organization = new Organization { Id = organizationId, GatewaySubscriptionId = "sub_123" };
+
+        _currentContext.EditSubscription(organizationId).Returns(true);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _reinstateSubscriptionCommand
+            .Run(organization)
+            .Returns(new BillingCommandResult<None>(new BadRequest("blocked")));
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => _sut.PostReinstate(organizationId));
+
+        Assert.Equal("blocked", exception.Message);
+    }
+
+    [Theory, AutoData]
     public async Task PostReinstate_AndOrgNotFound_ThrowsNotFoundException(Guid organizationId)
     {
         _currentContext.EditSubscription(organizationId).Returns(true);

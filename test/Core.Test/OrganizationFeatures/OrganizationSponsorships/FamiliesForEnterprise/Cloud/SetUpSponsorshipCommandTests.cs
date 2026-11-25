@@ -113,6 +113,33 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
 
     [Theory]
     [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorship_FeatureFlagOn_CommandReturnsBadRequest_ThrowsBadRequestException(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetPlanOrThrow(planType)
+            .Returns(MockPlans.Get(planType));
+
+        BillingCommandResult<Subscription> badRequest = new BadRequest("blocked");
+        sutProvider.GetDependency<IUpdateOrganizationSubscriptionCommand>()
+            .Run(org, Arg.Any<OrganizationSubscriptionChangeSet>())
+            .Returns(badRequest);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org));
+
+        Assert.Equal("blocked", exception.Message);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
     public async Task SetUpSponsorship_FeatureFlagOn_UsesUpdateOrganizationSubscriptionCommand(PlanType planType,
         OrganizationSponsorship sponsorship, Organization org,
         SutProvider<SetUpSponsorshipCommand> sutProvider)

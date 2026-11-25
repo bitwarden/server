@@ -127,7 +127,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
                 .Build();
 
             var result = await _updateOrganizationSubscriptionCommand.Run(sponsoredOrganization, changeSet);
-            var updatedSubscription = result.GetValueOrThrow();
+            var updatedSubscription = result.GetValueOrThrowHttpException();
             var currentPeriodEnd = updatedSubscription.GetCurrentPeriodEnd();
             sponsoredOrganization.ExpirationDate = currentPeriodEnd;
             sponsorship.ValidUntil = currentPeriodEnd;
