@@ -5,6 +5,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Business;
@@ -1244,6 +1245,66 @@ public class UpdateSecretsManagerSubscriptionCommandTests
         // PM-37510 (T9): the legacy FF-off path never reads grace from Stripe.
         await sutProvider.GetDependency<IStripeAdapter>().DidNotReceiveWithAnyArgs()
             .GetSubscriptionAsync(default, default);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(CurrentTeamsAndEnterprise))]
+    public async Task UpdateSubscriptionAsync_LimitOnly_Blocked_ThrowsAndDoesNotSave(
+        Plan plan,
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var update = SetUpLimitOnlyUpdate(plan, organization, sutProvider);
+        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UpdateSubscriptionAsync(update));
+
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(CurrentTeamsAndEnterprise))]
+    public async Task UpdateSubscriptionAsync_LimitUnchanged_DoesNotCallQuery(
+        Plan plan,
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var update = SetUpLimitOnlyUpdate(plan, organization, sutProvider);
+        update.MaxAutoscaleSmSeats = organization.MaxAutoscaleSmSeats;
+        update.MaxAutoscaleSmServiceAccounts = organization.MaxAutoscaleSmServiceAccounts;
+
+        await sutProvider.Sut.UpdateSubscriptionAsync(update);
+
+        await sutProvider.GetDependency<ISelfServeBlockedQuery>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
+    private static SecretsManagerSubscriptionUpdate SetUpLimitOnlyUpdate(
+        Plan plan,
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        organization.PlanType = plan.Type;
+        organization.Seats = 400;
+        organization.SmSeats = 10;
+        organization.MaxAutoscaleSmSeats = 20;
+        organization.SmServiceAccounts = plan.SecretsManager.BaseServiceAccount + 10;
+        organization.MaxAutoscaleSmServiceAccounts = 350;
+
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+
+        return new SecretsManagerSubscriptionUpdate(organization, plan, false)
+        {
+            SmSeats = organization.SmSeats,
+            SmServiceAccounts = organization.SmServiceAccounts,
+            MaxAutoscaleSmSeats = 25,
+            MaxAutoscaleSmServiceAccounts = 360
+        };
     }
 
     private static async Task VerifyDependencyNotCalledAsync(SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)

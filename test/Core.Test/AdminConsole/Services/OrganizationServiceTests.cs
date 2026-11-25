@@ -15,6 +15,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -1612,6 +1613,33 @@ public class OrganizationServiceTests
         await sutProvider.Sut.UpdateSubscription(organization.Id, 0, 35);
 
         Assert.Equal(35, organization.MaxAutoscaleSeats);
+    }
+
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task UpdateSubscription_LimitOnly_Blocked_ThrowsAndDoesNotSave(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        SetUpPrivilegedControlsOrganization(organization, sutProvider);
+        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UpdateSubscription(organization.Id, 0, 35));
+
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task UpdateSubscription_LimitUnchanged_DoesNotCallQuery(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        SetUpPrivilegedControlsOrganization(organization, sutProvider);
+
+        await sutProvider.Sut.UpdateSubscription(organization.Id, 0, organization.MaxAutoscaleSeats);
+
+        await sutProvider.GetDependency<ISelfServeBlockedQuery>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
     }
 
     private static void SetUpPrivilegedControlsOrganization(

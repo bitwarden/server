@@ -2,6 +2,7 @@
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Helpers;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bitwarden.Server.Sdk.Environment;
 using OrganizationEntity = Bit.Core.AdminConsole.Entities.Organization;
@@ -27,7 +28,8 @@ internal sealed class ChangePrivilegedControlsSeatsCommand(
     IPrivilegedControlsSeatChangeSetFactory seatChangeSetFactory,
     IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
     IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
-    IBitwardenEnvironment environment) : IChangePrivilegedControlsSeatsCommand
+    IBitwardenEnvironment environment,
+    ISelfServeBlockedQuery selfServeBlockedQuery) : IChangePrivilegedControlsSeatsCommand
 {
     public async Task Run(OrganizationEntity organization, int seats, int? maxAutoscaleSeats)
     {
@@ -63,6 +65,12 @@ internal sealed class ChangePrivilegedControlsSeatsCommand(
         {
             var changeSet = await seatChangeSetFactory.CreateAsync(organization, seats);
             (await updateOrganizationSubscriptionCommand.Run(organization, changeSet)).GetValueOrThrowHttpException();
+        }
+        else if (maxAutoscaleSeats != organization.MaxAutoscalePamSeats &&
+                 await selfServeBlockedQuery.RunAsync(organization))
+        {
+            // A limit-only change never reaches UpdateOrganizationSubscriptionCommand, which checks seat changes.
+            throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
         }
 
         organization.PamSeats = seats;

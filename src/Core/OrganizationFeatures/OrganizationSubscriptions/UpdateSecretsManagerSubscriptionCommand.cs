@@ -9,6 +9,7 @@ using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Business;
@@ -34,6 +35,7 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand;
     private readonly IStripeAdapter _stripeAdapter;
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery;
 
     public UpdateSecretsManagerSubscriptionCommand(
         IOrganizationUserRepository organizationUserRepository,
@@ -45,7 +47,8 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
         IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
-        IStripeAdapter stripeAdapter)
+        IStripeAdapter stripeAdapter,
+        ISelfServeBlockedQuery selfServeBlockedQuery)
     {
         _organizationUserRepository = organizationUserRepository;
         _paymentService = paymentService;
@@ -57,6 +60,7 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
         _updateOrganizationSubscriptionCommand = updateOrganizationSubscriptionCommand;
         _featureService = featureService;
         _stripeAdapter = stripeAdapter;
+        _selfServeBlockedQuery = selfServeBlockedQuery;
     }
 
     public async Task UpdateSubscriptionAsync(SecretsManagerSubscriptionUpdate update)
@@ -124,6 +128,12 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
                     var result = await _updateOrganizationSubscriptionCommand.Run(update.Organization, changeSet, subscription);
                     result.GetValueOrThrowHttpException();
                 }
+            }
+            else if ((update.MaxAutoscaleSmSeatsChanged || update.MaxAutoscaleSmServiceAccountsChanged) &&
+                     await _selfServeBlockedQuery.RunAsync(update.Organization))
+            {
+                // A limit-only change never reaches UpdateOrganizationSubscriptionCommand, which checks seat changes.
+                throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
             }
         }
         else

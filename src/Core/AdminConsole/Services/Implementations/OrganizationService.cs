@@ -23,6 +23,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -67,6 +68,7 @@ public class OrganizationService : IOrganizationService
     private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
     private readonly IRevertPrivilegedControlsSeatsCommand _revertPrivilegedControlsSeatsCommand;
     private readonly IValidatePrivilegedControlsSeatReservationQuery _validatePrivilegedControlsSeatReservationQuery;
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery;
 
     public OrganizationService(
         IOrganizationRepository organizationRepository,
@@ -94,7 +96,8 @@ public class OrganizationService : IOrganizationService
         IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
         IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand,
-        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery)
+        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery,
+        ISelfServeBlockedQuery selfServeBlockedQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -122,6 +125,7 @@ public class OrganizationService : IOrganizationService
         _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
         _revertPrivilegedControlsSeatsCommand = revertPrivilegedControlsSeatsCommand;
         _validatePrivilegedControlsSeatReservationQuery = validatePrivilegedControlsSeatReservationQuery;
+        _selfServeBlockedQuery = selfServeBlockedQuery;
     }
 
     public async Task<string> AdjustStorageAsync(Guid organizationId, short storageAdjustmentGb)
@@ -181,6 +185,12 @@ public class OrganizationService : IOrganizationService
 
         if (maxAutoscaleSeats != organization.MaxAutoscaleSeats)
         {
+            // A limit-only change never reaches UpdateOrganizationSubscriptionCommand, which checks seat changes.
+            if (seatAdjustment == 0 && await _selfServeBlockedQuery.RunAsync(organization))
+            {
+                throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
+            }
+
             await UpdateAutoscalingAsync(organization, maxAutoscaleSeats);
         }
     }
