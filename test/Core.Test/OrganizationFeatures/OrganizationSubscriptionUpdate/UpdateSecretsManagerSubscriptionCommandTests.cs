@@ -1282,6 +1282,25 @@ public class UpdateSecretsManagerSubscriptionCommandTests
             .RunAsync(default!);
     }
 
+    [Theory]
+    [BitMemberAutoData(nameof(CurrentTeamsAndEnterprise))]
+    public async Task UpdateSubscriptionAsync_ServiceAccountLimitOnly_Blocked_ThrowsAndDoesNotSave(
+        Plan plan,
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var update = SetUpLimitOnlyUpdate(plan, organization, sutProvider);
+        update.MaxAutoscaleSmSeats = organization.MaxAutoscaleSmSeats;
+        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UpdateSubscriptionAsync(update));
+
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
     private static SecretsManagerSubscriptionUpdate SetUpLimitOnlyUpdate(
         Plan plan,
         Organization organization,

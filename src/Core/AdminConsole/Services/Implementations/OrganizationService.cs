@@ -186,7 +186,9 @@ public class OrganizationService : IOrganizationService
         if (maxAutoscaleSeats != organization.MaxAutoscaleSeats)
         {
             // A limit-only change never reaches UpdateOrganizationSubscriptionCommand, which checks seat changes.
-            if (seatAdjustment == 0 && await _selfServeBlockedQuery.RunAsync(organization))
+            if (seatAdjustment == 0 &&
+                _featureService.IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand) &&
+                await _selfServeBlockedQuery.RunAsync(organization))
             {
                 throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
             }
