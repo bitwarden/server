@@ -56,6 +56,11 @@ public class SelfServeBlockedQuery(
 
     public bool Run(Subscription subscription)
     {
+        if (!IsFlagEnabled())
+        {
+            return false;
+        }
+
         var ownership = SubscriptionScheduleOwnershipMapper.Map(subscription);
 
         if (ownership == SubscriptionScheduleOwnership.Unexpanded)
@@ -69,6 +74,11 @@ public class SelfServeBlockedQuery(
 
     public bool Run(Subscription subscription, SubscriptionSchedule? activeSchedule)
     {
+        if (!IsFlagEnabled())
+        {
+            return false;
+        }
+
         var ownership = activeSchedule == null
             ? SubscriptionScheduleOwnership.None
             : SubscriptionScheduleOwnershipMapper.MapSchedule(activeSchedule);
@@ -78,11 +88,12 @@ public class SelfServeBlockedQuery(
 
     public bool Run(SubscriptionInfo.BillingSubscription? subscription) =>
         subscription != null &&
+        IsFlagEnabled() &&
         IsBlocked(subscription.ScheduleOwnership ?? SubscriptionScheduleOwnership.None, subscription.ReleasedManualScheduleId);
 
     public async Task<bool> RunAsync(Organization organization)
     {
-        if (!featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) ||
+        if (!IsFlagEnabled() ||
             string.IsNullOrEmpty(organization.GatewaySubscriptionId))
         {
             return false;
@@ -95,8 +106,11 @@ public class SelfServeBlockedQuery(
         return Run(subscription);
     }
 
-    private bool IsBlocked(SubscriptionScheduleOwnership ownership, string? releasedManualScheduleId) =>
-        featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) &&
-        (ownership is SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized ||
-         !string.IsNullOrEmpty(releasedManualScheduleId));
+    private bool IsFlagEnabled() =>
+        featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules);
+
+    // Callers check the flag first; this holds the only classification rule.
+    private static bool IsBlocked(SubscriptionScheduleOwnership ownership, string? releasedManualScheduleId) =>
+        ownership is SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized ||
+        !string.IsNullOrEmpty(releasedManualScheduleId);
 }

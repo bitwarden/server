@@ -112,6 +112,14 @@ public class SelfServeBlockedQueryTests
     }
 
     [Theory, BitAutoData]
+    public void Run_FlagOff_ScheduleIdSetButNotExpanded_ReturnsFalse(SutProvider<SelfServeBlockedQuery> sutProvider)
+    {
+        var subscription = new Subscription { Id = "sub_1", ScheduleId = "sub_sched_1", Schedule = null };
+
+        Assert.False(sutProvider.Sut.Run(subscription));
+    }
+
+    [Theory, BitAutoData]
     public void Run_ListedSchedule_UsesListedScheduleNotSubscriptionSchedule(SutProvider<SelfServeBlockedQuery> sutProvider)
     {
         EnableFlag(sutProvider);
