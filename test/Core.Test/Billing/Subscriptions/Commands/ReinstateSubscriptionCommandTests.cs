@@ -2,6 +2,7 @@
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Commands;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -15,12 +16,13 @@ public class ReinstateSubscriptionCommandTests
 {
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
     private readonly ILogger<ReinstateSubscriptionCommand> _logger = Substitute.For<ILogger<ReinstateSubscriptionCommand>>();
     private readonly ReinstateSubscriptionCommand _command;
 
     public ReinstateSubscriptionCommandTests()
     {
-        _command = new ReinstateSubscriptionCommand(_logger, _stripeAdapter, _priceIncreaseScheduler);
+        _command = new ReinstateSubscriptionCommand(_logger, _stripeAdapter, _priceIncreaseScheduler, _selfServeBlockedQuery);
     }
 
     [Fact]
@@ -125,6 +127,69 @@ public class ReinstateSubscriptionCommandTests
         await _priceIncreaseScheduler.Received(1).ScheduleForSubscription(Arg.Any<Subscription>());
     }
 
+    private static Subscription PendingCancellationSubscription() => new()
+    {
+        Id = "sub_1",
+        Status = SubscriptionStatus.Active,
+        CancelAt = DateTime.UtcNow.AddDays(30),
+        CustomerId = "cus_1",
+        Metadata = new Dictionary<string, string>(),
+        Items = new StripeList<SubscriptionItem> { Data = [] }
+    };
+
+    [Fact]
+    public async Task Run_Organization_Blocked_RefusesWithoutStripeUpdate()
+    {
+        var organization = new Organization { Id = Guid.NewGuid(), GatewaySubscriptionId = "sub_1" };
+        var subscription = PendingCancellationSubscription();
+
+        _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
+        _selfServeBlockedQuery.Run(subscription).Returns(true);
+
+        var result = await _command.Run(organization);
+
+        Assert.True(result.IsT1);
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, result.AsT1.Response);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs()
+            .UpdateSubscriptionAsync(default!, default!);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs()
+            .ScheduleForSubscription(default!, default);
+    }
+
+    [Fact]
+    public async Task Run_Organization_NotBlocked_ReinstatesAsToday()
+    {
+        var organization = new Organization { Id = Guid.NewGuid(), GatewaySubscriptionId = "sub_1" };
+        var subscription = PendingCancellationSubscription();
+
+        _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
+        _selfServeBlockedQuery.Run(subscription).Returns(false);
+
+        var result = await _command.Run(organization);
+
+        Assert.True(result.Success);
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync("sub_1",
+            Arg.Is<SubscriptionUpdateOptions>(o => o.CancelAtPeriodEnd == false));
+    }
+
+    [Fact]
+    public async Task Run_User_KeySet_ReinstatesAsToday()
+    {
+        var user = new User { GatewaySubscriptionId = "sub_1" };
+        var subscription = PendingCancellationSubscription();
+        subscription.Metadata[MetadataKeys.ReleasedManualScheduleId] = "sub_sched_1";
+
+        _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
+        _selfServeBlockedQuery.Run(subscription).Returns(true);
+
+        var result = await _command.Run(user);
+
+        Assert.True(result.Success);
+        _selfServeBlockedQuery.DidNotReceiveWithAnyArgs().Run(default(Subscription)!);
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync("sub_1",
+            Arg.Is<SubscriptionUpdateOptions>(o => o.CancelAtPeriodEnd == false));
+    }
+
     [Fact]
     public async Task Run_FetchesSubscriptionWithRequiredExpansions()
     {
@@ -142,6 +207,7 @@ public class ReinstateSubscriptionCommandTests
             Arg.Is<SubscriptionGetOptions>(o =>
                 o.Expand != null &&
                 o.Expand.Contains("discounts.source.coupon") &&
-                o.Expand.Contains("customer.discount.source.coupon")));
+                o.Expand.Contains("customer.discount.source.coupon") &&
+                o.Expand.Contains("schedule")));
     }
 }

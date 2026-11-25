@@ -1,7 +1,9 @@
-﻿using Bit.Core.Billing.Commands;
+﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Microsoft.Extensions.Logging;
 using OneOf.Types;
@@ -19,7 +21,8 @@ public interface IReinstateSubscriptionCommand
 public class ReinstateSubscriptionCommand(
     ILogger<ReinstateSubscriptionCommand> logger,
     IStripeAdapter stripeAdapter,
-    IPriceIncreaseScheduler priceIncreaseScheduler) : BaseBillingCommand<ReinstateSubscriptionCommand>(logger), IReinstateSubscriptionCommand
+    IPriceIncreaseScheduler priceIncreaseScheduler,
+    ISelfServeBlockedQuery selfServeBlockedQuery) : BaseBillingCommand<ReinstateSubscriptionCommand>(logger), IReinstateSubscriptionCommand
 {
     private readonly ILogger<ReinstateSubscriptionCommand> _logger = logger;
     protected override Conflict DefaultConflict => new("We had a problem reinstating your subscription. Please contact support for assistance.");
@@ -28,7 +31,7 @@ public class ReinstateSubscriptionCommand(
     {
         var subscription = await stripeAdapter.GetSubscriptionAsync(
             subscriber.GatewaySubscriptionId,
-            new SubscriptionGetOptions { Expand = ["discounts.source.coupon", "customer.discount.source.coupon"] });
+            new SubscriptionGetOptions { Expand = ["discounts.source.coupon", "customer.discount.source.coupon", "schedule"] });
 
         if (subscription is not
             {
@@ -37,6 +40,11 @@ public class ReinstateSubscriptionCommand(
             })
         {
             return new BadRequest("Subscription is not pending cancellation.");
+        }
+
+        if (subscriber is Organization && selfServeBlockedQuery.Run(subscription))
+        {
+            return new BadRequest(SelfServeBlockedQuery.ErrorMessage);
         }
 
         if (subscription.Metadata?.ContainsKey(MetadataKeys.CancelledDuringDeferredPriceIncrease) == true)
