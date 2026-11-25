@@ -3,10 +3,12 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.StaticStore;
@@ -48,8 +50,11 @@ public class UpgradeOrganizationPlanVNextCommand(
     IPricingClient pricingClient,
     IPriceIncreaseScheduler priceIncreaseScheduler,
     IStripeAdapter stripeAdapter,
-    IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand) : BaseBillingCommand<UpgradeOrganizationPlanVNextCommand>(logger), IUpgradeOrganizationPlanVNextCommand
+    IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
+    ISelfServeBlockedQuery selfServeBlockedQuery) : BaseBillingCommand<UpgradeOrganizationPlanVNextCommand>(logger), IUpgradeOrganizationPlanVNextCommand
 {
+    private readonly ILogger<UpgradeOrganizationPlanVNextCommand> _logger = logger;
+
     protected override Conflict DefaultConflict => new("We had a problem upgrading your plan. Please contact support for assistance.");
 
     public Task<BillingCommandResult<None>> Run(
@@ -108,7 +113,24 @@ public class UpgradeOrganizationPlanVNextCommand(
             return new None();
         }
 
-        await priceIncreaseScheduler.Release(organization.GatewayCustomerId, organization.GatewaySubscriptionId!, organization.Id);
+        var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
+            stripeAdapter, _logger, organization, ["schedule"]);
+
+        if (subscription is null)
+        {
+            return new BadRequest("We couldn't find your subscription.");
+        }
+
+        // Check before releasing: releasing a hand-made schedule would discard support's agreement, and
+        // releasing with no schedule still drops the organization's migration cohort assignment.
+        if (selfServeBlockedQuery.Run(subscription))
+        {
+            return new BadRequest(SelfServeBlockedQuery.ErrorMessage);
+        }
+
+        await priceIncreaseScheduler.ReleaseSchedule(
+            subscription.Schedule is { Status: SubscriptionScheduleStatus.Active } activeSchedule ? activeSchedule : null,
+            organization.Id);
 
         var builder = OrganizationSubscriptionChangeSet.Builder(currentPlan);
 

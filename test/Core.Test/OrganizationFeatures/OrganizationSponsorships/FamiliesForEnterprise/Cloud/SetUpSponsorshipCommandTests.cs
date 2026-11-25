@@ -5,6 +5,7 @@ using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Cloud;
@@ -15,8 +16,10 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bitwarden.Server.Sdk.Features;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Stripe;
 using Xunit;
+using static Bit.Core.Billing.Constants.StripeConstants;
 
 namespace Bit.Core.Test.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Cloud;
 
@@ -95,6 +98,7 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
     {
         org.PlanType = planType;
         sponsorship.LastSyncDate = DateTime.UtcNow;
+        ArrangeSubscription(sutProvider, new Subscription { Id = "sub_123" });
 
         sutProvider.GetDependency<IFeatureService>()
             .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
@@ -119,6 +123,7 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
     {
         org.PlanType = planType;
         sponsorship.LastSyncDate = DateTime.UtcNow;
+        ArrangeSubscription(sutProvider, new Subscription { Id = "sub_123" });
 
         sutProvider.GetDependency<IFeatureService>()
             .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
@@ -146,6 +151,7 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
     {
         org.PlanType = planType;
         sponsorship.LastSyncDate = DateTime.UtcNow;
+        ArrangeSubscription(sutProvider, new Subscription { Id = "sub_123" });
 
         sutProvider.GetDependency<IFeatureService>()
             .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
@@ -208,6 +214,7 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
         org.GatewaySubscriptionId = "sub_123";
         org.GatewayCustomerId = "cus_123";
         sponsorship.LastSyncDate = DateTime.UtcNow;
+        ArrangeSubscription(sutProvider, new Subscription { Id = "sub_123" });
 
         sutProvider.GetDependency<IFeatureService>()
             .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
@@ -215,9 +222,12 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
 
         await sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org);
 
+        await sutProvider.GetDependency<IStripeAdapter>()
+            .Received(1)
+            .GetSubscriptionAsync("sub_123", Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
         await sutProvider.GetDependency<IPriceIncreaseScheduler>()
             .Received(1)
-            .Release("cus_123", "sub_123");
+            .ReleaseSchedule(null, null);
         await AssertDidSetUpAsync(sutProvider, sponsorship, org);
     }
 
@@ -238,11 +248,104 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
 
         await sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org);
 
+        await sutProvider.GetDependency<IStripeAdapter>()
+            .DidNotReceiveWithAnyArgs()
+            .GetSubscriptionAsync(default!, default);
         await sutProvider.GetDependency<IPriceIncreaseScheduler>()
-            .DidNotReceive()
-            .Release(Arg.Any<string>(), Arg.Any<string>());
+            .DidNotReceiveWithAnyArgs()
+            .ReleaseSchedule(default, default);
         await AssertDidSetUpAsync(sutProvider, sponsorship, org);
     }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorshipAsync_Blocked_ThrowsAndDoesNotRelease(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        org.GatewaySubscriptionId = "sub_123";
+        org.GatewayCustomerId = "cus_123";
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+        var subscription = new Subscription
+        {
+            Id = "sub_123",
+            ScheduleId = "sub_sched_foreign",
+            Schedule = new SubscriptionSchedule { Id = "sub_sched_foreign", Status = SubscriptionScheduleStatus.Active }
+        };
+        ArrangeSubscription(sutProvider, subscription);
+        sutProvider.GetDependency<ISelfServeBlockedQuery>().Run(subscription).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org));
+
+        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        await sutProvider.GetDependency<IPriceIncreaseScheduler>()
+            .DidNotReceiveWithAnyArgs()
+            .ReleaseSchedule(default, default);
+        await AssertDidNotSetUpAsync(sutProvider);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorshipAsync_OwnSchedule_Releases(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        org.GatewaySubscriptionId = "sub_123";
+        org.GatewayCustomerId = "cus_123";
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+        var schedule = new SubscriptionSchedule
+        {
+            Id = "sub_sched_own",
+            Status = SubscriptionScheduleStatus.Active,
+            Metadata = new Dictionary<string, string> { [MetadataKeys.ManagingSystem] = ManagingSystems.PersonalPriceIncrease }
+        };
+        var subscription = new Subscription { Id = "sub_123", ScheduleId = schedule.Id, Schedule = schedule };
+        ArrangeSubscription(sutProvider, subscription);
+        sutProvider.GetDependency<ISelfServeBlockedQuery>().Run(subscription).Returns(false);
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(false);
+
+        await sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org);
+
+        await sutProvider.GetDependency<IPriceIncreaseScheduler>()
+            .Received(1)
+            .ReleaseSchedule(schedule, null);
+        await AssertDidSetUpAsync(sutProvider, sponsorship, org);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorshipAsync_SubscriptionMissing_ThrowsAndDoesNotRelease(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        org.GatewaySubscriptionId = "sub_123";
+        org.GatewayCustomerId = "cus_123";
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionGetOptions>())
+            .ThrowsAsync(new StripeException { StripeError = new StripeError { Code = ErrorCodes.ResourceMissing } });
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org));
+
+        Assert.Equal("We couldn't find your subscription.", exception.Message);
+        await sutProvider.GetDependency<IPriceIncreaseScheduler>()
+            .DidNotReceiveWithAnyArgs()
+            .ReleaseSchedule(default, default);
+        await AssertDidNotSetUpAsync(sutProvider);
+    }
+
+    private static void ArrangeSubscription(SutProvider<SetUpSponsorshipCommand> sutProvider, Subscription subscription) =>
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
 
     private static async Task AssertDidSetUpAsync(SutProvider<SetUpSponsorshipCommand> sutProvider,
         OrganizationSponsorship sponsorship, Organization org)
