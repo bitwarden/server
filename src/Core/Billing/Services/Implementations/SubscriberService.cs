@@ -233,23 +233,28 @@ public class SubscriberService(
         Dictionary<string, string>? cancellingUserMetadata)
     {
         var activeSchedule = await GetActiveScheduleAsync(subscription);
+        var releasedManualScheduleId = ShouldRecordReleasedManualSchedule(subscriber, activeSchedule)
+            ? activeSchedule.Id
+            : null;
+
+        // Stamp before releasing so a failure after the release can't leave the organization released but unstamped.
+        if (releasedManualScheduleId != null)
+        {
+            await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
+                new SubscriptionUpdateOptions
+                {
+                    Metadata = WithReleasedManualScheduleId(cancellingUserMetadata, releasedManualScheduleId)
+                });
+        }
+
         if (activeSchedule != null)
         {
             await priceIncreaseScheduler.Release(subscription.CustomerId, subscription.Id);
         }
 
-        if (ShouldRecordReleasedManualSchedule(subscriber, activeSchedule))
-        {
-            await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
-                new SubscriptionUpdateOptions
-                {
-                    Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
-                    {
-                        [MetadataKeys.ReleasedManualScheduleId] = activeSchedule.Id
-                    }
-                });
-        }
-        else if (cancellingUserMetadata != null && subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
+        if (releasedManualScheduleId == null &&
+            cancellingUserMetadata != null &&
+            subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
         {
             await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
                 new SubscriptionUpdateOptions { Metadata = cancellingUserMetadata });
@@ -284,21 +289,31 @@ public class SubscriberService(
 
         if (activeSchedule is { Phases.Count: > 0 })
         {
+            if (ShouldRecordReleasedManualSchedule(subscriber, activeSchedule))
+            {
+                // Stamp before releasing so a failure after the release can't leave the organization released but
+                // unstamped. The cancel update below carries the key again alongside the cancelling user.
+                await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
+                    new SubscriptionUpdateOptions
+                    {
+                        Metadata = WithReleasedManualScheduleId(null, activeSchedule.Id)
+                    });
+
+                updateOptions.Metadata = WithReleasedManualScheduleId(cancellingUserMetadata, activeSchedule.Id);
+            }
+            else
+            {
+                updateOptions.Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
+                {
+                    [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
+                };
+            }
+
             logger.LogInformation(
                 "{Service}: Active subscription schedule ({ScheduleId}) found for subscription ({SubscriptionId}), releasing schedule before cancellation",
                 GetType().Name, activeSchedule.Id, subscription.Id);
 
             await stripeAdapter.ReleaseSubscriptionScheduleAsync(activeSchedule.Id);
-
-            updateOptions.Metadata = ShouldRecordReleasedManualSchedule(subscriber, activeSchedule)
-                ? new Dictionary<string, string>(cancellingUserMetadata ?? [])
-                {
-                    [MetadataKeys.ReleasedManualScheduleId] = activeSchedule.Id
-                }
-                : new Dictionary<string, string>(cancellingUserMetadata ?? [])
-                {
-                    [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
-                };
         }
 
         await stripeAdapter.UpdateSubscriptionAsync(subscription.Id, updateOptions);
@@ -316,6 +331,14 @@ public class SubscriberService(
         featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) &&
         SubscriptionScheduleOwnershipMapper.MapSchedule(activeSchedule) is
             SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized;
+
+    private static Dictionary<string, string> WithReleasedManualScheduleId(
+        Dictionary<string, string>? metadata,
+        string scheduleId) =>
+        new(metadata ?? [])
+        {
+            [MetadataKeys.ReleasedManualScheduleId] = scheduleId
+        };
 
     private async Task<SubscriptionSchedule?> GetActiveScheduleAsync(Subscription subscription)
     {

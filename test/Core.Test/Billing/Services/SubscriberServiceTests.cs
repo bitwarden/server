@@ -549,13 +549,20 @@ public class SubscriberServiceTests
         await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: false,
             new OffboardingSurveyResponse { UserId = userId, Reason = "other", Feedback = "feedback" });
 
-        await stripeAdapter.Received(1).ReleaseSubscriptionScheduleAsync(schedule.Id);
-        await stripeAdapter.Received(1).UpdateSubscriptionAsync(CancelSubscriptionId,
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.CancelAtPeriodEnd == true &&
-                o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString() &&
-                !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
+        Received.InOrder(() =>
+        {
+            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(o =>
+                    o.CancelAtPeriodEnd == null &&
+                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
+            stripeAdapter.ReleaseSubscriptionScheduleAsync(schedule.Id);
+            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(o =>
+                    o.CancelAtPeriodEnd == true &&
+                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
+                    o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString() &&
+                    !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
+        });
     }
 
     [Theory, BitAutoData]
@@ -572,10 +579,19 @@ public class SubscriberServiceTests
 
         await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: false);
 
-        await stripeAdapter.Received(1).UpdateSubscriptionAsync(CancelSubscriptionId,
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
+        Received.InOrder(() =>
+        {
+            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(o =>
+                    o.CancelAtPeriodEnd == null &&
+                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
+            stripeAdapter.ReleaseSubscriptionScheduleAsync(schedule.Id);
+            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(o =>
+                    o.CancelAtPeriodEnd == true &&
+                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
+                    !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
+        });
     }
 
     [Theory, BitAutoData]
@@ -597,6 +613,7 @@ public class SubscriberServiceTests
             Arg.Is<SubscriptionUpdateOptions>(o =>
                 o.Metadata[StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease] == "true" &&
                 !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
+        await stripeAdapter.Received(1).UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
     }
 
     [Theory, BitAutoData]
@@ -609,14 +626,14 @@ public class SubscriberServiceTests
 
         await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: true);
 
-        await sutProvider.GetDependency<IPriceIncreaseScheduler>()
-            .Received(1).Release("cus_1", CancelSubscriptionId);
+        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
         Received.InOrder(() =>
         {
             stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
                 Arg.Is<SubscriptionUpdateOptions>(o =>
                     o.Metadata.Count == 1 &&
                     o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
+            priceIncreaseScheduler.Release("cus_1", CancelSubscriptionId);
             stripeAdapter.CancelSubscriptionAsync(CancelSubscriptionId, Arg.Any<SubscriptionCancelOptions>());
         });
     }
@@ -633,11 +650,16 @@ public class SubscriberServiceTests
         await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: true,
             new OffboardingSurveyResponse { UserId = userId, Reason = "other", Feedback = "feedback" });
 
-        await stripeAdapter.Received(1).UpdateSubscriptionAsync(CancelSubscriptionId,
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString()));
-        await stripeAdapter.Received(1).CancelSubscriptionAsync(CancelSubscriptionId, Arg.Any<SubscriptionCancelOptions>());
+        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
+        Received.InOrder(() =>
+        {
+            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(o =>
+                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
+                    o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString()));
+            priceIncreaseScheduler.Release("cus_1", CancelSubscriptionId);
+            stripeAdapter.CancelSubscriptionAsync(CancelSubscriptionId, Arg.Any<SubscriptionCancelOptions>());
+        });
     }
 
     [Theory]
@@ -657,6 +679,7 @@ public class SubscriberServiceTests
             Arg.Is<SubscriptionUpdateOptions>(o =>
                 o.Metadata != null &&
                 o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
+        await AssertScheduleReleased(cancelImmediately, schedule, stripeAdapter, sutProvider);
     }
 
     [Theory]
@@ -688,9 +711,26 @@ public class SubscriberServiceTests
             Arg.Is<SubscriptionUpdateOptions>(o =>
                 o.Metadata != null &&
                 o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
+        await AssertScheduleReleased(cancelImmediately, schedule, stripeAdapter, sutProvider);
     }
 
     private const string CancelSubscriptionId = "sub_1";
+
+    private static async Task AssertScheduleReleased(
+        bool cancelImmediately,
+        SubscriptionSchedule schedule,
+        IStripeAdapter stripeAdapter,
+        SutProvider<SubscriberService> sutProvider)
+    {
+        if (cancelImmediately)
+        {
+            await sutProvider.GetDependency<IPriceIncreaseScheduler>().Received(1).Release("cus_1", CancelSubscriptionId);
+        }
+        else
+        {
+            await stripeAdapter.Received(1).ReleaseSubscriptionScheduleAsync(schedule.Id);
+        }
+    }
 
     private static SubscriptionSchedule CreateHandMadeSchedule()
     {
