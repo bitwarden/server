@@ -117,7 +117,11 @@ public class OrganizationsController(
             includePrivilegedControlsPlanFeatures)
         {
             // A failed schedule fetch leaves the ownership null, which reads as not blocked so the page still loads.
-            SelfServeBlocked = selfServeBlockedQuery.Run(subscriptionInfo.Subscription)
+            // An ended subscription can be resubscribed, so its page does not show the block either.
+            SelfServeBlocked =
+                subscriptionInfo.Subscription?.Status is not
+                    (StripeConstants.SubscriptionStatus.Canceled or StripeConstants.SubscriptionStatus.IncompleteExpired) &&
+                selfServeBlockedQuery.Run(subscriptionInfo.Subscription)
         };
     }
 

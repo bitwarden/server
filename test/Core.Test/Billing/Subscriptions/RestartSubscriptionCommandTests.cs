@@ -719,6 +719,68 @@ public class RestartSubscriptionCommandTests
     }
 
     [Fact]
+    public async Task Run_Organization_WithReleasedManualScheduleId_DoesNotCarryKeyOntoNewSubscription()
+    {
+        var organizationId = Guid.NewGuid();
+        var (organization, _) = SetupReleasedManualScheduleRestart(organizationId);
+
+        var result = await _command.Run(organization);
+
+        Assert.True(result.IsT0);
+        await _stripeAdapter.Received(1).CreateSubscriptionAsync(Arg.Is<SubscriptionCreateOptions>(options =>
+            !options.Metadata.ContainsKey(MetadataKeys.ReleasedManualScheduleId) &&
+            options.Metadata["organizationId"] == organizationId.ToString() &&
+            options.Metadata[MetadataKeys.MigrationGraceServiceAccounts] == "150"));
+    }
+
+    [Fact]
+    public async Task Run_Organization_WithReleasedManualScheduleId_LeavesCanceledSubscriptionMetadataIntact()
+    {
+        var (organization, existingSubscription) = SetupReleasedManualScheduleRestart(Guid.NewGuid());
+
+        await _command.Run(organization);
+
+        Assert.Equal("sub_sched_released", existingSubscription.Metadata[MetadataKeys.ReleasedManualScheduleId]);
+    }
+
+    private (Organization, Subscription) SetupReleasedManualScheduleRestart(Guid organizationId)
+    {
+        var organization = new Organization { Id = organizationId, PlanType = PlanType.EnterpriseMonthly };
+        var plan = MockPlans.Get(PlanType.EnterpriseMonthly);
+
+        var existingSubscription = new Subscription
+        {
+            Status = SubscriptionStatus.Canceled,
+            CustomerId = "cus_released",
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { Price = new Price { Id = plan.PasswordManager.StripeSeatPlanId }, Quantity = 5 }]
+            },
+            Metadata = new Dictionary<string, string>
+            {
+                ["organizationId"] = organizationId.ToString(),
+                [MetadataKeys.MigrationGraceServiceAccounts] = "150",
+                [MetadataKeys.ReleasedManualScheduleId] = "sub_sched_released"
+            }
+        };
+
+        var newSubscription = new Subscription
+        {
+            Id = "sub_released_new",
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1) }]
+            }
+        };
+
+        _subscriberService.GetSubscription(organization).Returns(existingSubscription);
+        _pricingClient.ListPlans().Returns([plan]);
+        _stripeAdapter.CreateSubscriptionAsync(Arg.Any<SubscriptionCreateOptions>()).Returns(newSubscription);
+
+        return (organization, existingSubscription);
+    }
+
+    [Fact]
     public async Task Run_Organization_WithDisabledPlan_UpgradesToNonRiskInsightsPlan_SetsUseRiskInsightsFalse()
     {
         var organizationId = Guid.NewGuid();

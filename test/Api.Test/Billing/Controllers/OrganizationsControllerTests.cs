@@ -411,16 +411,46 @@ public class OrganizationsControllerTests : IDisposable
         _selfServeBlockedQuery.Received(1).Run(subscriptionInfo.Subscription);
     }
 
+    /// <summary>
+    /// An ended subscription can be resubscribed, so its page must not show the contact-support block even when
+    /// cancel recorded a released hand-made schedule on it.
+    /// </summary>
+    [Theory]
+    [InlineAutoData(SubscriptionStatus.Canceled)]
+    [InlineAutoData(SubscriptionStatus.IncompleteExpired)]
+    public async Task GetSubscription_EndedSubscriptionWithReleasedSchedule_SetsSelfServeBlockedFalse(
+        string status,
+        Guid organizationId,
+        Organization organization)
+    {
+        var subscriptionInfo = ArrangeCloudSubscription(
+            organizationId,
+            organization,
+            SubscriptionScheduleOwnership.None,
+            new Subscription
+            {
+                Status = status,
+                Items = new StripeList<SubscriptionItem> { Data = [] },
+                Metadata = new Dictionary<string, string> { [MetadataKeys.ReleasedManualScheduleId] = "sub_sched_123" }
+            });
+        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(true);
+
+        var response = await _sut.GetSubscription(organizationId);
+
+        Assert.False(response.SelfServeBlocked);
+    }
+
     private SubscriptionInfo ArrangeCloudSubscription(
         Guid organizationId,
         Organization organization,
-        SubscriptionScheduleOwnership? ownership)
+        SubscriptionScheduleOwnership? ownership,
+        Subscription? subscription = null)
     {
         organization.GatewaySubscriptionId = "sub_123";
         var subscriptionInfo = new SubscriptionInfo
         {
             Subscription = new SubscriptionInfo.BillingSubscription(
-                new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
+                subscription ?? new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
             {
                 ScheduleOwnership = ownership
             }

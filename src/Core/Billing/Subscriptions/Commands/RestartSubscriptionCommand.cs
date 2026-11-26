@@ -92,7 +92,7 @@ public class RestartSubscriptionCommand(
             CollectionMethod = CollectionMethod.ChargeAutomatically,
             Customer = canceledSubscription.CustomerId,
             Items = items,
-            Metadata = canceledSubscription.Metadata,
+            Metadata = CopyMetadataForRestart(canceledSubscription.Metadata),
             OffSession = true,
             TrialPeriodDays = 0
         };
@@ -106,4 +106,14 @@ public class RestartSubscriptionCommand(
 
         await replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
     }
+
+    /// <summary>
+    /// Copies the canceled subscription's metadata for the new subscription, leaving out
+    /// <see cref="MetadataKeys.ReleasedManualScheduleId"/> so a released hand-made schedule's block does not follow
+    /// the organization onto its restarted subscription. The canceled subscription keeps the key.
+    /// </summary>
+    private static Dictionary<string, string>? CopyMetadataForRestart(Dictionary<string, string>? metadata) =>
+        metadata?
+            .Where(entry => entry.Key != MetadataKeys.ReleasedManualScheduleId)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
 }
