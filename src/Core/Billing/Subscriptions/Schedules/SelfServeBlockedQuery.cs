@@ -16,10 +16,13 @@ namespace Bit.Core.Billing.Subscriptions.Schedules;
 public interface ISelfServeBlockedQuery
 {
     /// <summary>
-    /// Whether self-serve changes to <paramref name="subscription"/> are blocked. The subscription must have been
-    /// loaded with <c>schedule</c> expanded when it has a schedule.
+    /// Whether self-serve changes to <paramref name="subscription"/> are blocked. Returns false without classifying
+    /// the schedule when the feature flag is off. When the flag is on, the subscription must have been loaded with
+    /// <c>schedule</c> expanded if it has a schedule.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The subscription has a schedule that was not expanded.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The feature flag is on and the subscription has a schedule that was not expanded.
+    /// </exception>
     bool Run(Subscription subscription);
 
     /// <summary>
