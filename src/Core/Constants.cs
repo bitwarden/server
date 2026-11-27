@@ -316,6 +316,7 @@ public static partial class FeatureFlagKeys
     public const string PM40201_DeriveSSHKeys = "pm-40201-derive-ssh-keys";
     public const string PM45335_ExtensionWelcomePage = "pm-45335-extension-welcome-page";
     public const string PM46336_SyncCipherUserFieldsPush = "pm-46336-sync-cipher-user-fields-push";
+    public const string PM47721_BrowserQuickFilters = "pm-47721-browser-quick-filters";
 
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
