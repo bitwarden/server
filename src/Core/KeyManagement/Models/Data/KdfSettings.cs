@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Exceptions;
 
 namespace Bit.Core.KeyManagement.Models.Data;
 
@@ -14,7 +15,7 @@ public class KdfSettings
     {
         if (user.Kdf != KdfType || user.KdfIterations != Iterations || user.KdfMemory != Memory || user.KdfParallelism != Parallelism)
         {
-            throw new ArgumentException("Invalid KDF settings.");
+            throw new UnprocessableEntityException("Invalid KDF settings.");
         }
     }
 

@@ -25,7 +25,7 @@ public class MasterPasswordRotateUserAccountKeysData
             MasterPasswordUnlockData.ValidateSaltUnchangedForUser(user);
             MasterPasswordUnlockData.Kdf.ValidateUnchangedForUser(user);
         }
-        catch (Exception exception) when (exception is BadRequestException or ArgumentException)
+        catch (UnprocessableEntityException)
         {
             throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged,
                 "The provided master password unlock data is not valid for this user.");
