@@ -12,6 +12,7 @@ var mail = builder.ConfigureMailCatcher();
 builder.ConfigureRedis();
 builder.ConfigureIdp();
 var services = builder.ConfigureMonolithServices(databases, secretsSetup, mail, azurite);
+builder.ConfigureSeeder();
 
 builder.ConfigureWebFrontend(services[MonolithService.Api]);
 

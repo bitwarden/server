@@ -49,6 +49,7 @@ the services wait for the databases and secrets setup to finish before launching
 | `notifications`                | .NET project              | Notifications service (waits for Azurite)                                                                                  |
 | `scim`                         | .NET project              | SCIM provisioning service                                                                                                  |
 | `sso`                          | .NET project              | SSO service                                                                                                                |
+| `seeder`                       | Custom resource           | Seeds the database from dashboard commands; idle until you run one (see [Seeding](#seeding))                               |
 
 ## Configuration
 
@@ -236,6 +237,26 @@ dotnet user-secrets remove "Database:Port"
 dotnet user-secrets remove "Database:Image"
 dotnet user-secrets remove "Database:Type"
 ```
+
+## Seeding
+
+Each `seeder` command builds `util/SeederUtility` incrementally, so it picks up Seeder changes, then runs it from the repository root. Nothing runs until you click a command. The Seeder writes to the database in its user secrets, which `setup-secrets` copies from `dev/secrets.json`.
+
+| Command           | Runs                                                                                                          |
+|-------------------|---------------------------------------------------------------------------------------------------------------|
+| Seed preset       | `preset`, with a group (a folder under `util/Seeder/Seeds/fixtures/presets/`) and one of that group's presets |
+| Seed organization | `organization`                                                                                                |
+| Seed individual   | `individual`                                                                                                  |
+
+Each dialog offers some of its command's flags. For the rest, run the CLI directly (`dotnet run --project util/SeederUtility -- <command> --help`); the [Seeder Utility README](../util/SeederUtility/README.md#commands) lists every flag.
+
+- Run the migration for your database first. Seeding doesn't wait for it, and a seed against an unmigrated database fails with a SQL error.
+- One seed runs at a time. A second returns `Another seed is running`.
+- Check **Mangle** when you rerun a seed, so its emails don't collide with the earlier run.
+- On success the dialog shows the CLI's result rows, including the logins and the seeded password (`asdfasdfasdf` by default). On failure it shows the CLI's `Error:` line, else its last non-stack-trace stderr line, else the exit code. A failed build says so. The `seeder` console log has the full output.
+- The density, plan type, org structure and region lists are copied from the CLI; a value it no longer accepts fails with its error. Leave a choice on `CLI default` to use the CLI's default.
+- Number fields round decimals to whole numbers.
+- Aspire 13.6.5's dashboard can drop its connection when you open a second command dialog. Reload the page to bring the dialog back.
 
 ## Optional Features
 
