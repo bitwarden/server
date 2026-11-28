@@ -1,4 +1,6 @@
 ﻿using Bit.Core.Entities;
+using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 
 namespace Bit.Core.KeyManagement.UserKey.Models.Data;
@@ -23,9 +25,10 @@ public class PasswordChangeAndRotateUserAccountKeysData
             MasterPasswordUnlockData.ValidateSaltUnchangedForUser(user);
             MasterPasswordUnlockData.Kdf.ValidateUnchangedForUser(user);
         }
-        catch
+        catch (Exception exception) when (exception is BadRequestException or ArgumentException)
         {
-            throw new InvalidOperationException("The provided master password unlock data is not valid for this user.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged,
+                "The provided master password unlock data is not valid for this user.");
         }
 
         MasterPasswordUnlockData.ValidateKeyIdMatchesNewUserKeyId(BaseData.NewUserKeyId);

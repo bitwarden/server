@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 
 namespace Bit.Core.KeyManagement.UserKey.Models.Data;
@@ -14,11 +15,22 @@ public class MasterPasswordRotateUserAccountKeysData
         var isMasterPasswordUser = user is { Key: not null, MasterPassword: not null };
         if (!isMasterPasswordUser)
         {
-            throw new BadRequestException("User is in an invalid state for master password key rotation.");
+            throw new AccountKeyRotationException(
+                AccountKeyRotationFailureReason.InvalidUserStateForMasterPasswordRotation,
+                "User is in an invalid state for master password key rotation.");
         }
 
-        MasterPasswordUnlockData.ValidateSaltUnchangedForUser(user);
-        MasterPasswordUnlockData.Kdf.ValidateUnchangedForUser(user);
+        try
+        {
+            MasterPasswordUnlockData.ValidateSaltUnchangedForUser(user);
+            MasterPasswordUnlockData.Kdf.ValidateUnchangedForUser(user);
+        }
+        catch (Exception exception) when (exception is BadRequestException or ArgumentException)
+        {
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged,
+                "The provided master password unlock data is not valid for this user.");
+        }
+
         MasterPasswordUnlockData.ValidateKeyIdMatchesNewUserKeyId(BaseData.NewUserKeyId);
     }
 }

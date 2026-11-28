@@ -6,6 +6,7 @@ using Bit.Api.Models.Public.Response;
 using Bit.Core.Billing;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Telemetry;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.IdentityModel.Tokens;
@@ -33,6 +34,9 @@ public class ExceptionHandlerFilterAttribute : ExceptionFilterAttribute
             // Should never happen.
             return;
         }
+
+        context.HttpContext.RequestServices.GetRequiredService<IKeyManagementFailureTelemetry>()
+            .Record(exception, context.ActionDescriptor.AttributeRouteInfo?.Template);
 
         ErrorResponseModel publicErrorModel = null;
         InternalApi.ErrorResponseModel internalErrorModel = null;

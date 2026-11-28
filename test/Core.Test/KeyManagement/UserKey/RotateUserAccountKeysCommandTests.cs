@@ -4,6 +4,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.KeyManagement.Enums;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.KeyManagement.UserKey.Implementations;
@@ -76,7 +77,8 @@ public class RotateUserAccountKeysCommandTests
 
         sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
             .Returns(true);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory, BitAutoData]
@@ -103,7 +105,8 @@ public class RotateUserAccountKeysCommandTests
 
         sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
             .Returns(true);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
 
@@ -120,7 +123,8 @@ public class RotateUserAccountKeysCommandTests
         sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
             .Returns(true);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.PublicKeyChanged, exception.Reason);
     }
 
     [Theory, BitAutoData]
@@ -166,7 +170,8 @@ public class RotateUserAccountKeysCommandTests
 
         model.AccountKeys.PublicKeyEncryptionKeyPairData.PublicKey = "new-public";
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.PublicKeyChanged, exception.Reason);
     }
 
     [Theory, BitAutoData]
@@ -178,7 +183,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType2String;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidV2PrivateKeyEncryption, exception.Reason);
     }
 
     [Theory, BitAutoData]
@@ -190,7 +196,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType7String;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidV1PrivateKeyEncryption, ex.Reason);
         Assert.Equal("The provided account private key was not wrapped with AES-256-CBC-HMAC", ex.Message);
     }
 
@@ -228,7 +235,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.SignatureKeyPairData.VerifyingKey = "different-verifying-key";
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.VerifyingKeyChanged, ex.Reason);
         Assert.Equal("The provided verifying key does not match the user's current verifying key.", ex.Message);
     }
 
@@ -241,7 +249,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData.SignedPublicKey = null;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingSignedPublicKey, ex.Reason);
         Assert.Equal("No signed public key provided, but the user already has a signature key pair.", ex.Message);
     }
 
@@ -254,7 +263,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.SignatureKeyPairData.WrappedSigningKey = _mockEncryptedType2String;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidSigningKeyEncryption, ex.Reason);
         Assert.Equal("The provided signing key data is not wrapped with XChaCha20-Poly1305.", ex.Message);
     }
 
@@ -267,7 +277,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.SignatureKeyPairData.VerifyingKey = "";
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingVerifyingKey, ex.Reason);
         Assert.Equal("The provided signature key pair data does not contain a valid verifying key.", ex.Message);
     }
 
@@ -280,7 +291,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType2String;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidV2PrivateKeyEncryption, ex.Reason);
         Assert.Equal("The provided private key encryption key is not wrapped with XChaCha20-Poly1305.", ex.Message);
     }
 
@@ -293,7 +305,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData.SignedPublicKey = null;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingSignedPublicKey, ex.Reason);
         Assert.Equal("No signed public key provided, but the user already has a signature key pair.", ex.Message);
     }
 
@@ -306,7 +319,8 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.SecurityStateData = null;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingSecurityState, ex.Reason);
         Assert.Equal("No signed security state provider for V2 user", ex.Message);
     }
 
@@ -319,8 +333,23 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.SignatureKeyPairData = null;
 
         var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingSignatureKeyPair, ex.Reason);
         Assert.Equal("Signature key pair data is required for V2 encryption.", ex.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAccountKeysAsync_RotateV2_NoStoredSignatureKeyPair_ThrowsAccountKeyRotationDataIntegrityException(SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, BaseRotateUserAccountKeysData model)
+    {
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model);
+        signatureRepository.GetByUserIdAsync(user.Id).Returns((SignatureKeyPairData)null);
+
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
+        var ex = await Assert.ThrowsAsync<AccountKeyRotationDataIntegrityException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingStoredSignatureKeyPair, ex.Reason);
+        Assert.Empty(saveEncryptedDataActions);
     }
 
     [Theory, BitAutoData]
@@ -726,8 +755,9 @@ public class RotateUserAccountKeysCommandTests
             user.MasterPassword = null;
         }
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidUserStateForMasterPasswordRotation, exception.Reason);
     }
 
     [Theory]
@@ -739,8 +769,9 @@ public class RotateUserAccountKeysCommandTests
         SetupUserKdf(user, model);
         user.Email += ".different-domain";
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
@@ -752,8 +783,9 @@ public class RotateUserAccountKeysCommandTests
         SetupUserKdf(user, model);
         user.Kdf = KdfType.PBKDF2_SHA256;
 
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
@@ -974,7 +1006,7 @@ public class RotateUserAccountKeysCommandTests
     [BitAutoData(true, false, false)]
     [BitAutoData(false, true, false)]
     [BitAutoData(false, false, true)]
-    public async Task TdeRotateUserAccountKeysAsync_UserIsNotTdeUser_ThrowsBadRequestException(
+    public async Task TdeRotateUserAccountKeysAsync_UserIsNotTdeUser_ThrowsAccountKeyRotationException(
         bool hasKey, bool hasMasterPassword, bool usesKeyConnector,
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, TdeRotateUserAccountKeysData model)
     {
@@ -982,8 +1014,9 @@ public class RotateUserAccountKeysCommandTests
         user.MasterPassword = hasMasterPassword ? "hashedPassword" : null;
         user.UsesKeyConnector = usesKeyConnector;
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.TdeRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidUserStateForTdeRotation, exception.Reason);
     }
 
     [Theory]
@@ -1116,7 +1149,7 @@ public class RotateUserAccountKeysCommandTests
     [BitAutoData("encrypted-key", "hashedPassword", true)]
     [BitAutoData("encrypted-key", null, false)]
     [BitAutoData([null, null, true])]
-    public async Task KeyConnectorRotateUserAccountKeysAsync_UserIsNotKeyConnectorUser_ThrowsBadRequestException(
+    public async Task KeyConnectorRotateUserAccountKeysAsync_UserIsNotKeyConnectorUser_ThrowsAccountKeyRotationException(
         string? key, string? masterPassword, bool usesKeyConnector,
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, KeyConnectorRotateUserAccountKeysData model)
     {
@@ -1124,8 +1157,9 @@ public class RotateUserAccountKeysCommandTests
         user.MasterPassword = masterPassword;
         user.UsesKeyConnector = usesKeyConnector;
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.KeyConnectorRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidUserStateForKeyConnectorRotation, exception.Reason);
     }
 
     [Theory]
@@ -1312,7 +1346,7 @@ public class RotateUserAccountKeysCommandTests
 
     [Theory]
     [BitAutoData]
-    public async Task MasterPasswordRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+    public async Task MasterPasswordRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsAccountKeyRotationConflictException(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
     {
         model = SetupTestData(model);
@@ -1322,15 +1356,16 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model.BaseData);
         model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationConflictException>(() =>
             sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.UserKeyNotCurrent, exception.Reason);
 
         await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task TdeRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+    public async Task TdeRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsAccountKeyRotationConflictException(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, TdeRotateUserAccountKeysData model)
     {
         SetupTdeUser(user);
@@ -1339,15 +1374,16 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model.BaseData);
         model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationConflictException>(() =>
             sutProvider.Sut.TdeRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.UserKeyNotCurrent, exception.Reason);
 
         await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task KeyConnectorRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+    public async Task KeyConnectorRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsAccountKeyRotationConflictException(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, KeyConnectorRotateUserAccountKeysData model)
     {
         SetupKeyConnectorUser(user);
@@ -1356,15 +1392,16 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model.BaseData);
         model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationConflictException>(() =>
             sutProvider.Sut.KeyConnectorRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.UserKeyNotCurrent, exception.Reason);
 
         await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task PasswordChangeAndRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsAccountKeyRotationConflictException(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user,
         PasswordChangeAndRotateUserAccountKeysData model)
     {
@@ -1376,8 +1413,9 @@ public class RotateUserAccountKeysCommandTests
         sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
             .Returns(true);
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationConflictException>(() =>
             sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.UserKeyNotCurrent, exception.Reason);
 
         await sutProvider.GetDependency<IMasterPasswordService>().DidNotReceiveWithAnyArgs()
             .PrepareUpdateExistingMasterPasswordAsync(Arg.Any<User>(), Arg.Any<UpdateExistingPasswordData>());
