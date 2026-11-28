@@ -271,7 +271,7 @@ Runs the web client alongside the server services. Requires the Bitwarden
    dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
    ```
 
-2. Run `dotnet run` as normal. The `web-frontend` resource starts with **explicit start** — open
+2. Run `dotnet run` as normal. The `clients` resource starts with **explicit start** — open
    the Aspire dashboard and start it manually when you're ready.
 
 In self-hosted mode the web frontend automatically uses the `build:bit:selfhost:watch` npm script

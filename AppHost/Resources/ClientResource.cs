@@ -6,7 +6,7 @@ namespace Bit.AppHost.Resources;
 /// <summary>
 /// Adds the web vault from the clients repository as an npm watch build that starts only on request.
 /// </summary>
-internal static class WebFrontendResource
+internal static class ClientResource
 {
     private const string _endpointName = "angular-http";
 
@@ -28,7 +28,7 @@ internal static class WebFrontendResource
             var scriptName = settings.SelfHost ? _selfHostWatchScript : _watchScript;
             var url = settings.WebFrontend.Url + $":{port}";
             builder
-                .AddBitwardenNpmApp("web-frontend", "web", api, port: port, scriptName: scriptName)
+                .AddBitwardenNpmApp("clients", "web", api, port: port, scriptName: scriptName)
                 .WithUrl(url)
                 .WithExternalHttpEndpoints();
         }
