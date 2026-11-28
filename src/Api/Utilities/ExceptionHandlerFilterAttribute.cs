@@ -137,6 +137,11 @@ public class ExceptionHandlerFilterAttribute : ExceptionFilterAttribute
             errorMessage = exception.Message;
             context.HttpContext.Response.StatusCode = 409;
         }
+        else if (exception is UnprocessableEntityException)
+        {
+            errorMessage = exception.Message;
+            context.HttpContext.Response.StatusCode = 422;
+        }
         else if (exception is AggregateException aggregateException)
         {
             context.HttpContext.Response.StatusCode = 400;
