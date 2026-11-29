@@ -23,14 +23,22 @@ internal static class ClientResource
         internal void ConfigureWebFrontend(IResourceBuilder<ProjectResource> api)
         {
             var settings = builder.Settings;
-            var basePort = settings.WebFrontend.Port;
-            var port = settings.SelfHost ? basePort + 1 : basePort;
+            var port = builder.GetWebFrontendPort();
             var scriptName = settings.SelfHost ? _selfHostWatchScript : _watchScript;
             var url = settings.WebFrontend.Url + $":{port}";
             builder
                 .AddBitwardenNpmApp("clients", "web", api, port: port, scriptName: scriptName)
                 .WithUrl(url)
                 .WithExternalHttpEndpoints();
+        }
+
+        /// <summary>
+        /// Returns the web vault's HTTPS port: its configured port, plus one in self-hosted mode.
+        /// </summary>
+        internal int GetWebFrontendPort()
+        {
+            var settings = builder.Settings;
+            return settings.SelfHost ? settings.WebFrontend.Port + 1 : settings.WebFrontend.Port;
         }
 
         private IResourceBuilder<JavaScriptAppResource> AddBitwardenNpmApp(string name, string path,

@@ -46,6 +46,7 @@ the services wait for the databases and secrets setup to finish before launching
 | `eventsProcessor`              | .NET project              | Events processor (waits for Azurite)                                                                                       |
 | `icons`                        | .NET project              | Icons service                                                                                                              |
 | `identity`                     | .NET project              | Identity / auth service                                                                                                    |
+| `key-connector`                | .NET project (optional)   | Key Connector (**explicit start**; only if the key-connector repo is present, see [Key Connector](#key-connector))         |
 | `notifications`                | .NET project              | Notifications service (waits for Azurite)                                                                                  |
 | `scim`                         | .NET project              | SCIM provisioning service                                                                                                  |
 | `sso`                          | .NET project              | SSO service                                                                                                                |
@@ -108,6 +109,8 @@ AppHost password to set (see [Databases](#databases)).
 | `Parameters:sso-org-id`         | `yourOrgIdHere`                    | Org ID for SAML SSO testing; the IdP builds its SP entity ID and ACS URL from it                       |
 | `WebFrontend:Port`              | `8080`                             | Web frontend port (incremented by 1 in self-hosted mode)                                               |
 | `WebFrontend:Url`               | `https://bitwarden.test`           | Web frontend base URL; the resolved port is appended automatically                                     |
+| `KeyConnector:ProjectPath`      | `../../key-connector/src/KeyConnector/KeyConnector.csproj` | Key Connector project path; the resource is skipped if the file is missing |
+| `KeyConnector:Port`             | `5000`                             | Key Connector HTTP port                                                                                |
 
 ## Databases
 
@@ -276,6 +279,12 @@ Runs the web client alongside the server services. Requires the Bitwarden
 
 In self-hosted mode the web frontend automatically uses the `build:bit:selfhost:watch` npm script
 and its port is incremented by 1 (matching the server services).
+
+### Key Connector
+
+Runs [Key Connector](https://github.com/bitwarden/key-connector) from a `key-connector` clone next to `server`, or from `KeyConnector:ProjectPath`. Complete its [setup guide](https://contributing.bitwarden.com/getting-started/business/key-connector) first; the AppHost doesn't manage its certificate or database secrets.
+
+Start `key-connector` from the dashboard after `identity`. It accepts CORS requests only from `https://localhost:<web frontend port>`, so open the web vault on `localhost`, and set the organization's Key Connector URL to `http://localhost:<KeyConnector:Port>`.
 
 ### Ngrok (Billing Webhook Tunneling)
 

@@ -20,6 +20,7 @@ var services = builder.ConfigureMonolithServices(databases, secretsSetup, mail, 
 builder.ConfigureSeeder().WithParentRelationship(devTools);
 
 builder.ConfigureWebFrontend(services[MonolithService.Api]);
+builder.ConfigureKeyConnector(services[MonolithService.Identity])?.WithParentRelationship(server);
 
 #if ENABLE_NGROK_COMMUNITY_PLUGIN
 builder.ConfigureNgrok((services[MonolithService.Billing], MonolithServiceResources.HttpEndpointName));
