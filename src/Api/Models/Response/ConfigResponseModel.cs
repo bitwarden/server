@@ -42,7 +42,10 @@ public class ConfigResponseModel : ResponseModel
             Sso = globalSettings.BaseServiceUri.Sso,
             FillAssistRules = globalSettings.BaseServiceUri.FillAssistRules
         };
-        FeatureStates = featureService.GetAll();
+        FeatureStates = new Dictionary<string, JsonValue>(featureService.GetAll())
+        {
+            ["folderIcons"] = JsonValue.Create(true)
+        };
         var webPushEnabled = FeatureStates.TryGetValue(FeatureFlagKeys.WebPush, out var webPushEnabledValue)
             && webPushEnabledValue?.GetValueKind() == JsonValueKind.True;
         Push = PushSettings.Build(webPushEnabled, globalSettings);

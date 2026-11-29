@@ -80,7 +80,7 @@ public class FoldersController : Controller
             throw new NotFoundException();
         }
 
-        await _cipherService.SaveFolderAsync(model.ToFolder(folder));
+        await _cipherService.SaveFolderAsync(model.ToFolder(folder), model.HasIconUpdate);
         return new FolderResponseModel(folder);
     }
 
