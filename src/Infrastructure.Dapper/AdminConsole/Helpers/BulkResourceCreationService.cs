@@ -299,7 +299,7 @@ public static class BulkResourceCreationService
             row[idColumn] = folder.Id;
             row[userIdColumn] = folder.UserId;
             row[nameColumn] = folder.Name;
-            row[iconColumn] = (object)folder.Icon ?? DBNull.Value;
+            row[iconColumn] = (object?)folder.Icon ?? DBNull.Value;
             row[creationDateColumn] = folder.CreationDate;
             row[revisionDateColumn] = folder.RevisionDate;
 
