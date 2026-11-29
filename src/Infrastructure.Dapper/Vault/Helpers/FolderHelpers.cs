@@ -19,6 +19,7 @@ public static class FolderHelpers
             (nameof(Folder.Id), typeof(Guid), c => c.Id),
             (nameof(Folder.UserId), typeof(Guid), c => c.UserId),
             (nameof(Folder.Name), typeof(string), c => c.Name),
+            (nameof(Folder.Icon), typeof(string), c => c.Icon),
             (nameof(Folder.CreationDate), typeof(DateTime), c => c.CreationDate),
             (nameof(Folder.RevisionDate), typeof(DateTime), c => c.RevisionDate),
         };

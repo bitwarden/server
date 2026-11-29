@@ -2,6 +2,7 @@
     [Id]           UNIQUEIDENTIFIER NOT NULL,
     [UserId]       UNIQUEIDENTIFIER NOT NULL,
     [Name]         VARCHAR (MAX)    NULL,
+    [Icon]         VARCHAR (MAX)    NULL,
     [CreationDate] DATETIME2 (7)    NOT NULL,
     [RevisionDate] DATETIME2 (7)    NOT NULL,
     CONSTRAINT [PK_Folder] PRIMARY KEY CLUSTERED ([Id] ASC),

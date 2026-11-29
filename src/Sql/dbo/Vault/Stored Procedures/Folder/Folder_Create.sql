@@ -3,7 +3,8 @@
     @UserId UNIQUEIDENTIFIER,
     @Name VARCHAR(MAX),
     @CreationDate DATETIME2(7),
-    @RevisionDate DATETIME2(7)
+    @RevisionDate DATETIME2(7),
+    @Icon VARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON
@@ -13,6 +14,7 @@ BEGIN
         [Id],
         [UserId],
         [Name],
+        [Icon],
         [CreationDate],
         [RevisionDate]
     )
@@ -21,6 +23,7 @@ BEGIN
         @Id,
         @UserId,
         @Name,
+        @Icon,
         @CreationDate,
         @RevisionDate
     )

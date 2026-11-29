@@ -47,6 +47,15 @@ public class FolderRepository : Repository<Folder, Guid>, IFolderRepository
         }
     }
 
+    public async Task UpdateAsync(Folder folder, bool updateIcon)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        folder.Icon = await connection.QuerySingleOrDefaultAsync<string>(
+            $"[{Schema}].[Folder_Update]",
+            new { folder.Id, folder.UserId, folder.Name, folder.Icon, folder.CreationDate, folder.RevisionDate, UpdateIcon = updateIcon },
+            commandType: CommandType.StoredProcedure);
+    }
+
     /// <inheritdoc />
     public async Task DeleteManyAsync(IEnumerable<Guid> folderIds, Guid userId)
     {
@@ -111,6 +120,7 @@ public class FolderRepository : Repository<Folder, Guid>, IFolderRepository
                         [dbo].[Folder]
                     SET
                         [Name] = TF.[Name],
+                        [Icon] = TF.[Icon],
                         [RevisionDate] = TF.[RevisionDate]
                     FROM
                         [dbo].[Folder] F
