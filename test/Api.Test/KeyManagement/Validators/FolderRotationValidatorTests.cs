@@ -19,7 +19,7 @@ public class FolderRotationValidatorTests
     public async Task ValidateAsync_MissingFolder_Throws(SutProvider<FolderRotationValidator> sutProvider, User user,
         IEnumerable<FolderWithIdRequestModel> folders)
     {
-        var userFolders = folders.Select(f => f.ToFolder(new Folder())).ToList();
+        var userFolders = folders.Select(f => new Folder { Id = f.Id!.Value, UserId = user.Id }).ToList();
         userFolders.Add(new Folder { Id = Guid.NewGuid(), Name = "Missing Folder" });
         sutProvider.GetDependency<IFolderRepository>().GetManyByUserIdAsync(user.Id).Returns(userFolders);
 
@@ -31,7 +31,7 @@ public class FolderRotationValidatorTests
     public async Task ValidateAsync_FolderDoesNotBelongToUser_NotReturned(
         SutProvider<FolderRotationValidator> sutProvider, User user, IEnumerable<FolderWithIdRequestModel> folders)
     {
-        var userFolders = folders.Select(f => f.ToFolder(new Folder())).ToList();
+        var userFolders = folders.Select(f => new Folder { Id = f.Id!.Value, UserId = user.Id }).ToList();
         userFolders.RemoveAt(0);
         sutProvider.GetDependency<IFolderRepository>().GetManyByUserIdAsync(user.Id).Returns(userFolders);
 
@@ -39,7 +39,6 @@ public class FolderRotationValidatorTests
 
         Assert.DoesNotContain(result, c => c.Id == folders.First().Id);
     }
-
 
     [Theory]
     [BitAutoData]
@@ -76,7 +75,7 @@ public class FolderRotationValidatorTests
     public async Task ValidateAsync_SentFoldersAreEmptyButDatabaseFoldersAreNot_Throws(
         SutProvider<FolderRotationValidator> sutProvider, User user, IEnumerable<FolderWithIdRequestModel> folders)
     {
-        var userFolders = folders.Select(f => f.ToFolder(new Folder())).ToList();
+        var userFolders = folders.Select(f => new Folder { Id = f.Id!.Value, UserId = user.Id }).ToList();
         sutProvider.GetDependency<IFolderRepository>().GetManyByUserIdAsync(user.Id).Returns(userFolders);
 
         await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<FolderWithIdRequestModel>()));
