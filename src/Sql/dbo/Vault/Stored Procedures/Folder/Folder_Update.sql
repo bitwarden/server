@@ -5,7 +5,7 @@
     @CreationDate DATETIME2(7),
     @RevisionDate DATETIME2(7),
     @Icon VARCHAR(MAX) = NULL,
-    @UpdateIcon BIT = 1
+    @UpdateIcon BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON
