@@ -55,7 +55,7 @@ public class FolderRepository : Repository<Core.Vault.Entities.Folder, Folder, G
         }
 
         entity.Name = folder.Name;
-        entity.RevisionDate = folder.RevisionDate;
+        dbContext.Entry(entity).Property(f => f.RevisionDate).CurrentValue = folder.RevisionDate;
         if (updateIcon)
         {
             entity.Icon = folder.Icon;
@@ -154,7 +154,7 @@ public class FolderRepository : Repository<Core.Vault.Entities.Folder, Folder, G
                 var updateFolder = newFolders.First(newFolder => newFolder.Id == folder.Id);
                 folder.Name = updateFolder.Name;
                 folder.Icon = updateFolder.Icon;
-                folder.RevisionDate = updateFolder.RevisionDate;
+                dbContext.Entry(folder).Property(f => f.RevisionDate).CurrentValue = updateFolder.RevisionDate;
             }
 
             await dbContext.SaveChangesAsync();
