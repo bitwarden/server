@@ -20,6 +20,20 @@ Bitwarden implements two factor authentication in its password login process. th
 The evaluateMasterPasswordIfRequired() function evaluates user's master password from the security policy.
 This mitigates the threat of weak password and password guessing by implementing minimum length passwords and special characters.
 
+## Source file 2
+libs/auth/src/common/abstractions/login-strategy.service.ts
+
+This file defines and declares authentication functions, which establishes the interface for Bitwarden's authentication services.
+
+### Function- getMasterPasswordHash() , getAccessCode(), 
+
+The function getAccessCode() makes sure to retrive the access code that is associated with the user's account. this makes sure only the access code sent to the user for verification gets accepted. The function getMasterPasswordHash() retrieves the master password hash during the authentication phase.
+
+
+
+
+ 
+
 
 
 
