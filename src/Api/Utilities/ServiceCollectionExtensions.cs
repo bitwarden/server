@@ -35,7 +35,7 @@ public static class ServiceCollectionExtensions
                 },
                 Description = """
                               This schema documents the endpoints available to the Public API, which provides
-                              organizations tools for managing members, collections, groups, event logs, and policies.
+                              organizations tools for managing members, shared folders, groups, event logs, and policies.
                               If you are looking for the Vault Management API, refer instead to
                               [this document](https://bitwarden.com/help/vault-management-api/).
 
