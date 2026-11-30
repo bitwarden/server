@@ -22,7 +22,8 @@ public class ProfileResponseModel : ResponseModel
         bool twoFactorEnabled,
         bool premiumFromOrganization,
         IEnumerable<Guid> organizationIdsClaimingUser,
-        IEnumerable<OrganizationUserOrganizationDetails> organizationsUserDetailsNew = null) : base("profile")
+        IEnumerable<OrganizationUserOrganizationDetails> organizationsUserDetailsNew = null,
+        bool reversePremiumTrialEnabled = false) : base("profile")
     {
         if (user == null)
         {
@@ -35,6 +36,12 @@ public class ProfileResponseModel : ResponseModel
         EmailVerified = user.EmailVerified;
         Premium = user.Premium;
         PremiumFromOrganization = premiumFromOrganization;
+        // Paid personal Premium and organization Premium take precedence over the reverse trial, so a user
+        // with either is not told about a trial. The date stays set after it passes, so clients can show
+        // that the trial ended.
+        PremiumTrialEndDate = reversePremiumTrialEnabled && !user.Premium && !premiumFromOrganization
+            ? user.ReversePremiumTrialEndDate
+            : null;
         Culture = user.Culture;
         TwoFactorEnabled = twoFactorEnabled;
         Key = user.Key;
@@ -63,6 +70,12 @@ public class ProfileResponseModel : ResponseModel
     public bool EmailVerified { get; set; }
     public bool Premium { get; set; }
     public bool PremiumFromOrganization { get; set; }
+    /// <summary>
+    /// When the user's reverse Premium trial ends or ended. Null unless the user was given the trial and
+    /// has neither paid personal Premium nor Premium from an organization. A trial grants premium access
+    /// only while this date is in the future; <see cref="Premium"/> stays false throughout.
+    /// </summary>
+    public DateTime? PremiumTrialEndDate { get; set; }
     public string Culture { get; set; }
     public bool TwoFactorEnabled { get; set; }
     public string Key { get; set; }

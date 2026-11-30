@@ -48,12 +48,13 @@ public class SyncResponseModel() : ResponseModel("sync")
         IEnumerable<WebAuthnCredential> webAuthnCredentials,
         IEnumerable<Policy> policiesNew = null,
         IEnumerable<OrganizationUserOrganizationDetails> organizationUserDetailsNew = null,
-        FullCipherAccess fullCipherAccess = null)
+        FullCipherAccess fullCipherAccess = null,
+        bool reversePremiumTrialEnabled = false)
         : this()
     {
         Profile = new ProfileResponseModel(user, userAccountKeysData, organizationUserDetails, providerUserDetails,
             providerUserOrganizationDetails, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationIdsClaimingingUser,
-            organizationUserDetailsNew);
+            organizationUserDetailsNew, reversePremiumTrialEnabled);
         Folders = folders.Select(f => new FolderResponseModel(f));
         // A leasing-gated cipher (one the witness does not authorize) is delivered partial; when no
         // witness is supplied every cipher falls back to the partial shape, keeping sync fail-closed.
