@@ -98,7 +98,7 @@ public class CipherAttachmentScene(
         }
 
         // Read and encrypt every file before the first write, so a bad entry rejects the whole request.
-        var prepared = PrepareAttachments(attachments, vaultKey, hasCipherKey ? cipher.Key : null);
+        var prepared = PrepareAttachments(cipher.Id, attachments, vaultKey, hasCipherKey ? cipher.Key : null);
 
         foreach (var (id, meta, blob, _) in prepared)
         {
@@ -145,7 +145,7 @@ public class CipherAttachmentScene(
     }
 
     private static List<(string Id, CipherAttachment.MetaData Meta, byte[] Blob, string FileName)> PrepareAttachments(
-        IEnumerable<Request.AttachmentRequest> attachments, string vaultKey, string? wrappedCipherKey)
+        Guid cipherId, IEnumerable<Request.AttachmentRequest> attachments, string vaultKey, string? wrappedCipherKey)
     {
         var version = wrappedCipherKey is null ? AttachmentSchemeType.V1 : AttachmentSchemeType.V2;
         var reader = new SeedReader();
@@ -153,13 +153,25 @@ public class CipherAttachmentScene(
         return attachments.Select(attachment =>
         {
             var displayName = string.IsNullOrWhiteSpace(attachment.FileName) ? attachment.File : attachment.FileName;
-            var (id, meta, blob) = AttachmentSeeder.Create(
-                reader.ReadBytes(attachment.File),
-                vaultKey: vaultKey,
-                wrappedCipherKey: wrappedCipherKey,
-                fileName: displayName,
-                version: version);
-            return (id, meta, blob, displayName);
+            var fileBytes = reader.ReadBytes(attachment.File);
+            try
+            {
+                var (id, meta, blob) = AttachmentSeeder.Create(
+                    fileBytes,
+                    vaultKey: vaultKey,
+                    wrappedCipherKey: wrappedCipherKey,
+                    fileName: displayName,
+                    version: version);
+                return (id, meta, blob, displayName);
+            }
+            catch (RustSdkException ex)
+            {
+                // With a cipher key, a wrong vault key fails here when the cipher key is unwrapped.
+                // Not chained: SceneExecutor reports the inner exception, which would hide this message.
+                throw new InvalidOperationException(
+                    $"Could not encrypt '{attachment.File}' for cipher {cipherId} ({ex.Message}). " +
+                    "Pass the key of the cipher's owner.");
+            }
         }).ToList();
     }
 
@@ -176,10 +188,11 @@ public class CipherAttachmentScene(
         {
             RustSdkService.DecryptString(encryptedName, vaultKey);
         }
-        catch (RustSdkException ex)
+        catch (RustSdkException)
         {
+            // Not chained: SceneExecutor reports the inner exception, which would hide this message.
             throw new InvalidOperationException(
-                $"The supplied key does not decrypt cipher {cipher.Id}. Pass the key of the cipher's owner.", ex);
+                $"The supplied key does not decrypt cipher {cipher.Id}. Pass the key of the cipher's owner.");
         }
     }
 

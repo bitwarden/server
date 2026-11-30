@@ -276,6 +276,7 @@ public class CipherAttachmentSceneTests
             }));
 
         Assert.Contains("does not decrypt", ex.Message);
+        Assert.Null(ex.InnerException);
         await AssertNothingWrittenAsync();
     }
 
@@ -302,7 +303,7 @@ public class CipherAttachmentSceneTests
         var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.CipherKey, userId: Guid.NewGuid()));
 
         // The cipher key cannot be unwrapped with the wrong vault key, so encryption fails before any write.
-        await Assert.ThrowsAnyAsync<Exception>(() => Scene().SeedAsync(
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
             new CipherAttachmentScene.Request
             {
                 CipherId = cipher.Id,
@@ -310,6 +311,9 @@ public class CipherAttachmentSceneTests
                 Attachments = [new() { File = _sampleTxt }]
             }));
 
+        Assert.Contains("Pass the key of the cipher's owner", ex.Message);
+        // SeederApi reports the inner exception, so a chained one would replace this message in the response.
+        Assert.Null(ex.InnerException);
         await AssertNothingWrittenAsync();
     }
 
