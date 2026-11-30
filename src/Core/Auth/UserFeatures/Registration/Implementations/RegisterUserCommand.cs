@@ -9,6 +9,7 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -48,6 +49,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
     private readonly IDataProtectorTokenFactory<EmergencyAccessInviteTokenable> _emergencyAccessInviteTokenDataFactory;
     private readonly IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable> _salesAssistedRegistrationTokenDataFactory;
+    private readonly IReversePremiumTrialEnrollment _reversePremiumTrialEnrollment;
 
     private readonly string _disabledUserRegistrationExceptionMsg = "Open registration has been disabled by the system administrator.";
 
@@ -67,7 +69,8 @@ public class RegisterUserCommand : IRegisterUserCommand
             IMailService mailService,
             IValidateRedemptionTokenCommand validateRedemptionTokenCommand,
             IDataProtectorTokenFactory<EmergencyAccessInviteTokenable> emergencyAccessInviteTokenDataFactory,
-            IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable> salesAssistedRegistrationTokenDataFactory)
+            IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable> salesAssistedRegistrationTokenDataFactory,
+            IReversePremiumTrialEnrollment reversePremiumTrialEnrollment)
     {
         _logger = logger;
         _globalSettings = globalSettings;
@@ -87,6 +90,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         _validateRedemptionTokenCommand = validateRedemptionTokenCommand;
         _emergencyAccessInviteTokenDataFactory = emergencyAccessInviteTokenDataFactory;
         _salesAssistedRegistrationTokenDataFactory = salesAssistedRegistrationTokenDataFactory;
+        _reversePremiumTrialEnrollment = reversePremiumTrialEnrollment;
 
         _providerServiceDataProtector = dataProtectionProvider.CreateProtector("ProviderServiceDataProtector");
     }
@@ -94,6 +98,8 @@ public class RegisterUserCommand : IRegisterUserCommand
     public async Task<IdentityResult> RegisterUser(User user)
     {
         await ValidateEmailDomainNotBlockedAsync(user.Email);
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.Other);
 
         var result = await _userService.CreateUserAsync(user);
         if (result == IdentityResult.Success)
@@ -108,6 +114,8 @@ public class RegisterUserCommand : IRegisterUserCommand
     {
         // Validate that the email domain is not blocked by another organization's policy
         await ValidateEmailDomainNotBlockedAsync(user.Email, organization.Id);
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SsoProvisioned);
 
         var result = await _userService.CreateUserAsync(user);
         if (result == IdentityResult.Success)
@@ -135,6 +143,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         {
             user.EmailVerified = true;
         }
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.OrganizationInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         var organization = await GetOrganizationUserOrganization(orgUserId ?? Guid.Empty, orgUser);
@@ -268,6 +278,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmailVerification, tokenable.RegistrationSource);
+
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
@@ -297,6 +309,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = WasRegistrationTokenSentByEmail(tokenable);
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
@@ -342,6 +356,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SponsoredFamilies);
+
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
@@ -363,6 +379,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmergencyAccessInvite);
+
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
@@ -381,6 +399,8 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.ProviderInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
@@ -404,6 +424,8 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
+
+        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SalesAssisted);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)

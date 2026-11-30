@@ -1,0 +1,100 @@
+﻿using Bit.Core.Auth.Enums;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Entities;
+using Bit.Core.Settings;
+using Bitwarden.Server.Sdk.Features;
+using Microsoft.Extensions.Logging;
+
+namespace Bit.Core.Billing.Premium.Services;
+
+public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
+{
+    public const int TrialLengthDays = 30;
+
+    /// <summary>
+    /// Share of eligible accounts given the trial when the percentage flag has no value.
+    /// </summary>
+    public const int DefaultTrialPercentage = 50;
+
+    private readonly IGlobalSettings _globalSettings;
+    private readonly IFeatureService _featureService;
+    private readonly ILogger<ReversePremiumTrialEnrollment> _logger;
+
+    public ReversePremiumTrialEnrollment(
+        IGlobalSettings globalSettings,
+        IFeatureService featureService,
+        ILogger<ReversePremiumTrialEnrollment> logger)
+    {
+        _globalSettings = globalSettings;
+        _featureService = featureService;
+        _logger = logger;
+    }
+
+    public void Assign(User user, RegistrationPath registrationPath, RegistrationSource? registrationSource = null)
+    {
+        if (_globalSettings.SelfHosted || !_featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial))
+        {
+            // Not evaluated: both columns stay null and nothing is logged.
+            return;
+        }
+
+        var ineligibleReason = GetIneligibleReason(user, registrationPath, registrationSource);
+        if (ineligibleReason is not null)
+        {
+            user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Ineligible;
+        }
+        else if (DrawPercentile() < GetTrialPercentage())
+        {
+            user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial;
+            user.ReversePremiumTrialEndDate = user.CreationDate.AddDays(TrialLengthDays);
+        }
+        else
+        {
+            // Eligible but held out, so the two groups can be compared.
+            user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control;
+        }
+
+        // Counted in aggregate only. Never add the user's id or email here.
+        _logger.LogInformation(
+            "Reverse Premium trial enrollment: {Result}, reason {Reason}, path {RegistrationPath}",
+            user.ReversePremiumTrialGroup, ineligibleReason ?? "eligible", registrationPath);
+    }
+
+    /// <summary>
+    /// A number from 0 to 99. Each new account gets its own independent draw.
+    /// This splits an experiment; it is not a security control.
+    /// </summary>
+    protected virtual int DrawPercentile() => Random.Shared.Next(100);
+
+    private int GetTrialPercentage() =>
+        Math.Clamp(
+            _featureService.GetIntVariation(
+                FeatureFlagKeys.PM35254_ReversePremiumTrialPercentage, DefaultTrialPercentage),
+            0, 100);
+
+    /// <summary>
+    /// Returns why the account is ineligible, or null when it is eligible.
+    /// </summary>
+    private static string? GetIneligibleReason(
+        User user, RegistrationPath registrationPath, RegistrationSource? registrationSource) =>
+        registrationPath switch
+        {
+            RegistrationPath.EmergencyAccessInvite => null,
+            RegistrationPath.EmailVerification when !user.EmailVerified => "email-not-verified",
+            RegistrationPath.EmailVerification => registrationSource switch
+            {
+                RegistrationSource.Standard => null,
+                RegistrationSource.PremiumIntent => "premium-intent",
+                RegistrationSource.PaidPlanTrial => "paid-plan-trial",
+                // Null (a token from before the source was recorded) or a value this code does not know.
+                _ => "source-unknown",
+            },
+            RegistrationPath.EmailVerificationWithOpenOrganizationInvite => "organization-invite",
+            RegistrationPath.OrganizationInvite => "organization-invite",
+            RegistrationPath.SponsoredFamilies => "sponsored-families",
+            RegistrationPath.ProviderInvite => "provider-invite",
+            RegistrationPath.SalesAssisted => "sales-assisted",
+            RegistrationPath.SsoProvisioned => "sso-provisioned",
+            _ => "unsupported-path",
+        };
+}

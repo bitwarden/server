@@ -13,6 +13,7 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.UserFeatures.Registration.Implementations;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -72,6 +73,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.Other);
     }
 
     [Theory]
@@ -139,6 +143,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SsoProvisioned);
     }
 
     [Theory, BitAutoData]
@@ -383,6 +390,9 @@ public class RegisterUserCommandTests
 
         Assert.True(result.Succeeded);
 
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.OrganizationInvite);
     }
 
     [Theory]
@@ -710,6 +720,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
     }
 
     [Theory]
@@ -1273,6 +1286,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendOrganizationUserWelcomeEmailAsync(user, organization.Name);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
     }
 
     [Theory]
@@ -1544,6 +1560,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SponsoredFamilies);
     }
 
     [Theory]
@@ -1634,6 +1653,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmergencyAccessInvite);
     }
 
     [Theory]
@@ -1745,6 +1767,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.ProviderInvite);
     }
 
     [Theory]
@@ -1916,6 +1941,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(Arg.Is<User>(u => u.Name == name && u.EmailVerified && u.ApiKey != null), registerFinishData);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SalesAssisted);
     }
 
     // Keystone regression test: this path MUST bypass the open-registration check. When
@@ -2594,5 +2622,64 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+    }
+
+    [Theory]
+    [BitAutoData(RegistrationSource.Standard)]
+    [BitAutoData(RegistrationSource.PremiumIntent)]
+    [BitAutoData(RegistrationSource.PaidPlanTrial)]
+    public async Task RegisterUserViaEmailVerificationToken_PassesTokenRegistrationSourceToEnrollmentBeforeCreatingUser(
+        RegistrationSource registrationSource, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(
+                    user.Email, user.Name, emailSent: true, registrationSource: registrationSource);
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmailVerification, registrationSource);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task RegisterUserViaEmailVerificationToken_TokenWithoutRegistrationSource_PassesNullToEnrollment(
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                // The shape of a token minted before the source was recorded.
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                tokenable.RegistrationSource = null;
+                callInfo[1] = tokenable;
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // Null must reach the enrollment service as null. Defaulting it to Standard would enroll the account.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(1).Assign(user, RegistrationPath.EmailVerification, null);
     }
 }
