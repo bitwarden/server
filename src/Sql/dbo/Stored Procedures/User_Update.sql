@@ -108,10 +108,8 @@ BEGIN
         [MasterPasswordSalt] = @MasterPasswordSalt,
         [LastApiKeyRotationDate] = @LastApiKeyRotationDate,
         [UserKeyId] = @UserKeyId,
-        -- Written once at account creation. COALESCE keeps the stored value when a caller that
-        -- does not know these columns (a server from before they existed) omits the parameters.
-        [ReversePremiumTrialGroup] = COALESCE(@ReversePremiumTrialGroup, [ReversePremiumTrialGroup]),
-        [ReversePremiumTrialEndDate] = COALESCE(@ReversePremiumTrialEndDate, [ReversePremiumTrialEndDate])
+        [ReversePremiumTrialGroup] = @ReversePremiumTrialGroup,
+        [ReversePremiumTrialEndDate] = @ReversePremiumTrialEndDate
     WHERE
         [Id] = @Id
 END
