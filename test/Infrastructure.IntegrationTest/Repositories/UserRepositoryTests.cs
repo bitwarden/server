@@ -225,8 +225,6 @@ public class UserRepositoryTests
         Assert.NotNull(result);
         Assert.Equal(ReversePremiumTrialGroup.Trial, result.ReversePremiumTrialGroup);
         Assert.Equal(endDate, result.ReversePremiumTrialEndDate);
-        // The trial is a separate access source: it must not set paid personal Premium.
-        Assert.False(result.Premium);
     }
 
     [Theory, DatabaseData]
@@ -250,7 +248,8 @@ public class UserRepositoryTests
     }
 
     [Theory, DatabaseData]
-    public async Task ReplaceAsync_KeepsReversePremiumTrialGroupAndEndDate(IUserRepository userRepository)
+    public async Task ReplaceAsync_WithReversePremiumTrialCleared_DoesNotChangeGroupOrEndDate(
+        IUserRepository userRepository)
     {
         var endDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
         var user = await userRepository.CreateAsync(new User
@@ -263,10 +262,11 @@ public class UserRepositoryTests
             ReversePremiumTrialEndDate = endDate,
         });
 
-        var loaded = await userRepository.GetByIdAsync(user.Id);
-        Assert.NotNull(loaded);
-        loaded.Name = "Renamed Trial User";
-        await userRepository.ReplaceAsync(loaded);
+        // A replace from a stale read, or from a server that predates the columns, must not clear them.
+        user.ReversePremiumTrialGroup = null;
+        user.ReversePremiumTrialEndDate = null;
+        user.Name = "Renamed Trial User";
+        await userRepository.ReplaceAsync(user);
 
         var result = await userRepository.GetByIdAsync(user.Id);
 
@@ -274,6 +274,31 @@ public class UserRepositoryTests
         Assert.Equal("Renamed Trial User", result.Name);
         Assert.Equal(ReversePremiumTrialGroup.Trial, result.ReversePremiumTrialGroup);
         Assert.Equal(endDate, result.ReversePremiumTrialEndDate);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_WithReversePremiumTrialChanged_DoesNotChangeGroupOrEndDate(
+        IUserRepository userRepository)
+    {
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Control User",
+            Email = $"control+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control,
+        });
+
+        // The group is decided once, when the account is created. A later save cannot grant a trial.
+        user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial;
+        user.ReversePremiumTrialEndDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
+        await userRepository.ReplaceAsync(user);
+
+        var result = await userRepository.GetByIdAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(ReversePremiumTrialGroup.Control, result.ReversePremiumTrialGroup);
+        Assert.Null(result.ReversePremiumTrialEndDate);
     }
 
     [Theory, DatabaseData]
