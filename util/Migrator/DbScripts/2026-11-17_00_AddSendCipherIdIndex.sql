@@ -23,10 +23,6 @@ BEGIN
 END
 GO
 
--- Item Sends are now looked up through CipherId, so the LIKE-based lookup procedure is no longer used.
-DROP PROCEDURE IF EXISTS [dbo].[Send_ReadByItemIds]
-GO
-
 CREATE OR ALTER PROCEDURE [dbo].[Send_ReadItemSendsWithDeletedCipher]
 AS
 BEGIN
