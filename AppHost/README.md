@@ -274,7 +274,7 @@ dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
 Each resource under the `clients` group starts with **explicit start**. Start the ones you need from the dashboard.
 
 - `clients-install` runs `npm ci` at the clients repo root. Stop the other client resources first, because it deletes `node_modules`.
-- `web-vault` is the web vault. In self-hosted mode it uses the `build:bit:selfhost:watch` npm script and its port is incremented by 1, matching the server services.
+- `web-frontend` is the web vault. In self-hosted mode it uses the `build:bit:selfhost:watch` npm script and its port is incremented by 1, matching the server services.
 - `browser-extension` writes the Chrome build to `apps/browser/build`. Load it once with "Load unpacked" in `chrome://extensions`.
 - `desktop` needs the Rust toolchain, because the main-process watch builds the native module. It opens the Electron window. Point it at the local server in its settings.
 - `cli` writes `apps/cli/build/bw.js`. Run `node build/bw.js config server https://localhost:8080` once from `apps/cli`.

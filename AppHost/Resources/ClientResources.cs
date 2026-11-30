@@ -33,7 +33,7 @@ internal static class ClientResources
             var port = builder.GetWebFrontendPort();
             var webScript = settings.SelfHost ? _selfHostWatchScript : _watchScript;
             builder
-                .AddBitwardenNpmApp("web-vault", "web", webScript, group)
+                .AddBitwardenNpmApp("web-frontend", "web", webScript, group)
                 .WithHttpsEndpoint(port, port, _endpointName, isProxied: false)
                 .WithUrl(settings.WebFrontend.Url + $":{port}")
                 .WithExternalHttpEndpoints()
