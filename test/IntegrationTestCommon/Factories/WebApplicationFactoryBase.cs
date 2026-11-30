@@ -8,6 +8,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -48,9 +49,6 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
     /// This will need to be set BEFORE using the <c>Server</c> property
     /// </remarks>
     public bool ManagesDatabase { get; set; } = true;
-
-    private readonly string _dataProtectionDirectory =
-        Path.Join(Path.GetTempPath(), $"bitwarden-test-dp-{Guid.NewGuid()}");
 
     public bool StripeEnabled { get; set; } = false;
 
@@ -165,10 +163,6 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             // This will force it to use an ephemeral key for IdentityServer
             { "globalSettings:developmentDirectory", null },
 
-            // Self-hosted test hosts keep data protection keys here. The self-hosted default is under /etc/bitwarden,
-            // which tests cannot write to.
-            { "globalSettings:dataProtection:directory", _dataProtectionDirectory },
-
             // Email Verification
             { "globalSettings:enableEmailVerification", "true" },
             { "globalSettings:disableUserRegistration", "false" },
@@ -206,6 +200,10 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             var dbContextOptions =
                 services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>));
             services.Remove(dbContextOptions);
+
+            // Keep data protection keys in memory. This must come before Migrate: the EF model keeps the data protector
+            // of the provider that Migrate builds from these services, and every test host in the process shares that model.
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
             // Add database to the service collection
             TestDatabase.AddDatabase(services);
@@ -319,12 +317,6 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             // Avoid calling Dispose twice
             ManagesDatabase = false;
             TestDatabase.Dispose();
-        }
-
-        // The folder exists only if the test host wrote data protection keys.
-        if (Directory.Exists(_dataProtectionDirectory))
-        {
-            Directory.Delete(_dataProtectionDirectory, recursive: true);
         }
     }
 }
