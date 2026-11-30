@@ -28,6 +28,23 @@ public class OrganizationKeys
 }
 
 /// <summary>
+/// Master password KDF settings. <see cref="KdfType"/> uses the server's values: 0 = PBKDF2-SHA256,
+/// 1 = Argon2id. <see cref="Memory"/> (MiB) and <see cref="Parallelism"/> apply to Argon2id only.
+/// </summary>
+public record KdfSettings(int KdfType, int Iterations, int? Memory, int? Parallelism);
+
+/// <summary>
+/// The result of re-wrapping a user key under new KDF settings.
+/// </summary>
+public class KdfChangeResult
+{
+    /// <summary>The master password hash for the new KDF, for the server to hash and store.</summary>
+    public required string MasterPasswordHash { get; set; }
+    /// <summary>The unchanged user key wrapped by the new master key (EncString).</summary>
+    public required string EncryptedUserKey { get; set; }
+}
+
+/// <summary>
 /// The result of encrypting an attachment: the encrypted metadata plus the EncArrayBuffer blob to store.
 /// </summary>
 public class EncryptedAttachment
@@ -55,6 +72,11 @@ public class RustSdkService
     private static readonly JsonSerializerOptions CaseInsensitiveOptions = new()
     {
         PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly JsonSerializerOptions CamelCaseOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
     private sealed class AttachmentResult
@@ -162,6 +184,43 @@ public class RustSdkService
             var resultPtr = NativeMethods.wrap_symmetric_key(keyToWrapPtr, wrappingKeyPtr);
 
             return ParseResponse(resultPtr);
+        }
+    }
+
+    /// <summary>
+    /// Re-wraps a user's existing user key under a master key derived with new KDF settings, the way a client
+    /// does when it changes KDF. The user key itself is unchanged, so data encrypted under it stays readable.
+    /// </summary>
+    /// <param name="password">The plaintext master password.</param>
+    /// <param name="salt">The master password salt (the account email unless the user stores a salt).</param>
+    /// <param name="encryptedUserKey">The user's current master-key-wrapped user key (<c>User.Key</c>).</param>
+    /// <param name="currentKdf">The KDF settings <paramref name="encryptedUserKey"/> is wrapped with.</param>
+    /// <param name="newKdf">The KDF settings to change to.</param>
+    /// <exception cref="RustSdkException">
+    /// The password or <paramref name="currentKdf"/> does not unwrap the user key, or <paramref name="newKdf"/>
+    /// is invalid.
+    /// </exception>
+    public static unsafe KdfChangeResult ChangeUserKdf(
+        string password, string salt, string encryptedUserKey, KdfSettings currentKdf, KdfSettings newKdf)
+    {
+        var passwordBytes = StringToRustString(password);
+        var saltBytes = StringToRustString(salt);
+        var encryptedUserKeyBytes = StringToRustString(encryptedUserKey);
+        var currentKdfBytes = StringToRustString(JsonSerializer.Serialize(currentKdf, CamelCaseOptions));
+        var newKdfBytes = StringToRustString(JsonSerializer.Serialize(newKdf, CamelCaseOptions));
+
+        fixed (byte* passwordPtr = passwordBytes)
+        fixed (byte* saltPtr = saltBytes)
+        fixed (byte* encryptedUserKeyPtr = encryptedUserKeyBytes)
+        fixed (byte* currentKdfPtr = currentKdfBytes)
+        fixed (byte* newKdfPtr = newKdfBytes)
+        {
+            var resultPtr = NativeMethods.change_user_kdf(
+                passwordPtr, saltPtr, encryptedUserKeyPtr, currentKdfPtr, newKdfPtr);
+
+            var result = ParseResponse(resultPtr);
+
+            return JsonSerializer.Deserialize<KdfChangeResult>(result, CaseInsensitiveOptions)!;
         }
     }
 
