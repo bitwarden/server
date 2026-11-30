@@ -7,7 +7,8 @@ BEGIN
     SELECT
         UPA.[Id],
         UPA.[PersonalPremium],
-        UPA.[OrganizationPremium]
+        UPA.[OrganizationPremium],
+        UPA.[ReversePremiumTrialEndDate]
     FROM
         [dbo].[UserPremiumAccessView] UPA
     WHERE
