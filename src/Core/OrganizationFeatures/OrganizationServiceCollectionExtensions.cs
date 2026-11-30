@@ -22,6 +22,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AcceptMembers
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Authorization;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteReminders;
@@ -173,6 +174,8 @@ public static class OrganizationServiceCollectionExtensions
         services.TryAddScoped<IBulkEnablePamCommand, BulkEnablePamCommand>();
         services.TryAddScoped<V2_BulkEnablePamCommand.IBulkEnablePamCommand, V2_BulkEnablePamCommand.BulkEnablePamCommand>();
         services.TryAddScoped<V2_BulkEnablePamCommand.IBulkEnablePamValidator, V2_BulkEnablePamCommand.BulkEnablePamValidator>();
+        services.TryAddScoped<IBulkEnableSecretsManagerCommand, BulkEnableSecretsManagerCommand>();
+        services.TryAddScoped<IBulkEnableSecretsManagerValidator, BulkEnableSecretsManagerValidator>();
 
         services.AddScoped<IDeleteClaimedOrganizationUserAccountCommand, DeleteClaimedOrganizationUserAccountCommand>();
         services.AddScoped<IDeleteClaimedOrganizationUserAccountValidator, DeleteClaimedOrganizationUserAccountValidator>();
