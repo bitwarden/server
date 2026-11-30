@@ -181,7 +181,10 @@ public class PasswordGrantResponseTests
     /// </summary>
     [Theory]
     [InlineData(BitwardenClient.Web, 1200)] // 20 min
+    [InlineData(BitwardenClient.Browser, 1200)] // 20 min
+    [InlineData(BitwardenClient.Desktop, 1200)] // 20 min
     [InlineData(BitwardenClient.Mobile, 1200)] // 20 min
+    [InlineData(BitwardenClient.Cli, 1200)] // 20 min
     [InlineData(BitwardenClient.DirectoryConnector, 24 * 3600)]
     public async Task PasswordGrant_AccessTokenLifetimeSetting_AppliesToInteractiveClients(
         string clientId, int expectedExpiresIn)
