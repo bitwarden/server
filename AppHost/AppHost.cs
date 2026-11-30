@@ -9,6 +9,7 @@ var supportingServices = builder.AddResourceGroup("supporting-services");
 var databaseMigrations = builder.AddResourceGroup("database-migrations");
 var server = builder.AddResourceGroup("server");
 var databaseGroup = builder.AddResourceGroup("databases");
+var clients = builder.AddResourceGroup("clients");
 var secretsSetup = builder.ConfigureSecrets().WithParentRelationship(devTools);
 var databases = builder.ConfigureDatabases(databaseGroup);
 builder.ConfigureDatabaseMigrations(databases, secretsSetup, databaseMigrations);
@@ -19,7 +20,7 @@ builder.ConfigureIdp().WithParentRelationship(supportingServices);
 var services = builder.ConfigureMonolithServices(databases, secretsSetup, mail, azurite, server);
 builder.ConfigureSeeder().WithParentRelationship(devTools);
 
-builder.ConfigureWebFrontend(services[MonolithService.Api]);
+builder.ConfigureClients(services[MonolithService.Api], clients);
 builder.ConfigureKeyConnector(services[MonolithService.Identity])?.WithParentRelationship(server);
 
 #if ENABLE_NGROK_COMMUNITY_PLUGIN

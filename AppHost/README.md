@@ -263,22 +263,21 @@ Each dialog offers some of its command's flags. For the rest, run the CLI direct
 
 ## Optional Features
 
-### Web Frontend
+### Clients
 
-Runs the web client alongside the server services. Requires the Bitwarden
-[clients](https://github.com/bitwarden/clients) repo cloned as a sibling to `server`.
+Runs the [clients](https://github.com/bitwarden/clients) apps alongside the server services. Requires the clients repo cloned as a sibling to `server`. If it's not at `../../clients/apps`, override the path:
 
-1. If the clients repo is not at `../../clients/apps`, override the path:
+```bash
+dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
+```
 
-   ```bash
-   dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
-   ```
+Each resource under the `clients` group starts with **explicit start**. Start the ones you need from the dashboard.
 
-2. Run `dotnet run` as normal. The `clients` resource starts with **explicit start** — open
-   the Aspire dashboard and start it manually when you're ready.
-
-In self-hosted mode the web frontend automatically uses the `build:bit:selfhost:watch` npm script
-and its port is incremented by 1 (matching the server services).
+- `clients-install` runs `npm ci` at the clients repo root. Stop the other client resources first, because it deletes `node_modules`.
+- `web-vault` is the web vault. In self-hosted mode it uses the `build:bit:selfhost:watch` npm script and its port is incremented by 1, matching the server services.
+- `browser-extension` writes the Chrome build to `apps/browser/build`. Load it once with "Load unpacked" in `chrome://extensions`.
+- `desktop` needs the Rust toolchain, because the main-process watch builds the native module. It opens the Electron window. Point it at the local server in its settings.
+- `cli` writes `apps/cli/build/bw.js`. Run `node build/bw.js config server https://localhost:8080` once from `apps/cli`.
 
 ### Key Connector
 
