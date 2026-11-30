@@ -1,9 +1,11 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Bit.Core.Services;
+using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
 using Bit.Core.Vault.Services;
+using Bit.RustSDK;
 using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
@@ -88,47 +90,116 @@ public class CipherAttachmentScene(
         }
 
         var hasCipherKey = !string.IsNullOrEmpty(cipher.Key);
-        var version = hasCipherKey ? AttachmentSchemeType.V2 : AttachmentSchemeType.V1;
-        var reader = new SeedReader();
-        var results = new List<Result.AttachmentResult>(attachments.Count);
-
-        foreach (var attachment in attachments)
+        if (!hasCipherKey)
         {
-            var displayName = string.IsNullOrWhiteSpace(attachment.FileName) ? attachment.File : attachment.FileName;
-            var (id, meta, blob) = AttachmentSeeder.Create(
-                reader.ReadBytes(attachment.File),
-                vaultKey: vaultKey,
-                wrappedCipherKey: hasCipherKey ? cipher.Key : null,
-                fileName: displayName,
-                version: version);
+            // A cipher key is unwrapped with the vault key during encryption, so a wrong key fails there. Without
+            // one, nothing would notice, and the attachments would be undecryptable in the vault.
+            ThrowIfKeyDoesNotOpenCipher(cipher, vaultKey);
+        }
 
+        // Read and encrypt every file before the first write, so a bad entry rejects the whole request.
+        var prepared = PrepareAttachments(attachments, vaultKey, hasCipherKey ? cipher.Key : null);
+
+        foreach (var (id, meta, blob, _) in prepared)
+        {
             // Same order as CipherService.CreateAttachmentAsync: write the blob, then record the metadata.
             using (var stream = new MemoryStream(blob))
             {
                 await attachmentStorageService.UploadNewAttachmentAsync(stream, cipher, meta);
             }
 
-            await cipherRepository.UpdateAttachmentAsync(new CipherAttachment
+            try
             {
-                Id = cipher.Id,
-                UserId = cipher.UserId,
-                OrganizationId = cipher.OrganizationId,
-                AttachmentId = id,
-                AttachmentData = JsonSerializer.Serialize(meta)
-            });
-            // Keep the in-memory row in step with the database so the replace below cannot drop attachments.
-            cipher.AddAttachment(id, meta);
-
-            results.Add(new Result.AttachmentResult { AttachmentId = id, FileName = displayName, Size = meta.Size });
+                await cipherRepository.UpdateAttachmentAsync(new CipherAttachment
+                {
+                    Id = cipher.Id,
+                    UserId = cipher.UserId,
+                    OrganizationId = cipher.OrganizationId,
+                    AttachmentId = id,
+                    AttachmentData = JsonSerializer.Serialize(meta)
+                });
+            }
+            catch
+            {
+                // Not transactional: remove the blob so no file is left without metadata pointing to it.
+                await attachmentStorageService.DeleteAttachmentAsync(cipher.Id, meta);
+                throw;
+            }
         }
 
         // Cipher_UpdateAttachment only bumps the account revision date. Like CipherService, also move the
-        // cipher's own revision date so clients see the item changed.
-        cipher.RevisionDate = DateTime.UtcNow;
-        await cipherRepository.ReplaceAsync(cipher);
+        // cipher's own revision date. Re-read first: the replace writes the whole row, and the copy loaded
+        // above predates the attachments just added.
+        var current = await cipherRepository.GetByIdAsync(cipher.Id)
+            ?? throw new InvalidOperationException($"Cipher {cipher.Id} was deleted while attachments were added.");
+        current.RevisionDate = DateTime.UtcNow;
+        await cipherRepository.ReplaceAsync(current);
+
+        var results = prepared
+            .Select(p => new Result.AttachmentResult { AttachmentId = p.Id, FileName = p.FileName, Size = p.Meta.Size })
+            .ToList();
 
         return new SceneResult<Result>(
             result: new Result { CipherId = cipher.Id, Attachments = results },
             mangleMap: manglerService.GetMangleMap());
+    }
+
+    private static List<(string Id, CipherAttachment.MetaData Meta, byte[] Blob, string FileName)> PrepareAttachments(
+        IEnumerable<Request.AttachmentRequest> attachments, string vaultKey, string? wrappedCipherKey)
+    {
+        var version = wrappedCipherKey is null ? AttachmentSchemeType.V1 : AttachmentSchemeType.V2;
+        var reader = new SeedReader();
+
+        return attachments.Select(attachment =>
+        {
+            var displayName = string.IsNullOrWhiteSpace(attachment.FileName) ? attachment.File : attachment.FileName;
+            var (id, meta, blob) = AttachmentSeeder.Create(
+                reader.ReadBytes(attachment.File),
+                vaultKey: vaultKey,
+                wrappedCipherKey: wrappedCipherKey,
+                fileName: displayName,
+                version: version);
+            return (id, meta, blob, displayName);
+        }).ToList();
+    }
+
+    /// <summary>Decrypts the cipher's encrypted name with <paramref name="vaultKey"/> to prove it is the owner's key.</summary>
+    private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, string vaultKey)
+    {
+        var encryptedName = ReadEncryptedName(cipher.Data);
+        if (encryptedName is null)
+        {
+            return;
+        }
+
+        try
+        {
+            RustSdkService.DecryptString(encryptedName, vaultKey);
+        }
+        catch (RustSdkException ex)
+        {
+            throw new InvalidOperationException(
+                $"The supplied key does not decrypt cipher {cipher.Id}. Pass the key of the cipher's owner.", ex);
+        }
+    }
+
+    private static string? ReadEncryptedName(string? data)
+    {
+        if (string.IsNullOrEmpty(data))
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(data);
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            if (property.Name.Equals("name", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.String)
+            {
+                return property.Value.GetString();
+            }
+        }
+
+        return null;
     }
 }

@@ -477,8 +477,12 @@ shows and defaults to `file`. The attachment scheme follows the cipher: v2 (wrap
 was seeded with `useCipherKey`, otherwise v1 (wrapped by the vault key).
 
 The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
-same `connectionString` or `baseDirectory`. Without one configured, the scene fails rather than record attachments with
-no file behind them.
+same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative
+one against its own working directory, so the Api would not find the files. Without a store configured, the scene
+fails rather than record attachments with no file behind them.
+
+The scene rejects a key that does not decrypt the cipher, and reads and encrypts every file before writing any, so a
+rejected request stores nothing.
 
 ```json
 {

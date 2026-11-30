@@ -24,17 +24,26 @@ public class CipherAttachmentSceneTests
     private static readonly string _userKey =
         RustSdkService.GenerateUserKeys("attach-scene@example.com", "asdfasdfasdf").Key;
     private static readonly string _orgKey = RustSdkService.GenerateOrganizationKeys().Key;
+    private static readonly string _otherUserKey =
+        RustSdkService.GenerateUserKeys("someone-else@example.com", "asdfasdfasdf").Key;
 
     private readonly ICipherRepository _cipherRepository = Substitute.For<ICipherRepository>();
     private readonly IAttachmentStorageService _storage = Substitute.For<IAttachmentStorageService>();
     private readonly IManglerService _manglerService = Substitute.For<IManglerService>();
     private readonly List<CipherAttachment> _savedAttachments = [];
     private readonly List<(Guid CipherId, string AttachmentId, byte[] Blob)> _uploads = [];
+    private readonly Dictionary<Guid, Cipher> _stored = [];
 
     public CipherAttachmentSceneTests()
     {
         _manglerService.GetMangleMap().Returns([]);
-        _cipherRepository.UpdateAttachmentAsync(Arg.Do<CipherAttachment>(_savedAttachments.Add));
+        // Mimic Cipher_UpdateAttachment: the stored row gains the attachment, the scene's own copy does not.
+        _cipherRepository.UpdateAttachmentAsync(Arg.Do<CipherAttachment>(a =>
+        {
+            _savedAttachments.Add(a);
+            _stored[a.Id].AddAttachment(
+                a.AttachmentId, JsonSerializer.Deserialize<CipherAttachment.MetaData>(a.AttachmentData)!);
+        }));
         _storage.UploadNewAttachmentAsync(
                 Arg.Any<Stream>(), Arg.Any<Cipher>(), Arg.Any<CipherAttachment.MetaData>())
             .Returns(call =>
@@ -74,7 +83,9 @@ public class CipherAttachmentSceneTests
         Assert.Equal(saved.AttachmentId, upload.AttachmentId);
         Assert.Equal(meta.Size, upload.Blob.Length);
 
-        // Like CipherService, the cipher's own revision date moves, and the replace keeps the attachment.
+        // Like CipherService, the cipher's own revision date moves. The row is re-read before the replace,
+        // so the replace keeps the attachment the stored procedure added.
+        await _cipherRepository.Received(2).GetByIdAsync(cipher.Id);
         await _cipherRepository.Received(1).ReplaceAsync(Arg.Is<Cipher>(c =>
             c.Id == cipher.Id &&
             c.RevisionDate > seededRevision &&
@@ -234,11 +245,102 @@ public class CipherAttachmentSceneTests
         await _cipherRepository.DidNotReceiveWithAnyArgs().UpdateAttachmentAsync(default!);
     }
 
+    [Fact]
+    public async Task SeedAsync_ValidThenUnknownSample_WritesNothingAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                UserKeyB64 = _userKey,
+                Attachments = [new() { File = _sampleTxt }, new() { File = "does-not-exist.txt" }]
+            }));
+
+        // Every file is read and encrypted before the first write, so the valid one is not stored either.
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task SeedAsync_PersonalCipherWithAnotherUsersKey_ThrowsAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                UserKeyB64 = _otherUserKey,
+                Attachments = [new() { File = _sampleTxt }]
+            }));
+
+        Assert.Contains("does not decrypt", ex.Message);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task SeedAsync_OrganizationCipherWithWrongOrganizationKey_ThrowsAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_orgKey, CipherEncryptionType.UserKey, organizationId: Guid.NewGuid()));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                OrganizationKeyB64 = RustSdkService.GenerateOrganizationKeys().Key,
+                Attachments = [new() { File = _sampleTxt }]
+            }));
+
+        Assert.Contains("does not decrypt", ex.Message);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task SeedAsync_CipherKeyCipherWithAnotherUsersKey_ThrowsBeforeWritingAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.CipherKey, userId: Guid.NewGuid()));
+
+        // The cipher key cannot be unwrapped with the wrong vault key, so encryption fails before any write.
+        await Assert.ThrowsAnyAsync<Exception>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                UserKeyB64 = _otherUserKey,
+                Attachments = [new() { File = _sampleTxt }]
+            }));
+
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task SeedAsync_MetadataWriteFails_DeletesUploadedBlobAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        _cipherRepository.UpdateAttachmentAsync(Arg.Any<CipherAttachment>())
+            .Returns(Task.FromException(new InvalidOperationException("db down")));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                UserKeyB64 = _userKey,
+                Attachments = [new() { File = _sampleTxt }]
+            }));
+
+        Assert.Equal("db down", ex.Message);
+        var upload = Assert.Single(_uploads);
+        await _storage.Received(1).DeleteAttachmentAsync(
+            cipher.Id, Arg.Is<CipherAttachment.MetaData>(m => m.AttachmentId == upload.AttachmentId));
+        await _cipherRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(default(Cipher)!);
+    }
+
     private CipherAttachmentScene Scene() => new(_cipherRepository, _storage, _manglerService);
 
     private Cipher StubCipher(Cipher cipher)
     {
-        _cipherRepository.GetByIdAsync(cipher.Id).Returns(cipher);
+        _stored[cipher.Id] = cipher;
+        _cipherRepository.GetByIdAsync(cipher.Id).Returns(_ => _stored[cipher.Id]);
         return cipher;
     }
 
