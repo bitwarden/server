@@ -22,7 +22,7 @@ public class SendAccessGrantValidator(
         { SendAccessConstants.SendIdGuidValidatorResults.InvalidSendId, $"{SendAccessConstants.TokenRequest.SendId} is invalid." }
     };
 
-    public async Task ValidateAsync(ExtensionGrantValidationContext context)
+    public async Task ValidateAsync(ExtensionGrantValidationContext context, CancellationToken ct)
     {
         var (sendIdGuid, result) = GetRequestSendId(context);
         if (result != SendAccessConstants.SendIdGuidValidatorResults.ValidSendGuid)

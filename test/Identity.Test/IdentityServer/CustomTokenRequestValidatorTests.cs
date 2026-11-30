@@ -111,7 +111,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -136,7 +136,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -162,7 +162,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -194,7 +194,7 @@ public class CustomTokenRequestValidatorTests
             .Returns<Task>(_ => throw new Exception("Transient failure"));
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: exception is swallowed — token refresh succeeds
         Assert.False(context.Result.IsError);
@@ -226,7 +226,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: refresh succeeds and update was called with the correct identifier and userId.
         // Client version is null because the test setup uses a Substituted ICurrentContext where
@@ -295,7 +295,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await sut.ValidateAsync(context);
+        await sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update was called with the version string from CurrentContext
         await updateCmd
@@ -320,7 +320,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -357,7 +357,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert — CurrentContext was populated from the subject claims, so any feature
         // flag evaluation downstream gets a properly-keyed LaunchDarkly context.
@@ -387,7 +387,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert — ??= semantics: middleware-populated values win.
         Assert.Equal(middlewareUserId, _currentContext.UserId);
@@ -422,7 +422,7 @@ public class CustomTokenRequestValidatorTests
         _featureService.IsEnabled(FeatureFlagKeys.DevicesLastActivityDate).Returns(true);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: refresh succeeds, UserId is back-filled, but DeviceIdentifier is NOT
         // populated with the whitespace string, and the bump is skipped.
@@ -458,7 +458,7 @@ public class CustomTokenRequestValidatorTests
         };
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: user validation is skipped and the client's encrypted payload is returned
         Assert.False(context.Result.IsError);

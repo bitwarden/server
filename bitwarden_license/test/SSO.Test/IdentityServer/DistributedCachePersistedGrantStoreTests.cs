@@ -24,7 +24,7 @@ public class DistributedCachePersistedGrantStoreTests
         var grant = CreateTestGrant("test-key", expiration: DateTime.UtcNow.AddMinutes(5));
 
         // Act
-        await _sut.StoreAsync(grant);
+        await _sut.StoreAsync(grant, CancellationToken.None);
 
         // Assert
         await _cache.Received(1).SetAsync(
@@ -42,7 +42,7 @@ public class DistributedCachePersistedGrantStoreTests
         var grant = CreateTestGrant("no-expiry-key", expiration: null);
 
         // Act
-        await _sut.StoreAsync(grant);
+        await _sut.StoreAsync(grant, CancellationToken.None);
 
         // Assert
         await _cache.Received(1).SetAsync(
@@ -58,7 +58,7 @@ public class DistributedCachePersistedGrantStoreTests
         var expiredGrant = CreateTestGrant("expired-key", expiration: DateTime.UtcNow.AddMinutes(-1));
 
         // Act
-        await _sut.StoreAsync(expiredGrant);
+        await _sut.StoreAsync(expiredGrant, CancellationToken.None);
 
         // Assert
         await _cache.DidNotReceive().SetAsync(
@@ -74,7 +74,7 @@ public class DistributedCachePersistedGrantStoreTests
         var grant = CreateTestGrant("distributed-key", expiration: DateTime.UtcNow.AddMinutes(5));
 
         // Act
-        await _sut.StoreAsync(grant);
+        await _sut.StoreAsync(grant, CancellationToken.None);
 
         // Assert
         await _cache.Received(1).SetAsync(
@@ -94,7 +94,7 @@ public class DistributedCachePersistedGrantStoreTests
             .Returns(MaybeValue<PersistedGrant>.FromValue(grant));
 
         // Act
-        var result = await _sut.GetAsync("valid-key");
+        var result = await _sut.GetAsync("valid-key", CancellationToken.None);
 
         // Assert
         Assert.NotNull(result);
@@ -112,7 +112,7 @@ public class DistributedCachePersistedGrantStoreTests
             .Returns(MaybeValue<PersistedGrant>.None);
 
         // Act
-        var result = await _sut.GetAsync("nonexistent-key");
+        var result = await _sut.GetAsync("nonexistent-key", CancellationToken.None);
 
         // Assert
         Assert.Null(result);
@@ -128,7 +128,7 @@ public class DistributedCachePersistedGrantStoreTests
             .Returns(MaybeValue<PersistedGrant>.FromValue(expiredGrant));
 
         // Act
-        var result = await _sut.GetAsync("expired-key");
+        var result = await _sut.GetAsync("expired-key", CancellationToken.None);
 
         // Assert
         Assert.Null(result);
@@ -144,7 +144,7 @@ public class DistributedCachePersistedGrantStoreTests
             .Returns(MaybeValue<PersistedGrant>.FromValue(grant));
 
         // Act
-        var result = await _sut.GetAsync("no-expiry-key");
+        var result = await _sut.GetAsync("no-expiry-key", CancellationToken.None);
 
         // Assert
         Assert.NotNull(result);
@@ -157,7 +157,7 @@ public class DistributedCachePersistedGrantStoreTests
     public async Task RemoveAsync_RemovesGrantFromCache()
     {
         // Act
-        await _sut.RemoveAsync("remove-key");
+        await _sut.RemoveAsync("remove-key", CancellationToken.None);
 
         // Assert
         await _cache.Received(1).RemoveAsync("remove-key");
@@ -176,7 +176,7 @@ public class DistributedCachePersistedGrantStoreTests
         };
 
         // Act
-        var result = await _sut.GetAllAsync(filter);
+        var result = await _sut.GetAllAsync(filter, CancellationToken.None);
 
         // Assert
         Assert.NotNull(result);
@@ -194,7 +194,7 @@ public class DistributedCachePersistedGrantStoreTests
         };
 
         // Act & Assert - should not throw
-        await _sut.RemoveAllAsync(filter);
+        await _sut.RemoveAllAsync(filter, CancellationToken.None);
 
         // Verify no cache operations were performed
         await _cache.DidNotReceive().RemoveAsync(Arg.Any<string>());
@@ -225,7 +225,7 @@ public class DistributedCachePersistedGrantStoreTests
             Arg.Any<FusionCacheEntryOptions?>());
 
         // Act
-        await _sut.StoreAsync(grant);
+        await _sut.StoreAsync(grant, CancellationToken.None);
 
         // Assert
         Assert.NotNull(capturedGrant);

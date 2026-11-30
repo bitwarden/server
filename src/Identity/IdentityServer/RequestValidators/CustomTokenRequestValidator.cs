@@ -81,7 +81,7 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
     // TryUpdateDeviceLastActivityForRefreshAsync below). Do not populate CurrentContext
     // from raw form-body input before validation — pre-validation client values would become
     // visible to any downstream reader in the same request.
-    public async Task ValidateAsync(CustomTokenRequestValidationContext context)
+    public async Task ValidateAsync(CustomTokenRequestValidationContext context, CancellationToken ct)
     {
         Debug.Assert(context.Result is not null);
 

@@ -29,7 +29,7 @@ public class SendAccessGrantValidatorTests
         };
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal(OidcConstants.TokenErrors.InvalidRequest, context.Result.Error);
@@ -52,7 +52,7 @@ public class SendAccessGrantValidatorTests
         context.Request = tokenRequest;
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal(OidcConstants.TokenErrors.InvalidGrant, context.Result.Error);
@@ -71,7 +71,7 @@ public class SendAccessGrantValidatorTests
             tokenRequest);
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal(OidcConstants.TokenErrors.InvalidGrant, context.Result.Error);
@@ -95,7 +95,7 @@ public class SendAccessGrantValidatorTests
             .Returns(new SendInaccessible());
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.True(context.Result.IsError);
@@ -123,7 +123,7 @@ public class SendAccessGrantValidatorTests
             .Returns(new NotAuthenticated());
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.False(context.Result.IsError);
@@ -162,7 +162,7 @@ public class SendAccessGrantValidatorTests
             .Returns(expectedResult);
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal(expectedResult, context.Result);
@@ -194,7 +194,7 @@ public class SendAccessGrantValidatorTests
             .Returns(expectedResult);
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal(expectedResult, context.Result);
@@ -223,7 +223,7 @@ public class SendAccessGrantValidatorTests
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => sutProvider.Sut.ValidateAsync(context));
+            () => sutProvider.Sut.ValidateAsync(context, CancellationToken.None));
 
         Assert.StartsWith("Unknown auth method:", exception.Message);
     }

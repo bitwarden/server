@@ -37,7 +37,7 @@ public class DynamicClientStoreTests
     {
         var sut = _sutCreator();
 
-        var client = await sut.FindClientByIdAsync(staticClientId);
+        var client = await sut.FindClientByIdAsync(staticClientId, CancellationToken.None);
 
         Assert.NotNull(client);
         Assert.Equal(staticClientId, client.ClientId);
@@ -50,7 +50,7 @@ public class DynamicClientStoreTests
 
         var sut = _sutCreator();
 
-        var client = await sut.FindClientByIdAsync("blah.something");
+        var client = await sut.FindClientByIdAsync("blah.something", CancellationToken.None);
 
         Assert.Null(client);
 
@@ -74,7 +74,7 @@ public class DynamicClientStoreTests
 
         var sut = _sutCreator();
 
-        var client = await sut.FindClientByIdAsync("my-provider.something");
+        var client = await sut.FindClientByIdAsync("my-provider.something", CancellationToken.None);
 
         if (returnNull)
         {
@@ -105,7 +105,7 @@ public class DynamicClientStoreTests
 
         var sut = _sutCreator();
 
-        var client = await sut.FindClientByIdAsync("random-string");
+        var client = await sut.FindClientByIdAsync("random-string", CancellationToken.None);
 
         if (returnsNull)
         {
@@ -128,8 +128,29 @@ public class DynamicClientStoreTests
     {
         var sut = _sutCreator();
 
-        var client = await sut.FindClientByIdAsync(clientId);
+        var client = await sut.FindClientByIdAsync(clientId, CancellationToken.None);
         Assert.Null(client);
+    }
+
+    [Fact]
+    public async Task GetAllClientsAsync_ReturnsEmpty_WithoutCallingProviders()
+    {
+        var fakeProvider = Substitute.For<IClientProvider>();
+        _services.AddKeyedSingleton("my-provider", fakeProvider);
+
+        var sut = _sutCreator();
+
+        var clients = await sut.GetAllClientsAsync(CancellationToken.None).ToListAsync();
+
+        Assert.Empty(clients);
+
+        await fakeProvider
+            .Received(0)
+            .GetAsync(Arg.Any<string>());
+
+        await _apiKeyProvider
+            .Received(0)
+            .GetAsync(Arg.Any<string>());
     }
 
     private class FakeClientProvider : IClientProvider

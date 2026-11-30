@@ -58,14 +58,14 @@ public class ProfileServiceTests
         [AuthFixtures.ProfileDataRequestContext]
         ProfileDataRequestContext context)
     {
-        context.Client.ClientId = BitwardenClient.Send;
+        context.Application = new Client { ClientId = BitwardenClient.Send };
         var existingClaims = new[]
         {
             new Claim(Claims.SendAccessClaims.SendId, Guid.NewGuid().ToString()), new Claim("send_access", "test")
         };
         context.Subject = new ClaimsPrincipal(new ClaimsIdentity(existingClaims));
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.Equal(existingClaims.Length, context.IssuedClaims.Count);
         Assert.All(existingClaims, existingClaim =>
@@ -85,9 +85,9 @@ public class ProfileServiceTests
         [AuthFixtures.ProfileDataRequestContext]
         ProfileDataRequestContext context)
     {
-        context.Client.ClientId = BitwardenClient.Send;
+        context.Application = new Client { ClientId = BitwardenClient.Send };
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         await _userService.DidNotReceive().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>());
     }
@@ -101,10 +101,10 @@ public class ProfileServiceTests
     public async Task IsActiveAsync_SendClient_ReturnsTrue(
         [AuthFixtures.IsActiveContext] IsActiveContext context)
     {
-        context.Client.ClientId = BitwardenClient.Send;
+        context.Application = new Client { ClientId = BitwardenClient.Send };
         context.IsActive = false;
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         Assert.True(context.IsActive);
     }
@@ -117,9 +117,9 @@ public class ProfileServiceTests
     public async Task IsActiveAsync_SendClient_DoesNotCallUserService(
         [AuthFixtures.IsActiveContext] IsActiveContext context)
     {
-        context.Client.ClientId = BitwardenClient.Send;
+        context.Application = new Client { ClientId = BitwardenClient.Send };
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         await _userService.DidNotReceive().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>());
     }
@@ -145,7 +145,7 @@ public class ProfileServiceTests
         [AuthFixtures.ProfileDataRequestContext]
         ProfileDataRequestContext context)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         var existingClaims = new[]
         {
             new Claim("sub", Guid.NewGuid().ToString()), new Claim("email", "test@example.com"),
@@ -154,7 +154,7 @@ public class ProfileServiceTests
         context.Subject = new ClaimsPrincipal(new ClaimsIdentity(existingClaims));
         _userService.GetUserByPrincipalAsync(context.Subject).Returns((User)null);
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         // Should preserve user claims
         Assert.Contains(context.IssuedClaims, issuedClaim => issuedClaim.Type == "sub");
@@ -182,7 +182,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub")!.Value);
         var orgMemberships = new List<CurrentContextOrganization>
         {
@@ -197,7 +197,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(providerMemberships);
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.NotEmpty(context.IssuedClaims);
         Assert.Contains(context.IssuedClaims,
@@ -229,7 +229,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
@@ -239,7 +239,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(new List<CurrentContextProvider>());
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         var booleanClaims = context.IssuedClaims.Where(claim =>
             claim.Value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
@@ -268,7 +268,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         var existingClaims = new[]
@@ -286,7 +286,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(new List<CurrentContextProvider>());
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.DoesNotContain(context.IssuedClaims, issuedClaim => issuedClaim.Type.StartsWith("org"));
         Assert.Contains(context.IssuedClaims, issuedClaim => issuedClaim.Type == "email");
@@ -311,7 +311,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
         user.Email = "new@example.com";
 
@@ -329,7 +329,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(new List<CurrentContextProvider>());
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         // Should have new premium claim, not old one
         Assert.Contains(context.IssuedClaims,
@@ -364,7 +364,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         var orgId1 = Guid.NewGuid();
@@ -382,7 +382,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(new List<CurrentContextProvider>());
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.Contains(context.IssuedClaims,
             issuedClaim => issuedClaim.Type == Claims.OrganizationOwner && issuedClaim.Value == orgId1.ToString());
@@ -408,7 +408,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         var providerId = Guid.NewGuid();
@@ -424,7 +424,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(providerMemberships);
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.Contains(context.IssuedClaims, issuedClaim => issuedClaim.Type.StartsWith("provider"));
     }
@@ -448,7 +448,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         var existingClaims = new[]
@@ -466,7 +466,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(new List<CurrentContextProvider>());
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.DoesNotContain(context.IssuedClaims, issuedClaim => issuedClaim.Type.StartsWith("provider"));
         Assert.Contains(context.IssuedClaims, issuedClaim => issuedClaim.Type == "email");
@@ -492,7 +492,7 @@ public class ProfileServiceTests
         ProfileDataRequestContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.Id = Guid.Parse(context.Subject.FindFirst("sub").Value);
 
         var providerId = Guid.NewGuid();
@@ -516,7 +516,7 @@ public class ProfileServiceTests
         _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
             .Returns(providerMemberships);
 
-        await _sut.GetProfileDataAsync(context);
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
 
         Assert.DoesNotContain(context.IssuedClaims,
             issuedClaim => issuedClaim.Type == Claims.ProviderAdmin && issuedClaim.Value == providerId.ToString());
@@ -541,7 +541,7 @@ public class ProfileServiceTests
         [AuthFixtures.IsActiveContext] IsActiveContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         var securityStamp = "matching-security-stamp";
         user.SecurityStamp = securityStamp;
 
@@ -552,7 +552,7 @@ public class ProfileServiceTests
 
         _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         Assert.True(context.IsActive);
     }
@@ -577,7 +577,7 @@ public class ProfileServiceTests
         [AuthFixtures.IsActiveContext] IsActiveContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.SecurityStamp = "current-security-stamp";
 
         context.Subject = new ClaimsPrincipal(new ClaimsIdentity([
@@ -587,7 +587,7 @@ public class ProfileServiceTests
 
         _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         Assert.False(context.IsActive);
     }
@@ -609,7 +609,7 @@ public class ProfileServiceTests
         [AuthFixtures.IsActiveContext] IsActiveContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         user.SecurityStamp = "current-stamp";
 
         context.Subject = new ClaimsPrincipal(new ClaimsIdentity([
@@ -619,7 +619,7 @@ public class ProfileServiceTests
 
         _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         Assert.True(context.IsActive);
     }
@@ -641,7 +641,7 @@ public class ProfileServiceTests
         [AuthFixtures.IsActiveContext] IsActiveContext context,
         User user)
     {
-        context.Client.ClientId = client;
+        context.Application = new Client { ClientId = client };
         context.Subject = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("sub", user.Id.ToString()),
             new Claim("email", user.Email)
@@ -649,7 +649,7 @@ public class ProfileServiceTests
 
         _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
 
-        await _sut.IsActiveAsync(context);
+        await _sut.IsActiveAsync(context, CancellationToken.None);
 
         Assert.True(context.IsActive);
     }

@@ -174,7 +174,7 @@ public class AccountControllerTest
             .GetByOrganizationAsync(organization.Id, user.Id).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -461,7 +461,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         var result = await sutProvider.Sut.ExternalCallback();
@@ -593,7 +593,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -634,7 +634,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -670,7 +670,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         var result = await sutProvider.Sut.ExternalCallback();
@@ -720,7 +720,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
@@ -788,7 +788,7 @@ public class AccountControllerTest
         organizationUserRepository.GetByOrganizationEmailAsync(orgId, email).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
@@ -847,7 +847,7 @@ public class AccountControllerTest
             .GetByOrganizationAsync(organization.Id, user.Id).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
