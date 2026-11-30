@@ -221,6 +221,9 @@ CREATE OR ALTER PROCEDURE [dbo].[User_Update]
     @MasterPasswordSalt NVARCHAR(256) = NULL,
     @LastApiKeyRotationDate DATETIME2(7) = NULL,
     @UserKeyId VARCHAR(32) = NULL,
+    -- Accepted but not written. Dapper passes every entity property to this procedure, so the parameters must
+    -- exist. The reverse Premium trial columns are only written by User_Create, so that an update from a stale
+    -- user read, or from a server that predates the columns, cannot clear or change them.
     @ReversePremiumTrialGroup TINYINT = NULL,
     @ReversePremiumTrialEndDate DATETIME2(7) = NULL
 AS
@@ -279,9 +282,7 @@ BEGIN
         [V2UpgradeToken] = @V2UpgradeToken,
         [MasterPasswordSalt] = @MasterPasswordSalt,
         [LastApiKeyRotationDate] = @LastApiKeyRotationDate,
-        [UserKeyId] = @UserKeyId,
-        [ReversePremiumTrialGroup] = @ReversePremiumTrialGroup,
-        [ReversePremiumTrialEndDate] = @ReversePremiumTrialEndDate
+        [UserKeyId] = @UserKeyId
     WHERE
         [Id] = @Id
 END
