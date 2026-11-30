@@ -3,6 +3,7 @@ using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
+using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
@@ -19,6 +20,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -41,6 +43,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -76,6 +79,78 @@ public class OrganizationUsersControllerTests
 
         var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
         Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .Received(1)
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_ReturnsARowPerMemberWithItsErrorMessageOrEmpty(Organization organization,
+        OrganizationUserBulkRequestModel model, Guid grantedId, Guid refusedId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        List<BulkCommandResult> rows =
+        [
+            new BulkCommandResult(grantedId, new None()),
+            new BulkCommandResult(refusedId, new V2_BulkEnablePamCommand.AlreadyHasPamAccess())
+        ];
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization))
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(rows));
+
+        var result = await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        var ok = Assert.IsType<Ok<Bit.Api.Models.Response.ListResponseModel<OrganizationUserBulkResponseModel>>>(result);
+        Assert.Collection(ok.Value!.Data,
+            row =>
+            {
+                Assert.Equal(grantedId, row.Id);
+                Assert.Equal(string.Empty, row.Error);
+            },
+            row =>
+            {
+                Assert.Equal(refusedId, row.Id);
+                Assert.Equal(new V2_BulkEnablePamCommand.AlreadyHasPamAccess().Message, row.Error);
+            });
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_WhenCommandFails_ReturnsBadRequest(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(
+                new CannotAutoscalePrivilegedControlsSeatsOnSelfHostError()));
+
+        var result = await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        Assert.Equal(new CannotAutoscalePrivilegedControlsSeatsOnSelfHostError().Message, badRequest.Value!.Message);
     }
 
     [Theory]

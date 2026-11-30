@@ -1,7 +1,9 @@
 ﻿using System.Net;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
+using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
+using Bit.Api.Models.Response;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
@@ -20,6 +22,7 @@ using NSubstitute;
 using Stripe;
 using Xunit;
 using V1_RestoreUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RestoreUser.v1;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
 
@@ -43,7 +46,10 @@ public class OrganizationUsersControllerBulkEnablePamTests
         _factory = apiFactory;
         _factory.SubstituteService<IStripeAdapter>(_ => { });
         _factory.SubstituteService<IFeatureService>(featureService =>
-            featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true));
+        {
+            featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+            featureService.IsEnabled(FeatureFlagKeys.MembersTableV2).Returns(true);
+        });
         _factory.SubstituteService<IBitwardenEnvironment>(environment => environment.SelfHosted.Returns(false));
         _client = _factory.CreateClient();
         _loginHelper = new LoginHelper(_factory, _client);
@@ -55,9 +61,10 @@ public class OrganizationUsersControllerBulkEnablePamTests
         // The settings and environment substitute are shared across this class's tests, so a test that switches to
         // self-hosted would otherwise leave it on for the next one.
         SetSelfHosted(false);
-        // The feature service substitute is shared across this class's tests, so a test that turns the flag off
+        // The feature service substitute is shared across this class's tests, so a test that turns a flag off
         // would otherwise leave it off for the next one.
         _factory.GetService<IFeatureService>().IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        _factory.GetService<IFeatureService>().IsEnabled(FeatureFlagKeys.MembersTableV2).Returns(true);
 
         _ownerEmail = $"bulk-enable-pam-{Guid.NewGuid()}@bitwarden.com";
         await _factory.LoginWithNewAccount(_ownerEmail);
@@ -291,6 +298,123 @@ public class OrganizationUsersControllerBulkEnablePamTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await AssertAccessPamAsync(member, false);
     }
+
+    [Fact]
+    public async Task BulkEnablePamVNext_WhenMembersTableV2IsOff_ReturnsNotFound()
+    {
+        await SetUsePamAsync(true);
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var member = await CreateMemberAsync();
+        _factory.GetService<IFeatureService>().IsEnabled(FeatureFlagKeys.MembersTableV2).Returns(false);
+
+        var response = await PutEnablePamVNextAsync(member.Id);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await AssertAccessPamAsync(member, false);
+    }
+
+    [Fact]
+    public async Task BulkEnablePamVNext_ReturnsARowPerIdAndGrantsOnlyMembersThatCanHaveAccess()
+    {
+        await SetUsePamAsync(true);
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var member = await CreateMemberAsync();
+        var alreadyEnabledMember = await CreateMemberAsync();
+        await GrantPamAsync(alreadyEnabledMember);
+        var revokedMember = await CreateMemberAsync();
+        await _factory.GetService<IOrganizationUserRepository>()
+            .RevokeAsync(revokedMember.Id, RevocationReason.Manual);
+        // A second organization owned by the same account, so the request is authorized for the first one only.
+        var (otherOrganization, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
+            plan: PlanType.EnterpriseAnnually, ownerEmail: _ownerEmail, passwordManagerSeats: 5,
+            paymentMethod: PaymentMethodType.Card);
+        var otherOrgMember = await CreateMemberAsync(otherOrganization.Id);
+        var unknownId = Guid.NewGuid();
+
+        var response = await PutEnablePamVNextAsync(member.Id, alreadyEnabledMember.Id, revokedMember.Id,
+            otherOrgMember.Id, unknownId);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rows = await ReadRowsAsync(response);
+        Assert.Equal(5, rows.Count);
+        Assert.Equal(string.Empty, rows[member.Id]);
+        Assert.Equal(new V2_BulkEnablePamCommand.AlreadyHasPamAccess().Message, rows[alreadyEnabledMember.Id]);
+        Assert.Equal(new V2_BulkEnablePamCommand.CannotGrantPamToRevokedUser().Message, rows[revokedMember.Id]);
+        Assert.Equal(new V2_BulkEnablePamCommand.OrganizationUserNotFound().Message, rows[otherOrgMember.Id]);
+        Assert.Equal(new V2_BulkEnablePamCommand.OrganizationUserNotFound().Message, rows[unknownId]);
+        await AssertAccessPamAsync(member, true);
+        await AssertAccessPamAsync(revokedMember, false);
+        await AssertAccessPamAsync(otherOrgMember, false);
+    }
+
+    [Fact]
+    public async Task BulkEnablePamVNext_WhenOrganizationDoesNotUsePam_ReturnsPamNotEnabledForEveryMemberAndGrantsNobody()
+    {
+        await SetUsePamAsync(false);
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var member = await CreateMemberAsync();
+        var otherMember = await CreateMemberAsync();
+
+        var response = await PutEnablePamVNextAsync(member.Id, otherMember.Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rows = await ReadRowsAsync(response);
+        Assert.Equal(new PamNotEnabled().Message, rows[member.Id]);
+        Assert.Equal(new PamNotEnabled().Message, rows[otherMember.Id]);
+        await AssertAccessPamAsync(member, false);
+        await AssertAccessPamAsync(otherMember, false);
+    }
+
+    [Fact]
+    public async Task BulkEnablePamVNext_WhenSelfHostedAndSeatsInsufficient_ReturnsBadRequestAndDoesNotGrant()
+    {
+        await SetPamSeatsAsync(1);
+        await SetUsePamAsync(true);
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var seatHolder = await CreateMemberAsync();
+        await GrantPamAsync(seatHolder);
+        var member = await CreateMemberAsync();
+
+        SetSelfHosted(true);
+
+        var response = await PutEnablePamVNextAsync(member.Id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Cannot autoscale Privileged Controls seats on a self-hosted instance.",
+            await response.Content.ReadAsStringAsync());
+        await AssertAccessPamAsync(member, false);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserType.User)]
+    [InlineData(OrganizationUserType.Custom)]
+    public async Task BulkEnablePamVNext_WithoutManageUsersPermission_ReturnsForbidden(OrganizationUserType userType)
+    {
+        await SetUsePamAsync(true);
+
+        var (callerEmail, _) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(_factory,
+            _organization.Id, userType, new Permissions { ManageUsers = false });
+        await _loginHelper.LoginAsync(callerEmail);
+
+        var member = await CreateMemberAsync();
+
+        var response = await PutEnablePamVNextAsync(member.Id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await AssertAccessPamAsync(member, false);
+    }
+
+    private Task<HttpResponseMessage> PutEnablePamVNextAsync(params Guid[] organizationUserIds) =>
+        _client.PutAsJsonAsync($"organizations/{_organization.Id}/users/enable-pam/vnext",
+            new OrganizationUserBulkRequestModel { Ids = organizationUserIds });
+
+    private static async Task<Dictionary<Guid, string>> ReadRowsAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<ListResponseModel<OrganizationUserBulkResponseModel>>())!
+            .Data.ToDictionary(row => row.Id, row => row.Error);
 
     /// <summary>
     /// An active, paid subscription that bills one Privileged Controls seat.
