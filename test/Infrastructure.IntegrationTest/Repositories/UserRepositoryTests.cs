@@ -1,6 +1,7 @@
 ﻿using Bit.Core;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Enums;
@@ -184,6 +185,95 @@ public class UserRepositoryTests
         Assert.NotNull(updatedCollection2);
         Assert.Equal(CollectionType.SharedCollection, updatedCollection2.Type);
         Assert.Equal(user2.Email, updatedCollection2.DefaultUserCollectionEmail);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithoutReversePremiumTrial_LeavesColumnsNull(IUserRepository userRepository)
+    {
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Not Evaluated",
+            Email = $"not-evaluated+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+        });
+
+        var result = await userRepository.GetByIdAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Null(result.ReversePremiumTrialGroup);
+        Assert.Null(result.ReversePremiumTrialEndDate);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithReversePremiumTrial_PersistsGroupAndEndDate(IUserRepository userRepository)
+    {
+        var endDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
+
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Trial User",
+            Email = $"trial+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = endDate,
+        });
+
+        var result = await userRepository.GetByIdAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(ReversePremiumTrialGroup.Trial, result.ReversePremiumTrialGroup);
+        Assert.Equal(endDate, result.ReversePremiumTrialEndDate);
+        // The trial is a separate access source: it must not set paid personal Premium.
+        Assert.False(result.Premium);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithReversePremiumTrialControlGroup_PersistsGroupWithoutEndDate(
+        IUserRepository userRepository)
+    {
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Control User",
+            Email = $"control+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control,
+        });
+
+        var result = await userRepository.GetByIdAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(ReversePremiumTrialGroup.Control, result.ReversePremiumTrialGroup);
+        Assert.Null(result.ReversePremiumTrialEndDate);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_KeepsReversePremiumTrialGroupAndEndDate(IUserRepository userRepository)
+    {
+        var endDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Trial User",
+            Email = $"trial+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = endDate,
+        });
+
+        var loaded = await userRepository.GetByIdAsync(user.Id);
+        Assert.NotNull(loaded);
+        loaded.Name = "Renamed Trial User";
+        await userRepository.ReplaceAsync(loaded);
+
+        var result = await userRepository.GetByIdAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal("Renamed Trial User", result.Name);
+        Assert.Equal(ReversePremiumTrialGroup.Trial, result.ReversePremiumTrialGroup);
+        Assert.Equal(endDate, result.ReversePremiumTrialEndDate);
     }
 
     [Theory, DatabaseData]

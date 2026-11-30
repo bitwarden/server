@@ -110,6 +110,10 @@ internal sealed class UserBulkRow
 
     public string? UserKeyId { get; init; }
 
+    public byte? ReversePremiumTrialGroup { get; init; }
+
+    public DateTime? ReversePremiumTrialEndDate { get; init; }
+
     /// <summary>
     /// Projects a Core <see cref="User"/> onto its persisted columns.
     /// </summary>
@@ -165,5 +169,7 @@ internal sealed class UserBulkRow
         MasterPasswordSalt = u.MasterPasswordSalt,
         LastApiKeyRotationDate = u.LastApiKeyRotationDate,
         UserKeyId = u.UserKeyId,
+        ReversePremiumTrialGroup = u.ReversePremiumTrialGroup.HasValue ? (byte)u.ReversePremiumTrialGroup.Value : null,
+        ReversePremiumTrialEndDate = u.ReversePremiumTrialEndDate,
     };
 }
