@@ -115,11 +115,13 @@ public class ReversePremiumTrialEnrollmentTests
         var (sut, logger) = CreateSut(percentage: 100, draw: 0);
         var user = NewUser();
 
-        sut.Assign(user, path, source);
+        var assignment = sut.Assign(user, path, source);
 
         Assert.Equal(ReversePremiumTrialGroup.Ineligible, user.ReversePremiumTrialGroup);
         Assert.Null(user.ReversePremiumTrialEndDate);
-        Assert.Contains(expectedReason, Assert.Single(logger.Messages));
+        Assert.Equal(new ReversePremiumTrialAssignment(ReversePremiumTrialGroup.Ineligible, expectedReason, path), assignment);
+        // Assign never logs: the account may still fail to be created.
+        Assert.Empty(logger.Messages);
     }
 
     [Fact]
@@ -128,10 +130,11 @@ public class ReversePremiumTrialEnrollmentTests
         var (sut, logger) = CreateSut(percentage: 100, draw: 0);
         var user = NewUser(emailVerified: false);
 
-        sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+        var assignment = sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
 
         Assert.Equal(ReversePremiumTrialGroup.Ineligible, user.ReversePremiumTrialGroup);
-        Assert.Contains("email-not-verified", Assert.Single(logger.Messages));
+        Assert.Equal("email-not-verified", assignment?.Reason);
+        Assert.Empty(logger.Messages);
     }
 
     [Theory]
@@ -143,8 +146,10 @@ public class ReversePremiumTrialEnrollmentTests
         var (sut, logger) = CreateSut(flagEnabled, selfHosted, percentage: 100, draw: 0);
         var user = NewUser();
 
-        sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+        var assignment = sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+        sut.RecordEnrollment(assignment);
 
+        Assert.Null(assignment);
         Assert.Null(user.ReversePremiumTrialGroup);
         Assert.Null(user.ReversePremiumTrialEndDate);
         Assert.Empty(logger.Messages);
@@ -205,17 +210,38 @@ public class ReversePremiumTrialEnrollmentTests
     [Theory]
     [InlineData(0)]   // trial
     [InlineData(99)]  // control
-    public void Assign_LogsOutcomeWithoutIdentifyingTheUser(int draw)
+    public void Assign_LogsNothing_RecordEnrollmentLogsOutcomeWithoutIdentifyingTheUser(int draw)
     {
         var (sut, logger) = CreateSut(percentage: 50, draw: draw);
         var user = NewUser();
 
-        sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+        var assignment = sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+
+        // Nothing is logged until the caller confirms the account was created.
+        Assert.Empty(logger.Messages);
+        Assert.Equal(
+            new ReversePremiumTrialAssignment(
+                user.ReversePremiumTrialGroup!.Value, "eligible", RegistrationPath.EmailVerification),
+            assignment);
+
+        sut.RecordEnrollment(assignment);
 
         var message = Assert.Single(logger.Messages);
         Assert.Contains(user.ReversePremiumTrialGroup.ToString()!, message);
+        Assert.Contains("eligible", message);
         Assert.Contains(nameof(RegistrationPath.EmailVerification), message);
         Assert.DoesNotContain(user.Email, message);
         Assert.DoesNotContain(user.Id.ToString(), message);
+    }
+
+    [Fact]
+    public void RecordEnrollment_IneligibleAssignment_LogsTheReason()
+    {
+        var (sut, logger) = CreateSut();
+
+        sut.RecordEnrollment(new ReversePremiumTrialAssignment(
+            ReversePremiumTrialGroup.Ineligible, "premium-intent", RegistrationPath.EmailVerification));
+
+        Assert.Contains("premium-intent", Assert.Single(logger.Messages));
     }
 }

@@ -99,11 +99,12 @@ public class RegisterUserCommand : IRegisterUserCommand
     {
         await ValidateEmailDomainNotBlockedAsync(user.Email);
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.Other);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.Other);
 
         var result = await _userService.CreateUserAsync(user);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await _mailService.SendWelcomeEmailAsync(user);
         }
 
@@ -115,11 +116,12 @@ public class RegisterUserCommand : IRegisterUserCommand
         // Validate that the email domain is not blocked by another organization's policy
         await ValidateEmailDomainNotBlockedAsync(user.Email, organization.Id);
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SsoProvisioned);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SsoProvisioned);
 
         var result = await _userService.CreateUserAsync(user);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user, organization);
         }
 
@@ -144,12 +146,13 @@ public class RegisterUserCommand : IRegisterUserCommand
             user.EmailVerified = true;
         }
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.OrganizationInvite);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.OrganizationInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         var organization = await GetOrganizationUserOrganization(orgUserId ?? Guid.Empty, orgUser);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             var sentWelcomeEmail = false;
             if (!string.IsNullOrEmpty(user.ReferenceData))
             {
@@ -278,11 +281,13 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmailVerification, tokenable.RegistrationSource);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(
+            user, RegistrationPath.EmailVerification, tokenable.RegistrationSource);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user);
         }
 
@@ -310,11 +315,13 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(
+            user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             var organization = await _organizationRepository.GetByIdAsync(openOrgInvite.OrganizationId);
             await SendWelcomeEmailAsync(user, organization);
         }
@@ -356,11 +363,12 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SponsoredFamilies);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SponsoredFamilies);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user);
         }
 
@@ -379,11 +387,12 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmergencyAccessInvite);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmergencyAccessInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user);
         }
 
@@ -400,11 +409,12 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.EmailVerified = true;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.ProviderInvite);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.ProviderInvite);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user);
         }
 
@@ -425,11 +435,12 @@ public class RegisterUserCommand : IRegisterUserCommand
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
-        _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SalesAssisted);
+        var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SalesAssisted);
 
         var result = await _userService.CreateUserAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
+            _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
             await SendWelcomeEmailAsync(user);
         }
 

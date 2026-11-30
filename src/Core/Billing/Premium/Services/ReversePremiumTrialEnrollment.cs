@@ -30,12 +30,13 @@ public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
         _logger = logger;
     }
 
-    public void Assign(User user, RegistrationPath registrationPath, RegistrationSource? registrationSource = null)
+    public ReversePremiumTrialAssignment? Assign(
+        User user, RegistrationPath registrationPath, RegistrationSource? registrationSource = null)
     {
         if (_globalSettings.SelfHosted || !_featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial))
         {
-            // Not evaluated: both columns stay null and nothing is logged.
-            return;
+            // Not evaluated: both columns stay null and there is nothing to record.
+            return null;
         }
 
         var ineligibleReason = GetIneligibleReason(user, registrationPath, registrationSource);
@@ -54,10 +55,21 @@ public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
             user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control;
         }
 
+        return new ReversePremiumTrialAssignment(
+            user.ReversePremiumTrialGroup.Value, ineligibleReason ?? "eligible", registrationPath);
+    }
+
+    public void RecordEnrollment(ReversePremiumTrialAssignment? assignment)
+    {
+        if (assignment is null)
+        {
+            return;
+        }
+
         // Counted in aggregate only. Never add the user's id or email here.
         _logger.LogInformation(
             "Reverse Premium trial enrollment: {Result}, reason {Reason}, path {RegistrationPath}",
-            user.ReversePremiumTrialGroup, ineligibleReason ?? "eligible", registrationPath);
+            assignment.Group, assignment.Reason, assignment.RegistrationPath);
     }
 
     /// <summary>

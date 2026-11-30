@@ -2682,4 +2682,36 @@ public class RegisterUserCommandTests
         sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
             .Received(1).Assign(user, RegistrationPath.EmailVerification, null);
     }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task RegisterUserViaEmailVerificationToken_RecordsEnrollmentOnlyWhenUserIsCreated(
+        bool created, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                return true;
+            });
+        var assignment = new ReversePremiumTrialAssignment(
+            ReversePremiumTrialGroup.Trial, "eligible", RegistrationPath.EmailVerification);
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard)
+            .Returns(assignment);
+        // Creation can fail after the outcome is assigned, for example on password validation.
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(created ? IdentityResult.Success : IdentityResult.Failed());
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // A signup that fails must not be counted as an enrollment.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(created ? 1 : 0).RecordEnrollment(assignment);
+    }
 }
