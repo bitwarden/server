@@ -417,6 +417,21 @@ public class SendValidationServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task ValidateUserCanSaveAsync_NullItemId_SetFromMetadata(
+        SutProvider<SendValidationService> sutProvider, Send send, Send stored, Guid userId, Guid itemId)
+    {
+        SetItemMetadata(send, itemId);
+        SetItemMetadata(stored, itemId);
+        stored.CipherId = itemId;
+        sutProvider.GetDependency<ISendRepository>().GetByIdAsync(send.Id).Returns(stored);
+        StubPolicies(sutProvider, userId);
+
+        await sutProvider.Sut.ValidateUserCanSaveAsync(userId, send);
+
+        Assert.Equal(itemId, send.CipherId);
+    }
+
+    [Theory, BitAutoData]
     public async Task ValidateUserCanSaveAsync_NonItemSend_ClearsCipherId(
         SutProvider<SendValidationService> sutProvider, Send send, Guid userId)
     {
