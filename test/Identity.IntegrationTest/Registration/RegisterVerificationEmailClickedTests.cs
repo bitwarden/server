@@ -4,6 +4,7 @@ using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Tokens;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using NSubstitute;
 using Xunit;
 
@@ -21,7 +22,7 @@ public class RegisterVerificationEmailClickedTests
         var localFactory = new IdentityApplicationFactory();
 
         var email = $"test+register+{name}@email.com";
-        var registrationEmailVerificationTokenable = new RegistrationEmailVerificationTokenable(email);
+        var registrationEmailVerificationTokenable = RegistrationEmailVerificationTokenTestHelper.Create(email);
 
         localFactory.SubstituteService<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>(emailVerificationTokenDataProtectorFactory =>
         {
