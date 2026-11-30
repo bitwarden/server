@@ -458,6 +458,48 @@ instead.
 </details>
 
 <details>
+<summary>Seeding Cipher Attachments</summary>
+
+`CipherAttachmentScene` attaches encrypted files to an existing cipher of any type, personal or organization-owned.
+Seed the cipher with a cipher scene (for example `UserLoginCipherScene` or `OrganizationSecureNoteCipherScene`)
+first, then post its `cipherId` here.
+
+| Argument             | Required                       | Notes                                                                    |
+| -------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `cipherId`           | Yes                            | Cipher to attach the files to.                                           |
+| `userKeyB64`         | For a personal cipher          | The owner's `decryptedKeyB64` from `SingleUserScene`.                    |
+| `organizationKeyB64` | For an organization cipher     | The organization key from `SingleOrganizationScene`.                     |
+| `attachments`        | Yes, at least one              | Each item has `file` (a bundled sample) and an optional `fileName`.      |
+
+`file` names one of the samples in [`Seeder/Seeds/attachments`](../Seeder/Seeds/attachments), such as
+`mock-seeder-data-recovery-codes-1.txt` or `mock-seeder-data-expense-report-3.pdf`. `fileName` is the name the vault
+shows and defaults to `file`. The attachment scheme follows the cipher: v2 (wrapped by the cipher key) when the cipher
+was seeded with `useCipherKey`, otherwise v1 (wrapped by the vault key).
+
+The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
+same `connectionString` or `baseDirectory`. Without one configured, the scene fails rather than record attachments with
+no file behind them.
+
+```json
+{
+    "template": "CipherAttachmentScene",
+    "arguments": {
+        "cipherId": "<cipherId from UserLoginCipherScene>",
+        "userKeyB64": "<decryptedKeyB64 from SingleUserScene>",
+        "attachments": [
+            { "file": "mock-seeder-data-recovery-codes-1.txt", "fileName": "recovery-codes.txt" },
+            { "file": "mock-seeder-data-expense-report-3.pdf" }
+        ]
+    }
+}
+```
+
+The response contains `cipherId` and, for each attachment, its `attachmentId`, `fileName`, and encrypted `size`.
+Destroying the play deletes the cipher rows with their owner; the blobs stay in attachment storage.
+
+</details>
+
+<details>
 <summary>Seeding PAM Access Connector State</summary>
 
 The `OrganizationAccessConnectorScene`, `PamTargetSystemScene`, `PamTargetSystemSealScene`,
