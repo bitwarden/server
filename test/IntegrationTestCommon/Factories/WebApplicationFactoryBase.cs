@@ -133,6 +133,10 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 { "OpenTelemetry:Enabled", "false" },
+
+                // Turn off the OpenTelemetry SDK. Each test host's tracer provider listens to activities from the whole
+                // process, so every query and request in any test host would run a callback for each live test host.
+                { "OTEL_SDK_DISABLED", "true" },
             });
         });
         return builder;
@@ -210,18 +214,6 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             if (ManagesDatabase)
             {
                 TestDatabase.Migrate(services);
-            }
-
-            // The OpenTelemetry hosted service starts a tracer provider, which listens to activities from the whole
-            // process. With one provider for each live test host, every query and request in any test host runs a
-            // callback for each live test host, so parallel test hosts slow each other down.
-            var telemetryHostedServices = services
-                .Where(sd => sd.ServiceType == typeof(IHostedService)
-                             && sd.ImplementationType?.FullName == "OpenTelemetry.Extensions.Hosting.Implementation.TelemetryHostedService")
-                .ToList();
-            foreach (var telemetryHostedService in telemetryHostedServices)
-            {
-                services.Remove(telemetryHostedService);
             }
 
             // Register NoOpManglerService for test data seeding (no mangling in tests)
