@@ -37,8 +37,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<RotationJobEndpointsHandler>();
         services.AddScoped<RotationAttemptEndpointsHandler>();
 
-        // Must stay AddScoped, not TryAdd, to override AddBaseServices' UnrestrictedCipherLeaseGate.
+        // Must stay AddScoped, not TryAdd, to override AddBaseServices' UnrestrictedCipherLeaseGate and
+        // NoopLeasingBypassAudit.
         services.AddScoped<ICipherLeaseGate, CipherLeaseGate>();
+        services.AddScoped<ILeasingBypassAudit, LeasingBypassAudit>();
 
         // Pure and stateless, so a singleton is safe.
         services.AddSingleton<IAccessRuleEngine, AccessRuleEngine>();
@@ -60,7 +62,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IListInboxHistoryQuery, ListInboxHistoryQuery>();
         services.AddScoped<IListMyAccessRequestsQuery, ListMyAccessRequestsQuery>();
         services.AddScoped<IListActiveLeasesQuery, ListActiveLeasesQuery>();
-        services.AddScoped<IListLeaseHistoryQuery, ListLeaseHistoryQuery>();
         services.AddScoped<IListAccessAuditTrailQuery, ListAccessAuditTrailQuery>();
         services.AddScoped<IListAccessAuditItemsQuery, ListAccessAuditItemsQuery>();
 
@@ -72,7 +73,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRevokeAccessLeaseCommand, RevokeAccessLeaseCommand>();
 
         services.AddScoped<IApproverCollectionAccessQuery, ApproverCollectionAccessQuery>();
-        services.AddScoped<ISingleActiveLeaseEvaluator, SingleActiveLeaseEvaluator>();
 
         // Side channels the commands emit through.
         services.AddScoped<IApproverInboxNotifier, ApproverInboxNotifier>();
