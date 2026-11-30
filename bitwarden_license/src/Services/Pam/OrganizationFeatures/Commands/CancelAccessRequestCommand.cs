@@ -57,7 +57,7 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
         // An extension applied itself at approval by extending the parent lease; revoke that lease instead.
         if (request.ExtensionOfLeaseId is not null)
         {
-            throw new BadRequestException(
+            throw new ConflictException(
                 "This request extended an existing lease and cannot be revoked; revoke the lease instead.");
         }
 

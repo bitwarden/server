@@ -196,7 +196,7 @@ public class CancelAccessRequestCommandTests
             .CancelAsync(default, default);
     }
     [Theory, BitAutoData]
-    public async Task CancelAsync_RequesterRevokesAnExtension_ThrowsBadRequestWithoutWriting(
+    public async Task CancelAsync_RequesterRevokesAnExtension_ThrowsConflictWithoutWriting(
         AccessRequest request, Guid leaseId)
     {
         var sutProvider = Setup();
@@ -205,14 +205,15 @@ public class CancelAccessRequestCommandTests
         SetupRequest(sutProvider, request);
         request.ExtensionOfLeaseId = leaseId;
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => sutProvider.Sut.CancelAsync(request.RequesterId, request.Id, null));
+        Assert.Contains("revoke the lease instead", ex.Message);
 
         await AssertNoRetractionAsync(sutProvider);
     }
 
     [Theory, BitAutoData]
-    public async Task CancelAsync_ManagerRevokesAnExtension_ThrowsBadRequestWithoutWriting(
+    public async Task CancelAsync_ManagerRevokesAnExtension_ThrowsConflictWithoutWriting(
         Guid managerId, AccessRequest request, Guid leaseId)
     {
         var sutProvider = Setup();
@@ -223,8 +224,9 @@ public class CancelAccessRequestCommandTests
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
             .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => sutProvider.Sut.CancelAsync(managerId, request.Id, "no longer needed"));
+        Assert.Contains("revoke the lease instead", ex.Message);
 
         await AssertNoRetractionAsync(sutProvider);
     }

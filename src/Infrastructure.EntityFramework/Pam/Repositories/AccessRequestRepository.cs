@@ -516,7 +516,8 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
             .Where(r => r.Id == id
                 && (r.Action == AccessRequestAction.None || r.Action == AccessRequestAction.Approved)
                 && r.NotAfter > now
-                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id));
+                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id)
+                && r.ExtensionOfLeaseId == null);
 
     public async Task<int> CountExtensionsByLeaseIdAsync(Guid leaseId)
     {
