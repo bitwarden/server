@@ -12,6 +12,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Context;
@@ -31,6 +32,7 @@ using Bit.Core.Tokens;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
@@ -67,6 +69,8 @@ public class OrganizationServiceTests
                 [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
         OrganizationUserInvite invite, SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         // Setup FakeDataProtectorTokenFactory for creating new tokens - this must come first in order to avoid resetting mocks
         sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
         sutProvider.Create();
@@ -393,6 +397,8 @@ public class OrganizationServiceTests
     public async Task InviteUsers_NoPermissionsObject_Passes(Organization organization, OrganizationUserInvite invite,
         OrganizationUser invitor, SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         invite.Permissions = null;
         invitor.Status = OrganizationUserStatusType.Confirmed;
         var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
@@ -426,6 +432,8 @@ public class OrganizationServiceTests
         OrganizationUser invitor,
         SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         // This method is only used to invite 1 user at a time
         invite.Emails = new[] { invite.Emails.First() };
 
@@ -501,6 +509,8 @@ public class OrganizationServiceTests
         OrganizationUser invitor,
         SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         // This method is only used to invite 1 user at a time
         invite.Emails = new[] { invite.Emails.First() };
 
@@ -578,6 +588,8 @@ public class OrganizationServiceTests
         OrganizationUser invitor,
         SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         // Setup FakeDataProtectorTokenFactory for creating new tokens - this must come first in order to avoid resetting mocks
         sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
         sutProvider.Create();
@@ -608,6 +620,15 @@ public class OrganizationServiceTests
                 info.Organization == organization &&
                 info.Users.Length == invites.SelectMany(x => x.invite.Emails).Distinct().Count()));
 
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>().Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(info =>
+                info.Users.All(u =>
+                    u.OrganizationId == organization.Id &&
+                    u.Status == OrganizationUserStatusType.Invited &&
+                    u.Email == u.Email!.ToLowerInvariant() &&
+                    u.UserId == null &&
+                    u.Key == null)));
+
         await sutProvider.GetDependency<IEventService>().Received(1).LogOrganizationUserEventsAsync(Arg.Any<IEnumerable<(OrganizationUser, EventType, DateTime?)>>());
     }
 
@@ -620,6 +641,8 @@ public class OrganizationServiceTests
         OrganizationUser invitor,
         SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         // Setup FakeDataProtectorTokenFactory for creating new tokens - this must come first in order to avoid resetting mocks
         sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
         sutProvider.Create();
@@ -1750,6 +1773,8 @@ public class OrganizationServiceTests
     private void InviteUser_ArrangeExistingOrgUsers(Organization organization, OrganizationUserInvite invite,
         List<OrganizationUser> existingOrgUsers, SutProvider<OrganizationService> sutProvider)
     {
+        organization.Seats = 100;
+
         invite.Emails = existingOrgUsers
             .Select((_, index) => $"existing-{index}-{Guid.NewGuid()}@example.com")
             .ToList();
@@ -1812,6 +1837,60 @@ public class OrganizationServiceTests
         await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
             .Received(1)
             .SendInvitesAsync(Arg.Is<SendInvitesRequest>(r => r.Users.Single().Id == stagedUser.Id));
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUser_EmailBelongsToStagedUser_StampsRevisionDateFromTimeProvider(
+        Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
+        OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
+    {
+        var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        // The injected SutProvider already registered a TimeProvider under the constructor's parameter name.
+        sutProvider.SetDependency<TimeProvider>(new FakeTimeProvider(now), "timeProvider");
+        stagedUser.Status = OrganizationUserStatusType.Staged;
+        stagedUser.RevisionDate = now.UtcDateTime.AddDays(-1);
+        InviteUser_ArrangeExistingOrgUser(organization, invite, stagedUser, sutProvider);
+
+        await sutProvider.Sut.InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId);
+
+        Assert.Equal(OrganizationUserStatusType.Invited, stagedUser.Status);
+        Assert.Equal(now.UtcDateTime, stagedUser.RevisionDate);
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUsers_NewMembers_StampsDatesFromTimeProvider(Organization organization,
+        IEnumerable<(OrganizationUserInvite invite, string externalId)> invites, OrganizationUser invitor,
+        SutProvider<OrganizationService> sutProvider)
+    {
+        var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        organization.Seats = 100;
+        // The injected SutProvider already registered a TimeProvider under the constructor's parameter name.
+        sutProvider.SetDependency<TimeProvider>(new FakeTimeProvider(now), "timeProvider");
+        sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
+        sutProvider.Create();
+
+        InviteUser_ArrangeCurrentContextPermissions(organization, sutProvider);
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Sponsored = 0, Users = 1 });
+        sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
+            .HasConfirmedOwnersExceptAsync(organization.Id, Arg.Any<IEnumerable<Guid>>())
+            .Returns(true);
+        SetupOrgUserRepositoryCreateManyAsyncMock(organizationUserRepository);
+        SetupOrgUserRepositoryCreateAsyncMock(organizationUserRepository);
+
+        await sutProvider.Sut.InviteUsersAsync(organization.Id, invitor.UserId, systemUser: null, invites);
+
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>().Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(info =>
+                info.Users.Length > 0 &&
+                info.Users.All(u => u.CreationDate == now.UtcDateTime && u.RevisionDate == now.UtcDateTime)));
     }
 
     [Theory]
@@ -2257,6 +2336,88 @@ public class OrganizationServiceTests
             .InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId));
 
         Assert.Contains(exception.InnerExceptions, e => e.Message == "SMTP is down.");
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUser_StagedUserWithPrivilegedControls_ValidationRejects_ThrowsItsMessageWithoutSavingOrBuying(
+        Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
+        OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
+    {
+        InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
+        organization.Seats = 1;
+        organization.UseSecretsManager = false;
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType)
+            .Returns(MockPlans.Get(organization.PlanType));
+        var rejection = new PrivilegedControlsSeatLimitReachedError();
+        sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .RunAsync(organization, 1, 1)
+            .Returns(rejection);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut
+            .InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId));
+
+        Assert.Equal(rejection.Message, exception.Message);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .CreateManyAsync(default(IEnumerable<OrganizationUser>)!);
+        await sutProvider.GetDependency<IStripePaymentService>()
+            .DidNotReceiveWithAnyArgs()
+            .AdjustSeatsAsync(default!, default!, default);
+        await sutProvider.GetDependency<IUpdateSecretsManagerSubscriptionCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .UpdateSubscriptionAsync(default!);
+        await sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default);
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .SendInvitesAsync(default!);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(default, default(IEnumerable<CollectionAccessSelection>));
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUser_StagedUserWithPrivilegedControls_ValidatesWithThePasswordManagerSeatsAboutToBeBought(
+        Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
+        OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
+    {
+        InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
+        organization.Seats = 1;
+        organization.UseSecretsManager = false;
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType)
+            .Returns(MockPlans.Get(organization.PlanType));
+        sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .RunAsync(organization, 1).Returns(new PrivilegedControlsSeatReservationResult());
+
+        await sutProvider.Sut.InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId);
+
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .Received(1)
+            .RunAsync(organization, 1, 1);
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUser_StagedUserWithPrivilegedControls_SpareSeats_ValidatesWithNoPasswordManagerSeatsAdded(
+        Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
+        OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
+    {
+        InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
+        organization.Seats = 10;
+        sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .RunAsync(organization, 1).Returns(new PrivilegedControlsSeatReservationResult());
+
+        await sutProvider.Sut.InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId);
+
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .Received(1)
+            .RunAsync(organization, 1, 0);
     }
 
     /// <summary>
