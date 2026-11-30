@@ -178,11 +178,11 @@ public class CipherAttachmentScene(
     /// <summary>Decrypts the cipher's encrypted name with <paramref name="vaultKey"/> to prove it is the owner's key.</summary>
     private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, string vaultKey)
     {
-        var encryptedName = ReadEncryptedName(cipher.Data);
-        if (encryptedName is null)
-        {
-            return;
-        }
+        // Without a name there is nothing to check the key against, and an unchecked wrong key would leave the
+        // attachments undecryptable. Reject rather than skip.
+        var encryptedName = ReadEncryptedName(cipher.Data)
+            ?? throw new InvalidOperationException(
+                $"Cipher {cipher.Id} has no encrypted name to verify the supplied key against.");
 
         try
         {

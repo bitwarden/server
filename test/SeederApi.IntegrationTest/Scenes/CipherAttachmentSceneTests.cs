@@ -281,6 +281,24 @@ public class CipherAttachmentSceneTests
     }
 
     [Fact]
+    public async Task SeedAsync_CipherWithoutName_ThrowsBeforeWritingAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        cipher.Data = "{}";
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(
+            new CipherAttachmentScene.Request
+            {
+                CipherId = cipher.Id,
+                UserKeyB64 = _otherUserKey,
+                Attachments = [new() { File = _sampleTxt }]
+            }));
+
+        Assert.Contains("no encrypted name", ex.Message);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
     public async Task SeedAsync_OrganizationCipherWithWrongOrganizationKey_ThrowsAsync()
     {
         var cipher = StubCipher(CreateCipher(_orgKey, CipherEncryptionType.UserKey, organizationId: Guid.NewGuid()));
