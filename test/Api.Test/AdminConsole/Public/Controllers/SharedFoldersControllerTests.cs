@@ -42,7 +42,7 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Get_NotFound_WhenSharedFolderDoesNotExist(Guid organizationId, Guid id, CollectionAccessDetails access,
+    public async Task Get_SharedFolderDoesNotExist_ReturnsNotFound(Guid organizationId, Guid id, CollectionAccessDetails access,
         SutProvider<SharedFoldersController> sutProvider)
     {
         sutProvider.GetDependency<ICurrentContext>().OrganizationId.Returns(organizationId);
@@ -56,7 +56,7 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Get_NotFound_WhenSharedFolderBelongsToAnotherOrganization(Guid organizationId, Collection collection,
+    public async Task Get_SharedFolderBelongsToAnotherOrganization_ReturnsNotFound(Guid organizationId, Collection collection,
         CollectionAccessDetails access, SutProvider<SharedFoldersController> sutProvider)
     {
         collection.Type = CollectionType.SharedCollection;
@@ -71,7 +71,7 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Get_NotFound_WhenDefaultUserCollection(Guid organizationId, Collection collection,
+    public async Task Get_DefaultUserCollection_ReturnsNotFound(Guid organizationId, Collection collection,
         CollectionAccessDetails access, SutProvider<SharedFoldersController> sutProvider)
     {
         collection.OrganizationId = organizationId;
@@ -130,7 +130,22 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Put_NotFound_WhenSharedFolderBelongsToAnotherOrganization(Guid organizationId, Collection collection,
+    public async Task Put_SharedFolderDoesNotExist_ReturnsNotFound(Guid organizationId, Guid id,
+        SharedFolderUpdateRequestModel model, SutProvider<SharedFoldersController> sutProvider)
+    {
+        sutProvider.GetDependency<ICurrentContext>().OrganizationId.Returns(organizationId);
+        sutProvider.GetDependency<ICollectionRepository>().GetByIdAsync(id).Returns((Collection?)null);
+
+        var result = await sutProvider.Sut.Put(id, model);
+
+        Assert.IsType<NotFoundResult>(result);
+        await sutProvider.GetDependency<IUpdateCollectionCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(default!, default, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Put_SharedFolderBelongsToAnotherOrganization_ReturnsNotFound(Guid organizationId, Collection collection,
         SharedFolderUpdateRequestModel model, SutProvider<SharedFoldersController> sutProvider)
     {
         sutProvider.GetDependency<ICurrentContext>().OrganizationId.Returns(organizationId);
@@ -161,7 +176,7 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Delete_NotFound_WhenSharedFolderBelongsToAnotherOrganization(Guid organizationId, Collection collection,
+    public async Task Delete_SharedFolderBelongsToAnotherOrganization_ReturnsNotFound(Guid organizationId, Collection collection,
         SutProvider<SharedFoldersController> sutProvider)
     {
         sutProvider.GetDependency<ICurrentContext>().OrganizationId.Returns(organizationId);
@@ -175,7 +190,7 @@ public class SharedFoldersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Delete_BadRequest_WhenDefaultUserCollection(Guid organizationId, Collection collection,
+    public async Task Delete_DefaultUserCollection_ReturnsBadRequest(Guid organizationId, Collection collection,
         SutProvider<SharedFoldersController> sutProvider)
     {
         collection.OrganizationId = organizationId;
@@ -185,7 +200,9 @@ public class SharedFoldersControllerTests
 
         var result = await sutProvider.Sut.Delete(collection.Id);
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var error = Assert.IsType<ErrorResponseModel>(badRequest.Value);
+        Assert.Equal("You cannot delete a My Items shared folder.", error.Message);
         await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs().DeleteAsync(default!);
     }
 }

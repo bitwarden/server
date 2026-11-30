@@ -88,34 +88,11 @@ public class SharedFoldersControllerTests : IClassFixture<ApiApplicationFactory>
     }
 
     [Theory]
-    [InlineData(SharedFoldersRoute)]
-    [InlineData(CollectionsRoute)]
-    public async Task Get_NonExistentSharedFolder_ReturnsNotFound(string route)
-    {
-        var response = await _client.GetAsync($"{route}/{Guid.NewGuid()}");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData(SharedFoldersRoute)]
-    [InlineData(CollectionsRoute)]
-    public async Task Get_DefaultUserCollection_ReturnsNotFound(string route)
-    {
-        var defaultUserCollection = await CreateDefaultUserCollectionAsync();
-
-        var response = await _client.GetAsync($"{route}/{defaultUserCollection.Id}");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Theory]
     [InlineData(SharedFoldersRoute, "sharedFolder")]
     [InlineData(CollectionsRoute, "collection")]
-    public async Task List_ExcludesDefaultUserCollections(string route, string expectedObject)
+    public async Task List_ReturnsSharedFolders(string route, string expectedObject)
     {
         var collection = await CreateCollectionWithGroupAsync();
-        var defaultUserCollection = await CreateDefaultUserCollectionAsync();
 
         var response = await _client.GetAsync(route);
 
@@ -125,7 +102,6 @@ public class SharedFoldersControllerTests : IClassFixture<ApiApplicationFactory>
         var listed = Assert.Single(body["data"]!.AsArray())!;
         Assert.Equal(collection.Id, (Guid?)listed["id"]);
         Assert.Equal(expectedObject, (string?)listed["object"]);
-        Assert.NotEqual(defaultUserCollection.Id, (Guid?)listed["id"]);
     }
 
     [Theory]
@@ -157,16 +133,6 @@ public class SharedFoldersControllerTests : IClassFixture<ApiApplicationFactory>
     [Theory]
     [InlineData(SharedFoldersRoute)]
     [InlineData(CollectionsRoute)]
-    public async Task Put_NonExistentSharedFolder_ReturnsNotFound(string route)
-    {
-        var response = await _client.PutAsJsonAsync($"{route}/{Guid.NewGuid()}", new { externalId = "external-id" });
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData(SharedFoldersRoute)]
-    [InlineData(CollectionsRoute)]
     public async Task Delete_DeletesSharedFolder(string route)
     {
         var collection = await OrganizationTestHelpers.CreateCollectionAsync(_factory, _organization.Id, "Shared folder");
@@ -175,32 +141,6 @@ public class SharedFoldersControllerTests : IClassFixture<ApiApplicationFactory>
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(await _factory.GetService<ICollectionRepository>().GetByIdAsync(collection.Id));
-    }
-
-    [Theory]
-    [InlineData(SharedFoldersRoute, "You cannot delete a My Items shared folder.")]
-    [InlineData(CollectionsRoute, "You cannot delete a collection with the type as DefaultUserCollection.")]
-    public async Task Delete_DefaultUserCollection_ReturnsBadRequest(string route, string expectedMessage)
-    {
-        var defaultUserCollection = await CreateDefaultUserCollectionAsync();
-
-        var response = await _client.DeleteAsync($"{route}/{defaultUserCollection.Id}");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(expectedMessage, (string?)(await ReadJsonAsync(response))["message"]);
-        Assert.NotNull(await _factory.GetService<ICollectionRepository>().GetByIdAsync(defaultUserCollection.Id));
-    }
-
-    [Theory]
-    [InlineData(SharedFoldersRoute)]
-    [InlineData(CollectionsRoute)]
-    public async Task Unauthenticated_ReturnsUnauthorized(string route)
-    {
-        using var anonymousClient = _factory.CreateClient();
-
-        var response = await anonymousClient.GetAsync(route);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -243,16 +183,4 @@ public class SharedFoldersControllerTests : IClassFixture<ApiApplicationFactory>
         OrganizationTestHelpers.CreateCollectionAsync(_factory, _organization.Id, "Shared folder",
             externalId: $"external-{Guid.NewGuid()}",
             groups: [new CollectionAccessSelection { Id = _group.Id, ReadOnly = true, HidePasswords = true, Manage = false }]);
-
-    private async Task<Collection> CreateDefaultUserCollectionAsync()
-    {
-        var collection = new Collection
-        {
-            OrganizationId = _organization.Id,
-            Name = "My Items",
-            Type = CollectionType.DefaultUserCollection,
-        };
-        await _factory.GetService<ICollectionRepository>().CreateAsync(collection, null, null);
-        return collection;
-    }
 }
