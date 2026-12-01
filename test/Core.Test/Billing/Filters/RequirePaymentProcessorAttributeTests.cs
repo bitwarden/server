@@ -1,5 +1,5 @@
-﻿using Bit.Core.Billing.Settings;
-using Bit.Core.Billing.Filters;
+﻿using Bit.Core.Billing.Filters;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;

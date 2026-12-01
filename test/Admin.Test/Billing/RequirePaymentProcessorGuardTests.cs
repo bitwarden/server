@@ -2,7 +2,6 @@
 using Bit.Admin.Controllers;
 using Bit.Admin.Providers.Controllers;
 using Bit.Core.Billing.Filters;
-using Xunit;
 
 namespace Bit.Admin.Test.Billing;
 
