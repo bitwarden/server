@@ -2023,7 +2023,48 @@ public class OrganizationsControllerTests
             Arg.Is<Organization>(o => o.PamSeats == null));
     }
 
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_StaticCatalog_EnterpriseWithSecretsManager_Saves(
+        Organization organization,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        // Arrange
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organization.UseSecretsManager = true;
+        organization.UsePam = false;
+
+        var update = new OrganizationEditModel
+        {
+            PlanType = PlanType.EnterpriseAnnually,
+            UseSecretsManager = true
+        };
+
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id)
+            .Returns(organization);
+        BackPricingClientWithStaticCatalog(sutProvider);
+
+        sutProvider.Sut.TempData = new TempDataDictionary(new DefaultHttpContext(), Substitute.For<ITempDataProvider>());
+
+        // Act
+        await sutProvider.Sut.Edit(organization.Id, update);
+
+        // Assert
+        Assert.Null(sutProvider.Sut.TempData["Error"]);
+        await sutProvider.GetDependency<IOrganizationRepository>().Received(1).ReplaceAsync(organization);
+    }
+
     #endregion
+
+    private static void BackPricingClientWithStaticCatalog(SutProvider<OrganizationsController> sutProvider)
+    {
+        var staticPricingClient = new StaticPricingClient();
+        var pricingClient = sutProvider.GetDependency<IPricingClient>();
+        pricingClient.GetPlanOrThrow(Arg.Any<PlanType>())
+            .Returns(callInfo => staticPricingClient.GetPlanOrThrow(callInfo.Arg<PlanType>()));
+        pricingClient.ListPlans().Returns(_ => staticPricingClient.ListPlans());
+    }
 
     #region Edit (GET)
 
@@ -2041,6 +2082,23 @@ public class OrganizationsControllerTests
         sutProvider.GetDependency<IOrganizationPlanMigrationCohortRepository>()
             .GetManyAsync()
             .Returns(availableCohorts ?? Array.Empty<OrganizationPlanMigrationCohort>());
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_StaticCatalog_RendersEnterpriseOnly(
+        Organization organization,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        StubEditGetDependencies(sutProvider, organization, currentAssignment: null);
+        BackPricingClientWithStaticCatalog(sutProvider);
+
+        var result = await sutProvider.Sut.Edit(organization.Id);
+
+        Assert.IsType<ViewResult>(result);
+        await sutProvider.GetDependency<IPricingClient>().Received(1).ListPlans();
     }
 
     [BitAutoData]
