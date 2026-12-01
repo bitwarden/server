@@ -160,6 +160,14 @@ public class StaticPricingClientTests
     }
 
     [Fact]
+    public async Task GetPlanOrThrow_PlanTypeNotInCatalog_ExceptionNamesPlanType()
+    {
+        var exception = await Assert.ThrowsAsync<NotFoundException>(() => _sut.GetPlanOrThrow(PlanType.TeamsAnnually));
+
+        Assert.Equal("Could not find plan for type TeamsAnnually", exception.Message);
+    }
+
+    [Fact]
     public async Task ListPlans_ReturnsOnlyEnterpriseAnnually()
     {
         var plans = await _sut.ListPlans();

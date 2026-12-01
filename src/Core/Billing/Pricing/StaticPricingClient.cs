@@ -19,7 +19,7 @@ public sealed class StaticPricingClient : IPricingClient
         Task.FromResult(planType == PlanType.EnterpriseAnnually ? _enterpriseAnnually : null);
 
     public async Task<OrganizationPlan> GetPlanOrThrow(PlanType planType) =>
-        await GetPlan(planType) ?? throw new NotFoundException();
+        await GetPlan(planType) ?? throw new NotFoundException($"Could not find plan for type {planType}");
 
     public Task<List<OrganizationPlan>> ListPlans() =>
         Task.FromResult(new List<OrganizationPlan> { _enterpriseAnnually });
