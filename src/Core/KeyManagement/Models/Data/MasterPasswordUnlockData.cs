@@ -1,6 +1,5 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Exceptions;
-using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Api.Request;
 
 namespace Bit.Core.KeyManagement.Models.Data;
@@ -57,8 +56,7 @@ public class MasterPasswordUnlockData
 
         if (ContainedKeyId is null || newUserKeyId is null || !ContainedKeyId.Equals(newUserKeyId))
         {
-            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.UnlockKeyIdMismatch,
-                "Invalid user key sent in in master-password unlock data.");
+            throw new BadRequestException("Invalid user key sent in in master-password unlock data.");
         }
     }
 

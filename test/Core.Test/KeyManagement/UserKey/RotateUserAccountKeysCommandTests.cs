@@ -790,6 +790,20 @@ public class RotateUserAccountKeysCommandTests
 
     [Theory]
     [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_UnlockKeyIdDoesNotMatchNewUserKeyId_ThrowsAccountKeyRotationException(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        model.BaseData.NewUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
+
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+        Assert.Equal(AccountKeyRotationFailureReason.UnlockKeyIdMismatch, exception.Reason);
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task MasterPasswordRotateUserAccountKeysAsync_V2User_Success(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
     {

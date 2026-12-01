@@ -22,12 +22,14 @@ internal static class MonolithServiceResources
         /// <param name="secretsSetup">The executable resource builder for configuring secrets.</param>
         /// <param name="mail">The container resource builder for setting up the mail service.</param>
         /// <param name="azurite">The Azure Storage resource builder used to configure Azurite storage services.</param>
+        /// <param name="serverGroup">The dashboard group the services and additional projects nest under.</param>
         /// <returns>A dictionary of configured project resource builders keyed by service.</returns>
         internal IReadOnlyDictionary<MonolithService, IResourceBuilder<ProjectResource>> ConfigureMonolithServices(
             DatabaseContainers databases,
             IResourceBuilder<ExecutableResource> secretsSetup,
             IResourceBuilder<ContainerResource> mail,
-            IResourceBuilder<AzureStorageResource> azurite)
+            IResourceBuilder<AzureStorageResource> azurite,
+            IResourceBuilder<ResourceGroup> serverGroup)
         {
             var services = Enum.GetValues<MonolithService>().ToDictionary(service => service, service => service switch
             {
@@ -42,7 +44,12 @@ internal static class MonolithServiceResources
                 MonolithService.Scim => builder.AddMonolithService<Projects.Scim>(service, databases, secretsSetup, mail, azurite),
                 MonolithService.Sso => builder.AddMonolithService<Projects.Sso>(service, databases, secretsSetup, mail, azurite)
             });
-            builder.ConfigureAdditionalProjects(services);
+            foreach (var service in services.Values)
+            {
+                service.WithParentRelationship(serverGroup);
+            }
+
+            builder.ConfigureAdditionalProjects(services, serverGroup);
             return services;
         }
 
@@ -62,7 +69,9 @@ internal static class MonolithServiceResources
         /// This allows for dynamic inclusion of projects without code changes, useful for testing or temporary additions.
         /// </summary>
         /// <param name="services">All registered services; each additional project's ReferencedBy list selects which ones receive a reference.</param>
-        private void ConfigureAdditionalProjects(IReadOnlyDictionary<MonolithService, IResourceBuilder<ProjectResource>> services)
+        /// <param name="serverGroup">The dashboard group each additional project nests under.</param>
+        private void ConfigureAdditionalProjects(IReadOnlyDictionary<MonolithService, IResourceBuilder<ProjectResource>> services,
+            IResourceBuilder<ResourceGroup> serverGroup)
         {
             // Add via user-secrets: dotnet user-secrets set "AdditionalProjects:<name>:Path" "<path/to/Project.csproj>"
             foreach (var (name, additionalProject) in builder.Settings.AdditionalProjects)
@@ -72,7 +81,7 @@ internal static class MonolithServiceResources
                     continue;
                 }
 
-                var project = builder.AddProject(name, additionalProject.Path);
+                var project = builder.AddProject(name, additionalProject.Path).WithParentRelationship(serverGroup);
                 foreach (var (_, service) in services.Where(s => additionalProject.ReferencedBy.Contains(s.Key.Name)))
                 {
                     service.WithReference(project);
