@@ -922,9 +922,6 @@ public class CollectionsControllerTests
         await sutProvider.GetDependency<ICollectionRepository>()
             .Received(1)
             .GetManyByOrganizationIdWithAccessAsync(organization.Id);
-        await sutProvider.GetDependency<ICollectionRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .GetManyOrganizationCollectionsWithPermissionsAsync(default, default);
 
         Assert.Equal(2, response.Data.Count());
 

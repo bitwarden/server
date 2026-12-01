@@ -56,26 +56,6 @@ public class CollectionRepositoryUnrelatedGroupPermissionsTests
         AssertReadOnlyHidePasswords(Assert.Single(actual, c => c.Id == collection.Id));
     }
 
-    [DatabaseTheory, DatabaseData]
-    public async Task GetManyOrganizationCollectionsWithPermissionsAsync_ReadOnlyGroupPlusUnrelatedGroup_ReturnsReadOnly(
-        IUserRepository userRepository,
-        IOrganizationRepository organizationRepository,
-        IOrganizationUserRepository organizationUserRepository,
-        IGroupRepository groupRepository,
-        ICollectionRepository collectionRepository)
-    {
-        // Arrange
-        var (user, collection) = await ArrangeReadOnlyGroupPlusUnrelatedGroupAsync(
-            userRepository, organizationRepository, organizationUserRepository, groupRepository, collectionRepository);
-
-        // Act
-        var actual = await collectionRepository.GetManyOrganizationCollectionsWithPermissionsAsync(
-            collection.OrganizationId, user.Id);
-
-        // Assert
-        AssertReadOnlyHidePasswords(Assert.Single(actual, c => c.Id == collection.Id));
-    }
-
     /// <summary>
     /// A member whose only groups have no grant on the collection is unassigned, and keeps reporting the default
     /// (not read-only, passwords visible) flags alongside <see cref="CollectionAdminDetails.Assigned"/> = false.
@@ -102,14 +82,11 @@ public class CollectionRepositoryUnrelatedGroupPermissionsTests
         var byId = await collectionRepository.GetByIdWithPermissionsAsync(collection.Id, user.Id, false);
         var shared = await collectionRepository.GetManySharedByOrganizationIdWithPermissionsAsync(
             organization.Id, user.Id, false);
-        var all = await collectionRepository.GetManyOrganizationCollectionsWithPermissionsAsync(
-            organization.Id, user.Id);
 
         // Assert
         Assert.NotNull(byId);
         AssertUnassigned(byId);
         AssertUnassigned(Assert.Single(shared, c => c.Id == collection.Id));
-        AssertUnassigned(Assert.Single(all, c => c.Id == collection.Id));
     }
 
     private static async Task<(User User, Collection Collection)> ArrangeReadOnlyGroupPlusUnrelatedGroupAsync(
