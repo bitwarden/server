@@ -10,12 +10,14 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSec
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Models.Api;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bitwarden.Server.Sdk.Features;
 using NSubstitute;
 using Xunit;
+using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
 
@@ -178,7 +180,9 @@ public class OrganizationUsersControllerBulkEnableSecretsManagerTests
         var response = await PutEnableSecretsManagerVNextAsync(member.Id);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Cannot autoscale on a self-hosted instance.", await response.Content.ReadAsStringAsync());
+        var error = await response.Content.ReadFromJsonAsync<ErrorResponseModel>();
+        Assert.NotNull(error);
+        Assert.Equal(new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost().Message, error.Message);
         var reloadedOrganization = await _factory.GetService<IOrganizationRepository>().GetByIdAsync(_organization.Id);
         Assert.Equal(_smSeats, reloadedOrganization!.SmSeats);
         await AssertAccessSecretsManagerAsync(member, false);
@@ -221,7 +225,7 @@ public class OrganizationUsersControllerBulkEnableSecretsManagerTests
 
     private async Task<OrganizationUser> CreateMemberAsync(Guid? organizationId = null)
     {
-        var email = $"sm-enable-member-{Guid.NewGuid()}@bitwarden.com";
+        var email = $"sm-enable-member-{Guid.NewGuid()}@example.com";
         await _factory.LoginWithNewAccount(email);
         return await OrganizationTestHelpers.CreateUserAsync(_factory, organizationId ?? _organization.Id, email,
             OrganizationUserType.User);
