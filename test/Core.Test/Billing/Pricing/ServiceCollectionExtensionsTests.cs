@@ -57,4 +57,37 @@ public class ServiceCollectionExtensionsTests
         // Assert
         Assert.False(httpClient.DefaultRequestHeaders.Contains(PricingApiKeyHeader));
     }
+
+    [Fact]
+    public void AddPricingClient_NoPaymentProcessor_ResolvesStaticPricingClient()
+    {
+        using var provider = BuildProvider(services => services.AddPricingClient(hasPaymentProcessor: false));
+
+        Assert.IsType<StaticPricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    [Fact]
+    public void AddPricingClient_HasPaymentProcessor_ResolvesHttpPricingClient()
+    {
+        using var provider = BuildProvider(services => services.AddPricingClient(hasPaymentProcessor: true));
+
+        Assert.IsType<PricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    [Fact]
+    public void AddPricingClient_NoArgument_ResolvesHttpPricingClient()
+    {
+        using var provider = BuildProvider(services => services.AddPricingClient());
+
+        Assert.IsType<PricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    private static ServiceProvider BuildProvider(Action<IServiceCollection> addPricingClient)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new GlobalSettings { PricingUri = "https://test.com/" });
+        services.AddLogging();
+        addPricingClient(services);
+        return services.BuildServiceProvider();
+    }
 }
