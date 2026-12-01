@@ -31,6 +31,14 @@ public class MasterPasswordRotateUserAccountKeysData
                 "The provided master password unlock data is not valid for this user.");
         }
 
-        MasterPasswordUnlockData.ValidateKeyIdMatchesNewUserKeyId(BaseData.NewUserKeyId);
+        try
+        {
+            MasterPasswordUnlockData.ValidateKeyIdMatchesNewUserKeyId(BaseData.NewUserKeyId);
+        }
+        catch (BadRequestException)
+        {
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.UnlockKeyIdMismatch,
+                "Invalid user key sent in master-password unlock data.");
+        }
     }
 }
