@@ -133,6 +133,9 @@ public class AccessAuditEventEmitter : IAccessAuditEventEmitter
         AccessAuditEventKind.LeaseActivationRejected => EventType.Pam_AccessLease_ActivationRejected,
         AccessAuditEventKind.LeaseExtended => EventType.Pam_AccessLease_Extended,
         AccessAuditEventKind.LeaseRevoked => EventType.Pam_AccessLease_Revoked,
+        // The organization event log has no separate type for a holder ending their own lease, so it files under
+        // Revoked there; the PAM audit trail keeps the two apart.
+        AccessAuditEventKind.LeaseEndedByRequestor => EventType.Pam_AccessLease_Revoked,
         AccessAuditEventKind.LeaseExpired => EventType.Pam_AccessLease_Expired,
         AccessAuditEventKind.RuleCreated => EventType.Pam_AccessRule_Created,
         AccessAuditEventKind.RuleUpdated => EventType.Pam_AccessRule_Updated,

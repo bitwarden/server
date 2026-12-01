@@ -24,6 +24,7 @@ public class AccessAuditEventKindNamesTests
         "leaseExtended",
         "leaseRevoked",
         "leaseExpired",
+        "leaseEndedByRequestor",
         "credentialAccessed",
         "credentialAccessDenied",
         "credentialUngated",

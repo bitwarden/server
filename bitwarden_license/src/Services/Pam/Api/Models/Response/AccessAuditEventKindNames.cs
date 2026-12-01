@@ -18,6 +18,7 @@ public static class AccessAuditEventKindNames
     public const string LeaseExtended = "leaseExtended";
     public const string LeaseRevoked = "leaseRevoked";
     public const string LeaseExpired = "leaseExpired";
+    public const string LeaseEndedByRequestor = "leaseEndedByRequestor";
     public const string CredentialAccessed = "credentialAccessed";
     public const string CredentialAccessDenied = "credentialAccessDenied";
     public const string CredentialUngated = "credentialUngated";
@@ -74,6 +75,7 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.LeaseExtended => LeaseExtended,
         AccessAuditEventKind.LeaseRevoked => LeaseRevoked,
         AccessAuditEventKind.LeaseExpired => LeaseExpired,
+        AccessAuditEventKind.LeaseEndedByRequestor => LeaseEndedByRequestor,
         AccessAuditEventKind.CredentialAccessed => CredentialAccessed,
         AccessAuditEventKind.CredentialAccessDenied => CredentialAccessDenied,
         AccessAuditEventKind.CredentialUngated => CredentialUngated,
