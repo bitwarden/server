@@ -27,7 +27,9 @@ public interface ICollectionRepository : IRepository<Collection, Guid>
     Task<ICollection<Collection>> GetManySharedCollectionsByOrganizationIdAsync(Guid organizationId);
 
     /// <summary>
-    /// Return all shared collections that belong to the organization. Includes group/user access relationships for each collection.
+    /// Return all collections that belong to the organization, both shared collections and My Items collections.
+    /// Includes group/user access relationships for each collection. Does not include the caller's permissions.
+    /// This does not perform any authorization checks internally!
     /// </summary>
     Task<ICollection<Tuple<Collection, CollectionAccessDetails>>> GetManyByOrganizationIdWithAccessAsync(Guid organizationId);
 

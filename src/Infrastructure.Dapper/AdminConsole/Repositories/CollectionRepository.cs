@@ -106,35 +106,33 @@ public class CollectionRepository : Repository<Collection, Guid>, ICollectionRep
                 new { OrganizationId = organizationId },
                 commandType: CommandType.StoredProcedure);
 
-            var collections = (await results.ReadAsync<Collection>());
+            var collections = (await results.ReadAsync<Collection>()).ToList();
             var groups = (await results.ReadAsync<CollectionGroup>())
-                .GroupBy(g => g.CollectionId);
+                .ToLookup(g => g.CollectionId);
             var users = (await results.ReadAsync<CollectionUser>())
-                .GroupBy(u => u.CollectionId);
+                .ToLookup(u => u.CollectionId);
 
             return collections.Select(collection =>
                 new Tuple<Collection, CollectionAccessDetails>(
                     collection,
                     new CollectionAccessDetails
                     {
-                        Groups = groups
-                            .FirstOrDefault(g => g.Key == collection.Id)?
+                        Groups = groups[collection.Id]
                             .Select(g => new CollectionAccessSelection
                             {
                                 Id = g.GroupId,
                                 HidePasswords = g.HidePasswords,
                                 ReadOnly = g.ReadOnly,
                                 Manage = g.Manage
-                            }).ToList() ?? new List<CollectionAccessSelection>(),
-                        Users = users
-                            .FirstOrDefault(u => u.Key == collection.Id)?
+                            }).ToList(),
+                        Users = users[collection.Id]
                             .Select(c => new CollectionAccessSelection
                             {
                                 Id = c.OrganizationUserId,
                                 HidePasswords = c.HidePasswords,
                                 ReadOnly = c.ReadOnly,
                                 Manage = c.Manage
-                            }).ToList() ?? new List<CollectionAccessSelection>()
+                            }).ToList()
                     }
                 )
             ).ToList();
