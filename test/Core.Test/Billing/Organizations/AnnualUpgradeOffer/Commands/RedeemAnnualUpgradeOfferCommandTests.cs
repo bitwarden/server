@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.AnnualUpgradeOffer.Commands;
 using Bit.Core.Billing.Organizations.PlanMigration.Entities;
 using Bit.Core.Billing.Organizations.PlanMigration.Models;
@@ -29,7 +30,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ISubscriptionScheduleCreator _subscriptionScheduleCreator = Substitute.For<ISubscriptionScheduleCreator>();
     private readonly ILogger<RedeemAnnualUpgradeOfferCommand> _logger =
         Substitute.For<ILogger<RedeemAnnualUpgradeOfferCommand>>();
@@ -45,7 +46,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
             _pricingClient,
             _stripeAdapter,
             _subscriptionScheduleCreator,
-            _selfServeBlockedQuery);
+            _subscriptionChangesBlockedQuery);
     }
 
     private static Organization CreateOrganization(PlanType planType) => new()
@@ -87,7 +88,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
     }
 
     [Fact]
-    public async Task Redeem_KeySetNoSchedule_ReturnsOfferNoLongerAvailable()
+    public async Task Redeem_SubscriptionChangesBlocked_ReturnsBlockedMessage()
     {
         var organization = CreateOrganization(PlanType.TeamsMonthly);
         var monthlyPlan = new TeamsPlan(false);
@@ -96,12 +97,12 @@ public class RedeemAnnualUpgradeOfferCommandTests
         _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(annualPlan);
         var subscription = SetupRedeemableSubscription(organization,
             [new SubscriptionItem { Price = new Price { Id = monthlyPlan.PasswordManager.StripeSeatPlanId }, Quantity = 10 }]);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _command.Run(organization);
 
         Assert.True(result.IsT1);
-        Assert.Equal("Offer is no longer available.", result.AsT1.Response);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
         await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
         await _subscriptionScheduleCreator.DidNotReceiveWithAnyArgs().CreateWithPhasesAsync(default!, default!, default!, default);
     }

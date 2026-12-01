@@ -4,7 +4,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
-using Bit.Core.Billing.Subscriptions.Schedules.Enums;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Test.Billing.Mocks.Plans;
@@ -729,119 +729,6 @@ public class StripePaymentServiceTests
         var item = Assert.Single(result.Subscription!.Items);
         Assert.Equal(12.00m, item.Amount);
         Assert.Null(result.CustomerDiscount);
-    }
-
-    [Theory]
-    [BitAutoData]
-    public async Task GetSubscriptionAsync_ScheduleFetchFails_LeavesOwnershipNull(
-        SutProvider<StripePaymentService> sutProvider,
-        User subscriber)
-    {
-        ArrangeScheduledSubscription(sutProvider, subscriber);
-
-        sutProvider.GetDependency<IStripeAdapter>()
-            .GetSubscriptionScheduleAsync("sub_sched_test123", Arg.Any<SubscriptionScheduleGetOptions>())
-            .ThrowsAsync(new StripeException("Schedule not found"));
-
-        var result = await sutProvider.Sut.GetSubscriptionAsync(subscriber);
-
-        Assert.Null(result.Subscription!.ScheduleOwnership);
-    }
-
-    [Theory]
-    [BitAutoData]
-    public async Task GetSubscriptionAsync_ForeignSchedule_SetsForeign(
-        SutProvider<StripePaymentService> sutProvider,
-        User subscriber)
-    {
-        ArrangeScheduledSubscription(sutProvider, subscriber);
-
-        var schedule = new SubscriptionSchedule
-        {
-            Status = SubscriptionScheduleStatus.Active,
-            Phases =
-            [
-                new SubscriptionSchedulePhase { StartDate = DateTime.UtcNow.AddDays(-30) },
-                new SubscriptionSchedulePhase
-                {
-                    StartDate = DateTime.UtcNow.AddDays(10),
-                    Items =
-                    [
-                        new SubscriptionSchedulePhaseItem
-                        {
-                            Price = new Price { UnitAmount = 9600, ProductId = "prod_teams" }
-                        }
-                    ]
-                }
-            ]
-        };
-
-        sutProvider.GetDependency<IStripeAdapter>()
-            .GetSubscriptionScheduleAsync("sub_sched_test123", Arg.Any<SubscriptionScheduleGetOptions>())
-            .Returns(schedule);
-
-        var result = await sutProvider.Sut.GetSubscriptionAsync(subscriber);
-
-        Assert.Equal(SubscriptionScheduleOwnership.Foreign, result.Subscription!.ScheduleOwnership);
-    }
-
-    /// <summary>
-    /// A schedule with one phase has no phase 2 to price, so the phase 2 work returns early. The ownership must
-    /// already be recorded by then.
-    /// </summary>
-    [Theory]
-    [BitAutoData]
-    public async Task GetSubscriptionAsync_SinglePhaseSchedule_StillSetsOwnership(
-        SutProvider<StripePaymentService> sutProvider,
-        User subscriber)
-    {
-        ArrangeScheduledSubscription(sutProvider, subscriber);
-
-        var schedule = new SubscriptionSchedule
-        {
-            Status = SubscriptionScheduleStatus.Active,
-            Phases = [new SubscriptionSchedulePhase { StartDate = DateTime.UtcNow.AddDays(-30) }]
-        };
-
-        sutProvider.GetDependency<IStripeAdapter>()
-            .GetSubscriptionScheduleAsync("sub_sched_test123", Arg.Any<SubscriptionScheduleGetOptions>())
-            .Returns(schedule);
-
-        var result = await sutProvider.Sut.GetSubscriptionAsync(subscriber);
-
-        Assert.Equal(SubscriptionScheduleOwnership.Foreign, result.Subscription!.ScheduleOwnership);
-    }
-
-    private static void ArrangeScheduledSubscription(SutProvider<StripePaymentService> sutProvider, User subscriber)
-    {
-        subscriber.Gateway = GatewayType.Stripe;
-        subscriber.GatewayCustomerId = "cus_test123";
-        subscriber.GatewaySubscriptionId = "sub_test123";
-
-        var subscription = new Subscription
-        {
-            Id = "sub_test123",
-            Status = "active",
-            CollectionMethod = "charge_automatically",
-            ScheduleId = "sub_sched_test123",
-            Customer = new Customer { Discount = null },
-            Discounts = new List<Discount>(),
-            Items = new StripeList<SubscriptionItem>
-            {
-                Data =
-                [
-                    new SubscriptionItem
-                    {
-                        Plan = new Plan { ProductId = "prod_teams", Amount = 800, Interval = "month" },
-                        Quantity = 1
-                    }
-                ]
-            }
-        };
-
-        sutProvider.GetDependency<IStripeAdapter>()
-            .GetSubscriptionAsync(subscriber.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
-            .Returns(subscription);
     }
 
     [Theory]
@@ -2249,5 +2136,46 @@ public class StripePaymentServiceTests
         Assert.Equal("prod_teams_2020", item.ProductId);
         Assert.Equal(5.00m, item.Amount);
         Assert.Equal(10, item.Quantity);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetSubscriptionAsync_Organization_SetsSubscriptionChangesBlockedFromQuery(
+        SutProvider<StripePaymentService> sutProvider,
+        Organization organization)
+    {
+        organization.GatewayCustomerId = null;
+        var subscription = new Subscription { Id = organization.GatewaySubscriptionId, Status = SubscriptionStatus.Active };
+
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(
+                organization.GatewaySubscriptionId,
+                Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")))
+            .Returns(subscription);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .Run(organization, subscription)
+            .Returns(true);
+
+        var result = await sutProvider.Sut.GetSubscriptionAsync(organization);
+
+        Assert.True(result.Subscription!.SubscriptionChangesBlocked);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetSubscriptionAsync_User_DoesNotRunSubscriptionChangesBlockedQuery(
+        SutProvider<StripePaymentService> sutProvider,
+        User user)
+    {
+        user.GatewayCustomerId = null;
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(user.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
+            .Returns(new Subscription { Id = user.GatewaySubscriptionId, Status = SubscriptionStatus.Active });
+
+        var result = await sutProvider.Sut.GetSubscriptionAsync(user);
+
+        Assert.False(result.Subscription!.SubscriptionChangesBlocked);
+        await sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .DidNotReceiveWithAnyArgs().Run(default!, default);
     }
 }

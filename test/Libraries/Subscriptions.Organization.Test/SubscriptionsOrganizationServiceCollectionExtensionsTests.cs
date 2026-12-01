@@ -53,7 +53,7 @@ public class SubscriptionsOrganizationServiceCollectionExtensionsTests
         services.AddSingleton(Substitute.For<IOrganizationUserRepository>());
         services.AddSingleton(Substitute.For<IUpdateOrganizationSubscriptionCommand>());
         services.AddSingleton(Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>());
-        services.AddSingleton(Substitute.For<ISelfServeBlockedQuery>());
+        services.AddSingleton(Substitute.For<ISubscriptionChangesBlockedQuery>());
         services.AddSingleton(Substitute.For<IBitwardenEnvironment>());
         services.AddLogging();
 

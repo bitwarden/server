@@ -33,7 +33,7 @@ public class OrganizationBillingService(
     IOrganizationAbilityCacheService organizationAbilityCacheService,
     IOrganizationRepository organizationRepository,
     IPricingClient pricingClient,
-    ISelfServeBlockedQuery selfServeBlockedQuery,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
     IStripeAdapter stripeAdapter,
     ISubscriberService subscriberService,
     ISubscriptionDiscountService subscriptionDiscountService,
@@ -115,9 +115,9 @@ public class OrganizationBillingService(
             organization,
             new SubscriptionGetOptions { Expand = ["schedule"] });
 
-        if (selfServeBlockedQuery.Run(subscription))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
-            throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
         }
 
         var subscriptionItems = subscription.Items.Data;

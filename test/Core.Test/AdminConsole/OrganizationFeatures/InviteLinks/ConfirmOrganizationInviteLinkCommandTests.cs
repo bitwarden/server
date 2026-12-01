@@ -9,7 +9,6 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
-using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -270,7 +269,7 @@ public class ConfirmOrganizationInviteLinkCommandTests
 
         sutProvider.GetDependency<IOrganizationService>()
             .AutoAddSeatsAsync(organization, 1)
-            .ThrowsAsync(new BadRequestException(SelfServeBlockedQuery.ErrorMessage));
+            .ThrowsAsync(new BadRequestException(SubscriptionChangesBlockedErrors.Message));
 
         // Act
         var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));

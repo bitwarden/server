@@ -5,6 +5,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Models.Sales;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Payment.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
@@ -1352,7 +1353,7 @@ public class OrganizationBillingServiceTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
             sutProvider.Sut.UpdateSubscriptionPlanFrequency(organization, PlanType.TeamsAnnually));
 
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
         await sutProvider.GetDependency<IStripeAdapter>().DidNotReceiveWithAnyArgs()
             .UpdateSubscriptionAsync(default!, default!);
         await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceiveWithAnyArgs()
@@ -1391,7 +1392,7 @@ public class OrganizationBillingServiceTests
         sutProvider.GetDependency<ISubscriberService>()
             .GetSubscriptionOrThrow(organization, Arg.Any<SubscriptionGetOptions>())
             .Returns(subscription);
-        sutProvider.GetDependency<ISelfServeBlockedQuery>().Run(subscription).Returns(selfServeBlocked);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(Arg.Any<Organization>(), subscription).Returns(selfServeBlocked);
         sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(PlanType.TeamsMonthly)
             .Returns(MockPlans.Get(PlanType.TeamsMonthly));
         sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(PlanType.TeamsAnnually)

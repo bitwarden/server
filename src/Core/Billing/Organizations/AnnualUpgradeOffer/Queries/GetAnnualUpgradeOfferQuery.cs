@@ -15,7 +15,7 @@ public class GetAnnualUpgradeOfferQuery(
     IGetChurnOfferCohortMembershipQuery getChurnOfferCohortMembershipQuery,
     IPricingClient pricingClient,
     IStripeAdapter stripeAdapter,
-    ISelfServeBlockedQuery selfServeBlockedQuery) : IGetAnnualUpgradeOfferQuery
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : IGetAnnualUpgradeOfferQuery
 {
     private static readonly List<string> SubscriptionExpansions =
     [
@@ -58,7 +58,7 @@ public class GetAnnualUpgradeOfferQuery(
             return null;
         }
 
-        if (selfServeBlockedQuery.Run(subscription))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
             return null;
         }

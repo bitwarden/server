@@ -24,7 +24,7 @@ public class GetChurnMitigationOfferQueryTests
     private readonly IOrganizationPlanMigrationCohortRepository _cohortRepository =
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly GetChurnMitigationOfferQuery _query;
 
     public GetChurnMitigationOfferQueryTests()
@@ -33,7 +33,7 @@ public class GetChurnMitigationOfferQueryTests
         _query = new GetChurnMitigationOfferQuery(
             membershipQuery,
             _stripeAdapter,
-            _selfServeBlockedQuery,
+            _subscriptionChangesBlockedQuery,
             Substitute.For<ILogger<GetChurnMitigationOfferQuery>>());
     }
 
@@ -128,9 +128,6 @@ public class GetChurnMitigationOfferQueryTests
         var subscription = CreateSubscription();
         SetupGetSubscription(organization, subscription);
 
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [] });
-
         var result = await _query.Run(organization);
 
         Assert.Null(result);
@@ -197,8 +194,7 @@ public class GetChurnMitigationOfferQueryTests
                 EndDate = phase1End
             }
         };
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, schedule);
 
         SetupGetCoupon(CreatePercentOffCoupon());
 
@@ -219,8 +215,7 @@ public class GetChurnMitigationOfferQueryTests
 
         var schedule = BuildSchedule(subscription.Id, phase1Active: true,
             phase2Discounts: [new SubscriptionSchedulePhaseDiscount { CouponId = ChurnCouponCode }]);
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, schedule);
 
         var result = await _query.Run(organization);
 
@@ -229,7 +224,7 @@ public class GetChurnMitigationOfferQueryTests
     }
 
     [Fact]
-    public async Task Run_MigrationCohort_ForeignSchedule_ReturnsNull()
+    public async Task Run_MigrationCohort_SubscriptionChangesBlocked_ReturnsNull()
     {
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -238,16 +233,19 @@ public class GetChurnMitigationOfferQueryTests
         SetupGetSubscription(organization, subscription);
         SetupActiveSchedule(subscription, phase1Active: true);
         SetupGetCoupon(CreatePercentOffCoupon());
-        _selfServeBlockedQuery.Run(subscription, Arg.Is<SubscriptionSchedule?>(s => s != null && s.Id == "sub_sched_123"))
-            .Returns(true);
+        _subscriptionChangesBlockedQuery.Run(organization, subscription).Returns(true);
 
         var result = await _query.Run(organization);
 
         Assert.Null(result);
+        await _stripeAdapter.Received(1).GetSubscriptionAsync(
+            organization.GatewaySubscriptionId,
+            Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+        await _stripeAdapter.DidNotReceive().ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>());
     }
 
     [Fact]
-    public async Task Run_ChurnOnly_KeySet_ReturnsNull()
+    public async Task Run_ChurnOnly_SubscriptionChangesBlocked_ReturnsNull()
     {
         var organization = CreateOrganization();
         SetupChurnOnlyCohort(organization);
@@ -255,7 +253,7 @@ public class GetChurnMitigationOfferQueryTests
 
         var subscription = CreateSubscription();
         SetupGetSubscription(organization, subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _query.Run(organization);
 
@@ -282,7 +280,7 @@ public class GetChurnMitigationOfferQueryTests
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _selfServeBlockedQuery, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _subscriptionChangesBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -310,7 +308,7 @@ public class GetChurnMitigationOfferQueryTests
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _selfServeBlockedQuery, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _subscriptionChangesBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -544,9 +542,13 @@ public class GetChurnMitigationOfferQueryTests
 
     private void SetupActiveSchedule(Subscription subscription, bool phase1Active)
     {
-        var schedule = BuildSchedule(subscription.Id, phase1Active);
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, BuildSchedule(subscription.Id, phase1Active));
+    }
+
+    private static void AttachSchedule(Subscription subscription, SubscriptionSchedule schedule)
+    {
+        subscription.ScheduleId = schedule.Id;
+        subscription.Schedule = schedule;
     }
 
     private static SubscriptionSchedule BuildSchedule(

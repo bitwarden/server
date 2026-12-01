@@ -1,7 +1,6 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
-using System.Diagnostics.CodeAnalysis;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Repositories;
@@ -17,7 +16,6 @@ using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
-using Bitwarden.Server.Sdk.Features;
 using Braintree;
 using Microsoft.Extensions.Logging;
 using Stripe;
@@ -31,7 +29,6 @@ using static StripeConstants;
 
 public class SubscriberService(
     IBraintreeGateway braintreeGateway,
-    IFeatureService featureService,
     IGlobalSettings globalSettings,
     ILogger<SubscriberService> logger,
     IOrganizationRepository organizationRepository,
@@ -88,8 +85,8 @@ public class SubscriberService(
             : null;
 
         await (cancelImmediately
-            ? CancelSubscriptionImmediatelyAsync(subscriber, subscription, cancellationDetails, cancellingUserMetadata)
-            : CancelSubscriptionAtPeriodEndAsync(subscriber, subscription, cancellationDetails, cancellingUserMetadata));
+            ? CancelSubscriptionImmediatelyAsync(subscription, cancellationDetails, cancellingUserMetadata)
+            : CancelSubscriptionAtPeriodEndAsync(subscription, cancellationDetails, cancellingUserMetadata));
     }
 
     public async Task<string> CreateBraintreeCustomer(
@@ -227,34 +224,18 @@ public class SubscriberService(
     }
 
     private async Task CancelSubscriptionImmediatelyAsync(
-        ISubscriber subscriber,
         Subscription subscription,
         SubscriptionCancellationDetailsOptions? cancellationDetails,
         Dictionary<string, string>? cancellingUserMetadata)
     {
         var activeSchedule = await GetActiveScheduleAsync(subscription);
-        var releasedManualScheduleId = ShouldRecordReleasedManualSchedule(subscriber, activeSchedule)
-            ? activeSchedule.Id
-            : null;
-
-        // Stamp before releasing so a failure after the release can't leave the organization released but unstamped.
-        if (releasedManualScheduleId != null)
-        {
-            await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
-                new SubscriptionUpdateOptions
-                {
-                    Metadata = WithReleasedManualScheduleId(cancellingUserMetadata, releasedManualScheduleId)
-                });
-        }
-
         if (activeSchedule != null)
         {
+            WarnIfReleasingHandMadeSchedule(subscription, activeSchedule);
             await priceIncreaseScheduler.Release(subscription.CustomerId, subscription.Id);
         }
 
-        if (releasedManualScheduleId == null &&
-            cancellingUserMetadata != null &&
-            subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
+        if (cancellingUserMetadata != null && subscription.Metadata.ContainsKey(MetadataKeys.OrganizationId))
         {
             await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
                 new SubscriptionUpdateOptions { Metadata = cancellingUserMetadata });
@@ -269,7 +250,6 @@ public class SubscriberService(
     }
 
     private async Task CancelSubscriptionAtPeriodEndAsync(
-        ISubscriber subscriber,
         Subscription subscription,
         SubscriptionCancellationDetailsOptions? cancellationDetails,
         Dictionary<string, string>? cancellingUserMetadata)
@@ -289,56 +269,37 @@ public class SubscriberService(
 
         if (activeSchedule is { Phases.Count: > 0 })
         {
-            if (ShouldRecordReleasedManualSchedule(subscriber, activeSchedule))
-            {
-                // Stamp before releasing so a failure after the release can't leave the organization released but
-                // unstamped. The cancel update below carries the key again alongside the cancelling user.
-                await stripeAdapter.UpdateSubscriptionAsync(subscription.Id,
-                    new SubscriptionUpdateOptions
-                    {
-                        Metadata = WithReleasedManualScheduleId(null, activeSchedule.Id)
-                    });
-
-                updateOptions.Metadata = WithReleasedManualScheduleId(cancellingUserMetadata, activeSchedule.Id);
-            }
-            else
-            {
-                updateOptions.Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
-                {
-                    [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
-                };
-            }
+            WarnIfReleasingHandMadeSchedule(subscription, activeSchedule);
 
             logger.LogInformation(
                 "{Service}: Active subscription schedule ({ScheduleId}) found for subscription ({SubscriptionId}), releasing schedule before cancellation",
                 GetType().Name, activeSchedule.Id, subscription.Id);
 
             await stripeAdapter.ReleaseSubscriptionScheduleAsync(activeSchedule.Id);
+
+            updateOptions.Metadata = new Dictionary<string, string>(cancellingUserMetadata ?? [])
+            {
+                [MetadataKeys.CancelledDuringDeferredPriceIncrease] = "true"
+            };
         }
 
         await stripeAdapter.UpdateSubscriptionAsync(subscription.Id, updateOptions);
     }
 
     /// <summary>
-    /// Whether cancelling should record that it released a schedule created by hand in the Stripe Dashboard, so
-    /// support can find the agreement and self-serve changes stay blocked. Organizations only.
+    /// Cancelling releases any attached schedule, including one support created by hand in the Stripe Dashboard.
+    /// Releasing it discards the agreement it held, so warn for support to follow up.
     /// </summary>
-    private bool ShouldRecordReleasedManualSchedule(
-        ISubscriber subscriber,
-        [NotNullWhen(true)] SubscriptionSchedule? activeSchedule) =>
-        activeSchedule != null &&
-        subscriber is Organization &&
-        featureService.IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules) &&
-        SubscriptionScheduleOwnershipMapper.MapSchedule(activeSchedule) is
-            SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized;
-
-    private static Dictionary<string, string> WithReleasedManualScheduleId(
-        Dictionary<string, string>? metadata,
-        string scheduleId) =>
-        new(metadata ?? [])
+    private void WarnIfReleasingHandMadeSchedule(Subscription subscription, SubscriptionSchedule schedule)
+    {
+        if (SubscriptionScheduleOwnershipMapper.MapSchedule(schedule) is
+            SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized)
         {
-            [MetadataKeys.ReleasedManualScheduleId] = scheduleId
-        };
+            logger.LogWarning(
+                "{Service}: Cancelling subscription ({SubscriptionId}) releases subscription schedule ({ScheduleId}), which was created by hand in the Stripe Dashboard. Support should review the agreement it held.",
+                GetType().Name, subscription.Id, schedule.Id);
+        }
+    }
 
     private async Task<SubscriptionSchedule?> GetActiveScheduleAsync(Subscription subscription)
     {

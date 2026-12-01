@@ -51,7 +51,7 @@ public class UpgradeOrganizationPlanVNextCommand(
     IPriceIncreaseScheduler priceIncreaseScheduler,
     IStripeAdapter stripeAdapter,
     IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
-    ISelfServeBlockedQuery selfServeBlockedQuery) : BaseBillingCommand<UpgradeOrganizationPlanVNextCommand>(logger), IUpgradeOrganizationPlanVNextCommand
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : BaseBillingCommand<UpgradeOrganizationPlanVNextCommand>(logger), IUpgradeOrganizationPlanVNextCommand
 {
     private readonly ILogger<UpgradeOrganizationPlanVNextCommand> _logger = logger;
 
@@ -121,11 +121,9 @@ public class UpgradeOrganizationPlanVNextCommand(
             return new BadRequest("We couldn't find your subscription.");
         }
 
-        // Check before releasing: releasing a hand-made schedule would discard support's agreement, and
-        // releasing with no schedule still drops the organization's migration cohort assignment.
-        if (selfServeBlockedQuery.Run(subscription))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
-            return new BadRequest(SelfServeBlockedQuery.ErrorMessage);
+            return new BadRequest(SubscriptionChangesBlockedErrors.Message);
         }
 
         await priceIncreaseScheduler.ReleaseSchedule(

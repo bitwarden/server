@@ -15,7 +15,7 @@ using static StripeConstants;
 public class GetChurnMitigationOfferQuery(
     IGetChurnOfferCohortMembershipQuery getChurnOfferCohortMembershipQuery,
     IStripeAdapter stripeAdapter,
-    ISelfServeBlockedQuery selfServeBlockedQuery,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
     ILogger<GetChurnMitigationOfferQuery> logger) : IGetChurnMitigationOfferQuery
 {
     public async Task<ChurnMitigationOfferResult?> Run(Organization organization)
@@ -42,26 +42,18 @@ public class GetChurnMitigationOfferQuery(
     {
         var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
             stripeAdapter, logger, organization,
-            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon"]);
+            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon", "schedule"]);
         if (subscription is null)
         {
             return null;
         }
 
-        var schedules = await stripeAdapter.ListSubscriptionSchedulesAsync(
-            new SubscriptionScheduleListOptions { Customer = subscription.CustomerId });
-
-        var activeSchedule = schedules.Data.FirstOrDefault(s =>
-            s.Status == SubscriptionScheduleStatus.Active && s.SubscriptionId == subscription.Id);
-
-        // A hand-made schedule (or a recorded release of one) blocks self-serve changes, so the
-        // offer is not shown and, because redeem re-runs this query, not redeemable either.
-        if (selfServeBlockedQuery.Run(subscription, activeSchedule))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
             return null;
         }
 
-        if (activeSchedule is not { Phases.Count: > 0 })
+        if (subscription.Schedule is not { Status: SubscriptionScheduleStatus.Active, Phases.Count: > 0 } activeSchedule)
         {
             return null;
         }
@@ -129,7 +121,7 @@ public class GetChurnMitigationOfferQuery(
             return null;
         }
 
-        if (selfServeBlockedQuery.Run(subscription))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
             return null;
         }

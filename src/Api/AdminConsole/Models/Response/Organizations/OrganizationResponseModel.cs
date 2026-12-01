@@ -183,6 +183,7 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
         UpcomingInvoice = subscription.UpcomingInvoice != null ? new BillingSubscriptionUpcomingInvoice(subscription.UpcomingInvoice) : null;
         CustomerDiscount = subscription.CustomerDiscount != null ? new BillingCustomerDiscount(subscription.CustomerDiscount) : null;
         Expiration = DateTime.UtcNow.AddYears(1); // Not used, so just give it a value.
+        SubscriptionChangesBlocked = subscription.Subscription?.SubscriptionChangesBlocked ?? false;
 
         if (hideSensitiveData)
         {
@@ -281,8 +282,7 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
 
     /// <summary>
     /// True when self-serve subscription changes are blocked because a hand-made schedule is attached or was
-    /// released. False on self-hosted, when there is no gateway subscription, and when the schedule could not be
-    /// read.
+    /// released.
     /// </summary>
-    public bool SelfServeBlocked { get; set; }
+    public bool SubscriptionChangesBlocked { get; set; }
 }

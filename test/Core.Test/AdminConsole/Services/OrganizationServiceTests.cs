@@ -1620,13 +1620,12 @@ public class OrganizationServiceTests
         Organization organization, SutProvider<OrganizationService> sutProvider)
     {
         SetUpPrivilegedControlsOrganization(organization, sutProvider);
-        EnableUpdateOrganizationSubscriptionCommand(sutProvider);
-        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization).Returns(true);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UpdateSubscription(organization.Id, 0, 35));
 
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
         await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
             .RunAsync(default!);
     }
@@ -1636,31 +1635,12 @@ public class OrganizationServiceTests
         Organization organization, SutProvider<OrganizationService> sutProvider)
     {
         SetUpPrivilegedControlsOrganization(organization, sutProvider);
-        EnableUpdateOrganizationSubscriptionCommand(sutProvider);
 
         await sutProvider.Sut.UpdateSubscription(organization.Id, 0, organization.MaxAutoscaleSeats);
 
-        await sutProvider.GetDependency<ISelfServeBlockedQuery>().DidNotReceiveWithAnyArgs()
-            .RunAsync(default!);
+        await sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().DidNotReceiveWithAnyArgs()
+            .Run(default!);
     }
-
-    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
-    public async Task UpdateSubscription_LimitOnly_PM32581Off_DoesNotCallQuery(
-        Organization organization, SutProvider<OrganizationService> sutProvider)
-    {
-        SetUpPrivilegedControlsOrganization(organization, sutProvider);
-        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
-
-        await sutProvider.Sut.UpdateSubscription(organization.Id, 0, 35);
-
-        await sutProvider.GetDependency<ISelfServeBlockedQuery>().DidNotReceiveWithAnyArgs()
-            .RunAsync(default!);
-    }
-
-    private static void EnableUpdateOrganizationSubscriptionCommand(SutProvider<OrganizationService> sutProvider) =>
-        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
-            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
-            .Returns(true);
 
     private static void SetUpPrivilegedControlsOrganization(
         Organization organization,

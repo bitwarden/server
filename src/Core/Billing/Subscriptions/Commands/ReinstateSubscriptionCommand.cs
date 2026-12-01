@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Constants;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Schedules;
@@ -22,7 +23,7 @@ public class ReinstateSubscriptionCommand(
     ILogger<ReinstateSubscriptionCommand> logger,
     IStripeAdapter stripeAdapter,
     IPriceIncreaseScheduler priceIncreaseScheduler,
-    ISelfServeBlockedQuery selfServeBlockedQuery) : BaseBillingCommand<ReinstateSubscriptionCommand>(logger), IReinstateSubscriptionCommand
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : BaseBillingCommand<ReinstateSubscriptionCommand>(logger), IReinstateSubscriptionCommand
 {
     private readonly ILogger<ReinstateSubscriptionCommand> _logger = logger;
     protected override Conflict DefaultConflict => new("We had a problem reinstating your subscription. Please contact support for assistance.");
@@ -42,9 +43,9 @@ public class ReinstateSubscriptionCommand(
             return new BadRequest("Subscription is not pending cancellation.");
         }
 
-        if (subscriber is Organization && selfServeBlockedQuery.Run(subscription))
+        if (subscriber is Organization organization && await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
-            return new BadRequest(SelfServeBlockedQuery.ErrorMessage);
+            return new BadRequest(SubscriptionChangesBlockedErrors.Message);
         }
 
         if (subscription.Metadata?.ContainsKey(MetadataKeys.CancelledDuringDeferredPriceIncrease) == true)

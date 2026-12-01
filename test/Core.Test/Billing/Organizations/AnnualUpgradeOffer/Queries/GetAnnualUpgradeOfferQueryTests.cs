@@ -24,7 +24,7 @@ public class GetAnnualUpgradeOfferQueryTests
         Substitute.For<IGetChurnOfferCohortMembershipQuery>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ILogger<GetAnnualUpgradeOfferQuery> _logger =
         Substitute.For<ILogger<GetAnnualUpgradeOfferQuery>>();
     private readonly GetAnnualUpgradeOfferQuery _query;
@@ -45,7 +45,7 @@ public class GetAnnualUpgradeOfferQueryTests
         _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(_annualLatestPlan);
         _query = new GetAnnualUpgradeOfferQuery(
             _logger, _getChurnOfferCohortMembershipQuery,
-            _pricingClient, _stripeAdapter, _selfServeBlockedQuery);
+            _pricingClient, _stripeAdapter, _subscriptionChangesBlockedQuery);
     }
 
     private static Organization CreateOrganization(PlanType planType) => new()
@@ -148,7 +148,7 @@ public class GetAnnualUpgradeOfferQueryTests
     }
 
     [Fact]
-    public async Task Run_KeySetNoSchedule_ReturnsNull()
+    public async Task Run_SubscriptionChangesBlocked_ReturnsNull()
     {
         var organization = CreateOrganization(PlanType.TeamsMonthly);
         var monthlyPlan = new TeamsPlan(false);
@@ -158,7 +158,7 @@ public class GetAnnualUpgradeOfferQueryTests
         var subscription = SetupSubscription(organization,
             new SubscriptionItem { Price = new Price { Id = monthlyPlan.PasswordManager.StripeSeatPlanId }, Quantity = 20 });
         SetupPreviews(monthlyTotal: 8_000, annualTotal: 72_000);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _query.Run(organization);
 

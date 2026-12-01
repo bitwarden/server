@@ -23,7 +23,7 @@ public class RedeemAnnualUpgradeOfferCommand(
     IPricingClient pricingClient,
     IStripeAdapter stripeAdapter,
     ISubscriptionScheduleCreator subscriptionScheduleCreator,
-    ISelfServeBlockedQuery selfServeBlockedQuery)
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery)
     : BaseBillingCommand<RedeemAnnualUpgradeOfferCommand>(logger), IRedeemAnnualUpgradeOfferCommand
 {
     private readonly ILogger<RedeemAnnualUpgradeOfferCommand> _logger = logger;
@@ -63,9 +63,9 @@ public class RedeemAnnualUpgradeOfferCommand(
             return new BadRequest(OfferNoLongerAvailable);
         }
 
-        if (selfServeBlockedQuery.Run(subscription))
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
-            return new BadRequest(OfferNoLongerAvailable);
+            return new BadRequest(SubscriptionChangesBlockedErrors.Message);
         }
 
         var currentPlan = await pricingClient.GetPlanOrThrow(organization.PlanType);

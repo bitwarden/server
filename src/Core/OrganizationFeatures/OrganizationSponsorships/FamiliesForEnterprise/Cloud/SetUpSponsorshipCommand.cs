@@ -1,8 +1,8 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
-using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
@@ -13,7 +13,6 @@ using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterpri
 using Bit.Core.Repositories;
 using Bitwarden.Server.Sdk.Features;
 using Microsoft.Extensions.Logging;
-using static Bit.Core.Billing.Constants.StripeConstants;
 
 namespace Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Cloud;
 
@@ -26,8 +25,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
     private readonly IPricingClient _pricingClient;
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand;
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler;
-    private readonly IStripeAdapter _stripeAdapter;
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
     private readonly ILogger<SetUpSponsorshipCommand> _logger;
 
     public SetUpSponsorshipCommand(
@@ -38,8 +36,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         IPricingClient pricingClient,
         IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
         IPriceIncreaseScheduler priceIncreaseScheduler,
-        IStripeAdapter stripeAdapter,
-        ISelfServeBlockedQuery selfServeBlockedQuery,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
         ILogger<SetUpSponsorshipCommand> logger)
     {
         _organizationSponsorshipRepository = organizationSponsorshipRepository;
@@ -49,8 +46,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         _pricingClient = pricingClient;
         _updateOrganizationSubscriptionCommand = updateOrganizationSubscriptionCommand;
         _priceIncreaseScheduler = priceIncreaseScheduler;
-        _stripeAdapter = stripeAdapter;
-        _selfServeBlockedQuery = selfServeBlockedQuery;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
         _logger = logger;
     }
 
@@ -117,22 +113,14 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         if (!string.IsNullOrEmpty(sponsoredOrganization.GatewaySubscriptionId)
             && !string.IsNullOrEmpty(sponsoredOrganization.GatewayCustomerId))
         {
-            var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
-                _stripeAdapter, _logger, sponsoredOrganization, ["schedule"]);
-
-            if (subscription is null)
+            if (await _subscriptionChangesBlockedQuery.Run(sponsoredOrganization))
             {
-                throw new BadRequestException("We couldn't find your subscription.");
+                throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
             }
 
-            // Check before releasing: releasing a hand-made schedule would discard support's agreement.
-            if (_selfServeBlockedQuery.Run(subscription))
-            {
-                throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
-            }
-
-            await _priceIncreaseScheduler.ReleaseSchedule(
-                subscription.Schedule is { Status: SubscriptionScheduleStatus.Active } activeSchedule ? activeSchedule : null);
+            await _priceIncreaseScheduler.Release(
+                sponsoredOrganization.GatewayCustomerId,
+                sponsoredOrganization.GatewaySubscriptionId);
         }
 
         var useNewCommand = _featureService.IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand);

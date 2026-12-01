@@ -5,6 +5,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Schedules;
@@ -28,7 +29,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand = Substitute.For<IUpdateOrganizationSubscriptionCommand>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly UpgradeOrganizationPlanVNextCommand _command;
 
     public UpgradeOrganizationPlanVNextCommandTests()
@@ -41,7 +42,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
             _priceIncreaseScheduler,
             _stripeAdapter,
             _updateOrganizationSubscriptionCommand,
-            _selfServeBlockedQuery);
+            _subscriptionChangesBlockedQuery);
 
         SetupGetSubscription(new Subscription { Id = "sub_test123" });
     }
@@ -576,33 +577,12 @@ public class UpgradeOrganizationPlanVNextCommandTests
             Status = SubscriptionScheduleStatus.Active
         });
         SetupGetSubscription(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
 
         Assert.True(result.IsT1);
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, result.AsT1.Response);
-        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
-        await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs().Run(default!, default!, default);
-    }
-
-    [Fact]
-    public async Task Run_KeySetNoSchedule_RefusesAndKeepsCohortAssignment()
-    {
-        var organization = CreateOrganization(PlanType.TeamsAnnually);
-        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually));
-        var subscription = new Subscription
-        {
-            Id = "sub_test123",
-            Metadata = new Dictionary<string, string> { [MetadataKeys.ReleasedManualScheduleId] = "sub_sched_released" }
-        };
-        SetupGetSubscription(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
-
-        var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
-
-        Assert.True(result.IsT1);
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, result.AsT1.Response);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
         await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
         await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs().Run(default!, default!, default);
     }
@@ -620,7 +600,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         };
         var subscription = CreateSubscriptionWithSchedule(schedule);
         SetupGetSubscription(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(false);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
         SetupSubscriptionCommandSuccess();
 
         var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);

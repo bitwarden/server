@@ -21,7 +21,6 @@ using Bit.Core.Billing.Organizations.Repositories;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Commands;
-using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -55,8 +54,7 @@ public class OrganizationsController(
     IPricingClient pricingClient,
     IReinstateSubscriptionCommand reinstateSubscriptionCommand,
     IGetPendingAnnualUpgradeQuery getPendingAnnualUpgradeQuery,
-    Bitwarden.Server.Sdk.Features.IFeatureService featureService,
-    ISelfServeBlockedQuery selfServeBlockedQuery)
+    Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     : Controller
 {
     [HttpGet("{id:guid}/subscription")]
@@ -114,15 +112,7 @@ public class OrganizationsController(
             organization, subscriptionInfo, plan, hideSensitiveData, pendingAnnualUpgrade, occupiedPamSeats,
             organization.IsOnPrivilegedControlsSalesInitiatedTrial(
                 plan, subscriptionInfo.Subscription?.HasPrivilegedControlsSeats == true),
-            includePrivilegedControlsPlanFeatures)
-        {
-            // A failed schedule fetch leaves the ownership null, which reads as not blocked so the page still loads.
-            // An ended subscription can be resubscribed, so its page does not show the block either.
-            SelfServeBlocked =
-                subscriptionInfo.Subscription?.Status is not
-                    (StripeConstants.SubscriptionStatus.Canceled or StripeConstants.SubscriptionStatus.IncompleteExpired) &&
-                selfServeBlockedQuery.Run(subscriptionInfo.Subscription)
-        };
+            includePrivilegedControlsPlanFeatures);
     }
 
     [HttpGet("{id:guid}/license")]

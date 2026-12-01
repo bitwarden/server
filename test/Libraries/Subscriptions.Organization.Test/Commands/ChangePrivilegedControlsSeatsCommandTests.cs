@@ -4,6 +4,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bit.Subscriptions.Organization.Commands.PrivilegedControls;
@@ -26,13 +27,13 @@ public class ChangePrivilegedControlsSeatsCommandTests
     private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand =
         Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>();
     private readonly IBitwardenEnvironment _environment = Substitute.For<IBitwardenEnvironment>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ChangePrivilegedControlsSeatsCommand _sut;
 
     public ChangePrivilegedControlsSeatsCommandTests() =>
         _sut = new ChangePrivilegedControlsSeatsCommand(
             _seatChangeSetFactory, _updateOrganizationSubscriptionCommand, _replaceOrganizationAndUpdateCacheCommand, _environment,
-            _selfServeBlockedQuery);
+            _subscriptionChangesBlockedQuery);
 
     [Fact]
     public async Task Run_SelfHosted_ThrowsBadRequest()
@@ -207,12 +208,12 @@ public class ChangePrivilegedControlsSeatsCommandTests
     public async Task Run_LimitOnly_Blocked_ThrowsAndDoesNotSave()
     {
         var organization = CreateOrganization();
-        _selfServeBlockedQuery.RunAsync(organization).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(organization).Returns(true);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => _sut.Run(organization, _currentSeats, 20));
 
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
         await _replaceOrganizationAndUpdateCacheCommand.DidNotReceiveWithAnyArgs().RunAsync(default!);
     }
 
@@ -223,7 +224,7 @@ public class ChangePrivilegedControlsSeatsCommandTests
 
         await _sut.Run(organization, _currentSeats, 20);
 
-        await _selfServeBlockedQuery.DidNotReceiveWithAnyArgs().RunAsync(default!);
+        await _subscriptionChangesBlockedQuery.DidNotReceiveWithAnyArgs().Run(default!);
     }
 
     [Fact]

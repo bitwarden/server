@@ -6,6 +6,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.PlanMigration.Entities;
 using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Schedules;
@@ -30,7 +31,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly ILogger<UpdateOrganizationSubscriptionCommand> _logger =
         Substitute.For<ILogger<UpdateOrganizationSubscriptionCommand>>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly UpdateOrganizationSubscriptionCommand _command;
 
     public UpdateOrganizationSubscriptionCommandTests()
@@ -45,7 +46,7 @@ public class UpdateOrganizationSubscriptionCommandTests
             _cohortRepository,
             _pricingClient,
             _stripeAdapter,
-            _selfServeBlockedQuery);
+            _subscriptionChangesBlockedQuery);
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         var organization = CreateOrganization();
         var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
         SetupGetSubscription(organization, subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var changeSet = new OrganizationSubscriptionChangeSet
         {
@@ -64,7 +65,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         var result = await _command.Run(organization, changeSet);
 
         Assert.True(result.IsT1);
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, result.AsT1.Response);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
         await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionAsync(default!, default!);
         await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionScheduleAsync(default!, default!);
     }
@@ -76,7 +77,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
         SetupGetSubscription(organization, subscription);
         SetupUpdateSubscription(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(false);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
 
         var changeSet = new OrganizationSubscriptionChangeSet
         {

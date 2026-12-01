@@ -1,5 +1,4 @@
 ﻿using Bit.Core.AdminConsole.Utilities.Errors;
-using Bit.Core.Billing.Subscriptions.Schedules;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Validation.PasswordManager;
 
@@ -55,23 +54,4 @@ public record PasswordManagerMustHaveSeatsError(PasswordManagerSubscriptionUpdat
     : Error<PasswordManagerSubscriptionUpdate>(Code, InvalidRequest)
 {
     public const string Code = "You do not have any Password Manager seats!";
-}
-
-/// <summary>
-/// Adding seats would change a subscription whose self-serve changes are blocked by a hand-made schedule.
-/// </summary>
-public record PasswordManagerSelfServeBlockedError(PasswordManagerSubscriptionUpdate InvalidRequest)
-    : Error<PasswordManagerSubscriptionUpdate>(Code, InvalidRequest)
-{
-    public const string Code = SelfServeBlockedQuery.ErrorMessage;
-}
-
-/// <summary>
-/// The subscription's schedule could not be read, so whether adding seats is blocked is unknown. The invite fails
-/// closed rather than risk changing a subscription with a hand-made schedule.
-/// </summary>
-public record PasswordManagerSubscriptionLookupFailedError(PasswordManagerSubscriptionUpdate InvalidRequest)
-    : Error<PasswordManagerSubscriptionUpdate>(Code, InvalidRequest)
-{
-    public const string Code = "We couldn't verify your subscription. Please try again.";
 }

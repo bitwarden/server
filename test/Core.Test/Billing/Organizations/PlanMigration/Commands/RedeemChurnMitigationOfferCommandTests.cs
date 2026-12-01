@@ -60,14 +60,14 @@ public class RedeemChurnMitigationOfferCommandTests
     }
 
     [Fact]
-    public async Task Run_Blocked_ReturnsOfferNoLongerAvailable_WithoutStripeWrite()
+    public async Task Run_SubscriptionChangesBlocked_OfferQueryReturnsNothing_ReturnsFailure_WithoutStripeWrite()
     {
-        // Real offer query so the command's re-validation is what is under test, not a stubbed result.
-        var selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+        // Real offer query: redeem relies on its re-validation to refuse a blocked organization.
+        var subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
         var offerQuery = new GetChurnMitigationOfferQuery(
             new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository),
             _stripeAdapter,
-            selfServeBlockedQuery,
+            subscriptionChangesBlockedQuery,
             Substitute.For<ILogger<GetChurnMitigationOfferQuery>>());
         var command = new RedeemChurnMitigationOfferCommand(
             Substitute.For<ILogger<RedeemChurnMitigationOfferCommand>>(),
@@ -82,7 +82,7 @@ public class RedeemChurnMitigationOfferCommandTests
             .Returns(new Coupon { Id = ChurnCouponCode, PercentOff = 15m, Duration = CouponDurations.Once, Valid = true });
         var subscription = CreateSubscription();
         SetupGetSubscription(organization, subscription);
-        selfServeBlockedQuery.Run(subscription).Returns(true);
+        subscriptionChangesBlockedQuery.Run(organization, subscription).Returns(true);
 
         var result = await command.Run(organization);
 

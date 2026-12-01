@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Commands;
@@ -16,13 +17,13 @@ public class ReinstateSubscriptionCommandTests
 {
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ILogger<ReinstateSubscriptionCommand> _logger = Substitute.For<ILogger<ReinstateSubscriptionCommand>>();
     private readonly ReinstateSubscriptionCommand _command;
 
     public ReinstateSubscriptionCommandTests()
     {
-        _command = new ReinstateSubscriptionCommand(_logger, _stripeAdapter, _priceIncreaseScheduler, _selfServeBlockedQuery);
+        _command = new ReinstateSubscriptionCommand(_logger, _stripeAdapter, _priceIncreaseScheduler, _subscriptionChangesBlockedQuery);
     }
 
     [Fact]
@@ -144,12 +145,12 @@ public class ReinstateSubscriptionCommandTests
         var subscription = PendingCancellationSubscription();
 
         _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _command.Run(organization);
 
         Assert.True(result.IsT1);
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, result.AsT1.Response);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
         await _stripeAdapter.DidNotReceiveWithAnyArgs()
             .UpdateSubscriptionAsync(default!, default!);
         await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs()
@@ -163,7 +164,7 @@ public class ReinstateSubscriptionCommandTests
         var subscription = PendingCancellationSubscription();
 
         _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(false);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
 
         var result = await _command.Run(organization);
 
@@ -173,19 +174,18 @@ public class ReinstateSubscriptionCommandTests
     }
 
     [Fact]
-    public async Task Run_User_KeySet_ReinstatesAsToday()
+    public async Task Run_User_DoesNotCheckSubscriptionChangesBlocked()
     {
         var user = new User { GatewaySubscriptionId = "sub_1" };
         var subscription = PendingCancellationSubscription();
-        subscription.Metadata[MetadataKeys.ReleasedManualScheduleId] = "sub_sched_1";
 
         _stripeAdapter.GetSubscriptionAsync("sub_1", Arg.Any<SubscriptionGetOptions>()).Returns(subscription);
-        _selfServeBlockedQuery.Run(subscription).Returns(true);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
 
         var result = await _command.Run(user);
 
         Assert.True(result.Success);
-        _selfServeBlockedQuery.DidNotReceiveWithAnyArgs().Run(default(Subscription)!);
+        await _subscriptionChangesBlockedQuery.DidNotReceiveWithAnyArgs().Run(default!, default);
         await _stripeAdapter.Received(1).UpdateSubscriptionAsync("sub_1",
             Arg.Is<SubscriptionUpdateOptions>(o => o.CancelAtPeriodEnd == false));
     }

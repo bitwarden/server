@@ -2,6 +2,7 @@
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Helpers;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bitwarden.Server.Sdk.Environment;
@@ -29,7 +30,7 @@ internal sealed class ChangePrivilegedControlsSeatsCommand(
     IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
     IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
     IBitwardenEnvironment environment,
-    ISelfServeBlockedQuery selfServeBlockedQuery) : IChangePrivilegedControlsSeatsCommand
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : IChangePrivilegedControlsSeatsCommand
 {
     public async Task Run(OrganizationEntity organization, int seats, int? maxAutoscaleSeats)
     {
@@ -61,20 +62,30 @@ internal sealed class ChangePrivilegedControlsSeatsCommand(
                 "You cannot set a Privileged Controls autoscale limit higher than the Password Manager autoscale limit.");
         }
 
+        await ThrowIfLimitOnlyChangeIsBlockedAsync(organization, seats, maxAutoscaleSeats);
+
         if (seats != organization.PamSeats)
         {
             var changeSet = await seatChangeSetFactory.CreateAsync(organization, seats);
             (await updateOrganizationSubscriptionCommand.Run(organization, changeSet)).GetValueOrThrowHttpException();
         }
-        else if (maxAutoscaleSeats != organization.MaxAutoscalePamSeats &&
-                 await selfServeBlockedQuery.RunAsync(organization))
-        {
-            // A limit-only change never reaches UpdateOrganizationSubscriptionCommand, which checks seat changes.
-            throw new BadRequestException(SelfServeBlockedQuery.ErrorMessage);
-        }
 
         organization.PamSeats = seats;
         organization.MaxAutoscalePamSeats = maxAutoscaleSeats;
         await replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
+    }
+
+    /// <summary>
+    /// Seat changes are checked when they update the Stripe subscription. A change to only the autoscale limit never
+    /// calls Stripe, so it needs its own check.
+    /// </summary>
+    private async Task ThrowIfLimitOnlyChangeIsBlockedAsync(OrganizationEntity organization, int seats, int? maxAutoscaleSeats)
+    {
+        var limitOnlyChange = seats == organization.PamSeats && maxAutoscaleSeats != organization.MaxAutoscalePamSeats;
+
+        if (limitOnlyChange && await subscriptionChangesBlockedQuery.Run(organization))
+        {
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
+        }
     }
 }

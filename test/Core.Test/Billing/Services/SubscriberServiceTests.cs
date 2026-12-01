@@ -5,12 +5,11 @@ using Bit.Core.Billing.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
-using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
-using Bitwarden.Server.Sdk.Features;
 using Braintree;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
@@ -268,6 +267,70 @@ public class SubscriberServiceTests
         await stripeAdapter
             .DidNotReceiveWithAnyArgs()
             .CancelSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionCancelOptions>());
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task CancelSubscription_HandMadeSchedule_LogsWarning(
+        bool cancelImmediately,
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider)
+    {
+        ArrangeCancelWithSchedule(organization, sutProvider, managingSystem: null);
+
+        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: cancelImmediately);
+
+        sutProvider.GetDependency<ILogger<SubscriberService>>().Received(1).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task CancelSubscription_OwnSchedule_DoesNotLogWarning(
+        bool cancelImmediately,
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider)
+    {
+        ArrangeCancelWithSchedule(organization, sutProvider, StripeConstants.ManagingSystems.BusinessPriceIncrease);
+
+        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: cancelImmediately);
+
+        sutProvider.GetDependency<ILogger<SubscriberService>>().DidNotReceive().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    private static void ArrangeCancelWithSchedule(
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider,
+        string? managingSystem)
+    {
+        var subscription = new Subscription { Id = "sub_1", Status = "active", CustomerId = "cus_1" };
+        var schedule = new SubscriptionSchedule
+        {
+            Id = "sched_1",
+            SubscriptionId = subscription.Id,
+            Status = StripeConstants.SubscriptionScheduleStatus.Active,
+            Metadata = managingSystem == null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { [StripeConstants.MetadataKeys.ManagingSystem] = managingSystem },
+            Phases = [new SubscriptionSchedulePhase { StartDate = DateTime.UtcNow, Items = [] }]
+        };
+
+        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
+        stripeAdapter.GetSubscriptionAsync(organization.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+        stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
+            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
     }
 
     [Theory, BitAutoData]
@@ -535,249 +598,6 @@ public class SubscriberServiceTests
 
         await stripeAdapter.Received(1).UpdateSubscriptionAsync(subscriptionId,
             Arg.Is<SubscriptionUpdateOptions>(o => o.CancelAtPeriodEnd == true));
-    }
-
-    [Theory, BitAutoData]
-    public async Task CancelSubscription_AtPeriodEnd_ForeignSchedule_StampsKeyNotDeferredFlag(
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var userId = Guid.NewGuid();
-        var schedule = CreateHandMadeSchedule();
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: true);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: false,
-            new OffboardingSurveyResponse { UserId = userId, Reason = "other", Feedback = "feedback" });
-
-        Received.InOrder(() =>
-        {
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.CancelAtPeriodEnd == null &&
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
-            stripeAdapter.ReleaseSubscriptionScheduleAsync(schedule.Id);
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.CancelAtPeriodEnd == true &&
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                    o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString() &&
-                    !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
-        });
-    }
-
-    [Theory, BitAutoData]
-    public async Task CancelSubscription_AtPeriodEnd_UnrecognizedSchedule_StampsKeyNotDeferredFlag(
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var schedule = CreateHandMadeSchedule();
-        schedule.Metadata = new Dictionary<string, string>
-        {
-            [StripeConstants.MetadataKeys.ManagingSystem] = "some_future_system"
-        };
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: true);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: false);
-
-        Received.InOrder(() =>
-        {
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.CancelAtPeriodEnd == null &&
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
-            stripeAdapter.ReleaseSubscriptionScheduleAsync(schedule.Id);
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.CancelAtPeriodEnd == true &&
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                    !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease)));
-        });
-    }
-
-    [Theory, BitAutoData]
-    public async Task CancelSubscription_AtPeriodEnd_OwnSchedule_StampsDeferredFlagOnly(
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var schedule = CreateHandMadeSchedule();
-        schedule.Metadata = new Dictionary<string, string>
-        {
-            [StripeConstants.MetadataKeys.ManagingSystem] = StripeConstants.ManagingSystems.BusinessPriceIncrease
-        };
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: true);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: false);
-
-        await stripeAdapter.Received(1).ReleaseSubscriptionScheduleAsync(schedule.Id);
-        await stripeAdapter.Received(1).UpdateSubscriptionAsync(CancelSubscriptionId,
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.Metadata[StripeConstants.MetadataKeys.CancelledDuringDeferredPriceIncrease] == "true" &&
-                !o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
-        await stripeAdapter.Received(1).UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task CancelSubscription_Immediately_ForeignSchedule_NoSurvey_StampsKeyBeforeCancel(
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var schedule = CreateHandMadeSchedule();
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: true);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: true);
-
-        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
-        Received.InOrder(() =>
-        {
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.Metadata.Count == 1 &&
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id));
-            priceIncreaseScheduler.Release("cus_1", CancelSubscriptionId);
-            stripeAdapter.CancelSubscriptionAsync(CancelSubscriptionId, Arg.Any<SubscriptionCancelOptions>());
-        });
-    }
-
-    [Theory, BitAutoData]
-    public async Task CancelSubscription_Immediately_ForeignSchedule_WithSurvey_StampsKeyAndCancellingUser(
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var userId = Guid.NewGuid();
-        var schedule = CreateHandMadeSchedule();
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: true);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: true,
-            new OffboardingSurveyResponse { UserId = userId, Reason = "other", Feedback = "feedback" });
-
-        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
-        Received.InOrder(() =>
-        {
-            stripeAdapter.UpdateSubscriptionAsync(CancelSubscriptionId,
-                Arg.Is<SubscriptionUpdateOptions>(o =>
-                    o.Metadata[StripeConstants.MetadataKeys.ReleasedManualScheduleId] == schedule.Id &&
-                    o.Metadata[StripeConstants.MetadataKeys.CancellingUserId] == userId.ToString()));
-            priceIncreaseScheduler.Release("cus_1", CancelSubscriptionId);
-            stripeAdapter.CancelSubscriptionAsync(CancelSubscriptionId, Arg.Any<SubscriptionCancelOptions>());
-        });
-    }
-
-    [Theory]
-    [BitAutoData(false)]
-    [BitAutoData(true)]
-    public async Task CancelSubscription_FlagOff_ForeignSchedule_NoKey(
-        bool cancelImmediately,
-        Organization organization,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var schedule = CreateHandMadeSchedule();
-        var stripeAdapter = ArrangeCancelWithSchedule(organization, schedule, sutProvider, flagEnabled: false);
-
-        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately);
-
-        await stripeAdapter.DidNotReceive().UpdateSubscriptionAsync(Arg.Any<string>(),
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.Metadata != null &&
-                o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
-        await AssertScheduleReleased(cancelImmediately, schedule, stripeAdapter, sutProvider);
-    }
-
-    [Theory]
-    [BitAutoData(false)]
-    [BitAutoData(true)]
-    public async Task CancelSubscription_User_ForeignSchedule_NoKey(
-        bool cancelImmediately,
-        User user,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        var schedule = CreateHandMadeSchedule();
-        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
-        stripeAdapter.GetSubscriptionAsync(user.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
-            .Returns(new Subscription
-            {
-                Id = CancelSubscriptionId,
-                Status = "active",
-                CustomerId = "cus_1",
-                Metadata = new Dictionary<string, string> { { "userId", user.Id.ToString() } }
-            });
-        stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
-        sutProvider.GetDependency<IFeatureService>()
-            .IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules).Returns(true);
-
-        await sutProvider.Sut.CancelSubscription(user, cancelImmediately);
-
-        await stripeAdapter.DidNotReceive().UpdateSubscriptionAsync(Arg.Any<string>(),
-            Arg.Is<SubscriptionUpdateOptions>(o =>
-                o.Metadata != null &&
-                o.Metadata.ContainsKey(StripeConstants.MetadataKeys.ReleasedManualScheduleId)));
-        await AssertScheduleReleased(cancelImmediately, schedule, stripeAdapter, sutProvider);
-    }
-
-    private const string CancelSubscriptionId = "sub_1";
-
-    private static async Task AssertScheduleReleased(
-        bool cancelImmediately,
-        SubscriptionSchedule schedule,
-        IStripeAdapter stripeAdapter,
-        SutProvider<SubscriberService> sutProvider)
-    {
-        if (cancelImmediately)
-        {
-            await sutProvider.GetDependency<IPriceIncreaseScheduler>().Received(1).Release("cus_1", CancelSubscriptionId);
-        }
-        else
-        {
-            await stripeAdapter.Received(1).ReleaseSubscriptionScheduleAsync(schedule.Id);
-        }
-    }
-
-    private static SubscriptionSchedule CreateHandMadeSchedule()
-    {
-        var startDate = DateTime.UtcNow;
-        var endDate = startDate.AddYears(1);
-        return new SubscriptionSchedule
-        {
-            Id = "sched_1",
-            SubscriptionId = CancelSubscriptionId,
-            Status = StripeConstants.SubscriptionScheduleStatus.Active,
-            Phases =
-            [
-                new SubscriptionSchedulePhase
-                {
-                    StartDate = startDate,
-                    EndDate = endDate,
-                    Items = [new SubscriptionSchedulePhaseItem { PriceId = "old-price", Quantity = 1 }]
-                },
-                new SubscriptionSchedulePhase
-                {
-                    StartDate = endDate,
-                    Items = [new SubscriptionSchedulePhaseItem { PriceId = "new-price", Quantity = 1 }]
-                }
-            ]
-        };
-    }
-
-    private static IStripeAdapter ArrangeCancelWithSchedule(
-        Organization organization,
-        SubscriptionSchedule schedule,
-        SutProvider<SubscriberService> sutProvider,
-        bool flagEnabled)
-    {
-        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
-        stripeAdapter.GetSubscriptionAsync(organization.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
-            .Returns(new Subscription
-            {
-                Id = CancelSubscriptionId,
-                Status = "active",
-                CustomerId = "cus_1",
-                Metadata = new Dictionary<string, string> { { "organizationId", organization.Id.ToString() } }
-            });
-        stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
-        sutProvider.GetDependency<IFeatureService>()
-            .IsEnabled(FeatureFlagKeys.PM41286_BlockSelfServeOnManualSchedules).Returns(flagEnabled);
-        return stripeAdapter;
     }
 
     #endregion

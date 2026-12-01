@@ -4,6 +4,7 @@ using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Enums;
@@ -1255,12 +1256,12 @@ public class UpdateSecretsManagerSubscriptionCommandTests
         SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
     {
         var update = SetUpLimitOnlyUpdate(plan, organization, sutProvider);
-        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization).Returns(true);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UpdateSubscriptionAsync(update));
 
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
         await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
             .RunAsync(default!);
     }
@@ -1278,8 +1279,8 @@ public class UpdateSecretsManagerSubscriptionCommandTests
 
         await sutProvider.Sut.UpdateSubscriptionAsync(update);
 
-        await sutProvider.GetDependency<ISelfServeBlockedQuery>().DidNotReceiveWithAnyArgs()
-            .RunAsync(default!);
+        await sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().DidNotReceiveWithAnyArgs()
+            .Run(default!);
     }
 
     [Theory]
@@ -1291,12 +1292,12 @@ public class UpdateSecretsManagerSubscriptionCommandTests
     {
         var update = SetUpLimitOnlyUpdate(plan, organization, sutProvider);
         update.MaxAutoscaleSmSeats = organization.MaxAutoscaleSmSeats;
-        sutProvider.GetDependency<ISelfServeBlockedQuery>().RunAsync(organization).Returns(true);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization).Returns(true);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UpdateSubscriptionAsync(update));
 
-        Assert.Equal(SelfServeBlockedQuery.ErrorMessage, exception.Message);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
         await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
             .RunAsync(default!);
     }

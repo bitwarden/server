@@ -21,8 +21,6 @@ using Bit.Core.Billing.Organizations.Repositories;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Subscriptions.Commands;
-using Bit.Core.Billing.Subscriptions.Schedules;
-using Bit.Core.Billing.Subscriptions.Schedules.Enums;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -65,7 +63,6 @@ public class OrganizationsControllerTests : IDisposable
     private readonly IReinstateSubscriptionCommand _reinstateSubscriptionCommand;
     private readonly IGetPendingAnnualUpgradeQuery _getPendingAnnualUpgradeQuery;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
-    private readonly ISelfServeBlockedQuery _selfServeBlockedQuery;
 
     private readonly OrganizationsController _sut;
 
@@ -93,7 +90,6 @@ public class OrganizationsControllerTests : IDisposable
         _reinstateSubscriptionCommand = Substitute.For<IReinstateSubscriptionCommand>();
         _getPendingAnnualUpgradeQuery = Substitute.For<IGetPendingAnnualUpgradeQuery>();
         _featureService = Substitute.For<Bitwarden.Server.Sdk.Features.IFeatureService>();
-        _selfServeBlockedQuery = Substitute.For<ISelfServeBlockedQuery>();
 
         _sut = new OrganizationsController(
             _organizationRepository,
@@ -113,8 +109,7 @@ public class OrganizationsControllerTests : IDisposable
             _pricingClient,
             _reinstateSubscriptionCommand,
             _getPendingAnnualUpgradeQuery,
-            _featureService,
-            _selfServeBlockedQuery);
+            _featureService);
     }
 
     public void Dispose()
@@ -380,79 +375,21 @@ public class OrganizationsControllerTests : IDisposable
         Assert.Equal(30, response.SmServiceAccountsGrace);
     }
 
-    [Theory, AutoData]
-    public async Task GetSubscription_Blocked_SetsSelfServeBlockedTrue(
-        Guid organizationId,
-        Organization organization)
-    {
-        var subscriptionInfo = ArrangeCloudSubscription(organizationId, organization, SubscriptionScheduleOwnership.Foreign);
-        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(true);
-
-        var response = await _sut.GetSubscription(organizationId);
-
-        Assert.True(response.SelfServeBlocked);
-    }
-
-    /// <summary>
-    /// A failed schedule fetch leaves the ownership unknown. The page still loads, unblocked, rather than failing
-    /// closed; the change paths refuse on their own.
-    /// </summary>
-    [Theory, AutoData]
-    public async Task GetSubscription_OwnershipNull_SetsSelfServeBlockedFalse(
-        Guid organizationId,
-        Organization organization)
-    {
-        var subscriptionInfo = ArrangeCloudSubscription(organizationId, organization, ownership: null);
-        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(false);
-
-        var response = await _sut.GetSubscription(organizationId);
-
-        Assert.False(response.SelfServeBlocked);
-        _selfServeBlockedQuery.Received(1).Run(subscriptionInfo.Subscription);
-    }
-
-    /// <summary>
-    /// An ended subscription can be resubscribed, so its page must not show the contact-support block even when
-    /// cancel recorded a released hand-made schedule on it.
-    /// </summary>
     [Theory]
-    [InlineAutoData(SubscriptionStatus.Canceled)]
-    [InlineAutoData(SubscriptionStatus.IncompleteExpired)]
-    public async Task GetSubscription_EndedSubscriptionWithReleasedSchedule_SetsSelfServeBlockedFalse(
-        string status,
+    [InlineAutoData(true)]
+    [InlineAutoData(false)]
+    public async Task GetSubscription_MapsSubscriptionChangesBlocked(
+        bool subscriptionChangesBlocked,
         Guid organizationId,
         Organization organization)
-    {
-        var subscriptionInfo = ArrangeCloudSubscription(
-            organizationId,
-            organization,
-            SubscriptionScheduleOwnership.None,
-            new Subscription
-            {
-                Status = status,
-                Items = new StripeList<SubscriptionItem> { Data = [] },
-                Metadata = new Dictionary<string, string> { [MetadataKeys.ReleasedManualScheduleId] = "sub_sched_123" }
-            });
-        _selfServeBlockedQuery.Run(subscriptionInfo.Subscription).Returns(true);
-
-        var response = await _sut.GetSubscription(organizationId);
-
-        Assert.False(response.SelfServeBlocked);
-    }
-
-    private SubscriptionInfo ArrangeCloudSubscription(
-        Guid organizationId,
-        Organization organization,
-        SubscriptionScheduleOwnership? ownership,
-        Subscription? subscription = null)
     {
         organization.GatewaySubscriptionId = "sub_123";
         var subscriptionInfo = new SubscriptionInfo
         {
             Subscription = new SubscriptionInfo.BillingSubscription(
-                subscription ?? new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
+                new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
             {
-                ScheduleOwnership = ownership
+                SubscriptionChangesBlocked = subscriptionChangesBlocked
             }
         };
 
@@ -462,7 +399,9 @@ public class OrganizationsControllerTests : IDisposable
         _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(new EnterprisePlan(isAnnual: true));
         _paymentService.GetSubscriptionAsync(organization).Returns(subscriptionInfo);
 
-        return subscriptionInfo;
+        var response = await _sut.GetSubscription(organizationId);
+
+        Assert.Equal(subscriptionChangesBlocked, response.SubscriptionChangesBlocked);
     }
 
     [Theory, AutoData]

@@ -42,7 +42,7 @@ public static class ServiceCollectionExtensions
         services.AddPricingClient();
         services.AddTransient<ISubscriptionScheduleCreator, SubscriptionScheduleCreator>();
         services.AddTransient<IPriceIncreaseScheduler, PriceIncreaseScheduler>();
-        services.AddTransient<ISelfServeBlockedQuery, SelfServeBlockedQuery>();
+        services.AddTransient<ISubscriptionChangesBlockedQuery, SubscriptionChangesBlockedQuery>();
         services.AddTransient<IBusinessPlanRenewalNotificationService, BusinessPlanRenewalNotificationService>();
         services.AddTransient<IBusinessPlanMigrationCoordinator, BusinessPlanMigrationCoordinator>();
         services.AddPaymentOperations();
