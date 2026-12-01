@@ -248,6 +248,12 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
                 new CollectionAccessSelection { Id = group.Id, ReadOnly = false, HidePasswords = false, Manage = true }
             ]);
 
+        // Collection with no assignments
+        var unassignedCollection = await OrganizationTestHelpers.CreateCollectionAsync(
+            _factory,
+            _organization.Id,
+            $"Unassigned-{Guid.NewGuid()}");
+
         // Act
         var httpResponse = await _client.GetAsync($"organizations/{_organization.Id}/collections/access");
 
@@ -257,22 +263,48 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         using var jsonDoc = JsonDocument.Parse(await httpResponse.Content.ReadAsStringAsync());
         var data = jsonDoc.RootElement.GetProperty("data").EnumerateArray().ToList();
 
-        var ids = data.Select(c => c.GetProperty("id").GetGuid()).ToHashSet();
-        Assert.Contains(sharedCollection.Id, ids);
-        Assert.Contains(defaultCollection.Id, ids);
-        Assert.Contains(groupOnlyCollection.Id, ids);
+        // The response carries only the fields the reports read
+        string[] collectionProps = ["id", "name", "type", "defaultUserCollectionEmail", "users", "groups", "object"];
+        string[] assignmentProps = ["id", "readOnly", "hidePasswords", "manage"];
+        Assert.All(data, c =>
+        {
+            Assert.Equal(collectionProps.Order(), c.EnumerateObject().Select(p => p.Name).Order());
+            Assert.Equal("collectionAccessReport", c.GetProperty("object").GetString());
+            var assignments = c.GetProperty("users").EnumerateArray().Concat(c.GetProperty("groups").EnumerateArray());
+            Assert.All(assignments, a =>
+                Assert.Equal(assignmentProps.Order(), a.EnumerateObject().Select(p => p.Name).Order()));
+        });
 
-        var sharedResult = data.Single(c => c.GetProperty("id").GetGuid() == sharedCollection.Id);
+        var sharedResult = Assert.Single(data, c => c.GetProperty("id").GetGuid() == sharedCollection.Id);
         Assert.Equal((int)CollectionType.SharedCollection, sharedResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(sharedResult.GetProperty("users").EnumerateArray());
+        Assert.Equal(sharedCollection.Name, sharedResult.GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, sharedResult.GetProperty("defaultUserCollectionEmail").ValueKind);
+        var sharedUser = Assert.Single(sharedResult.GetProperty("users").EnumerateArray());
+        Assert.Equal(_organizationOwner.Id, sharedUser.GetProperty("id").GetGuid());
+        Assert.True(sharedUser.GetProperty("readOnly").GetBoolean());
+        Assert.False(sharedUser.GetProperty("hidePasswords").GetBoolean());
+        Assert.False(sharedUser.GetProperty("manage").GetBoolean());
+        Assert.Empty(sharedResult.GetProperty("groups").EnumerateArray());
 
-        var defaultResult = data.Single(c => c.GetProperty("id").GetGuid() == defaultCollection.Id);
+        // A My Items collection is returned with its owner as a user assignment
+        var defaultResult = Assert.Single(data, c => c.GetProperty("id").GetGuid() == defaultCollection.Id);
         Assert.Equal((int)CollectionType.DefaultUserCollection, defaultResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(defaultResult.GetProperty("users").EnumerateArray());
+        var defaultUser = Assert.Single(defaultResult.GetProperty("users").EnumerateArray());
+        Assert.Equal(_organizationOwner.Id, defaultUser.GetProperty("id").GetGuid());
+        Assert.True(defaultUser.GetProperty("manage").GetBoolean());
 
-        var groupOnlyResult = data.Single(c => c.GetProperty("id").GetGuid() == groupOnlyCollection.Id);
+        var groupOnlyResult = Assert.Single(data, c => c.GetProperty("id").GetGuid() == groupOnlyCollection.Id);
         Assert.Equal((int)CollectionType.SharedCollection, groupOnlyResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(groupOnlyResult.GetProperty("groups").EnumerateArray());
+        var groupOnlyGroup = Assert.Single(groupOnlyResult.GetProperty("groups").EnumerateArray());
+        Assert.Equal(group.Id, groupOnlyGroup.GetProperty("id").GetGuid());
+        Assert.True(groupOnlyGroup.GetProperty("manage").GetBoolean());
+        Assert.Empty(groupOnlyResult.GetProperty("users").EnumerateArray());
+
+        var unassignedResult = Assert.Single(data, c => c.GetProperty("id").GetGuid() == unassignedCollection.Id);
+        Assert.Equal(JsonValueKind.Array, unassignedResult.GetProperty("users").ValueKind);
+        Assert.Empty(unassignedResult.GetProperty("users").EnumerateArray());
+        Assert.Equal(JsonValueKind.Array, unassignedResult.GetProperty("groups").ValueKind);
+        Assert.Empty(unassignedResult.GetProperty("groups").EnumerateArray());
     }
 
     [Fact]

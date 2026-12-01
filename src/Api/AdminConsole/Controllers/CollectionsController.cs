@@ -118,26 +118,24 @@ public class CollectionsController : Controller
     }
 
     /// <summary>
-    /// Returns all collections in the organization along with the full list of user and group assignments for each
-    /// collection. Intended for Access Intelligence consumers that need complete member attribution across both shared
-    /// and default collections.
-    /// This endpoint differs from <see cref="GetManyWithDetails"/> in two ways: it always includes default collections
-    /// (Type = 1) and it is restricted to users who can read reports, rather than users who manage collections.
+    /// Returns every collection in the organization, shared and My Items, with the users and groups assigned to
+    /// each. Built for reports (Access Intelligence) that attribute access to members. Returns only the fields
+    /// those reports read and does not include the caller's own permissions.
+    /// Restricted to users who can read reports, rather than users who manage collections.
     /// </summary>
     [HttpGet("access")]
     [Authorize<AccessReportsRequirement>]
-    public async Task<ListResponseModel<CollectionAccessDetailsResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
+    public async Task<ListResponseModel<CollectionAccessReportResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
     {
-        var allOrgCollections = await _collectionRepository
-            .GetManyOrganizationCollectionsWithPermissionsAsync(orgId, _currentContext.UserId.Value);
+        var allOrgCollections = await _collectionRepository.GetManyByOrganizationIdWithAccessAsync(orgId);
 
         if (await _currentContext.ProviderUserForOrgAsync(orgId))
         {
             await _providerService.LogProviderAccessToOrganizationAsync(orgId);
         }
 
-        return new ListResponseModel<CollectionAccessDetailsResponseModel>(
-            allOrgCollections.Select(c => new CollectionAccessDetailsResponseModel(c))
+        return new ListResponseModel<CollectionAccessReportResponseModel>(
+            allOrgCollections.Select(c => new CollectionAccessReportResponseModel(c.Item1, c.Item2))
         );
     }
 
