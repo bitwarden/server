@@ -281,8 +281,7 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
     public bool ExemptFromBillingAutomation { get; set; }
 
     /// <summary>
-    /// True when self-serve subscription changes are blocked because a hand-made schedule is attached or was
-    /// released.
+    /// True when self-serve subscription changes are blocked because a hand-made schedule is attached.
     /// </summary>
     public bool SubscriptionChangesBlocked { get; set; }
 }
