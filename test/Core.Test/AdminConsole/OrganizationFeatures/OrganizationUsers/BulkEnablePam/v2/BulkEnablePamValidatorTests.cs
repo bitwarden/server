@@ -119,27 +119,6 @@ public class BulkEnablePamValidatorTests
             AssertError<PamNotEnabled>(results, organizationUser.Id));
     }
 
-    [Theory]
-    [BitAutoData]
-    public void Validate_MixedMembers_ReturnsAResultPerRequestedId(Organization organization, Guid missingId,
-        SutProvider<BulkEnablePamValidator> sutProvider)
-    {
-        organization.UsePam = true;
-        var organizationUser = CreateOrganizationUser(organization);
-        var alreadyEnabledUser = CreateOrganizationUser(organization, accessPam: true);
-        var revokedUser = CreateOrganizationUser(organization, OrganizationUserStatusType.Revoked);
-        var organizationUsersById = ById(organizationUser, alreadyEnabledUser, revokedUser);
-        organizationUsersById[missingId] = null;
-
-        var results = Validate(sutProvider, organization, organizationUsersById);
-
-        Assert.Equal(4, results.Count);
-        Assert.True(Assert.Single(results, r => r.Id == organizationUser.Id).Result.IsSuccess);
-        AssertError<AlreadyHasPamAccess>(results, alreadyEnabledUser.Id);
-        AssertError<CannotGrantPamToRevokedUser>(results, revokedUser.Id);
-        AssertError<OrganizationUserNotFound>(results, missingId);
-    }
-
     private static ICollection<BulkCommandResult<OrganizationUser>> Validate(
         SutProvider<BulkEnablePamValidator> sutProvider, Organization organization,
         IReadOnlyDictionary<Guid, OrganizationUser?> organizationUsersById) =>

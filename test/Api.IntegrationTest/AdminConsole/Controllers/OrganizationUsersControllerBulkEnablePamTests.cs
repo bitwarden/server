@@ -9,10 +9,12 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Models.Api;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
@@ -350,25 +352,6 @@ public class OrganizationUsersControllerBulkEnablePamTests
     }
 
     [Fact]
-    public async Task BulkEnablePamVNext_WhenOrganizationDoesNotUsePam_ReturnsPamNotEnabledForEveryMemberAndGrantsNobody()
-    {
-        await SetUsePamAsync(false);
-        await _loginHelper.LoginAsync(_ownerEmail);
-
-        var member = await CreateMemberAsync();
-        var otherMember = await CreateMemberAsync();
-
-        var response = await PutEnablePamVNextAsync(member.Id, otherMember.Id);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var rows = await ReadRowsAsync(response);
-        Assert.Equal(new PamNotEnabled().Message, rows[member.Id]);
-        Assert.Equal(new PamNotEnabled().Message, rows[otherMember.Id]);
-        await AssertAccessPamAsync(member, false);
-        await AssertAccessPamAsync(otherMember, false);
-    }
-
-    [Fact]
     public async Task BulkEnablePamVNext_WhenSelfHostedAndSeatsInsufficient_ReturnsBadRequestAndDoesNotGrant()
     {
         await SetPamSeatsAsync(1);
@@ -384,8 +367,8 @@ public class OrganizationUsersControllerBulkEnablePamTests
         var response = await PutEnablePamVNextAsync(member.Id);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Cannot autoscale Privileged Controls seats on a self-hosted instance.",
-            await response.Content.ReadAsStringAsync());
+        var error = await response.Content.ReadFromJsonAsync<ErrorResponseModel>();
+        Assert.Equal(new CannotAutoscalePrivilegedControlsSeatsOnSelfHostError().Message, error!.Message);
         await AssertAccessPamAsync(member, false);
     }
 

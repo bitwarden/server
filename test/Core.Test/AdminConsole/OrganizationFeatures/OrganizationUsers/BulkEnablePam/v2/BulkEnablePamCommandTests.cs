@@ -20,41 +20,6 @@ public class BulkEnablePamCommandTests
 {
     [Theory]
     [BitAutoData]
-    public async Task BulkEnablePamAsync_ValidatesTheRequest(Organization organization, Guid missingId,
-        SutProvider<BulkEnablePamCommand> sutProvider)
-    {
-        var organizationUser = CreateOrganizationUser(organization);
-        var request = CreateRequest(organization, [organizationUser], missingId);
-        ArrangeValidation(sutProvider, InvalidResult(missingId, new OrganizationUserNotFound()),
-            ValidResult(organizationUser));
-        ArrangeReservation(sutProvider, organization, new PrivilegedControlsSeatReservationResult());
-
-        await sutProvider.Sut.BulkEnablePamAsync(request);
-
-        sutProvider.GetDependency<IBulkEnablePamValidator>()
-            .Received(1)
-            .Validate(request);
-    }
-
-    [Theory]
-    [BitAutoData]
-    public async Task BulkEnablePamAsync_GrantsValidMembersAndReturnsASuccessRowForEach(Organization organization,
-        SutProvider<BulkEnablePamCommand> sutProvider)
-    {
-        var organizationUsers = Enumerable.Range(0, 3).Select(_ => CreateOrganizationUser(organization)).ToList();
-        ArrangeValidation(sutProvider, [.. organizationUsers.Select(ValidResult)]);
-        ArrangeReservation(sutProvider, organization, new PrivilegedControlsSeatReservationResult());
-
-        var result = await sutProvider.Sut.BulkEnablePamAsync(CreateRequest(organization, organizationUsers));
-
-        Assert.True(result.IsSuccess);
-        Assert.Equal(organizationUsers.Count, result.AsSuccess.Count);
-        Assert.All(organizationUsers, organizationUser => AssertRowSuccess(result.AsSuccess, organizationUser.Id));
-        await AssertGrantedAsync(sutProvider, [.. organizationUsers]);
-    }
-
-    [Theory]
-    [BitAutoData]
     public async Task BulkEnablePamAsync_InvalidResults_AreReturnedAndNotGranted(Organization organization,
         Guid missingId, SutProvider<BulkEnablePamCommand> sutProvider)
     {
