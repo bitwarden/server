@@ -1,6 +1,7 @@
 ﻿using Bit.Api.Models.Request;
 using Bit.Api.Models.Response;
 using Bit.Api.Utilities;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Models;
 using Bit.Core.Billing.Models.Business;
 using Bit.Core.Billing.Services;
@@ -14,6 +15,7 @@ namespace Bit.Api.Billing.Controllers;
 
 [Route("accounts")]
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class AccountsController(
     IUserService userService) : Controller
 {
