@@ -1336,6 +1336,19 @@ public class CipherLeaseGateTests
     }
 
     [Fact]
+    public async Task AuthorizeReadAsync_GatedWithActiveLease_BrowserExtensionBelowMinimumVersion_ReturnsNull()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        ClientIs(sutProvider, DeviceType.ChromeExtension, browserPartialCiphersEnabled: true, clientVersion: "2026.11.0");
+        Gated(sutProvider, userId, cipherId);
+        HasActiveLease(sutProvider, userId, cipherId);
+
+        Assert.Null(await sutProvider.Sut.AuthorizeReadAsync(userId, new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+        await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
+            .GetActiveByRequesterIdCipherIdAsync(default, default, default);
+    }
+
+    [Fact]
     public async Task AuthorizeReadAsync_NotGated_ClientWithoutPartials_Authorizes()
     {
         var (sutProvider, userId, cipherId) = Setup();
@@ -1499,6 +1512,107 @@ public class CipherLeaseGateTests
             new Cipher { Id = cipherId, OrganizationId = _organizationId }));
     }
 
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsAsync_FlagOff_ReturnsNoneWithoutQuerying()
+    {
+        var (sutProvider, _, cipherId) = Setup(enabled: false);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsAsync(_organizationId, [cipherId]);
+
+        Assert.Empty(gated);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetGatingCollectionIdsAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsAsync_OrganizationWithoutPam_ReturnsNoneWithoutResolving()
+    {
+        var (sutProvider, _, cipherId) = Setup();
+        OrganizationAbilityIs(sutProvider, usePam: false);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsAsync(_organizationId, [cipherId]);
+
+        Assert.Empty(gated);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetGatingCollectionIdsAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsAsync_NoGatingCollection_ReturnsNoneWithoutReadingLinks()
+    {
+        var (sutProvider, _, cipherId) = Setup();
+        OrganizationLeasingCollection(sutProvider, _organizationId, Guid.NewGuid(), ruleEnabled: false);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsAsync(_organizationId, [cipherId]);
+
+        Assert.Empty(gated);
+        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByCipherIdsAsync(default!);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsAsync_KeepsOnlyCiphersReachableThroughGatingCollectionsAlone()
+    {
+        var (sutProvider, _, gatedId) = Setup();
+        var alsoPlainId = Guid.NewGuid();
+        var unassignedId = Guid.NewGuid();
+        var gatingCollectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, gatingCollectionId);
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetManyByCipherIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns([
+                new CollectionCipher { CipherId = gatedId, CollectionId = gatingCollectionId },
+                new CollectionCipher { CipherId = alsoPlainId, CollectionId = gatingCollectionId },
+                new CollectionCipher { CipherId = alsoPlainId, CollectionId = Guid.NewGuid() },
+            ]);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsAsync(_organizationId,
+            [gatedId, alsoPlainId, unassignedId]);
+
+        Assert.Equal([gatedId], gated);
+        // Reads the requested ciphers' links, not the whole organization's.
+        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByOrganizationIdAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsForExportAsync_FlagOff_ReturnsNoneWithoutQuerying()
+    {
+        var (sutProvider, _, _) = Setup(enabled: false);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsForExportAsync(_organizationId);
+
+        Assert.Empty(gated);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetGatingCollectionIdsAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsForExportAsync_OrganizationWithoutPam_ReturnsNoneWithoutResolving()
+    {
+        var (sutProvider, _, _) = Setup();
+        OrganizationAbilityIs(sutProvider, usePam: false);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsForExportAsync(_organizationId);
+
+        Assert.Empty(gated);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetGatingCollectionIdsAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationGatedCipherIdsForExportAsync_ReadsTheOrganizationsLinksOnce()
+    {
+        var (sutProvider, _, gatedId) = Setup();
+        OrganizationGates(sutProvider, _organizationId, gatedId);
+
+        var gated = await sutProvider.Sut.GetOrganizationGatedCipherIdsForExportAsync(_organizationId);
+
+        Assert.Equal([gatedId], gated);
+        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByCipherIdsAsync(default!);
+    }
+
     /// <summary>
     /// Sets the cached ability of the organization every fixture belongs to.
     /// </summary>
@@ -1578,9 +1692,11 @@ public class CipherLeaseGateTests
     }
 
     private static void ClientIs(SutProvider<CipherLeaseGate> sutProvider, DeviceType? deviceType,
-        bool browserPartialCiphersEnabled = false)
+        bool browserPartialCiphersEnabled = false,
+        string clientVersion = Core.Constants.PamPartialCipherMinimumVersion)
     {
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(deviceType);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion.Returns(new Version(clientVersion));
         sutProvider.GetDependency<IFeatureService>().IsEnabled(Core.FeatureFlagKeys.PamBrowserPartialCiphers)
             .Returns(browserPartialCiphersEnabled);
     }
