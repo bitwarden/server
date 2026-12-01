@@ -1,4 +1,5 @@
-﻿using Bit.Core.Models.Mail;
+﻿using System.Net;
+using Bit.Core.Models.Mail;
 using Bit.Core.Platform.Mail.Delivery;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -96,6 +97,96 @@ public class SendGridMailDeliveryServiceTests : IDisposable
 
         Assert.Null(captured.ReplyTo);
     }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenFirstAttemptThrowsAndRetrySucceeds_DoesNotThrow()
+    {
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            _ => Task.FromException<Response>(new HttpRequestException("first attempt")),
+            _ => Task.FromResult(new Response(HttpStatusCode.OK, null, null)));
+
+        await _sut.SendEmailAsync(CreateMailMessage());
+
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenFirstAttemptThrowsAndRetryReturnsNonSuccess_ThrowsMailDeliveryExceptionWithRetryStatus()
+    {
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            _ => Task.FromException<Response>(new HttpRequestException("first attempt")),
+            _ => Task.FromResult(new Response(HttpStatusCode.InternalServerError, new StringContent("error"), null)));
+
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(() => _sut.SendEmailAsync(CreateMailMessage()));
+
+        var innerException = Assert.IsType<HttpRequestException>(exception.InnerException);
+        Assert.Equal(HttpStatusCode.InternalServerError, innerException.StatusCode);
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenFirstAttemptReturnsNonSuccessAndRetrySucceeds_DoesNotThrow()
+    {
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            new Response(HttpStatusCode.InternalServerError, new StringContent("error"), null),
+            new Response(HttpStatusCode.OK, null, null));
+
+        await _sut.SendEmailAsync(CreateMailMessage());
+
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenBothAttemptsReturnNonSuccess_ThrowsMailDeliveryExceptionWithRetryStatusAndBody()
+    {
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            new Response(HttpStatusCode.ServiceUnavailable, new StringContent("first attempt body"), null),
+            new Response(HttpStatusCode.InternalServerError, new StringContent("retry body"), null));
+
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(() => _sut.SendEmailAsync(CreateMailMessage()));
+
+        var innerException = Assert.IsType<HttpRequestException>(exception.InnerException);
+        Assert.Equal(HttpStatusCode.InternalServerError, innerException.StatusCode);
+        Assert.Equal("SendGrid returned HTTP 500: retry body", innerException.Message);
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenFirstAttemptReturnsNonSuccessAndRetryThrows_ThrowsMailDeliveryExceptionWithoutThirdAttempt()
+    {
+        var retryException = new HttpRequestException("retry");
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            _ => Task.FromResult(new Response(HttpStatusCode.InternalServerError, new StringContent("error"), null)),
+            _ => Task.FromException<Response>(retryException),
+            _ => Task.FromResult(new Response(HttpStatusCode.OK, null, null)));
+
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(() => _sut.SendEmailAsync(CreateMailMessage()));
+
+        Assert.Same(retryException, exception.InnerException);
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_WhenBothAttemptsThrow_ThrowsMailDeliveryExceptionWrappingRetryException()
+    {
+        var retryException = new HttpRequestException("retry");
+        _sendGridClient.SendEmailAsync(Arg.Any<SendGridMessage>()).Returns(
+            _ => Task.FromException<Response>(new HttpRequestException("first attempt")),
+            _ => Task.FromException<Response>(retryException));
+
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(() => _sut.SendEmailAsync(CreateMailMessage()));
+
+        Assert.Same(retryException, exception.InnerException);
+        await _sendGridClient.Received(2).SendEmailAsync(Arg.Is<SendGridMessage>(m => m.Personalizations[0].Subject == "Subject"));
+    }
+
+    private static MailMessage CreateMailMessage() => new()
+    {
+        ToEmails = new List<string> { "to@example.com" },
+        Subject = "Subject",
+        HtmlContent = "HtmlContent",
+        TextContent = "TextContent"
+    };
 
     /// <remarks>
     /// Captures at call time and asserts outside the callback: an <c>Arg.Do</c> passed to
