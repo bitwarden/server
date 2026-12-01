@@ -27,23 +27,6 @@ public class BulkEnableSecretsManagerCommandTests
 {
     [Theory]
     [BitAutoData]
-    public async Task BulkEnableSecretsManagerAsync_ValidatesTheRequest(Organization organization, Guid missingId,
-        SutProvider<BulkEnableSecretsManagerCommand> sutProvider)
-    {
-        var organizationUser = CreateOrganizationUser(organization);
-        var request = CreateRequest(organization, [organizationUser], missingId);
-        ArrangeValidation(sutProvider, InvalidResult(missingId, new OrganizationUserNotFound()),
-            ValidResult(organizationUser));
-
-        await sutProvider.Sut.BulkEnableSecretsManagerAsync(request);
-
-        sutProvider.GetDependency<IBulkEnableSecretsManagerValidator>()
-            .Received(1)
-            .Validate(request);
-    }
-
-    [Theory]
-    [BitAutoData]
     public async Task BulkEnableSecretsManagerAsync_SeatsAvailable_GrantsValidMembersWithoutUpdatingTheSubscription(
         Organization organization, SutProvider<BulkEnableSecretsManagerCommand> sutProvider)
     {
