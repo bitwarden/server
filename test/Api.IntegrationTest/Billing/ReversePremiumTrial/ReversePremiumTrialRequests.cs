@@ -22,6 +22,7 @@ internal static class ReversePremiumTrialRequests
     public const string FileSendPremiumError = "You must have premium status to use file Sends.";
     public const string AttachmentPremiumError = "You must have premium status to use attachments.";
     public const string NotEnoughStorageError = "Not enough storage available.";
+    public const string EmergencyAccessPremiumError = "Not a premium user.";
 
     public static SendRequestModel EmailVerifiedSend(string recipientEmail) => new()
     {
