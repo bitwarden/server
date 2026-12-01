@@ -67,7 +67,8 @@ public record OrganizationSubscriptionChangeSet
 /// encapsulate the correct Stripe price IDs and proration behavior. Structural operations
 /// (plan upgrades, sponsorship swaps) automatically set
 /// <see cref="OrganizationSubscriptionChangeSet.ChargeImmediately"/> so that they are billed
-/// immediately. All other operations (add-ons, seat updates) default to proration.
+/// immediately, as does the first purchase of Privileged Controls seats. All other operations
+/// (add-ons, seat updates) default to proration.
 /// </summary>
 public class OrganizationSubscriptionChangeSetBuilder(Plan currentPlan)
 {
@@ -134,6 +135,37 @@ public class OrganizationSubscriptionChangeSetBuilder(Plan currentPlan)
         return this;
     }
 
+    /// <summary>
+    /// Adds the Privileged Controls seat line item to the subscription (first purchase). Charges
+    /// immediately.
+    /// </summary>
+    public OrganizationSubscriptionChangeSetBuilder AddPrivilegedControlsSeats(int quantity)
+    {
+        _changes.Add(new AddItem(currentPlan.PrivilegedControls.StripeSeatPlanId, quantity));
+        _chargeImmediately = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Updates the quantity of the existing Privileged Controls seat line item.
+    /// </summary>
+    public OrganizationSubscriptionChangeSetBuilder UpdatePrivilegedControlsSeats(int quantity)
+    {
+        _changes.Add(new UpdateItemQuantity(currentPlan.PrivilegedControls.StripeSeatPlanId, quantity));
+        return this;
+    }
+
+    /// <summary>
+    /// Removes the Privileged Controls seat line item from the subscription. Charges immediately, so the
+    /// credit is issued right away.
+    /// </summary>
+    public OrganizationSubscriptionChangeSetBuilder RemovePrivilegedControlsSeats()
+    {
+        _changes.Add(new RemoveItem(currentPlan.PrivilegedControls.StripeSeatPlanId));
+        _chargeImmediately = true;
+        return this;
+    }
+
     // Structural operations (charge immediately)
 
     /// <summary>
@@ -165,6 +197,39 @@ public class OrganizationSubscriptionChangeSetBuilder(Plan currentPlan)
             GetPasswordManagerPriceId(currentPlan),
             GetPasswordManagerPriceId(targetPlan),
             quantity));
+        _chargeImmediately = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Collapses a Packaged current plan with an Additional seat price (e.g. Teams 2019) onto
+    /// <paramref name="targetPlan"/>'s single seat line at <paramref name="seatCount"/>, dropping the
+    /// Additional seat line once past the included seats. Only valid when the current plan has both a
+    /// base and a seat price.
+    /// </summary>
+    /// <param name="targetPlan">The plan to which the subscription is being changed.</param>
+    /// <param name="seatCount">The organization's seat count, applied to the target seat line.</param>
+    /// <exception cref="InvalidOperationException">The current plan is not a Packaged plan with an Additional seat price.</exception>
+    public OrganizationSubscriptionChangeSetBuilder ChangePackagedPasswordManagerPrice(Plan targetPlan, int seatCount)
+    {
+        if (string.IsNullOrEmpty(currentPlan.PasswordManager.StripePlanId) ||
+            string.IsNullOrEmpty(currentPlan.PasswordManager.StripeSeatPlanId))
+        {
+            throw new InvalidOperationException(
+                $"{nameof(ChangePackagedPasswordManagerPrice)} requires a Packaged current plan with an Additional seat price; use {nameof(ChangePasswordManagerPrice)} instead.");
+        }
+
+        _changes.Add(new ChangeItemPrice(
+            currentPlan.PasswordManager.StripePlanId,
+            GetPasswordManagerPriceId(targetPlan),
+            seatCount));
+
+        // The Additional seat line exists only once the org has scaled past its included seats.
+        if (seatCount > currentPlan.PasswordManager.BaseSeats)
+        {
+            _changes.Add(new RemoveItem(currentPlan.PasswordManager.StripeSeatPlanId));
+        }
+
         _chargeImmediately = true;
         return this;
     }

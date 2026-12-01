@@ -1,41 +1,43 @@
 ﻿using Bit.Core.AdminConsole.Entities;
-using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
+using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 namespace Bit.Seeder.Factories;
 
 internal static class OrganizationSeeder
 {
-    internal static Organization Create(string name, string domain, int seats, IManglerService manglerService, string? publicKey = null, string? privateKey = null, PlanType planType = PlanType.EnterpriseAnnually)
+    internal static Organization Create(OrganizationSeed seed, IManglerService manglerService)
     {
         var org = new Organization
         {
             Id = CombGuid.Generate(),
-            Identifier = manglerService.Mangle(domain),
-            Name = manglerService.Mangle(name),
-            BillingEmail = BillingEmailSeeder.DeriveBillingEmail(domain),
-            Seats = seats,
+            Identifier = manglerService.Mangle(seed.Domain),
+            Name = manglerService.Mangle(seed.Name),
+            BillingEmail = BillingEmailSeeder.DeriveBillingEmail(seed.Domain),
+            Seats = seed.Seats,
             Status = OrganizationStatusType.Created,
-            PublicKey = publicKey,
-            PrivateKey = privateKey
+            PublicKey = seed.PublicKey,
+            PrivateKey = seed.PrivateKey,
+            // A fresh Organization has null gateway fields and PlanFeatures never touches them,
+            // so direct assignment matches the former "only set non-null values" mutator.
+            Gateway = seed.Gateway,
+            GatewayCustomerId = seed.GatewayCustomerId,
+            GatewaySubscriptionId = seed.GatewaySubscriptionId
         };
 
-        PlanFeatures.Apply(org, planType);
+        // Order matters: plan defaults first, then overrides layered on top, then Secrets Manager,
+        // which reads the PlanType and Seats the earlier steps established.
+        PlanFeatures.Apply(org, seed.PlanType);
+        PlanFeatures.ApplyOrganizationOverrides(org, seed.Overrides);
+
+        if (seed.EnableSecretsManager)
+        {
+            PlanFeatures.EnableSecretsManager(org, seed.SmSeats, seed.SmServiceAccounts);
+        }
 
         return org;
-    }
-
-    /// <summary>
-    /// Applies billing gateway identity to an organization so it resembles a real billed org.
-    /// Only non-null values are set; nulls leave the field unchanged.
-    /// </summary>
-    internal static void ApplyBilling(Organization org, GatewayType? gateway, string? gatewayCustomerId, string? gatewaySubscriptionId)
-    {
-        org.Gateway = gateway ?? org.Gateway;
-        org.GatewayCustomerId = gatewayCustomerId ?? org.GatewayCustomerId;
-        org.GatewaySubscriptionId = gatewaySubscriptionId ?? org.GatewaySubscriptionId;
     }
 }
 
@@ -44,6 +46,8 @@ internal static class OrganizationExtensions
     /// <summary>
     /// Creates an OrganizationUser with a dynamically provided encrypted org key.
     /// The encryptedOrgKey should be generated using sdkService.GenerateUserOrganizationKey().
+    /// Invited and Staged members are recorded by <see cref="OrganizationUser.Email"/> only, with no
+    /// <c>UserId</c>, <c>Key</c> or <c>ExternalId</c>; every other status links the user's ID.
     /// </summary>
     internal static OrganizationUser CreateOrganizationUserWithKey(
         this Organization organization,
@@ -52,8 +56,8 @@ internal static class OrganizationExtensions
         OrganizationUserStatusType status,
         string? encryptedOrgKey)
     {
-        var shouldLinkUserId = status != OrganizationUserStatusType.Invited;
-        var shouldIncludeKey = status == OrganizationUserStatusType.Confirmed || status == OrganizationUserStatusType.Revoked;
+        var shouldLinkUserId = status is not (OrganizationUserStatusType.Invited or OrganizationUserStatusType.Staged);
+        var shouldIncludeKey = status is OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked;
 
         return new OrganizationUser
         {
@@ -63,7 +67,8 @@ internal static class OrganizationExtensions
             Email = shouldLinkUserId ? null : user.Email,
             Key = shouldIncludeKey ? encryptedOrgKey : null,
             Type = type,
-            Status = status
+            Status = status,
+            AccessPam = organization.UsePam
         };
     }
 }

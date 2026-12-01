@@ -11,6 +11,7 @@ using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
+using Bit.Sso.Utilities.Saml2;
 using Duende.IdentityModel;
 using Duende.IdentityServer;
 using Duende.IdentityServer.Infrastructure;
@@ -20,17 +21,25 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Sustainsys.Saml2.AspNetCore2;
 using Sustainsys.Saml2.Configuration;
+using Sustainsys.Saml2.Metadata;
 using Sustainsys.Saml2.Saml2P;
 
 namespace Bit.Core.Business.Sso;
 
 public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
 {
+    /// <summary>
+    /// Named HTTP client whose handler pipeline carries the backchannel requests of every
+    /// dynamically built OpenID Connect scheme. Registered by <c>AddSsoServices</c>.
+    /// </summary>
+    public const string OidcBackchannelHttpClientName = "SsoOidcBackchannel";
+
     private readonly IPostConfigureOptions<OpenIdConnectOptions> _oidcPostConfigureOptions;
     private readonly IExtendedOptionsMonitorCache<OpenIdConnectOptions> _extendedOidcOptionsMonitorCache;
     private readonly IPostConfigureOptions<Saml2Options> _saml2PostConfigureOptions;
     private readonly IExtendedOptionsMonitorCache<Saml2Options> _extendedSaml2OptionsMonitorCache;
     private readonly ISsoConfigRepository _ssoConfigRepository;
+    private readonly IHttpMessageHandlerFactory _httpMessageHandlerFactory;
     private readonly ILogger _logger;
     private readonly GlobalSettings _globalSettings;
     private readonly SamlEnvironment _samlEnvironment;
@@ -51,6 +60,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         IPostConfigureOptions<Saml2Options> saml2PostConfigureOptions,
         IOptionsMonitorCache<Saml2Options> saml2OptionsMonitorCache,
         ISsoConfigRepository ssoConfigRepository,
+        IHttpMessageHandlerFactory httpMessageHandlerFactory,
         ILogger<DynamicAuthenticationSchemeProvider> logger,
         GlobalSettings globalSettings,
         SamlEnvironment samlEnvironment,
@@ -74,6 +84,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
 
         _ssoConfigRepository = ssoConfigRepository;
+        _httpMessageHandlerFactory = httpMessageHandlerFactory
+            ?? throw new ArgumentNullException(nameof(httpMessageHandlerFactory));
         _logger = logger;
         _globalSettings = globalSettings;
         _schemeCacheLifetime = TimeSpan.FromSeconds(_globalSettings.Sso?.CacheLifetimeInSeconds ?? 30);
@@ -300,7 +312,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
             ClientSecret = config.ClientSecret,
             ResponseType = "code",
             ResponseMode = "form_post",
-            SignInScheme = AuthenticationSchemes.BitwardenExternalCookieAuthenticationScheme,
+            SignInScheme = AuthenticationSchemes.SsoExternalCookie,
             SignOutScheme = IdentityServerConstants.SignoutScheme,
             SaveTokens = false, // reduce overall request size
             TokenValidationParameters = new TokenValidationParameters
@@ -314,6 +326,12 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
             // Prevents URLs that go beyond 1024 characters which may break for some servers
             AuthenticationMethod = config.RedirectBehavior,
             GetClaimsFromUserInfoEndpoint = config.GetClaimsFromUserInfoEndpoint,
+            // Authority and MetadataAddress are organization-controlled, so every backchannel
+            // request below (discovery, JWKS, token, userinfo) targets a URL the organization
+            // chose. Assigning our own handler keeps those requests on the SSRF-protected
+            // pipeline instead of the unguarded one the framework would create by default. The
+            // framework still builds the HttpClient around it and applies its own defaults.
+            BackchannelHttpHandler = _httpMessageHandlerFactory.CreateHandler(OidcBackchannelHttpClientName),
         };
         oidcOptions.Scope
             .AddIfNotExists(OpenIdConnectScopes.OpenId)
@@ -415,11 +433,13 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         var options = new Saml2Options
         {
             SPOptions = spOptions,
-            SignInScheme = AuthenticationSchemes.BitwardenExternalCookieAuthenticationScheme,
+            SignInScheme = AuthenticationSchemes.SsoExternalCookie,
             SignOutScheme = IdentityServerConstants.DefaultCookieAuthenticationScheme,
             CookieManager = new DistributedCacheCookieManager(),
         };
         options.IdentityProviders.Add(idp);
+
+        options.Notifications.MetadataCreated += OnMetadataCreated;
 
         return new DynamicAuthenticationScheme(name, name, typeof(Saml2Handler), options, SsoType.Saml2);
     }
@@ -459,5 +479,27 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
             Saml2BindingType.HttpPost => Sustainsys.Saml2.WebSso.Saml2BindingType.HttpPost,
             _ => Sustainsys.Saml2.WebSso.Saml2BindingType.HttpPost,
         };
+    }
+
+    /// <summary>
+    /// Adds the accepted key-transport algorithms to every encryption-capable <c>KeyDescriptor</c>
+    /// in the published Service Provider metadata when it is created. 
+    /// </summary>
+    public static void OnMetadataCreated(
+        EntityDescriptor entityDescriptor,
+        Sustainsys.Saml2.WebSso.Saml2Urls _)
+    {
+        var keyDescriptors = entityDescriptor.RoleDescriptors
+            .OfType<SpSsoDescriptor>()
+            .SelectMany(d => d.Keys)
+            .Where(k => k.Use != KeyType.Signing);
+
+        foreach (var keyDescriptor in keyDescriptors)
+        {
+            foreach (var algorithm in Saml2KeyTransportEncryptionAlgorithms.Accepted)
+            {
+                keyDescriptor.EncryptionMethods.Add(new EncryptionMethod { Algorithm = new Uri(algorithm) });
+            }
+        }
     }
 }

@@ -6,6 +6,7 @@ using Bit.Commercial.Core.Billing.Providers.Models;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing;
 using Bit.Core.Billing.Constants;
@@ -18,6 +19,7 @@ using Bit.Core.Billing.Providers.Models;
 using Bit.Core.Billing.Providers.Repositories;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
@@ -47,8 +49,10 @@ public class ProviderBillingService(
     IProviderOrganizationRepository providerOrganizationRepository,
     IProviderPlanRepository providerPlanRepository,
     IProviderUserRepository providerUserRepository,
+    IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
     IStripeAdapter stripeAdapter,
-    ISubscriberService subscriberService)
+    ISubscriberService subscriberService,
+    ITaxService taxService)
     : IProviderBillingService
 {
     public async Task AddExistingOrganization(
@@ -56,6 +60,20 @@ public class ProviderBillingService(
         Organization organization,
         string key)
     {
+        var existingProviderOrganization =
+            await providerOrganizationRepository.GetByOrganizationId(organization.Id);
+
+        if (existingProviderOrganization != null)
+        {
+            throw new ConflictException("Organization already belongs to a provider.");
+        }
+
+        if (organization.UsePam)
+        {
+            throw new BadRequestException(
+                "Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.");
+        }
+
         await priceIncreaseScheduler.Release(
             organization.GatewayCustomerId,
             organization.GatewaySubscriptionId,
@@ -132,7 +150,7 @@ public class ProviderBillingService(
         await ScaleSeats(provider, organization.PlanType, organization.Seats!.Value);
 
         await Task.WhenAll(
-            organizationRepository.ReplaceAsync(organization),
+            replaceOrganizationAndUpdateCacheCommand.RunAsync(organization),
             providerOrganizationRepository.CreateAsync(providerOrganization)
         );
 
@@ -499,12 +517,23 @@ public class ProviderBillingService(
 
         if (billingAddress.TaxId != null)
         {
+            var derivedTaxIdCode = taxService.GetStripeTaxCode(billingAddress.Country, billingAddress.TaxId.Value);
+
+            if (derivedTaxIdCode == null)
+            {
+                logger.LogWarning(
+                    "Could not derive Stripe tax ID type for country {Country}; falling back to client-supplied type {TaxIdType}",
+                    billingAddress.Country, billingAddress.TaxId.Code);
+            }
+
+            var taxIdCode = derivedTaxIdCode ?? billingAddress.TaxId.Code;
+
             options.TaxIdData =
             [
-                new CustomerTaxIdDataOptions { Type = billingAddress.TaxId.Code, Value = billingAddress.TaxId.Value }
+                new CustomerTaxIdDataOptions { Type = taxIdCode, Value = billingAddress.TaxId.Value }
             ];
 
-            if (billingAddress.TaxId.Code == TaxIdType.SpanishNIF)
+            if (taxIdCode == TaxIdType.SpanishNIF)
             {
                 options.TaxIdData.Add(new CustomerTaxIdDataOptions
                 {
@@ -661,6 +690,7 @@ public class ProviderBillingService(
 
         var subscriptionCreateOptions = new SubscriptionCreateOptions
         {
+            BillingMode = new SubscriptionBillingModeOptions { Type = StripeConstants.BillingMode.Classic },
             CollectionMethod =
                 usePaymentMethod
                     ? CollectionMethod.ChargeAutomatically

@@ -3,9 +3,12 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
+using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Services;
 
@@ -27,6 +30,7 @@ public class SingleOrganizationScene(
     IOrganizationRepository organizationRepository,
     IOrganizationUserRepository organizationUserRepository,
     IOrganizationApiKeyRepository organizationApiKeyRepository,
+    IGlobalSettings globalSettings,
     IManglerService manglerService) : IScene<SingleOrganizationScene.Request, SingleOrganizationSceneResult>
 {
     public class Request
@@ -52,6 +56,8 @@ public class SingleOrganizationScene(
 
     public async Task<SceneResult<SingleOrganizationSceneResult>> SeedAsync(Request request)
     {
+        globalSettings.ThrowIfSelfHostedWithGatewayIds(request.GatewayCustomerId, request.GatewaySubscriptionId);
+
         var user = await userRepository.GetByIdAsync(request.OwnerUserId);
         if (user == null)
         {
@@ -67,26 +73,23 @@ public class SingleOrganizationScene(
         var orgKeys = RustSdkService.GenerateOrganizationKeys();
 
         var organization = OrganizationSeeder.Create(
-            request.Name,
-            request.Domain,
-            request.Seats,
-            manglerService,
-            orgKeys.PublicKey,
-            orgKeys.PrivateKey,
-            request.PlanType);
-
-        PlanFeatures.ApplyOrganizationOverrides(organization, request.Overrides);
-
-        OrganizationSeeder.ApplyBilling(
-            organization,
-            request.Gateway,
-            request.GatewayCustomerId,
-            request.GatewaySubscriptionId);
-
-        if (request.EnableSecretsManager)
-        {
-            PlanFeatures.EnableSecretsManager(organization, request.SmSeats, request.SmServiceAccounts);
-        }
+            new OrganizationSeed
+            {
+                Name = request.Name,
+                Domain = request.Domain,
+                Seats = request.Seats,
+                PlanType = request.PlanType,
+                PublicKey = orgKeys.PublicKey,
+                PrivateKey = orgKeys.PrivateKey,
+                Overrides = request.Overrides,
+                Gateway = request.Gateway,
+                GatewayCustomerId = request.GatewayCustomerId,
+                GatewaySubscriptionId = request.GatewaySubscriptionId,
+                EnableSecretsManager = request.EnableSecretsManager,
+                SmSeats = request.SmSeats,
+                SmServiceAccounts = request.SmServiceAccounts
+            },
+            manglerService);
 
         await organizationRepository.CreateAsync(organization);
 

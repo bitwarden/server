@@ -3,9 +3,12 @@
 
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Pricing;
@@ -18,7 +21,10 @@ using Bit.Core.Models.Data;
 using Bit.Core.Models.StaticStore;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
+using Bit.Core.Settings;
 using Bit.Core.Utilities;
+using Bitwarden.Server.Sdk.Features;
+using OrganizationPlan = Bit.Core.Models.StaticStore.Plan;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 
@@ -43,7 +49,11 @@ public class CloudOrganizationSignUpCommand(
     ICollectionRepository collectionRepository,
     IDeviceRepository deviceRepository,
     IPricingClient pricingClient,
-    IPolicyRequirementQuery policyRequirementQuery) : ICloudOrganizationSignUpCommand
+    IPolicyRequirementQuery policyRequirementQuery,
+    ICreateOrganizationSubscriptionCommand createOrganizationSubscriptionCommand,
+    IGlobalSettings globalSettings,
+    IFeatureService featureService
+) : ICloudOrganizationSignUpCommand
 {
     public async Task<SignUpOrganizationResponse> SignUpOrganizationAsync(OrganizationSignup signup)
     {
@@ -57,9 +67,14 @@ public class CloudOrganizationSignUpCommand(
             if (signup.IsFromProvider)
             {
                 throw new BadRequestException(
-                    "Organizations with a Managed Service Provider do not support Secrets Manager.");
+                    new SecretsManagerMspUnsupportedError().Message);
             }
             ValidateSecretsManagerPlan(plan, signup);
+        }
+
+        if (signup.UsePrivilegedControls && featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support))
+        {
+            ValidatePrivilegedControlsSeats(plan, signup);
         }
 
         if (!signup.IsFromProvider)
@@ -67,6 +82,50 @@ public class CloudOrganizationSignUpCommand(
             await ValidateSignUpPoliciesAsync(signup.Owner.Id);
         }
 
+        var organization = CreateOrganization(signup, plan);
+
+        if (signup.UseSecretsManager)
+        {
+            organization.SmSeats = plan.SecretsManager.BaseSeats + signup.AdditionalSmSeats.GetValueOrDefault();
+            organization.SmServiceAccounts = plan.SecretsManager.BaseServiceAccount +
+                                             signup.AdditionalServiceAccounts.GetValueOrDefault();
+        }
+
+        if (plan.Type == PlanType.Free && !signup.IsFromProvider)
+        {
+            var adminCount =
+                await organizationUserRepository.GetCountByFreeOrganizationAdminUserAsync(signup.Owner.Id);
+            if (adminCount > 0)
+            {
+                throw new BadRequestException(new FreeOrgAdminLimitError().Message);
+            }
+        }
+        else if (plan.Type != PlanType.Free)
+        {
+            var sale = OrganizationSale.From(organization, signup);
+
+            // PAM purchase provision through the new subscription command (flagged);
+            // every other paid signup stays on the legacy Finalize until that path is migrated.
+            var usePrivilegedControls = signup.UsePrivilegedControls &&
+                                        featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support);
+            if (usePrivilegedControls)
+            {
+                var purchase = BuildPrivilegedControlsPurchase(sale, signup);
+                await createOrganizationSubscriptionCommand.Run(organization, purchase);
+            }
+            else
+            {
+                await organizationBillingService.Finalize(sale);
+            }
+        }
+
+        var ownerId = signup.IsFromProvider ? default : signup.Owner.Id;
+        var returnValue = await SignUpAsync(organization, ownerId, signup.OwnerKey, signup.CollectionName, true);
+        return new SignUpOrganizationResponse(returnValue.organization, returnValue.organizationUser);
+    }
+
+    private static Organization CreateOrganization(OrganizationSignup signup, OrganizationPlan plan)
+    {
         var organization = new Organization
         {
             // Pre-generate the org id so that we can save it with the Stripe subscription
@@ -108,32 +167,7 @@ public class CloudOrganizationSignUpCommand(
             UseSecretsManager = signup.UseSecretsManager,
             UseOrganizationDomains = plan.HasOrganizationDomains,
         };
-
-        if (signup.UseSecretsManager)
-        {
-            organization.SmSeats = plan.SecretsManager.BaseSeats + signup.AdditionalSmSeats.GetValueOrDefault();
-            organization.SmServiceAccounts = plan.SecretsManager.BaseServiceAccount +
-                                             signup.AdditionalServiceAccounts.GetValueOrDefault();
-        }
-
-        if (plan.Type == PlanType.Free && !signup.IsFromProvider)
-        {
-            var adminCount =
-                await organizationUserRepository.GetCountByFreeOrganizationAdminUserAsync(signup.Owner.Id);
-            if (adminCount > 0)
-            {
-                throw new BadRequestException("You can only be an admin of one free organization.");
-            }
-        }
-        else if (plan.Type != PlanType.Free)
-        {
-            var sale = OrganizationSale.From(organization, signup);
-            await organizationBillingService.Finalize(sale);
-        }
-
-        var ownerId = signup.IsFromProvider ? default : signup.Owner.Id;
-        var returnValue = await SignUpAsync(organization, ownerId, signup.OwnerKey, signup.CollectionName, true);
-        return new SignUpOrganizationResponse(returnValue.organization, returnValue.organizationUser);
+        return organization;
     }
 
     public void ValidatePasswordManagerPlan(Plan plan, OrganizationUpgrade upgrade)
@@ -142,39 +176,38 @@ public class CloudOrganizationSignUpCommand(
 
         if (plan.PasswordManager.BaseSeats + upgrade.AdditionalSeats <= 0)
         {
-            throw new BadRequestException($"You do not have any Password Manager seats!");
+            throw new BadRequestException(new NoPasswordManagerSeatsError().Message);
         }
 
         if (upgrade.AdditionalSeats < 0)
         {
-            throw new BadRequestException($"You can't subtract Password Manager seats!");
+            throw new BadRequestException(new CannotSubtractPasswordManagerSeatsError().Message);
         }
 
         if (!plan.PasswordManager.HasAdditionalStorageOption && upgrade.AdditionalStorageGb > 0)
         {
-            throw new BadRequestException("Plan does not allow additional storage.");
+            throw new BadRequestException(new PlanDoesNotAllowAdditionalStorageError().Message);
         }
 
         if (upgrade.AdditionalStorageGb < 0)
         {
-            throw new BadRequestException("You can't subtract storage!");
+            throw new BadRequestException(new CannotSubtractStorageError().Message);
         }
 
         if (!plan.PasswordManager.HasPremiumAccessOption && upgrade.PremiumAccessAddon)
         {
-            throw new BadRequestException("This plan does not allow you to buy the premium access addon.");
+            throw new BadRequestException(new PlanDoesNotAllowPremiumAccessAddonError().Message);
         }
 
         if (!plan.PasswordManager.HasAdditionalSeatsOption && upgrade.AdditionalSeats > 0)
         {
-            throw new BadRequestException("Plan does not allow additional users.");
+            throw new BadRequestException(new PlanDoesNotAllowAdditionalUsersError().Message);
         }
 
         if (plan.PasswordManager.HasAdditionalSeatsOption && plan.PasswordManager.MaxAdditionalSeats.HasValue &&
             upgrade.AdditionalSeats > plan.PasswordManager.MaxAdditionalSeats.Value)
         {
-            throw new BadRequestException($"Selected plan allows a maximum of " +
-                                          $"{plan.PasswordManager.MaxAdditionalSeats.GetValueOrDefault(0)} additional users.");
+            throw new BadRequestException(new PlanMaxAdditionalUsersExceededError(plan.PasswordManager.MaxAdditionalSeats.GetValueOrDefault(0)).Message);
         }
     }
 
@@ -182,19 +215,19 @@ public class CloudOrganizationSignUpCommand(
     {
         if (plan.SupportsSecretsManager == false)
         {
-            throw new BadRequestException("Invalid Secrets Manager plan selected.");
+            throw new BadRequestException(new InvalidSecretsManagerPlanError().Message);
         }
 
         ValidatePlan(plan, upgrade.AdditionalSmSeats.GetValueOrDefault(), "Secrets Manager");
 
         if (plan.SecretsManager.BaseSeats + upgrade.AdditionalSmSeats <= 0)
         {
-            throw new BadRequestException($"You do not have any Secrets Manager seats!");
+            throw new BadRequestException(new NoSecretsManagerSeatsError().Message);
         }
 
         if (!plan.SecretsManager.HasAdditionalServiceAccountOption && upgrade.AdditionalServiceAccounts > 0)
         {
-            throw new BadRequestException("Plan does not allow additional Machine Accounts.");
+            throw new BadRequestException(new PlanDoesNotAllowAdditionalMachineAccountsError().Message);
         }
 
         if ((plan.ProductTier == ProductTierType.TeamsStarter &&
@@ -202,22 +235,72 @@ public class CloudOrganizationSignUpCommand(
             (plan.ProductTier != ProductTierType.TeamsStarter &&
              upgrade.AdditionalSmSeats.GetValueOrDefault() > upgrade.AdditionalSeats))
         {
-            throw new BadRequestException("You cannot have more Secrets Manager seats than Password Manager seats.");
+            throw new BadRequestException(new SecretsManagerSeatsMustNotExceedPasswordManagerSeatsError().Message);
         }
 
         if (upgrade.AdditionalServiceAccounts.GetValueOrDefault() < 0)
         {
-            throw new BadRequestException("You can't subtract Machine Accounts!");
+            throw new BadRequestException(new CannotSubtractMachineAccountsError().Message);
         }
 
         switch (plan.SecretsManager.HasAdditionalSeatsOption)
         {
             case false when upgrade.AdditionalSmSeats > 0:
-                throw new BadRequestException("Plan does not allow additional users.");
+                throw new BadRequestException(new PlanDoesNotAllowAdditionalUsersError().Message);
             case true when plan.SecretsManager.MaxAdditionalSeats.HasValue &&
                            upgrade.AdditionalSmSeats > plan.SecretsManager.MaxAdditionalSeats.Value:
-                throw new BadRequestException($"Selected plan allows a maximum of " +
-                                              $"{plan.SecretsManager.MaxAdditionalSeats.GetValueOrDefault(0)} additional users.");
+                throw new BadRequestException(new PlanMaxAdditionalUsersExceededError(plan.SecretsManager.MaxAdditionalSeats.GetValueOrDefault(0)).Message);
+        }
+    }
+
+    private OrganizationSubscriptionCreation BuildPrivilegedControlsPurchase(
+        OrganizationSale sale, OrganizationSignup signup)
+    {
+        var passwordManager = sale.SubscriptionSetup.PasswordManagerOptions;
+        var secretsManager = sale.SubscriptionSetup.SecretsManagerOptions;
+
+        return new OrganizationSubscriptionCreation
+        {
+            PlanType = signup.Plan,
+            PasswordManager = new OrganizationSubscriptionCreation.PasswordManagerPurchase
+            {
+                Seats = passwordManager.Seats,
+                Storage = passwordManager.Storage,
+                PremiumAccess = passwordManager.PremiumAccess ?? false
+            },
+            SecretsManager = secretsManager == null
+                ? null
+                : new OrganizationSubscriptionCreation.SecretsManagerPurchase
+                {
+                    Seats = secretsManager.Seats,
+                    ServiceAccounts = secretsManager.ServiceAccounts
+                },
+            PrivilegedControls = new OrganizationSubscriptionCreation.PrivilegedControlsPurchase
+            {
+                Seats = signup.PamSeats!.Value
+            },
+            CustomerSetup = sale.CustomerSetup,
+            IsFromSecretsManagerTrial = signup.IsFromSecretsManagerTrial,
+            Trial = new OrganizationSubscriptionCreation.TrialSetup
+            {
+                Length = signup.SkipTrial ? 0 : signup.TrialLength,
+                InitiationPath = signup.InitiationPath
+            },
+            Owner = signup.Owner,
+            CloudRegion = globalSettings.BaseServiceUri.CloudRegion
+        };
+    }
+
+    private static void ValidatePrivilegedControlsSeats(Plan plan, OrganizationSignup signup)
+    {
+        if (signup.PamSeats is null)
+        {
+            throw new BadRequestException("Privileged Controls seats are required.");
+        }
+
+        if (signup.PamSeats > plan.PasswordManager.BaseSeats + signup.AdditionalSeats)
+        {
+            throw new BadRequestException(new PrivilegedControlsSeatsMustNotExceedPasswordManagerSeatsError().Message);
         }
     }
 
@@ -225,17 +308,17 @@ public class CloudOrganizationSignUpCommand(
     {
         if (plan is null)
         {
-            throw new BadRequestException($"{productType} Plan was null.");
+            throw new BadRequestException(new PlanNullError(productType).Message);
         }
 
         if (plan.Disabled)
         {
-            throw new BadRequestException($"{productType} Plan not found.");
+            throw new BadRequestException(new PlanNotFoundError(productType).Message);
         }
 
         if (additionalSeats < 0)
         {
-            throw new BadRequestException($"You can't subtract {productType} seats!");
+            throw new BadRequestException(new CannotSubtractProductSeatsError(productType).Message);
         }
     }
 
@@ -245,8 +328,7 @@ public class CloudOrganizationSignUpCommand(
 
         if (requirement.CannotCreateNewOrganization())
         {
-            throw new BadRequestException("You may not create an organization. You belong to an organization " +
-                                          "which has a policy that prohibits you from being a member of any other organization.");
+            throw new BadRequestException(new UserCannotCreateOrg().Message);
         }
 
         var singleOrgRequirement = await policyRequirementQuery.GetAsync<SingleOrganizationPolicyRequirement>(ownerId);
@@ -350,7 +432,7 @@ public class CloudOrganizationSignUpCommand(
     {
         if (signup.TrialLength is < 0 or > 30)
         {
-            throw new BadRequestException("Trial length must be between 0 and 30 days.");
+            throw new BadRequestException(new TrialLengthOutOfRangeError().Message);
         }
     }
 }

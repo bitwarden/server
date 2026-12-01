@@ -1,6 +1,5 @@
 ﻿#nullable enable
 using System.Security.Claims;
-using Bit.Api.AdminConsole.Models.Request.Organizations;
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.Auth.Models.Request.WebAuthn;
 using Bit.Api.KeyManagement.Controllers;
@@ -43,7 +42,36 @@ public class AccountsKeyManagementControllerTests
     private static readonly string _mockEncryptedType2String =
         "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=";
     private static readonly string _mockEncryptedType7String = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    private const string _mockKeyId = "0123456789abcdef0123456789abcdef";
+    private const string _mockOldKeyId = "fedcba9876543210fedcba9876543210";
 
+
+    [Theory]
+    [BitAutoData]
+    public async Task PostUserKeyIdAsync_UserNull_Throws(SutProvider<AccountsKeyManagementController> sutProvider,
+        SetUserKeyIdRequestModel data)
+    {
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).ReturnsNull();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => sutProvider.Sut.PostUserKeyIdAsync(data));
+
+        await sutProvider.GetDependency<ISetUserKeyIdCommand>().ReceivedWithAnyArgs(0)
+            .SetUserKeyIdAsync(Arg.Any<User>(), Arg.Any<KeyId>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PostUserKeyIdAsync_Success_CallsCommandWithParsedKeyId(
+        SutProvider<AccountsKeyManagementController> sutProvider, User user)
+    {
+        var data = new SetUserKeyIdRequestModel { UserKeyId = _mockKeyId };
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
+
+        await sutProvider.Sut.PostUserKeyIdAsync(data);
+
+        await sutProvider.GetDependency<ISetUserKeyIdCommand>().Received(1)
+            .SetUserKeyIdAsync(user, KeyId.FromHexEncodedString(_mockKeyId)!);
+    }
 
     [Theory]
     [BitAutoData]
@@ -97,6 +125,7 @@ public class AccountsKeyManagementControllerTests
         RotateUserAccountKeysAndDataRequestModel data, User user)
     {
         data.AccountKeys.SignatureKeyPair = null;
+        data.OldUserKeyId = _mockOldKeyId;
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
         sutProvider.GetDependency<IRotateUserAccountKeysCommand>().PasswordChangeAndRotateUserAccountKeysAsync(Arg.Any<User>(), Arg.Any<PasswordChangeAndRotateUserAccountKeysData>())
             .Returns(IdentityResult.Success);
@@ -104,8 +133,10 @@ public class AccountsKeyManagementControllerTests
 
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<EmergencyAccessWithIdRequestModel>, IEnumerable<EmergencyAccess>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.EmergencyAccessUnlockData));
-        await sutProvider.GetDependency<IRotationValidator<IEnumerable<ResetPasswordWithOrgIdRequestModel>, IReadOnlyList<OrganizationUser>>>().Received(1)
-            .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.OrganizationAccountRecoveryUnlockData));
+        await sutProvider.GetDependency<IRotationValidator<OrganizationAccountRecoveryRotationData, IReadOnlyList<OrganizationUser>>>().Received(1)
+            .ValidateAsync(Arg.Any<User>(), Arg.Is<OrganizationAccountRecoveryRotationData>(d =>
+                d.AccountRecoveryUnlockData == data.AccountUnlockData.OrganizationAccountRecoveryUnlockData
+                && !d.HasV2UpgradeToken));
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<WebAuthnLoginRotateKeyRequestModel>, IEnumerable<WebAuthnLoginRotateKeyData>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.PasskeyUnlockData));
 
@@ -136,6 +167,9 @@ public class AccountsKeyManagementControllerTests
 
                 && d.BaseData.AccountKeys!.PublicKeyEncryptionKeyPairData.WrappedPrivateKey == data.AccountKeys.PublicKeyEncryptionKeyPair!.WrappedPrivateKey
                 && d.BaseData.AccountKeys!.PublicKeyEncryptionKeyPairData.PublicKey == data.AccountKeys.PublicKeyEncryptionKeyPair!.PublicKey
+
+                && d.BaseData.OldUserKeyId!.ToString() == _mockOldKeyId
+                && d.BaseData.NewUserKeyId!.ToString() == _mockKeyId
             ));
     }
 
@@ -157,8 +191,10 @@ public class AccountsKeyManagementControllerTests
 
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<EmergencyAccessWithIdRequestModel>, IEnumerable<EmergencyAccess>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.EmergencyAccessUnlockData));
-        await sutProvider.GetDependency<IRotationValidator<IEnumerable<ResetPasswordWithOrgIdRequestModel>, IReadOnlyList<OrganizationUser>>>().Received(1)
-            .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.OrganizationAccountRecoveryUnlockData));
+        await sutProvider.GetDependency<IRotationValidator<OrganizationAccountRecoveryRotationData, IReadOnlyList<OrganizationUser>>>().Received(1)
+            .ValidateAsync(Arg.Any<User>(), Arg.Is<OrganizationAccountRecoveryRotationData>(d =>
+                d.AccountRecoveryUnlockData == data.AccountUnlockData.OrganizationAccountRecoveryUnlockData
+                && !d.HasV2UpgradeToken));
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<WebAuthnLoginRotateKeyRequestModel>, IEnumerable<WebAuthnLoginRotateKeyData>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(data.AccountUnlockData.PasskeyUnlockData));
 
@@ -194,6 +230,34 @@ public class AccountsKeyManagementControllerTests
                 && d.BaseData.AccountKeys!.SignatureKeyPairData.WrappedSigningKey == data.AccountKeys.SignatureKeyPair!.WrappedSigningKey
                 && d.BaseData.AccountKeys!.SignatureKeyPairData.VerifyingKey == data.AccountKeys.SignatureKeyPair!.VerifyingKey
             ));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithoutKeyIds_PassesNullsToCommand(
+        SutProvider<AccountsKeyManagementController> sutProvider,
+        RotateUserAccountKeysAndDataRequestModel data, User user)
+    {
+        data.AccountKeys.SignatureKeyPair = null;
+        // Old clients send no key ids: not for the user key contained in the unlock data, not for the key being
+        // rotated away from, and not for the key being rotated to.
+        data.AccountUnlockData.MasterPasswordUnlockData.ContainedKeyId = null;
+        data.OldUserKeyId = null;
+        data.NewUserKeyId = null;
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
+        sutProvider.GetDependency<IRotateUserAccountKeysCommand>()
+            .PasswordChangeAndRotateUserAccountKeysAsync(Arg.Any<User>(),
+                Arg.Any<PasswordChangeAndRotateUserAccountKeysData>())
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(data);
+
+        await sutProvider.GetDependency<IRotateUserAccountKeysCommand>().Received(1)
+            .PasswordChangeAndRotateUserAccountKeysAsync(Arg.Is(user),
+                Arg.Is<PasswordChangeAndRotateUserAccountKeysData>(d =>
+                    d.MasterPasswordUnlockData.ContainedKeyId == null
+                    && d.BaseData.OldUserKeyId == null
+                    && d.BaseData.NewUserKeyId == null));
     }
 
 
@@ -232,7 +296,7 @@ public class AccountsKeyManagementControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithV2UpgradeToken_PassesTokenToCommand(
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithV2UpgradeToken_PassesNullToCommand(
         SutProvider<AccountsKeyManagementController> sutProvider,
         RotateUserAccountKeysAndDataRequestModel data,
         User user)
@@ -253,12 +317,10 @@ public class AccountsKeyManagementControllerTests
         // Act
         await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(data);
 
-        // Assert
+        // Assert - A manual rotation always logs out, so a submitted token is ignored
         await sutProvider.GetDependency<IRotateUserAccountKeysCommand>().Received(1)
             .PasswordChangeAndRotateUserAccountKeysAsync(Arg.Is(user), Arg.Is<PasswordChangeAndRotateUserAccountKeysData>(d =>
-                d.BaseData.V2UpgradeToken != null &&
-                d.BaseData.V2UpgradeToken.WrappedUserKey1 == _mockEncryptedType7String &&
-                d.BaseData.V2UpgradeToken.WrappedUserKey2 == _mockEncryptedType2String));
+                d.BaseData.V2UpgradeToken == null));
     }
 
     [Theory]
@@ -714,6 +776,9 @@ public class AccountsKeyManagementControllerTests
                 && d.MasterPasswordUnlockData.Kdf.Parallelism == request.UnlockMethodData.MasterPasswordUnlockData.Kdf.Parallelism
                 && d.MasterPasswordUnlockData.Salt == request.UnlockMethodData.MasterPasswordUnlockData.Salt
                 && d.MasterPasswordUnlockData.MasterKeyWrappedUserKey == request.UnlockMethodData.MasterPasswordUnlockData.MasterKeyWrappedUserKey
+                && d.MasterPasswordUnlockData.ContainedKeyId!.ToString() == _mockKeyId
+                && d.BaseData.OldUserKeyId!.ToString() == _mockOldKeyId
+                && d.BaseData.NewUserKeyId!.ToString() == _mockKeyId
 
                 && d.BaseData.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey == request.WrappedAccountCryptographicState.PublicKeyEncryptionKeyPair.WrappedPrivateKey
                 && d.BaseData.AccountKeys.PublicKeyEncryptionKeyPairData.PublicKey == request.WrappedAccountCryptographicState.PublicKeyEncryptionKeyPair.PublicKey
@@ -723,6 +788,27 @@ public class AccountsKeyManagementControllerTests
                 && d.BaseData.AccountKeys.SignatureKeyPairData.WrappedSigningKey == request.WrappedAccountCryptographicState.SignatureKeyPair.WrappedSigningKey
                 && d.BaseData.AccountKeys.SignatureKeyPairData.VerifyingKey == request.WrappedAccountCryptographicState.SignatureKeyPair.VerifyingKey
             ));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task RotateUserKeysAsync_MasterPassword_WithoutKeyIds_PassesNullsToCommand(
+        SutProvider<AccountsKeyManagementController> sutProvider, RotateUserKeysRequestModel request, User user)
+    {
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
+        // Old clients send no key ids: not for the user key contained in the unlock data, not for the key being
+        // rotated away from, and not for the key being rotated to.
+        request = SetupValidRotateUserKeysRequest(request, null, null);
+
+        await sutProvider.Sut.RotateUserKeysAsync(request);
+
+        await AssertCommonValidatorsCalledAsync(sutProvider, request);
+
+        await sutProvider.GetDependency<IRotateUserAccountKeysCommand>().Received(1)
+            .MasterPasswordRotateUserAccountKeysAsync(Arg.Is(user), Arg.Is<MasterPasswordRotateUserAccountKeysData>(d =>
+                d.MasterPasswordUnlockData.ContainedKeyId == null
+                && d.BaseData.OldUserKeyId == null
+                && d.BaseData.NewUserKeyId == null));
     }
 
     [Theory]
@@ -743,6 +829,7 @@ public class AccountsKeyManagementControllerTests
             MasterPasswordUnlockData = null,
             KeyConnectorKeyWrappedUserKey = null
         };
+        request.NewUserKeyId = _mockKeyId;
 
         await sutProvider.Sut.RotateUserKeysAsync(request);
 
@@ -786,6 +873,7 @@ public class AccountsKeyManagementControllerTests
             MasterPasswordUnlockData = null,
             KeyConnectorKeyWrappedUserKey = _mockEncryptedType2String
         };
+        request.NewUserKeyId = _mockKeyId;
 
         await sutProvider.Sut.RotateUserKeysAsync(request);
 
@@ -819,8 +907,10 @@ public class AccountsKeyManagementControllerTests
     {
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<EmergencyAccessWithIdRequestModel>, IEnumerable<EmergencyAccess>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(request.UnlockData.EmergencyAccessUnlockData));
-        await sutProvider.GetDependency<IRotationValidator<IEnumerable<ResetPasswordWithOrgIdRequestModel>, IReadOnlyList<OrganizationUser>>>().Received(1)
-            .ValidateAsync(Arg.Any<User>(), Arg.Is(request.UnlockData.OrganizationAccountRecoveryUnlockData));
+        await sutProvider.GetDependency<IRotationValidator<OrganizationAccountRecoveryRotationData, IReadOnlyList<OrganizationUser>>>().Received(1)
+            .ValidateAsync(Arg.Any<User>(), Arg.Is<OrganizationAccountRecoveryRotationData>(d =>
+                d.AccountRecoveryUnlockData == request.UnlockData.OrganizationAccountRecoveryUnlockData
+                && d.HasV2UpgradeToken == (request.UnlockData.V2UpgradeToken != null)));
         await sutProvider.GetDependency<IRotationValidator<IEnumerable<WebAuthnLoginRotateKeyRequestModel>, IEnumerable<WebAuthnLoginRotateKeyData>>>().Received(1)
             .ValidateAsync(Arg.Any<User>(), Arg.Is(request.UnlockData.PasskeyUnlockData));
 
@@ -832,7 +922,8 @@ public class AccountsKeyManagementControllerTests
             .ValidateAsync(Arg.Any<User>(), Arg.Is(request.AccountData.Sends));
     }
 
-    private static RotateUserKeysRequestModel SetupValidRotateUserKeysRequest(RotateUserKeysRequestModel request)
+    private static RotateUserKeysRequestModel SetupValidRotateUserKeysRequest(RotateUserKeysRequestModel request,
+        string? keyId = _mockKeyId, string? oldKeyId = _mockOldKeyId)
     {
         request.WrappedAccountCryptographicState.SignatureKeyPair = new SignatureKeyPairRequestModel
         {
@@ -852,10 +943,13 @@ public class AccountsKeyManagementControllerTests
                 {
                     Iterations = 6000,
                     KdfType = KdfType.PBKDF2_SHA256,
-                }
+                },
+                ContainedKeyId = keyId
             },
             KeyConnectorKeyWrappedUserKey = null,
         };
+        request.OldUserKeyId = oldKeyId;
+        request.NewUserKeyId = keyId;
         return request;
     }
 }

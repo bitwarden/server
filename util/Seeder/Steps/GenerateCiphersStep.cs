@@ -30,8 +30,6 @@ internal sealed class GenerateCiphersStep(
     DensityProfile? density = null,
     int repromptEveryNthCipher = 0) : IStep
 {
-    private readonly DensityProfile? _density = density;
-
     public void Execute(SeederContext context)
     {
         if (count == 0)
@@ -44,7 +42,7 @@ internal sealed class GenerateCiphersStep(
         var orgId = context.RequireOrgId();
         var orgKey = context.RequireOrgKey();
         var collectionIds = context.Registry.CollectionIds;
-        var typeDistribution = typeDist ?? _density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
+        var typeDistribution = typeDist ?? density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = pwDist ?? PasswordDistributions.Realistic;
         var companies = Companies.All;
 
@@ -59,8 +57,8 @@ internal sealed class GenerateCiphersStep(
         // archiving requires at least one user to exist.
         var (archivedOrgTarget, _, bothOrgTarget, deletedOnlyOrgTarget) = ArchiveDeleteDistribution.ComputeTargets(
             count,
-            _density?.ArchivedCipherRate ?? 0, _density?.DeletedCipherRate ?? 0, _density?.ArchivedAndDeletedOverlapRate ?? 0,
-            _density?.MaxArchivedCiphers ?? 0, _density?.MaxDeletedCiphers ?? 0,
+            density?.ArchivedCipherRate ?? 0, density?.DeletedCipherRate ?? 0, density?.ArchivedAndDeletedOverlapRate ?? 0,
+            density?.MaxArchivedCiphers ?? 0, density?.MaxDeletedCiphers ?? 0,
             canArchive);
 
         var selection = ArchiveDeleteDistribution.Select(count, archivedOrgTarget, bothOrgTarget, deletedOnlyOrgTarget);
@@ -76,6 +74,7 @@ internal sealed class GenerateCiphersStep(
         var ciphers = new List<Cipher>(count);
         var cipherIds = new List<Guid>(count);
         var collectionCiphers = new List<CollectionCipher>(count + count / 3);
+        var loginCount = CipherComposer.CountLogins(typeDistribution, count);
 
         for (var i = 0; i < count; i++)
         {
@@ -83,7 +82,7 @@ internal sealed class GenerateCiphersStep(
             var reprompt = repromptEveryNthCipher > 0 && i % repromptEveryNthCipher == 0
                 ? CipherRepromptType.Password
                 : CipherRepromptType.None;
-            var cipher = CipherComposer.Compose(i, cipherType, orgKey, companies, generator, passwordDistribution, organizationId: orgId, reprompt: reprompt);
+            var cipher = CipherComposer.Compose(i, loginCount, cipherType, orgKey, companies, generator, passwordDistribution, organizationId: orgId, reprompt: reprompt);
 
             if (userDigests is { Count: > 0 } && userFolderIds is not null)
             {
@@ -99,7 +98,13 @@ internal sealed class GenerateCiphersStep(
 
         if (collectionIds.Count > 0)
         {
-            if (_density == null)
+            if (context.Registry.CollectionTargetSizes.Count > 0)
+            {
+                var orphanCount = (int)(count * (density?.OrphanCipherRate ?? 0));
+                collectionCiphers.AddRange(FillTargetSizes(
+                    ciphers, count - orphanCount, collectionIds, context.Registry));
+            }
+            else if (density == null)
             {
                 for (var i = 0; i < ciphers.Count; i++)
                 {
@@ -121,14 +126,14 @@ internal sealed class GenerateCiphersStep(
             }
             else
             {
-                var orphanCount = (int)(count * _density.OrphanCipherRate);
+                var orphanCount = (int)(count * density.OrphanCipherRate);
                 var nonOrphanCount = count - orphanCount;
                 var primaryIndices = new int[nonOrphanCount];
 
                 for (var i = 0; i < nonOrphanCount; i++)
                 {
                     int collectionIndex;
-                    if (_density.CipherSkew == CipherCollectionSkew.HeavyRight)
+                    if (density.CipherSkew == CipherCollectionSkew.HeavyRight)
                     {
                         // Sqrt curve: later collections accumulate more ciphers (right-heavy skew)
                         var normalized = Math.Pow((double)i / nonOrphanCount, 0.5);
@@ -148,12 +153,12 @@ internal sealed class GenerateCiphersStep(
                     });
                 }
 
-                if (_density.MultiCollectionRate > 0 && collectionIds.Count > 1)
+                if (density.MultiCollectionRate > 0 && collectionIds.Count > 1)
                 {
-                    var multiCount = (int)(nonOrphanCount * _density.MultiCollectionRate);
+                    var multiCount = (int)(nonOrphanCount * density.MultiCollectionRate);
                     for (var i = 0; i < multiCount; i++)
                     {
-                        var extraCount = 1 + (i % Math.Max(_density.MaxCollectionsPerCipher - 1, 1));
+                        var extraCount = 1 + (i % Math.Max(density.MaxCollectionsPerCipher - 1, 1));
                         extraCount = Math.Min(extraCount, collectionIds.Count - 1);
                         for (var j = 0; j < extraCount; j++)
                         {
@@ -196,6 +201,98 @@ internal sealed class GenerateCiphersStep(
         context.Ciphers.AddRange(ciphers);
         context.Registry.CipherIds.AddRange(cipherIds);
         context.CollectionCiphers.AddRange(collectionCiphers);
+    }
+
+    /// <summary>
+    /// Fills each collection to its access-shape target size. The first <paramref name="assignedCount"/>
+    /// ciphers each get one primary slot; leftover slots reuse already-assigned ciphers (multi-collection
+    /// items), up to <see cref="EntityRegistry.MaxCollectionsPerCipher"/> collections per cipher, preferring
+    /// ciphers whose primary collection is in the same department.
+    /// </summary>
+    private static List<CollectionCipher> FillTargetSizes(
+        List<Cipher> ciphers, int assignedCount, List<Guid> collectionIds, EntityRegistry registry)
+    {
+        var targetSizes = registry.CollectionTargetSizes;
+        var slots = TargetSlots(targetSizes);
+        if (slots.Length < assignedCount)
+        {
+            throw new InvalidOperationException(
+                $"Access shape has {slots.Length} collection slots but {assignedCount} non-orphan ciphers; " +
+                "raise collections.totalAssignments or the orphan rate.");
+        }
+
+        // Seeded from the shape so reruns of a preset produce the same assignment. Not HashCode.Combine:
+        // its seed is randomized per process.
+        var random = new Random(unchecked((targetSizes.Count * 397) ^ (targetSizes.Sum() * 31) ^ assignedCount));
+        random.Shuffle(slots);
+
+        var result = new List<CollectionCipher>(slots.Length);
+        var seen = new HashSet<(int Cipher, int Collection)>();
+        var perCipher = new int[assignedCount];
+        for (var i = 0; i < assignedCount; i++)
+        {
+            seen.Add((i, slots[i]));
+            perCipher[i] = 1;
+            result.Add(new CollectionCipher { CipherId = ciphers[i].Id, CollectionId = collectionIds[slots[i]] });
+        }
+
+        var departments = registry.CollectionDepartments;
+        var byDepartment = departments.Count == collectionIds.Count
+            ? CiphersByPrimaryDepartment(slots, assignedCount, departments)
+            : [];
+        for (var s = assignedCount; s < slots.Length && assignedCount > 0; s++)
+        {
+            var local = byDepartment.Count > 0 && random.NextDouble() < registry.DepartmentLocality
+                && byDepartment.TryGetValue(departments[slots[s]], out var pool) ? pool : null;
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                var i = local is not null ? local[random.Next(local.Count)] : random.Next(assignedCount);
+                if (perCipher[i] < registry.MaxCollectionsPerCipher && seen.Add((i, slots[s])))
+                {
+                    perCipher[i]++;
+                    result.Add(new CollectionCipher { CipherId = ciphers[i].Id, CollectionId = collectionIds[slots[s]] });
+                    break;
+                }
+            }
+        }
+
+        // Each cipher is in at most maxPerCipher collections, so a tight cap can leave slots unfilled
+        ShapeTargets.EnsureReached("collection-cipher rows", result.Count, slots.Length);
+        return result;
+    }
+
+    /// <summary>
+    /// One entry per target item: collection index <c>c</c> repeated <c>targetSizes[c]</c> times, in collection order.
+    /// </summary>
+    private static int[] TargetSlots(List<int> targetSizes)
+    {
+        var slots = new List<int>(targetSizes.Sum());
+        for (var c = 0; c < targetSizes.Count; c++)
+        {
+            for (var k = 0; k < targetSizes[c]; k++)
+            {
+                slots.Add(c);
+            }
+        }
+        return slots.ToArray();
+    }
+
+    /// <summary>
+    /// The first <paramref name="assignedCount"/> ciphers grouped by the department of their primary collection.
+    /// </summary>
+    private static Dictionary<int, List<int>> CiphersByPrimaryDepartment(int[] slots, int assignedCount, List<int> departments)
+    {
+        var byDepartment = new Dictionary<int, List<int>>();
+        for (var i = 0; i < assignedCount; i++)
+        {
+            var d = departments[slots[i]];
+            if (!byDepartment.TryGetValue(d, out var list))
+            {
+                byDepartment[d] = list = [];
+            }
+            list.Add(i);
+        }
+        return byDepartment;
     }
 
     private static void EnsureCollectionAssignment(List<CollectionCipher> collectionCiphers, Guid cipherId, Guid collectionId)

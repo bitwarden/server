@@ -3,11 +3,13 @@
 
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using Bit.Api.Billing.Models.Responses;
 using Bit.Api.Models.Response;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Licenses;
 using Bit.Core.Billing.Licenses.Extensions;
+using Bit.Core.Billing.Organizations.AnnualUpgradeOffer.Models;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
@@ -22,7 +24,8 @@ public class OrganizationResponseModel : ResponseModel
     public OrganizationResponseModel(
         Organization organization,
         Plan plan,
-        string obj = "organization") : base(obj)
+        string obj = "organization",
+        bool includePrivilegedControlsPlanFeatures = false) : base(obj)
     {
         if (organization == null)
         {
@@ -39,7 +42,9 @@ public class OrganizationResponseModel : ResponseModel
         BusinessTaxNumber = organization.BusinessTaxNumber;
         BillingEmail = organization.BillingEmail;
         // Self-Host instances only require plan information that can be derived from the Organization record.
-        Plan = plan != null ? new PlanResponseModel(plan) : new PlanResponseModel(organization);
+        Plan = plan != null
+            ? new PlanResponseModel(plan, includePrivilegedControls: includePrivilegedControlsPlanFeatures)
+            : new PlanResponseModel(organization);
         PlanType = organization.PlanType;
         Seats = organization.Seats;
         MaxAutoscaleSeats = organization.MaxAutoscaleSeats;
@@ -66,6 +71,8 @@ public class OrganizationResponseModel : ResponseModel
         SmServiceAccounts = organization.SmServiceAccounts;
         MaxAutoscaleSmSeats = organization.MaxAutoscaleSmSeats;
         MaxAutoscaleSmServiceAccounts = organization.MaxAutoscaleSmServiceAccounts;
+        PamSeats = organization.PamSeats;
+        MaxAutoscalePamSeats = organization.MaxAutoscalePamSeats;
         LimitCollectionCreation = organization.LimitCollectionCreation;
         LimitCollectionDeletion = organization.LimitCollectionDeletion;
         LimitItemDeletion = organization.LimitItemDeletion;
@@ -120,6 +127,8 @@ public class OrganizationResponseModel : ResponseModel
     public int? SmServiceAccounts { get; set; }
     public int? MaxAutoscaleSmSeats { get; set; }
     public int? MaxAutoscaleSmServiceAccounts { get; set; }
+    public int? PamSeats { get; set; }
+    public int? MaxAutoscalePamSeats { get; set; }
     public bool LimitCollectionCreation { get; set; }
     public bool LimitCollectionDeletion { get; set; }
     public bool LimitItemDeletion { get; set; }
@@ -139,7 +148,11 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
 {
     public OrganizationSubscriptionResponseModel(
         Organization organization,
-        Plan plan) : base(organization, plan, "organizationSubscription")
+        Plan plan,
+        int? occupiedPamSeats = null,
+        bool? isOnPamSalesInitiatedTrial = null,
+        bool includePrivilegedControlsPlanFeatures = false)
+        : base(organization, plan, "organizationSubscription", includePrivilegedControlsPlanFeatures)
     {
         Expiration = organization.ExpirationDate;
         StorageName = organization.Storage.HasValue ?
@@ -147,15 +160,25 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
         StorageGb = organization.Storage.HasValue ?
             Math.Round(organization.Storage.Value / 1073741824D, 2) : 0; // 1 GB
         ExemptFromBillingAutomation = organization.ExemptFromBillingAutomation;
+        OccupiedPamSeats = occupiedPamSeats;
+        IsOnPamSalesInitiatedTrial = isOnPamSalesInitiatedTrial;
     }
 
     public OrganizationSubscriptionResponseModel(
         Organization organization,
         SubscriptionInfo subscription,
         Plan plan,
-        bool hideSensitiveData) : this(organization, plan)
+        bool hideSensitiveData,
+        PendingAnnualUpgrade pendingAnnualUpgrade = null,
+        int? occupiedPamSeats = null,
+        bool? isOnPamSalesInitiatedTrial = null,
+        bool includePrivilegedControlsPlanFeatures = false)
+        : this(organization, plan, occupiedPamSeats, isOnPamSalesInitiatedTrial, includePrivilegedControlsPlanFeatures)
     {
         Subscription = subscription.Subscription != null ? new BillingSubscription(subscription.Subscription) : null;
+        PendingAnnualUpgrade = pendingAnnualUpgrade != null
+            ? new PendingAnnualUpgradeResponseModel(pendingAnnualUpgrade)
+            : null;
         SmServiceAccountsGrace = subscription.Subscription?.ServiceAccountGrace;
         UpcomingInvoice = subscription.UpcomingInvoice != null ? new BillingSubscriptionUpcomingInvoice(subscription.UpcomingInvoice) : null;
         CustomerDiscount = subscription.CustomerDiscount != null ? new BillingCustomerDiscount(subscription.CustomerDiscount) : null;
@@ -171,6 +194,10 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
             if (UpcomingInvoice != null)
             {
                 UpcomingInvoice.Amount = null;
+            }
+            if (PendingAnnualUpgrade != null)
+            {
+                PendingAnnualUpgrade.LineItems = null;
             }
         }
     }
@@ -219,6 +246,7 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
     public BillingCustomerDiscount CustomerDiscount { get; set; }
     public BillingSubscription Subscription { get; set; }
     public BillingSubscriptionUpcomingInvoice UpcomingInvoice { get; set; }
+    public PendingAnnualUpgradeResponseModel PendingAnnualUpgrade { get; set; }
 
     /// <summary>
     /// The count of permanently-free Secrets Manager service accounts granted beyond the plan baseline during a
@@ -227,6 +255,17 @@ public class OrganizationSubscriptionResponseModel : OrganizationResponseModel
     /// a concrete count (including 0 for a non-migrated cloud organization) otherwise.
     /// </summary>
     public int? SmServiceAccountsGrace { get; set; }
+
+    /// <summary>
+    /// The count of Privileged Controls seats in use. Null on self-hosted and when Privileged Controls is off.
+    /// </summary>
+    public int? OccupiedPamSeats { get; set; }
+
+    /// <summary>
+    /// True when the plan supports Privileged Controls, Privileged Controls is on, and the subscription has no
+    /// Privileged Controls line. Null on self-hosted.
+    /// </summary>
+    public bool? IsOnPamSalesInitiatedTrial { get; set; }
 
     /// <summary>
     /// Date when a self-hosted organization's subscription expires, without any grace period.

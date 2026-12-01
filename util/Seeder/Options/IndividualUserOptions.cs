@@ -48,4 +48,17 @@ public record IndividualUserOptions
     /// Required for self-hosted instances that validate premium status by reading the license file.
     /// </summary>
     public bool SelfHosted { get; init; }
+
+    /// <summary>
+    /// Backdates the account by this many days (CreationDate = now - N). 0 (default) seeds a present-day account.
+    /// </summary>
+    public int AccountAgeDays { get; init; }
+
+    /// <summary>
+    /// When set, creates a real Stripe test-environment customer and premium subscription for the user, paid
+    /// with this profile's card at its address. Null (the default) makes no Stripe calls. Requires
+    /// <see cref="Premium"/>, is not supported with <see cref="SelfHosted"/>, and rejects an address with a
+    /// tax ID. Premium has no trial in production, so unlike organization billing there are no trial settings.
+    /// </summary>
+    public StripeBillingProfile? StripeBilling { get; init; }
 }

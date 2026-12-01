@@ -4,7 +4,9 @@ using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyUpdateEvents.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
@@ -21,7 +23,8 @@ public class SendControlsSyncPolicyEvent(
     IPolicyRepository policyRepository,
     TimeProvider timeProvider,
     ISendRepository sendRepository,
-    IFeatureService featureService) : IOnPolicyPostUpdateEvent, IPolicyValidationEvent
+    IOrganizationUserRepository orgUserRepository,
+    IEventService eventService) : IOnPolicyPostUpdateEvent, IPolicyValidationEvent
 {
     public PolicyType Type => PolicyType.SendControls;
 
@@ -46,10 +49,7 @@ public class SendControlsSyncPolicyEvent(
             enabled: postUpsertedPolicyState.Enabled && sendControlsPolicyData.DisableHideEmail,
             policyData: sendOptionsData);
 
-        if (featureService.IsEnabled(FeatureFlagKeys.SendControlsExistingSends))
-        {
-            await UpdateSendsByPolicyAsync(postUpsertedPolicyState, sendControlsPolicyData);
-        }
+        await UpdateSendsByPolicyAsync(postUpsertedPolicyState, sendControlsPolicyData);
     }
 
     private async Task UpsertLegacyPolicyAsync<T>(
@@ -88,33 +88,35 @@ public class SendControlsSyncPolicyEvent(
     private async Task UpdateSendsByPolicyAsync(Policy postUpsertedPolicyState, SendControlsPolicyData sendControlsPolicyData)
     {
         var orgSendIds = await sendRepository.GetIdsByOrganizationIdAsync(postUpsertedPolicyState.OrganizationId);
+        // We fetch all of the owners and admins in the org so we can ignore their Sends when enforcing policy compliance
+        // This could be a heavy call in theory but in practice owners and admins should be a minority of org users
+        var orgOwnerAndAdminUserIds = (await orgUserRepository.GetManyByMinimumRoleAsync(postUpsertedPolicyState.OrganizationId, Core.Enums.OrganizationUserType.Admin)).Select(oud => oud.GetUserId());
         foreach (var sendIdsChunk in orgSendIds.Chunk(50))
         {
-            var enabled = new List<Guid>();
-            var disabled = new List<Guid>();
             var sendsChunk = await sendRepository.GetManyByIdsAsync(sendIdsChunk);
-            foreach (var send in sendsChunk)
-            {
-                if (
-                    // If the policy is disabled then we want to re-enable any Sends that were previously disabled
-                    postUpsertedPolicyState.Enabled && SendIsNonCompliant(send, sendControlsPolicyData))
-                {
-                    disabled.Add(send.Id);
-                }
-                else
-                {
-                    enabled.Add(send.Id);
-                }
-            }
-            if (enabled.Count > 0)
-            {
-                await sendRepository.UpdateManyDisabledAsync(enabled, false);
-            }
-            if (disabled.Count > 0)
-            {
-                await sendRepository.UpdateManyDisabledAsync(disabled, true);
-            }
+
+            // If the Send was created by an Owner or an Admin in the organization we ignore it
+            var toDisable = sendsChunk
+                .Where(s => !s.Disabled && postUpsertedPolicyState.Enabled && !orgOwnerAndAdminUserIds.Contains(s.UserId) && SendIsNonCompliant(s, sendControlsPolicyData))
+                .ToList();
+            var toEnable = sendsChunk
+                .Where(s => s.Disabled && (!postUpsertedPolicyState.Enabled || !SendIsNonCompliant(s, sendControlsPolicyData)))
+                .ToList();
+
+            await UpdateAndLogSendsAsync(toEnable, disabled: false, EventType.Send_PolicyEnabled, postUpsertedPolicyState.OrganizationId);
+            await UpdateAndLogSendsAsync(toDisable, disabled: true, EventType.Send_PolicyDisabled, postUpsertedPolicyState.OrganizationId);
         }
+    }
+
+    private async Task UpdateAndLogSendsAsync(List<Send> sends, bool disabled, EventType eventType, Guid organizationId)
+    {
+        if (sends.Count == 0)
+        {
+            return;
+        }
+
+        await sendRepository.UpdateManyDisabledAsync(sends.Select(s => s.Id).ToList(), disabled);
+        await eventService.LogSendEventsAsync(sends.Select(s => (s, eventType)), organizationId);
     }
 
     private static bool SendIsNonCompliant(Send send, SendControlsPolicyData policyData)

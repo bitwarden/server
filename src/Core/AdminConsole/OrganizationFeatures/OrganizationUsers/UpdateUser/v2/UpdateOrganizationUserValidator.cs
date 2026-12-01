@@ -1,10 +1,13 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data;
+using Bit.Core.AdminConsole.OrganizationFeatures.Collections;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.OrganizationUserAction;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Utilities.v2;
 using Bit.Core.AdminConsole.Utilities.v2.Validation;
+using Bit.Core.Billing.Organizations.Helpers;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
@@ -20,7 +23,10 @@ public class UpdateOrganizationUserValidator(
     IOrganizationUserValidationService organizationUserValidationService,
     ICollectionRepository collectionRepository,
     IGetOrganizationUsersClaimedStatusQuery getOrganizationUsersClaimedStatusQuery,
-    IOrganizationDomainRepository organizationDomainRepository)
+    IOrganizationDomainRepository organizationDomainRepository,
+    IUserRepository userRepository,
+    IOrganizationUserRepository organizationUserRepository,
+    IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery)
     : IUpdateOrganizationUserValidator
 {
     public async Task<ValidationResult<UpdateOrganizationUserRequest>> ValidateAsync(
@@ -67,7 +73,14 @@ public class UpdateOrganizationUserValidator(
             }
         }
 
-        var roleChangeError = await ValidateRoleChangeAsync(request);
+        var roleChangeError = organizationUserValidationService.CanManageRoleChange(
+            request.PerformedBy,
+            request.OrganizationUserToUpdate,
+            new OrganizationUserRole(
+                request.NewType,
+                request.Organization.Id,
+                request.NewPermissions));
+
         if (roleChangeError is not null)
         {
             return Invalid(request, roleChangeError);
@@ -77,6 +90,13 @@ public class UpdateOrganizationUserValidator(
         if (request is { NewType: OrganizationUserType.Custom, Organization.UseCustomPermissions: false })
         {
             return Invalid(request, new CustomPermissionsNotEnabled());
+        }
+
+        // Granting PAM access to a member of an organization without PAM would be inert: claim emission ANDs
+        // AccessPam with the organization's UsePam. Reject so the admin gets an actionable error instead.
+        if (request.IsEnablingPam() && !request.Organization.UsePam)
+        {
+            return Invalid(request, new PamNotEnabled());
         }
 
         if (request.NewType != OrganizationUserType.Owner &&
@@ -95,6 +115,16 @@ public class UpdateOrganizationUserValidator(
         if (accountChangeError is not null)
         {
             return Invalid(request, accountChangeError);
+        }
+
+        if (request.IsEnablingPam() && PrivilegedControlsSeatOccupancy.OccupiesSeat(organizationUser.Status))
+        {
+            var privilegedControlsSeatError =
+                await validatePrivilegedControlsSeatReservationQuery.RunAsync(request.Organization, 1, 0);
+            if (privilegedControlsSeatError is not null)
+            {
+                return Invalid(request, privilegedControlsSeatError);
+            }
         }
 
         return Valid(request);
@@ -127,8 +157,7 @@ public class UpdateOrganizationUserValidator(
             return new MemberHasMasterPasswordError();
         }
 
-        var claimedStatus = await getOrganizationUsersClaimedStatusQuery
-            .GetUsersOrganizationClaimedStatusAsync(request.Organization.Id, [organizationUser.Id]);
+        var claimedStatus = await getOrganizationUsersClaimedStatusQuery.GetUsersOrganizationClaimedStatusAsync(request.Organization.Id, [organizationUser.Id]);
         if (!(claimedStatus.TryGetValue(organizationUser.Id, out var isClaimed) && isClaimed))
         {
             return isEmailChanging ? new MemberNotClaimedError() : new NameChangeMemberNotClaimedError();
@@ -143,37 +172,31 @@ public class UpdateOrganizationUserValidator(
             {
                 return new NewEmailDomainNotClaimedError();
             }
+
+            return await ValidateNewEmailNotTakenAsync(request);
         }
 
         return null;
     }
 
     /// <summary>
-    /// Delegates the role-change authority decision to
-    /// <see cref="IOrganizationUserValidationService.CanManageRoleChangeAsync"/>. System users skip the check.
+    /// Rejects a new email already owned by another account: <see cref="EmailAlreadyInUseByAnotherMemberError"/>
+    /// when that account is a member of this organization, otherwise <see cref="EmailTakenOutsideOrganizationError"/>.
     /// </summary>
-    private async Task<Error?> ValidateRoleChangeAsync(UpdateOrganizationUserRequest request)
+    private async Task<Error?> ValidateNewEmailNotTakenAsync(UpdateOrganizationUserRequest request)
     {
-        if (request.PerformedBy is not StandardUser standardUser)
+        var existingUser = await userRepository.GetByEmailAsync(request.NewEmail!);
+        if (existingUser is null || existingUser.Id == request.UserToUpdate!.Id)
         {
             return null;
         }
 
-        var actingUser = new OrganizationUserRole(
-            standardUser.OrganizationUserType!.Value,
-            request.OrganizationUserToUpdate.OrganizationId,
-            standardUser.Permissions);
+        var membership = await organizationUserRepository
+            .GetByOrganizationAsync(request.Organization.Id, existingUser.Id);
 
-        var newTargetUser = new OrganizationUserRole(
-            request.NewType,
-            request.OrganizationUserToUpdate.OrganizationId,
-            request.NewPermissions);
-
-        return await organizationUserValidationService.CanManageRoleChangeAsync(
-            standardUser.UserId!.Value,
-            actingUser,
-            request.OrganizationUserToUpdate,
-            newTargetUser);
+        return membership is not null
+            ? new EmailAlreadyInUseByAnotherMemberError()
+            : new EmailTakenOutsideOrganizationError();
     }
 
     private static bool CollectionsAreValid(List<CollectionAccessSelection> collectionAccessToSave,

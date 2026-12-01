@@ -1,10 +1,13 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data;
+using Bit.Core.AdminConsole.OrganizationFeatures.Collections;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.OrganizationUserAction;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
@@ -168,6 +171,150 @@ public class UpdateOrganizationUserValidatorTests
 
     [Theory]
     [BitAutoData]
+    public async Task ValidateAsync_WhenGrantingPamAndOrganizationDoesNotUsePam_ReturnsPamNotEnabled(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.AccessPam = false;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: false);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsError);
+        Assert.IsType<PamNotEnabled>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenGrantingPamAndOrganizationUsesPam_ReturnsValid(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.AccessPam = false;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: true);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenRevokingPamAndOrganizationDoesNotUsePam_ReturnsValid(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        // Revoking access must stay possible on an organization whose PAM entitlement has lapsed.
+        orgUser.AccessPam = true;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: false);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: false);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenMemberAlreadyHasPamAndOrganizationDoesNotUsePam_ReturnsValid(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        // Not a grant, so an unrelated edit to a member who already has access is not blocked.
+        orgUser.AccessPam = true;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: false);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenGrantingPamAndSeatCannotBeReserved_ReturnsTheReservationError(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.AccessPam = false;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: true);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+        sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .RunAsync(organization, 1, 0)
+            .Returns(new PrivilegedControlsSeatLimitReachedError());
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsError);
+        Assert.IsType<PrivilegedControlsSeatLimitReachedError>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenGrantingPamToConfirmedMember_ChecksOneSeatWithNoPasswordManagerSeatsAdded(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.AccessPam = false;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: true);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        await sutProvider.Sut.ValidateAsync(request);
+
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .Received(1)
+            .RunAsync(organization, 1, 0);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenGrantingPamToStagedMember_DoesNotCheckSeats(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Staged, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        // A staged member does not occupy a Privileged Controls seat until invited.
+        orgUser.AccessPam = false;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: true);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default, default, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenMemberAlreadyHasPam_DoesNotCheckSeats(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.AccessPam = true;
+        var organization = CreateOrganization(orgUser.OrganizationId, PlanType.EnterpriseAnnually, usePam: true);
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User, organization: organization,
+            newAccessPam: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default, default, default);
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task ValidateAsync_WhenRemovingLastConfirmedOwner_ReturnsMustHaveConfirmedOwner(
         SutProvider<UpdateOrganizationUserValidator> sutProvider,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser orgUser)
@@ -235,10 +382,10 @@ public class UpdateOrganizationUserValidatorTests
         // The escalation decision (and which error to return) lives in the validation service; the validator
         // just forwards whatever it returns. The mapping itself is covered by the service's own unit tests.
         var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.Admin,
-            performedBy: new StandardUser(Guid.NewGuid(), isOrganizationOwner: false, OrganizationUserType.Custom));
+            performedBy: new StandardUser(Guid.NewGuid(), isProvider: false, OrganizationUserType.Custom));
 
         sutProvider.GetDependency<IOrganizationUserValidationService>()
-            .CanManageRoleChangeAsync(Arg.Any<Guid>(), Arg.Any<IOrganizationUserRole>(), Arg.Any<IOrganizationUserRole>(),
+            .CanManageRoleChange(Arg.Any<IActingUser>(), Arg.Any<IOrganizationUserRole>(),
                 Arg.Any<IOrganizationUserRole>())
             .Returns(new CustomUsersCannotManageAdminsOrOwners());
 
@@ -393,6 +540,91 @@ public class UpdateOrganizationUserValidatorTests
 
     [Theory]
     [BitAutoData]
+    public async Task ValidateAsync_WhenNewEmailTakenByAnotherOrganizationMember_ReturnsEmailAlreadyInUseByAnotherMember(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.UserId = Guid.NewGuid();
+        var userToUpdate = new User { Id = orgUser.UserId!.Value, Email = "member@claimed.example.com" };
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User,
+            newEmail: "new@claimed.example.com", userToUpdate: userToUpdate);
+
+        sutProvider.GetDependency<IGetOrganizationUsersClaimedStatusQuery>()
+            .GetUsersOrganizationClaimedStatusAsync(orgUser.OrganizationId, Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, bool> { [orgUser.Id] = true });
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .GetVerifiedDomainsByOrganizationIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<OrganizationDomain> { new() { DomainName = "claimed.example.com" } });
+
+        var emailOwner = new User { Id = Guid.NewGuid(), Email = "new@claimed.example.com" };
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByEmailAsync("new@claimed.example.com")
+            .Returns(emailOwner);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationAsync(Arg.Any<Guid>(), emailOwner.Id)
+            .Returns(new OrganizationUser());
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsError);
+        Assert.IsType<EmailAlreadyInUseByAnotherMemberError>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenNewEmailTakenOutsideOrganization_ReturnsEmailTakenOutsideOrganization(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.UserId = Guid.NewGuid();
+        var userToUpdate = new User { Id = orgUser.UserId!.Value, Email = "member@claimed.example.com" };
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User,
+            newEmail: "new@claimed.example.com", userToUpdate: userToUpdate);
+
+        sutProvider.GetDependency<IGetOrganizationUsersClaimedStatusQuery>()
+            .GetUsersOrganizationClaimedStatusAsync(orgUser.OrganizationId, Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, bool> { [orgUser.Id] = true });
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .GetVerifiedDomainsByOrganizationIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<OrganizationDomain> { new() { DomainName = "claimed.example.com" } });
+
+        var emailOwner = new User { Id = Guid.NewGuid(), Email = "new@claimed.example.com" };
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByEmailAsync("new@claimed.example.com")
+            .Returns(emailOwner);
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsError);
+        Assert.IsType<EmailTakenOutsideOrganizationError>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_WhenNewEmailNotTaken_ReturnsValidAndSkipsMembershipLookup(
+        SutProvider<UpdateOrganizationUserValidator> sutProvider,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
+    {
+        orgUser.UserId = Guid.NewGuid();
+        var userToUpdate = new User { Id = orgUser.UserId!.Value, Email = "member@claimed.example.com" };
+        var request = CreateRequest(sutProvider, orgUser, OrganizationUserType.User,
+            newEmail: "new@claimed.example.com", userToUpdate: userToUpdate);
+
+        sutProvider.GetDependency<IGetOrganizationUsersClaimedStatusQuery>()
+            .GetUsersOrganizationClaimedStatusAsync(orgUser.OrganizationId, Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, bool> { [orgUser.Id] = true });
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .GetVerifiedDomainsByOrganizationIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<OrganizationDomain> { new() { DomainName = "claimed.example.com" } });
+        // GetByEmailAsync returns null (default) — the new email is free.
+
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task ValidateAsync_WhenChangingNameForClaimedMember_ReturnsValid(
         SutProvider<UpdateOrganizationUserValidator> sutProvider,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser orgUser)
@@ -495,7 +727,8 @@ public class UpdateOrganizationUserValidatorTests
         Permissions newPermissions = null,
         string newEmail = null,
         string newName = null,
-        User userToUpdate = null)
+        User userToUpdate = null,
+        bool newAccessPam = false)
     {
         sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
             .HasConfirmedOwnersExceptAsync(organizationUser.OrganizationId, Arg.Any<IEnumerable<Guid>>())
@@ -524,6 +757,7 @@ public class UpdateOrganizationUserValidatorTests
             newType,
             newPermissions,
             false,
+            newAccessPam,
             collectionAccess,
             groups,
             newEmail,
@@ -533,6 +767,7 @@ public class UpdateOrganizationUserValidatorTests
             userToUpdate);
     }
 
-    private static Organization CreateOrganization(Guid id, PlanType planType, bool useCustomPermissions = true) =>
-        new() { Id = id, PlanType = planType, UseCustomPermissions = useCustomPermissions };
+    private static Organization CreateOrganization(Guid id, PlanType planType, bool useCustomPermissions = true,
+        bool usePam = false) =>
+        new() { Id = id, PlanType = planType, UseCustomPermissions = useCustomPermissions, UsePam = usePam };
 }

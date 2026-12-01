@@ -8,22 +8,23 @@ using Bit.Seeder.Data;
 namespace Bit.Seeder.Pipeline;
 
 /// <summary>
-/// Shared mutable state bag passed through every <see cref="IStep"/> in a pipeline run.
+/// Shared mutable state bag passed through every <see cref="IStep"/> and <see cref="IAsyncStep"/> in a pipeline run.
 /// WARNING: This class is NOT thread-safe. Each pipeline execution must use its own context instance.
 /// Do not share a context instance between concurrent pipeline runs.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Steps resolve services from <see cref="Services"/> instead of accessing fixed properties.
-/// Use the convenience extension methods in <see cref="SeederContextExtensions"/> for common services.
+/// Use the convenience extension members in <see cref="SeederContextExtensions"/> for common services.
 /// </para>
 /// <para>
 /// <strong>Context Lifecycle:</strong>
 /// <list type="number">
 /// <item><description>Create fresh context for each pipeline run</description></item>
-/// <item><description>Pass to RecipeExecutor.Execute()</description></item>
+/// <item><description>Pass to RecipeExecutor.ExecuteAsync()</description></item>
 /// <item><description>Steps mutate context progressively</description></item>
 /// <item><description>BulkCommitter flushes entity lists to database</description></item>
+/// <item><description>Steps marked <see cref="IPostCommitStep"/> run against the committed rows</description></item>
 /// <item><description>Return org ID from context</description></item>
 /// <item><description>Discard context (do not reuse)</description></item>
 /// </list>
@@ -35,7 +36,7 @@ namespace Bit.Seeder.Pipeline;
 /// </remarks>
 /// <param name="services">
 /// Service provider for resolving dependencies. Steps access services via
-/// <see cref="SeederContextExtensions"/> convenience methods.
+/// <see cref="SeederContextExtensions"/> convenience members.
 /// </param>
 /// <seealso cref="EntityRegistry"/>
 /// <seealso cref="BulkCommitter"/>
@@ -62,6 +63,8 @@ public sealed class SeederContext(IServiceProvider services)
     internal List<OrganizationDomain> OrganizationDomains { get; } = [];
 
     internal List<SsoConfig> SsoConfigs { get; } = [];
+
+    internal List<Policy> Policies { get; } = [];
 
     internal List<User> Users { get; } = [];
 
@@ -98,6 +101,9 @@ public sealed class SeederContext(IServiceProvider services)
 
     internal string RequireDomain() =>
         Domain ?? throw new InvalidOperationException("Domain not set. Run CreateOrganizationStep first.");
+
+    internal User RequireOwner() =>
+        Owner ?? throw new InvalidOperationException("Owner not set. Run CreateOwnerStep or CreateIndividualUserStep first.");
 
     internal GeneratorContext RequireGenerator() =>
         Generator ?? throw new InvalidOperationException("Generator not set. Call WithGenerator() / InitGeneratorStep first.");

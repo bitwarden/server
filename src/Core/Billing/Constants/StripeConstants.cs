@@ -12,6 +12,12 @@ public static class StripeConstants
         public const string UnrecognizedLocation = "unrecognized_location";
     }
 
+    public static class BillingMode
+    {
+        public const string Classic = "classic";
+        public const string Flexible = "flexible";
+    }
+
     public static class BillingReasons
     {
         public const string AutomaticPendingInvoiceItemInvoice = "automatic_pending_invoice_item_invoice";
@@ -74,10 +80,21 @@ public static class StripeConstants
         ];
     }
 
+    /// <summary>The values of a Stripe error's <c>type</c> field, as opposed to its <c>code</c> (<see cref="ErrorCodes"/>).</summary>
+    public static class ErrorTypes
+    {
+        public const string CardError = "card_error";
+    }
+
     public static class Intervals
     {
         public const string Month = "month";
         public const string Year = "year";
+    }
+
+    public static class InvoiceAutomaticTaxStatus
+    {
+        public const string Complete = "complete";
     }
 
     public static class InvoiceStatus
@@ -89,10 +106,12 @@ public static class StripeConstants
 
     public static class MetadataKeys
     {
+        public const string AnnualUpgrade = "annual_upgrade";
         public const string BraintreeCustomerId = "btCustomerId";
         public const string BraintreeTransactionId = "btTransactionId";
         public const string CancellationOrigin = "cancellation_origin";
         public const string InvoiceApproved = "invoice_approved";
+        public const string IsAddOn = "isAddOn";
         public const string OrganizationId = "organizationId";
         public const string PayPalTransactionId = "btPayPalTransactionId";
         public const string ProviderId = "providerId";
@@ -107,12 +126,47 @@ public static class StripeConstants
         public const string MigrationCohortId = "migration_cohort_id";
         public const string MigrationCohortName = "migration_cohort_name";
         public const string MigrationGraceServiceAccounts = "migration_grace_service_accounts";
+        public const string ManagingSystem = "managing_system";
         public const string CancellingUserId = "cancellingUserId";
+        public const string PurchasableReference = "purchasable_reference";
+    }
+
+    /// <summary>
+    /// The values carried in <see cref="MetadataKeys.ManagingSystem"/>: the part of our code that created
+    /// and owns a subscription schedule.
+    /// </summary>
+    public static class ManagingSystems
+    {
+        public const string AnnualUpgrade = "annual_upgrade";
+        public const string BusinessPriceIncrease = "business_price_increase";
+        public const string PersonalPriceIncrease = "personal_price_increase";
+    }
+
+    /// <summary>
+    /// The stable, plan-agnostic values carried in <see cref="MetadataKeys.PurchasableReference"/>.
+    /// </summary>
+    public static class PurchasableReferences
+    {
+        public const string PasswordManagerSeat = "pm-seat";
+        public const string PasswordManagerStorage = "pm-storage";
+        public const string SecretsManagerSeat = "sm-seat";
+        public const string SecretsManagerServiceAccount = "sm-service-account";
+        public const string PrivilegedControlsSeat = "pam-seat";
     }
 
     public static class CancellationOrigins
     {
         public const string UnpaidSubscription = "unpaid_subscription";
+    }
+
+    /// <summary>
+    /// The values carried in <see cref="MetadataKeys.TrialInitiationPath"/>.
+    /// </summary>
+    public static class TrialInitiationPaths
+    {
+        public const string MarketingInitiated = "marketing-initiated";
+        public const string ProductInitiated = "product-initiated";
+        public const string SalesAssisted = "sales-assisted";
     }
 
     public static class PaymentBehavior

@@ -1,0 +1,188 @@
+﻿using Bit.Api.AdminConsole.Authorization;
+using Bit.Core.Auth.Identity;
+using Bit.Core.Context;
+using Bit.Core.Models.Api;
+using Bit.HttpExtensions;
+using Bit.Pam.Repositories;
+using Bit.Services.Pam.AccessConnector;
+using Bit.Services.Pam.AccessConnector.Api.Endpoints.Handlers;
+using Bit.Services.Pam.AccessConnector.Commands.Interfaces;
+using Bit.Services.Pam.AccessConnector.Rotation.Api.Endpoints.Handlers;
+using Bit.Services.Pam.AccessConnector.Rotation.Api.Models.Response;
+using Bit.Services.Pam.Api.Endpoints;
+using Bit.Services.Pam.Api.Endpoints.Handlers;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Xunit;
+
+namespace Bit.Services.Pam.Test.AccessConnector.Api.Endpoints;
+
+/// <summary>
+/// Locks the connector-facing rotation wire contract (routes, names, methods, return types, and the machine-credential
+/// policy) the OpenAPI spec and the access connector depend on.
+/// </summary>
+public class AccessConnectorMachineEndpointsTests
+{
+    private static List<RouteEndpoint> MaterializeEndpoints()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        // Unregistered handlers would bind as a request body.
+        builder.Services.AddScoped<LeaseEndpointsHandler>();
+        builder.Services.AddScoped<AccessRequestEndpointsHandler>();
+        builder.Services.AddScoped<AccessRuleEndpointsHandler>();
+        builder.Services.AddScoped<CipherLeaseEndpointsHandler>();
+        builder.Services.AddScoped<AuditEndpointsHandler>();
+        builder.Services.AddScoped<AccessConnectorEndpointsHandler>();
+        builder.Services.AddScoped<TargetSystemEndpointsHandler>();
+        builder.Services.AddScoped<RotationConfigEndpointsHandler>();
+        builder.Services.AddScoped<RotationJobEndpointsHandler>();
+        builder.Services.AddScoped<RotationAttemptEndpointsHandler>();
+
+        var app = builder.Build();
+        app.MapPamEndpoints();
+
+        // Builds the endpoints without starting the request pipeline.
+        return ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(dataSource => dataSource.Endpoints)
+            .OfType<RouteEndpoint>()
+            .ToList();
+    }
+
+    /// <summary>AuthorizationMiddleware combines both metadata shapes, so both are read.</summary>
+    private static List<IAuthorizationRequirement> RequirementsFor(Endpoint endpoint) =>
+    [
+        .. endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(policy => policy.Requirements),
+        .. endpoint.Metadata.GetOrderedMetadata<IAuthorizationRequirementData>().SelectMany(data => data.GetRequirements())
+    ];
+
+    private static List<RouteEndpoint> ConnectorEndpoints() =>
+        MaterializeEndpoints()
+            .Where(e => e.RoutePattern.RawText!.StartsWith("/access-connectors", StringComparison.Ordinal))
+            .ToList();
+
+    [Fact]
+    public void MapPamEndpoints_RegistersTheFourPamConnectorRoutes_InTheInternalDoc()
+    {
+        var endpoints = ConnectorEndpoints();
+
+        // The two cipher routes are mapped by Bit.Api, not here.
+        Assert.Equal(4, endpoints.Count);
+        Assert.All(endpoints, endpoint =>
+            Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName));
+    }
+
+    [Theory]
+    [InlineData("Pam_AccessConnectors_Rotation_Jobs_GetAll", "GET", "access-connectors/rotation/jobs")]
+    [InlineData("Pam_AccessConnectors_Rotation_Jobs_Claim", "POST", "access-connectors/rotation/jobs/{id:guid}/claim")]
+    [InlineData("Pam_AccessConnectors_Rotation_Attempts_Success", "POST",
+        "access-connectors/rotation/attempts/{id:guid}/success")]
+    [InlineData("Pam_AccessConnectors_Rotation_Attempts_Failure", "POST",
+        "access-connectors/rotation/attempts/{id:guid}/failure")]
+    public void MapPamEndpoints_RegistersExpectedRoute(string name, string method, string route)
+    {
+        var endpoints = MaterializeEndpoints();
+
+        var endpoint = Assert.Single(
+            endpoints,
+            e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
+        // The raw pattern carries leading and trailing slashes.
+        Assert.Equal(route, endpoint.RoutePattern.RawText?.Trim('/'));
+        Assert.Contains(method, endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
+    }
+
+    [Fact]
+    public void MapPamEndpoints_DoesNotGateTheConnectorSurfaceOnAnOrganizationRequirement()
+    {
+        // No {orgId} in these routes; authorized by Policies.AccessConnector instead of an org requirement.
+        var endpoints = ConnectorEndpoints();
+
+        Assert.NotEmpty(endpoints);
+        Assert.All(endpoints, endpoint =>
+        {
+            Assert.DoesNotContain(RequirementsFor(endpoint), r => r is IOrganizationRequirement);
+            Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
+                data => data.Policy == Policies.AccessConnector);
+        });
+    }
+
+    [Fact]
+    public async Task MapPamEndpoints_RunsHeartbeatFilterAheadOfEveryConnectorRoute()
+    {
+        // AddEndpointFilter<T>() leaves no metadata, so drive each endpoint: without a PamAccessConnectorId the filter
+        // 404s, while an unfiltered route fails in its handler.
+        var endpoints = ConnectorEndpoints();
+        Assert.NotEmpty(endpoints);
+
+        foreach (var endpoint in endpoints)
+        {
+            var httpContext = new DefaultHttpContext
+            {
+                RequestServices = ConnectorRequestServices(),
+                Response = { Body = new MemoryStream() },
+            };
+
+            await endpoint.RequestDelegate!(httpContext);
+
+            Assert.Equal(StatusCodes.Status404NotFound, httpContext.Response.StatusCode);
+        }
+    }
+
+    private static IServiceProvider ConnectorRequestServices()
+    {
+        var currentContext = Substitute.For<ICurrentContext>();
+        currentContext.PamAccessConnectorId.Returns((Guid?)null);
+
+        var hostEnvironment = Substitute.For<IHostEnvironment>();
+        hostEnvironment.EnvironmentName.Returns(Environments.Production);
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(hostEnvironment);
+        services.AddSingleton(currentContext);
+        services.AddSingleton(Substitute.For<IPamAccessConnectorRepository>());
+        services.AddSingleton(Substitute.For<IPamRotationJobRepository>());
+        services.AddSingleton(Substitute.For<IClaimRotationJobCommand>());
+        services.AddSingleton(Substitute.For<IReportRotationSucceededCommand>());
+        services.AddSingleton(Substitute.For<IReportRotationFailedCommand>());
+        services.AddSingleton(Options.Create(new PamRotationOptions()));
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<RotationJobEndpointsHandler>();
+        services.AddScoped<RotationAttemptEndpointsHandler>();
+
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void ConnectorGroup_DocumentsErrorResponseModel_For400And404()
+    {
+        var endpoint = ConnectorEndpoints().First();
+        var produces = endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>();
+
+        Assert.Contains(produces, p => p.StatusCode == StatusCodes.Status400BadRequest && p.Type == typeof(ErrorResponseModel));
+        Assert.Contains(produces, p => p.StatusCode == StatusCodes.Status404NotFound && p.Type == typeof(ErrorResponseModel));
+    }
+
+    [Theory]
+    [InlineData(typeof(RotationJobEndpointsHandler), nameof(RotationJobEndpointsHandler.GetJobs),
+        typeof(Task<ListResponseModel<ClaimableRotationJobResponseModel>>))]
+    [InlineData(typeof(RotationJobEndpointsHandler), nameof(RotationJobEndpointsHandler.Claim),
+        typeof(Task<RotationClaimResponseModel>))]
+    [InlineData(typeof(RotationAttemptEndpointsHandler), nameof(RotationAttemptEndpointsHandler.Success),
+        typeof(Task))]
+    [InlineData(typeof(RotationAttemptEndpointsHandler), nameof(RotationAttemptEndpointsHandler.Failure),
+        typeof(Task))]
+    public void Handler_HasExpectedReturnType(Type handlerType, string methodName, Type expectedReturnType)
+    {
+        var method = handlerType.GetMethod(methodName);
+
+        Assert.NotNull(method);
+        Assert.Equal(expectedReturnType, method!.ReturnType);
+    }
+}

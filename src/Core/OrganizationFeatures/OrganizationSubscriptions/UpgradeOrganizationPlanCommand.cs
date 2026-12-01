@@ -5,8 +5,10 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.OrganizationConnectionConfigs;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.AdminConsole.Utilities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Enums;
@@ -40,7 +42,8 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
     private readonly IServiceAccountRepository _serviceAccountRepository;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOrganizationService _organizationService;
-    private readonly IFeatureService _featureService;
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IOrganizationBillingService _organizationBillingService;
     private readonly IPricingClient _pricingClient;
     private readonly IUpgradeOrganizationPlanVNextCommand _upgradeOrganizationPlanVNextCommand;
@@ -58,7 +61,8 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
         IServiceAccountRepository serviceAccountRepository,
         IOrganizationRepository organizationRepository,
         IOrganizationService organizationService,
-        IFeatureService featureService,
+        IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         IOrganizationBillingService organizationBillingService,
         IPricingClient pricingClient,
         IUpgradeOrganizationPlanVNextCommand upgradeOrganizationPlanVNextCommand,
@@ -75,6 +79,7 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
         _serviceAccountRepository = serviceAccountRepository;
         _organizationRepository = organizationRepository;
         _organizationService = organizationService;
+        _replaceOrganizationAndUpdateCacheCommand = replaceOrganizationAndUpdateCacheCommand;
         _featureService = featureService;
         _organizationBillingService = organizationBillingService;
         _pricingClient = pricingClient;
@@ -165,9 +170,10 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
             var collectionCount = await _collectionRepository.GetCountByOrganizationIdAsync(organization.Id);
             if (collectionCount > newPlan.PasswordManager.MaxCollections.Value)
             {
-                throw new BadRequestException($"Your organization currently has {collectionCount} collections. " +
-                                              $"Your new plan allows for a maximum of ({newPlan.PasswordManager.MaxCollections.Value}) collections. " +
-                                              "Remove some collections.");
+                var collectionTerm = CollectionTerminology.Plural(_featureService);
+                throw new BadRequestException($"Your organization currently has {collectionCount} {collectionTerm}. " +
+                                              $"Your new plan allows for a maximum of ({newPlan.PasswordManager.MaxCollections.Value}) {collectionTerm}. " +
+                                              $"Remove some {collectionTerm}.");
             }
         }
 
@@ -301,7 +307,7 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
                                              upgrade.AdditionalServiceAccounts.GetValueOrDefault();
         }
 
-        await _organizationService.ReplaceAndUpdateCacheAsync(organization);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
         return new Tuple<bool, string>(success, paymentIntentClientSecret);
     }
 

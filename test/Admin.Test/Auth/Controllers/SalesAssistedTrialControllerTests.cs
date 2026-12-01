@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Bit.Admin.Auth.Controllers;
 using Bit.Admin.Auth.Models.SalesAssistedTrial;
+using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.TrialInitiation.Registration;
 using Bit.Core.Exceptions;
@@ -26,7 +27,7 @@ public class SalesAssistedTrialControllerTests
         Email = "prospect@example.com",
         Name = "Prospect Company",
         ProductTier = ProductTierType.Enterprise,
-        Products = new[] { ProductType.PasswordManager },
+        Products = [ProductType.PasswordManager],
         TrialLength = 14
     };
 
@@ -52,8 +53,8 @@ public class SalesAssistedTrialControllerTests
         var viewResult = Assert.IsType<ViewResult>(result);
         var model = Assert.IsType<SalesAssistedTrialInviteModel>(viewResult.Model);
         Assert.Equal(ProductTierType.Enterprise, model.ProductTier);
-        Assert.Equal(new[] { ProductType.PasswordManager }, model.Products);
-        Assert.Equal(30, model.TrialLength);
+        Assert.Equal([ProductType.PasswordManager], model.Products);
+        Assert.Equal(TrialInitiationConstants.DefaultTrialLengthDays, model.TrialLength);
     }
 
     [Theory, BitAutoData]
@@ -76,7 +77,29 @@ public class SalesAssistedTrialControllerTests
                 model.Name,
                 SenderEmail,
                 model.ProductTier,
-                model.Products,
+                Arg.Is<IEnumerable<ProductType>>(products => products.SequenceEqual(model.Products)),
+                model.TrialLength);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Index_Post_PasswordManagerAndPrivilegedControls_PassesBothProductsThrough(
+        SutProvider<SalesAssistedTrialController> sutProvider)
+    {
+        var model = BuildValidModel();
+        model.Products = [ProductType.PasswordManager, ProductType.PrivilegedControls];
+        SetUpAuthenticatedSender(sutProvider);
+
+        await sutProvider.Sut.Index(model);
+
+        await sutProvider.GetDependency<ISendSalesAssistedTrialInvitationCommand>()
+            .Received(1)
+            .HandleAsync(
+                model.Email,
+                model.Name,
+                SenderEmail,
+                model.ProductTier,
+                Arg.Is<IEnumerable<ProductType>>(products =>
+                    products.SequenceEqual(new[] { ProductType.PasswordManager, ProductType.PrivilegedControls })),
                 model.TrialLength);
     }
 
@@ -106,7 +129,7 @@ public class SalesAssistedTrialControllerTests
         SutProvider<SalesAssistedTrialController> sutProvider)
     {
         var model = BuildValidModel();
-        model.Products = new[] { ProductType.SecretsManager };
+        model.Products = [ProductType.SecretsManager];
         SetUpAuthenticatedSender(sutProvider);
         sutProvider.Sut.ModelState.AddModelError(nameof(model.Email), "The Email field is required.");
 

@@ -23,6 +23,8 @@
     [ProjectId]              UNIQUEIDENTIFIER NULL,
     [GrantedServiceAccountId] UNIQUEIDENTIFIER NULL,
     [SendId]                 UNIQUEIDENTIFIER NULL,
+    [AccessRequestId]        UNIQUEIDENTIFIER NULL,
+    [AccessLeaseId]          UNIQUEIDENTIFIER NULL,
     CONSTRAINT [PK_Event] PRIMARY KEY CLUSTERED ([Id] ASC)
 );
 
@@ -35,4 +37,8 @@ GO
 CREATE NONCLUSTERED INDEX [IX_Event_OrganizationIdSendIdDate]
     ON [dbo].[Event]([OrganizationId] ASC, [SendId] ASC, [Date] DESC)
     WHERE [SendId] IS NOT NULL;
+
+GO
+CREATE NONCLUSTERED INDEX [IX_Event_OrganizationId]
+    ON [dbo].[Event]([OrganizationId] ASC) WHERE [OrganizationId] IS NOT NULL;
 

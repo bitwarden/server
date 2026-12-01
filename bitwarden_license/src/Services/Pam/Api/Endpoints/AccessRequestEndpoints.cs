@@ -17,7 +17,12 @@ internal static class AccessRequestEndpoints
         group.MapGet("inbox", (AccessRequestEndpointsHandler handler, ClaimsPrincipal user) => handler.GetInbox(user))
             .WithName("Pam_AccessRequests_GetInbox");
 
-        group.MapGet("history", (AccessRequestEndpointsHandler handler, ClaimsPrincipal user) => handler.GetHistory(user))
+        group.MapGet("approved", (AccessRequestEndpointsHandler handler, ClaimsPrincipal user) => handler.GetApproved(user))
+            .WithName("Pam_AccessRequests_GetApproved");
+
+        group.MapGet("history",
+                (AccessRequestEndpointsHandler handler, ClaimsPrincipal user,
+                    [AsParameters] AccessRequestHistoryRequestModel model) => handler.GetHistory(user, model))
             .WithName("Pam_AccessRequests_GetHistory");
 
         group.MapGet("mine", (AccessRequestEndpointsHandler handler, ClaimsPrincipal user) => handler.GetMine(user))
@@ -37,9 +42,10 @@ internal static class AccessRequestEndpoints
             .WithName("Pam_AccessRequests_Activate");
 
         group.MapPost("{id:guid}/revoke",
-            async (Guid id, AccessRequestEndpointsHandler handler, ClaimsPrincipal user) =>
+            async (Guid id, AccessRequestRevokeRequestModel? model, AccessRequestEndpointsHandler handler,
+                ClaimsPrincipal user) =>
             {
-                await handler.Revoke(user, id);
+                await handler.Revoke(user, id, model);
                 return TypedResults.NoContent();
             })
             .WithName("Pam_AccessRequests_Revoke");

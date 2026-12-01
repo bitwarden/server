@@ -5,7 +5,10 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Test.Common.Helpers;
+using Bitwarden.Server.Sdk.Features;
+using NSubstitute;
 using Xunit;
 
 namespace Bit.Core.Test.Entities;
@@ -98,6 +101,40 @@ public class OrganizationTests
         Assert.Equal("SKey_value", sKey);
         var host = Assert.Contains("Host", (IDictionary<string, object>)duo.MetaData);
         Assert.Equal("Host_value", host);
+    }
+
+    [Theory]
+    [InlineData("not-json-at-all")]
+    [InlineData("TwoFactorProviders" + "a0c30e2f-0ac1-4ffe-bc3a-47830b829a4f")]
+    [InlineData("{ unterminated")]
+    [InlineData("{ \"6\": \"not-a-provider-object\" }")]
+    public void GetTwoFactorProviders_InvalidJson_ReturnsNull(string invalidJson)
+    {
+        var organization = new Organization
+        {
+            TwoFactorProviders = invalidJson,
+        };
+
+        Assert.Null(organization.GetTwoFactorProviders());
+    }
+
+    [Fact]
+    public void GetOrganizationKeyId_SetColumn_ReturnsTheKeyId()
+    {
+        var organization = new Organization { OrganizationKeyId = "0123456789abcdef0123456789abcdef" };
+
+        Assert.Equal(KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef"),
+            organization.GetOrganizationKeyId());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void GetOrganizationKeyId_UnsetColumn_ReturnsNull(string? storedValue)
+    {
+        var organization = new Organization { OrganizationKeyId = storedValue };
+
+        Assert.Null(organization.GetOrganizationKeyId());
     }
 
     [Fact]
@@ -218,5 +255,18 @@ public class OrganizationTests
         Assert.True(
             !missingApplications.Any(),
             $"\n{errorMessage}");
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(null)]
+    public void UpdateFromLicense_CopiesPamSeats(int? pamSeats)
+    {
+        var organization = new Organization { PamSeats = 10 };
+        var license = new OrganizationLicense { PamSeats = pamSeats };
+
+        organization.UpdateFromLicense(license, Substitute.For<IFeatureService>());
+
+        Assert.Equal(pamSeats, organization.PamSeats);
     }
 }

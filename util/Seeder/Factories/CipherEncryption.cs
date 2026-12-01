@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
+using Bit.Core.Vault.Models.Data;
 using Bit.RustSDK;
 using Bit.Seeder.Attributes;
 using Bit.Seeder.Enums;
@@ -45,10 +46,9 @@ internal static class CipherEncryption
         object data,
         CipherType cipherType,
         Guid? organizationId,
-        Guid? userId,
-        DateTime? deletedDate = null)
+        Guid? userId)
     {
-        var dataJson = JsonSerializer.Serialize(data, _serverJsonOptions);
+        var dataJson = data is CipherLoginData ? SerializeLoginData(data) : JsonSerializer.Serialize(data, _serverJsonOptions);
 
         return new Cipher
         {
@@ -60,8 +60,15 @@ internal static class CipherEncryption
             Key = encrypted.Key,
             Reprompt = (CipherRepromptType?)encrypted.Reprompt,
             CreationDate = DateTime.UtcNow,
-            RevisionDate = DateTime.UtcNow,
-            DeletedDate = deletedDate
+            RevisionDate = DateTime.UtcNow
         };
+    }
+
+    // The CipherLoginData.Uri getter echoes Uris[0], so only the serialized node can drop it, as CipherRequestModel does
+    private static string SerializeLoginData(object data)
+    {
+        var node = JsonSerializer.SerializeToNode(data, _serverJsonOptions)!.AsObject();
+        node.Remove(nameof(CipherLoginData.Uri));
+        return node.ToJsonString(_serverJsonOptions);
     }
 }

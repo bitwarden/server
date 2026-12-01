@@ -33,8 +33,23 @@ public class IndividualArgs : IArgumentModel
     [Option("self-hosted", Description = "Write a user license file to LicenseDirectory after seeding (required for self-hosted premium validation)")]
     public bool SelfHosted { get; set; }
 
+    [Option("account-age-days", Description = "Backdate the account's CreationDate by N days (default: 0 = today)")]
+    public int? AccountAgeDays { get; set; }
+
     [Option("mangle", Description = "Enable ID mangling for test isolation")]
     public bool Mangle { get; set; }
+
+    [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and premium subscription for the user. Requires a sk_test_ key and pricingUri; requires --subscription premium; not valid with --self-hosted.")]
+    public bool StripeBilling { get; set; }
+
+    [Option("stripe-card", Description = "Stripe test card: visa (default), mastercard, amex, fails-on-charge, or requires-authentication. Requires --stripe-billing.")]
+    public string? StripeCard { get; set; }
+
+    [Option("stripe-address", Description = "Billing address: us (default), us-alaska, de, or ph. de-vat is rejected: a personal account takes no tax ID. Requires --stripe-billing.")]
+    public string? StripeAddress { get; set; }
+
+    [Option("no-data-protection", Description = "Write User.Key and User.MasterPassword without the server's data protection, so a server with different data-protection keys can read them. DEV/QA only")]
+    public bool NoDataProtection { get; set; }
 
     public void Validate()
     {
@@ -44,9 +59,29 @@ public class IndividualArgs : IArgumentModel
             throw new ArgumentException("Subscription must be 'free' or 'premium'.");
         }
 
+        if (StripeBilling && sub == "free")
+        {
+            throw new ArgumentException(
+                "A free user has no Stripe subscription. Use --subscription premium or drop --stripe-billing.");
+        }
+
+        if (StripeBilling && SelfHosted)
+        {
+            throw new ArgumentException(
+                "--stripe-billing is not supported with --self-hosted. The self-hosted license is signed before " +
+                "billing runs, so it would carry the pre-Stripe expiry date.");
+        }
+
+        StripeBillingArgs.ValidateProfile(StripeBilling, StripeCard, StripeAddress);
+
         if (KdfIterations < 5_000)
         {
             throw new ArgumentException("KDF iterations must be at least 5,000.");
+        }
+
+        if (AccountAgeDays < 0)
+        {
+            throw new ArgumentException("Account age days must be >= 0.");
         }
 
         var hasFirst = !string.IsNullOrWhiteSpace(FirstName);
@@ -73,6 +108,8 @@ public class IndividualArgs : IArgumentModel
         GenerateVault = Vault,
         Password = Password,
         KdfIterations = KdfIterations,
-        SelfHosted = SelfHosted
+        SelfHosted = SelfHosted,
+        AccountAgeDays = AccountAgeDays ?? 0,
+        StripeBilling = StripeBillingArgs.ToProfile(StripeBilling, StripeCard, StripeAddress)
     };
 }

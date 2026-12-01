@@ -1,5 +1,6 @@
 ﻿using Bit.Api.Utilities;
 using Bit.Core;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.Context;
 using Bit.Core.Settings;
 using AspNetCoreRateLimit;
@@ -7,8 +8,8 @@ using Stripe;
 using Bit.Core.Utilities;
 using Duende.IdentityModel;
 using System.Globalization;
-using Bit.Api.AdminConsole.Models.Request.Organizations;
 using Bit.Api.Auth.Models.Request;
+using Bit.Api.KeyManagement.Models.Requests;
 using Bit.Api.KeyManagement.Validators;
 using Bit.Api.Tools.Models.Request;
 using Bit.Api.Vault.Models.Request;
@@ -18,6 +19,7 @@ using Microsoft.OpenApi;
 using Bit.SharedWeb.Utilities;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Quartz;
 using Bit.Core.Auth.UserFeatures;
 using Bit.Core.Entities;
 using Bit.Core.Billing.Extensions;
@@ -34,13 +36,21 @@ using Bit.Core.Tools.SendFeatures;
 using Bit.Core.Auth.IdentityServer;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Enums;
+using Bit.HttpExtensions;
+using Bit.OrganizationKeys;
+using Bit.Subscriptions.Organization;
+using Bit.Subscriptions.User;
+using Bit.CurrentUser;
 
 
 #if !OSS
 using Bit.Commercial.Core.SecretsManager;
 using Bit.Commercial.Core.Utilities;
 using Bit.Commercial.Infrastructure.EntityFramework.SecretsManager;
+using Bit.Services.Pam.AccessConnector;
+using Bit.Api.Pam.AccessConnector;
 using Bit.Services.Pam.Api.Endpoints;
+using Bit.Services.Pam.AccessConnector.Jobs;
 using Bit.Services.Pam.Utilities;
 #endif
 
@@ -65,6 +75,7 @@ public class Startup
 
         // Settings
         var globalSettings = services.AddGlobalSettingsServices(Configuration, Environment);
+        services.AddGlobalSettingsBridge();
         if (!globalSettings.SelfHosted)
         {
             services.Configure<IpRateLimitOptions>(Configuration.GetSection("IpRateLimitOptions"));
@@ -91,6 +102,7 @@ public class Startup
         // Context
         services.AddScoped<ICurrentContext, CurrentContext>();
         services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();
+        services.AddCurrentUser();
 
         // Caching
         services.AddMemoryCache();
@@ -146,6 +158,12 @@ public class Startup
                     (c.Value.Contains(ApiScopes.Api) || c.Value.Contains(ApiScopes.ApiSecrets))
                 ));
             });
+            config.AddPolicy(Policies.AccessConnector, policy =>
+            {
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(JwtClaimTypes.Scope, ApiScopes.ApiPamCredentialRotation);
+                policy.RequireClaim(Claims.Type, IdentityClientType.AccessConnector.ToString());
+            });
             config.AddPolicy(Policies.Send, configurePolicy: policy =>
             {
                 policy.RequireAuthenticatedUser();
@@ -171,7 +189,7 @@ public class Startup
             .AddScoped<IRotationValidator<IEnumerable<EmergencyAccessWithIdRequestModel>, IEnumerable<EmergencyAccess>>,
                 EmergencyAccessRotationValidator>();
         services
-            .AddScoped<IRotationValidator<IEnumerable<ResetPasswordWithOrgIdRequestModel>,
+            .AddScoped<IRotationValidator<OrganizationAccountRecoveryRotationData,
                     IReadOnlyList<OrganizationUser>>
                 , OrganizationUserRotationValidator>();
         services
@@ -208,8 +226,29 @@ public class Startup
         services.AddCommercialSecretsManagerServices();
         services.AddSecretsManagerEfRepositories();
         services.AddPamServices();
+        services.Configure<PamRotationOptions>(Configuration.GetSection("globalSettings:pam:rotation"));
         Jobs.JobsHostedService.AddCommercialSecretsManagerJobServices(services);
+        services.AddPamJobServices();
+        services.AddOpenApiEndpointDataSource(MapPamRotationAttemptCipherEndpoints);
 #endif
+
+        // Billing subscriptions minimal API libraries
+        services.AddUserSubscriptions();
+        services.AddOrganizationSubscriptions();
+
+        // Registered here rather than in the shared AddOrganizationServices/AddOrganizationSignUpCommands
+        // This command now depends on ICreateOrganizationSubscriptionCommand, which only Api registers (via AddOrganizationSubscriptions).
+        // This command is only used in the Api, so it is registered here rather than in the shared library.
+        services.AddScoped<ICloudOrganizationSignUpCommand, CloudOrganizationSignUpCommand>();
+
+        // Key Management minimal API libraries
+        services.AddOrganizationKeys();
+        services.AddOpenApiEndpointDataSource(MapOrganizationKeysEndpoints);
+
+        if (!globalSettings.SelfHosted)
+        {
+            services.AddOpenApiEndpointDataSource(MapSubscriptionEndpoints);
+        }
 
         // MVC
         services.AddMvc(config =>
@@ -224,16 +263,13 @@ public class Startup
         Jobs.JobsHostedService.AddJobsServices(services, globalSettings.SelfHosted);
         services.AddHostedService<Jobs.JobsHostedService>();
 
-        if (CoreHelpers.SettingHasValue(globalSettings.ServiceBus.ConnectionString) &&
-            CoreHelpers.SettingHasValue(globalSettings.ServiceBus.ApplicationCacheTopicName))
-        {
-            services.AddHostedService<Core.HostedServices.ApplicationCacheHostedService>();
-        }
+        // Runs the in-memory scheduler for delayed one-off jobs, separate from the JobsHostedService scheduler
+        // which deletes unknown jobs on startup.
+        services.AddQuartzHostedService();
 
         // Add Event Integrations services
         services.AddEventIntegrationsCommandsQueries(globalSettings);
         services.AddSlackService(globalSettings);
-        services.AddTeamsService(globalSettings);
     }
 
     public void Configure(
@@ -286,10 +322,13 @@ public class Startup
         app.UseEndpoints(endpoints =>
         {
             endpoints.MapDefaultControllerRoute();
+            endpoints.MapVersionEndpoint();
+            MapOrganizationKeysEndpoints(endpoints);
 
 #if !OSS
             // PAM is a commercial feature; its Minimal API endpoints are only mapped in non-OSS builds.
             endpoints.MapPamEndpoints();
+            MapPamRotationAttemptCipherEndpoints(endpoints);
 #endif
 
             if (!globalSettings.SelfHosted)
@@ -300,6 +339,12 @@ public class Startup
                 {
                     ResponseWriter = HealthCheckServiceExtensions.WriteResponse
                 });
+            }
+
+            // Billing subscriptions minimal API endpoints
+            if (!globalSettings.SelfHosted)
+            {
+                MapSubscriptionEndpoints(endpoints);
             }
         });
 
@@ -393,5 +438,33 @@ public class Startup
 
         // Log startup
         logger.LogInformation(Constants.BypassFiltersEventId, "{Project} started.", globalSettings.ProjectName);
+    }
+
+#if !OSS
+    /// <summary>The PAM rotation cipher routes, mapped here because the PAM library cannot reference the cipher wire contract.</summary>
+    private static void MapPamRotationAttemptCipherEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGroup("/access-connectors/rotation/attempts")
+            .WithPamAccessConnectorMachineDefaults()
+            .MapRotationAttemptCipherEndpoints();
+    }
+#endif
+
+    private static void MapOrganizationKeysEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGroup("/organizations/{orgId:guid}/keys")
+            .MapOrganizationKeysEndpoints();
+    }
+
+    private static void MapSubscriptionEndpoints(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGroup("/account/billing/subscription")
+            .MapUserSubscriptionEndpoints();
+        endpoints.MapGroup("/organizations/{organizationId:guid}/billing/subscription")
+            .MapOrganizationSubscriptionEndpoints();
+        endpoints.MapGroup("/organizations/{organizationId:guid}/billing/subscription")
+            .MapOrganizationPrivilegedControlsEndpoints();
+        endpoints.MapGroup("/organizations/billing/subscription")
+            .MapOrganizationSubscriptionPurchaseEndpoints();
     }
 }

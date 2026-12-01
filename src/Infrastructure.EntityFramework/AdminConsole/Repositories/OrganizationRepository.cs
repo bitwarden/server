@@ -8,7 +8,9 @@ using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Dirt.Enums;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
@@ -200,7 +202,15 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
         await OrganizationUpdateStorage(id);
     }
 
-    public override async Task DeleteAsync(Core.AdminConsole.Entities.Organization organization)
+    public override Task DeleteAsync(Core.AdminConsole.Entities.Organization organization)
+        => DeleteInternalAsync(organization, []);
+
+    public Task DeleteAndCreateDeleteTasksAsync(Core.AdminConsole.Entities.Organization organization,
+        IEnumerable<OrganizationDeleteTaskType> taskTypes)
+        => DeleteInternalAsync(organization, taskTypes);
+
+    private async Task DeleteInternalAsync(Core.AdminConsole.Entities.Organization organization,
+        IEnumerable<OrganizationDeleteTaskType> deleteTaskTypes)
     {
         using (var scope = ServiceScopeFactory.CreateScope())
         {
@@ -231,6 +241,30 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
             await dbContext.ProviderOrganizations.Where(po => po.OrganizationId == organization.Id)
                 .ExecuteDeleteAsync();
             await dbContext.OrganizationIntegrations.Where(oi => oi.OrganizationId == organization.Id)
+                .ExecuteDeleteAsync();
+
+            // The PAM leasing tables need the same treatment, and additionally reference each other:
+            // AccessRequest.ExtensionOfLeaseId -> AccessLease and AccessLease.AccessRequestId -> AccessRequest are
+            // both Restrict, while Organization cascades to both. Whichever cascade the provider fired first would
+            // be blocked by the other, so an organization holding an extended lease could not be deleted at all.
+            // Detaching the extension links breaks that cycle; AccessDecision then cascades from AccessRequest, and
+            // clearing the requests first releases their AccessRequest.RuleId hold on the rules removed below.
+            await dbContext.AccessRequests
+                .Where(r => r.OrganizationId == organization.Id && r.ExtensionOfLeaseId != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ExtensionOfLeaseId, (Guid?)null));
+            await dbContext.AccessLeases.Where(l => l.OrganizationId == organization.Id)
+                .ExecuteDeleteAsync();
+            await dbContext.AccessRequests.Where(r => r.OrganizationId == organization.Id)
+                .ExecuteDeleteAsync();
+
+            // Detach the collections before removing the rules they point at. Organization cascades to both
+            // Collection and AccessRule while Collection -> AccessRule does not, so leaving this to the database
+            // would make the delete depend on which of those two cascade paths the provider happens to apply
+            // first. Clearing the association explicitly keeps the outcome the same on all four databases.
+            await dbContext.Collections
+                .Where(c => c.OrganizationId == organization.Id && c.AccessRuleId != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AccessRuleId, (Guid?)null));
+            await dbContext.AccessRules.Where(ar => ar.OrganizationId == organization.Id)
                 .ExecuteDeleteAsync();
 
             await dbContext.GroupServiceAccountAccessPolicy.Where(ap => ap.GrantedServiceAccount.OrganizationId == organization.Id)
@@ -266,11 +300,38 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
                 .ToListAsync();
             sponsoredOrgs.ForEach(os => os.SponsoredOrganizationId = null);
 
+            var accessConnectorApiKeyIds = await dbContext.PamAccessConnectors
+                .Where(c => c.OrganizationId == organization.Id)
+                .Select(c => c.ApiKeyId)
+                .ToListAsync();
+
             var orgEntity = await dbContext.FindAsync<Organization>(organization.Id);
             dbContext.Remove(orgEntity);
 
-            await organizationDeleteTransaction.CommitAsync();
+            // Atomically enqueue the cleanup tasks within the same transaction as the
+            // deletion, so durable downstream cleanup is never lost if the delete commits.
+            // One row is created per supplied task type.
+            var creationDate = DateTime.UtcNow;
+            var deleteTasks = deleteTaskTypes
+                .Select(taskType =>
+                {
+                    var deleteTask = new Dirt.Models.OrganizationDeleteTask
+                    {
+                        OrganizationId = organization.Id,
+                        TaskType = taskType,
+                        CreationDate = creationDate,
+                        RevisionDate = creationDate,
+                    };
+                    deleteTask.SetNewId();
+                    return deleteTask;
+                })
+                .ToList();
+            await dbContext.OrganizationDeleteTasks.AddRangeAsync(deleteTasks);
+
             await dbContext.SaveChangesAsync();
+            await dbContext.ApiKeys.Where(ak => accessConnectorApiKeyIds.Contains(ak.Id))
+                .ExecuteDeleteAsync();
+            await organizationDeleteTransaction.CommitAsync();
         }
     }
 
@@ -386,7 +447,8 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
                     organization.Seats > 0 &&
                     organization.Status == OrganizationStatusType.Created &&
                     !organization.UseSecretsManager &&
-                    planTypes.Contains(organization.PlanType)
+                    planTypes.Contains(organization.PlanType) &&
+                    !dbContext.ProviderOrganizations.Any(po => po.OrganizationId == organization.Id)
                 select organization;
 
             return await query.ToArrayAsync();
@@ -470,7 +532,8 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
                 .SetProperty(o => o.RevisionDate, requestDate));
     }
 
-    public async Task InitializeOrganizationAsync(Core.AdminConsole.Entities.Organization organization, Func<DbConnection, DbTransaction, Task> confirmOwnerAction)
+    public async Task InitializeOrganizationAsync(Core.AdminConsole.Entities.Organization organization, Func<DbConnection, DbTransaction, Task> confirmOwnerAction,
+        IEnumerable<DatabaseTransactionAction> additionalActions = null)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
@@ -498,6 +561,11 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
 
             await confirmOwnerAction(connection, transaction);
 
+            foreach (var action in additionalActions ?? [])
+            {
+                await action(connection, transaction);
+            }
+
             await transaction.CommitAsync();
         }
         catch (Exception ex)
@@ -507,5 +575,48 @@ public class OrganizationRepository : Repository<Core.AdminConsole.Entities.Orga
             await transaction.RollbackAsync();
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public DatabaseTransactionAction BuildSetOrganizationKeyIdAction(Guid organizationId, KeyId organizationKeyId)
+    {
+        return async (connection, transaction) =>
+        {
+            using var scope = ServiceScopeFactory.CreateScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
+
+            if (!await SetOrganizationKeyIdAsync(dbContext, organizationId, organizationKeyId))
+            {
+                throw new InvalidOperationException(
+                    $"Organization {organizationId} already has a key id or does not exist.");
+            }
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SetOrganizationKeyIdAsync(Guid organizationId, KeyId organizationKeyId)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        return await SetOrganizationKeyIdAsync(dbContext, organizationId, organizationKeyId);
+    }
+
+    /// <summary>
+    /// Matches Organization_UpdateOrganizationKeyIdIfNotPresent. ExecuteUpdateAsync bypasses change tracking, so it
+    /// writes the key id even though tracked updates ignore it (see OrganizationEntityTypeConfiguration).
+    /// </summary>
+    private static async Task<bool> SetOrganizationKeyIdAsync(DatabaseContext dbContext, Guid organizationId,
+        KeyId organizationKeyId)
+    {
+        var keyId = organizationKeyId.ToString();
+        var revisionDate = DateTime.UtcNow;
+
+        var updatedRows = await dbContext.Organizations
+            .Where(o => o.Id == organizationId && o.OrganizationKeyId == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(o => o.OrganizationKeyId, keyId)
+                .SetProperty(o => o.RevisionDate, revisionDate));
+
+        return updatedRows == 1;
     }
 }

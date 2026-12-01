@@ -8,7 +8,6 @@ using Bit.Core.AdminConsole.Models.Data.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
-using Bit.Core.KeyManagement.UserKey;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
@@ -23,6 +22,9 @@ namespace Bit.Infrastructure.EntityFramework.AdminConsole.Repositories;
 
 public class OrganizationUserRepository : Repository<Core.Entities.OrganizationUser, OrganizationUser, Guid>, IOrganizationUserRepository
 {
+    private const int MaxConsecutiveInviteReminderClaimMisses = 3;
+    private const int MaxInviteReminders = 3;
+
     public OrganizationUserRepository(IServiceScopeFactory serviceScopeFactory, IMapper mapper)
         : base(serviceScopeFactory, mapper, (DatabaseContext context) => context.OrganizationUsers)
     { }
@@ -181,80 +183,7 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
 
         try
         {
-            await dbContext.UserBumpAccountRevisionDateByOrganizationUserIdsAsync(targetOrganizationUserIds);
-
-            var organizationUsersToDelete = await dbContext.OrganizationUsers
-                .Where(ou => targetOrganizationUserIds.Contains(ou.Id))
-                .Include(ou => ou.User)
-                .ToListAsync();
-
-            var collectionUsers = await dbContext.CollectionUsers
-                .Where(cu => targetOrganizationUserIds.Contains(cu.OrganizationUserId))
-                .ToListAsync();
-
-            var collectionIds = collectionUsers.Select(cu => cu.CollectionId).Distinct().ToList();
-
-            var collections = await dbContext.Collections
-                .Where(c => collectionIds.Contains(c.Id))
-                .ToListAsync();
-
-            var collectionsToUpdate = collections
-                .Where(c => c.Type == CollectionType.DefaultUserCollection)
-                .ToList();
-
-            var collectionUserLookup = collectionUsers.ToLookup(cu => cu.CollectionId);
-
-            foreach (var collection in collectionsToUpdate)
-            {
-                var collectionUser = collectionUserLookup[collection.Id].FirstOrDefault();
-                if (collectionUser != null)
-                {
-                    var orgUser = organizationUsersToDelete.FirstOrDefault(ou => ou.Id == collectionUser.OrganizationUserId);
-
-                    if (orgUser?.User != null)
-                    {
-                        if (string.IsNullOrEmpty(collection.DefaultUserCollectionEmail))
-                        {
-                            var emailToUse = !string.IsNullOrEmpty(orgUser.Email)
-                                ? orgUser.Email
-                                : orgUser.User.Email;
-
-                            if (!string.IsNullOrEmpty(emailToUse))
-                            {
-                                collection.DefaultUserCollectionEmail = emailToUse;
-                            }
-                        }
-                        collection.Type = CollectionType.SharedCollection;
-                    }
-                }
-            }
-
-            await dbContext.CollectionUsers
-                .Where(cu => targetOrganizationUserIds.Contains(cu.OrganizationUserId))
-                .ExecuteDeleteAsync();
-
-            await dbContext.GroupUsers
-                .Where(gu => targetOrganizationUserIds.Contains(gu.OrganizationUserId))
-                .ExecuteDeleteAsync();
-
-            await dbContext.UserProjectAccessPolicy
-                .Where(ap => targetOrganizationUserIds.Contains(ap.OrganizationUserId!.Value))
-                .ExecuteDeleteAsync();
-
-            await dbContext.UserServiceAccountAccessPolicy
-                .Where(ap => targetOrganizationUserIds.Contains(ap.OrganizationUserId!.Value))
-                .ExecuteDeleteAsync();
-
-            await dbContext.UserSecretAccessPolicy
-                .Where(ap => targetOrganizationUserIds.Contains(ap.OrganizationUserId!.Value))
-                .ExecuteDeleteAsync();
-
-            await dbContext.OrganizationSponsorships
-                .Where(os => targetOrganizationUserIds.Contains(os.SponsoringOrganizationUserId))
-                .ExecuteDeleteAsync();
-
-            await dbContext.OrganizationUsers
-                .Where(ou => targetOrganizationUserIds.Contains(ou.Id)).ExecuteDeleteAsync();
+            await DeleteManyOrganizationUsersAndRelatedDataAsync(dbContext, targetOrganizationUserIds);
 
             await dbContext.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -311,6 +240,22 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                     !string.IsNullOrWhiteSpace(ou.Email) &&
                     ou.Email == email);
             return entity;
+        }
+    }
+
+    public async Task<ICollection<Core.Entities.OrganizationUser>> GetManyByOrganizationEmailsAsync(
+        Guid organizationId, IEnumerable<string> emails)
+    {
+        using (var scope = ServiceScopeFactory.CreateScope())
+        {
+            var dbContext = GetDatabaseContext(scope);
+            var emailList = emails.ToList();
+
+            var organizationUsers = await dbContext.OrganizationUsers
+                .Where(w => w.OrganizationId == organizationId && emailList.Contains(w.Email))
+                .ToListAsync();
+
+            return Mapper.Map<List<Core.Entities.OrganizationUser>>(organizationUsers);
         }
     }
 
@@ -532,6 +477,7 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                         Status = ou.Status,
                         Type = ou.Type,
                         ExternalId = ou.ExternalId,
+                        ExternalName = ou.ExternalName,
                         SsoExternalId = ou.User.SsoUsers
                             .Where(su => su.OrganizationId == ou.OrganizationId)
                             .Select(su => su.ExternalId)
@@ -807,7 +753,8 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                 .Select(e => new OrganizationUserUserDetails()
                 {
                     Id = e.Id,
-                    Email = e.Email ?? e.User.Email
+                    Email = e.Email ?? e.User.Email,
+                    UserId = e.UserId ?? e.User.Id
                 });
             return await query.ToListAsync();
         }
@@ -856,14 +803,14 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
     }
 
     /// <inheritdoc />
-    public UpdateEncryptedDataForKeyRotation UpdateForKeyRotation(
+    public DatabaseTransactionAction UpdateForKeyRotation(
         Guid userId, IEnumerable<Core.Entities.OrganizationUser> resetPasswordKeys)
     {
-        return async (_, _) =>
+        return async (connection, transaction) =>
         {
             var newOrganizationUsers = resetPasswordKeys.ToList();
             using var scope = ServiceScopeFactory.CreateScope();
-            var dbContext = GetDatabaseContext(scope);
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
             // Get user organization users
             var userOrganizationUsers = await GetDbSet(dbContext)
@@ -880,6 +827,7 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                 var updateOrganizationUser =
                     newOrganizationUsers.First(newOrganizationUser => newOrganizationUser.Id == organizationUser.Id);
                 organizationUser.ResetPasswordKey = updateOrganizationUser.ResetPasswordKey;
+                organizationUser.V2UpgradeToken = updateOrganizationUser.V2UpgradeToken;
             }
 
             await dbContext.SaveChangesAsync();
@@ -931,6 +879,99 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
         await dbContext.UserBumpAccountRevisionDateByOrganizationUserIdsAsync(organizationUserIds);
     }
 
+    public async Task StartInviteReminderSequencesAsync(IEnumerable<Guid> organizationUserIds, DateTime dueDate)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+
+        var dbContext = GetDatabaseContext(scope);
+
+        // Do not change the account revision date. Clients do not sync the reminder columns.
+        await dbContext.OrganizationUsers
+            .Where(x => organizationUserIds.Contains(x.Id))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.InviteRemindersSentCount, (byte?)0)
+                .SetProperty(x => x.InviteReminderDueDate,
+                    x => x.InviteReminderDueDate > dueDate ? x.InviteReminderDueDate : (DateTime?)dueDate));
+    }
+
+    public async Task<ICollection<OrganizationUserInviteReminder>> ClaimInviteReminderSequencesAsync(DateTime now,
+        DateTime oldestDueDate, DateTime nextDueDate, int batchSize)
+    {
+        // EF Core cannot use the WITH (UPDLOCK, READPAST) hints of the MSSQL procedure. Thus, claim 1 member at a time.
+        // The update changes the row only if the row did not change after the read.
+        // A member is claimed only when the update changes 1 row. Thus, 2 claims never get the same member for the same due date.
+        // Skip members this call already claimed. When the next due date is now, they still match the read.
+        using var scope = ServiceScopeFactory.CreateScope();
+
+        var dbContext = GetDatabaseContext(scope);
+
+        var claimed = new List<OrganizationUserInviteReminder>();
+        var claimedIds = new List<Guid>();
+        var consecutiveMisses = 0;
+        while (claimed.Count < batchSize && consecutiveMisses < MaxConsecutiveInviteReminderClaimMisses)
+        {
+            var candidate = await (
+                    from ou in dbContext.OrganizationUsers
+                    join o in dbContext.Organizations on ou.OrganizationId equals o.Id
+                    where ou.Status == OrganizationUserStatusType.Invited &&
+                          ou.Email != null &&
+                          ou.InviteReminderDueDate != null &&
+                          ou.InviteReminderDueDate <= now &&
+                          ou.InviteReminderDueDate >= oldestDueDate &&
+                          ou.InviteRemindersSentCount < MaxInviteReminders &&
+                          o.Enabled &&
+                          !claimedIds.Contains(ou.Id)
+                    orderby ou.InviteReminderDueDate
+                    select new
+                    {
+                        ou.Id,
+                        ou.OrganizationId,
+                        ou.Email,
+                        ou.InviteReminderDueDate,
+                        ou.InviteRemindersSentCount
+                    })
+                .FirstOrDefaultAsync();
+
+            if (candidate is null)
+            {
+                break;
+            }
+
+            // The last reminder clears the due date. The member then leaves the reminder sequence.
+            var nextCount = (byte)(candidate.InviteRemindersSentCount!.Value + 1);
+            DateTime? candidateNextDueDate = nextCount >= MaxInviteReminders ? null : nextDueDate;
+
+            var updated = await dbContext.OrganizationUsers
+                .Where(ou => ou.Id == candidate.Id &&
+                             ou.Status == OrganizationUserStatusType.Invited &&
+                             ou.InviteReminderDueDate == candidate.InviteReminderDueDate &&
+                             ou.InviteRemindersSentCount == candidate.InviteRemindersSentCount)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(ou => ou.InviteRemindersSentCount, ou => (byte?)(ou.InviteRemindersSentCount + 1))
+                    .SetProperty(ou => ou.InviteReminderDueDate, candidateNextDueDate));
+
+            if (updated == 0)
+            {
+                // Another write changed the row first. The next read skips this member.
+                consecutiveMisses++;
+                continue;
+            }
+
+            consecutiveMisses = 0;
+
+            claimedIds.Add(candidate.Id);
+            claimed.Add(new OrganizationUserInviteReminder
+            {
+                Id = candidate.Id,
+                OrganizationId = candidate.OrganizationId,
+                Email = candidate.Email,
+                InviteRemindersSentCount = nextCount
+            });
+        }
+
+        return claimed;
+    }
+
     public async Task<IEnumerable<OrganizationUserUserDetails>> GetManyDetailsByRoleAsync(Guid organizationId, OrganizationUserType role)
     {
         using (var scope = ServiceScopeFactory.CreateScope())
@@ -954,7 +995,8 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
 
     public async Task CreateManyAsync(IEnumerable<CreateOrganizationUser> organizationUserCollection)
     {
-        if (!organizationUserCollection.Any())
+        var organizationUsersList = organizationUserCollection.ToList();
+        if (organizationUsersList.Count == 0)
         {
             return;
         }
@@ -963,40 +1005,49 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
 
         await using var dbContext = GetDatabaseContext(scope);
 
-        dbContext.OrganizationUsers.AddRange(Mapper.Map<List<OrganizationUser>>(organizationUserCollection.Select(x => x.OrganizationUser)));
-        dbContext.CollectionUsers.AddRange(organizationUserCollection.SelectMany(x => x.Collections, (user, collection) => new CollectionUser
-        {
-            CollectionId = collection.Id,
-            HidePasswords = collection.HidePasswords,
-            OrganizationUserId = user.OrganizationUser.Id,
-            Manage = collection.Manage,
-            ReadOnly = collection.ReadOnly
-        }));
-        dbContext.GroupUsers.AddRange(organizationUserCollection.SelectMany(x => x.Groups, (user, group) => new GroupUser
-        {
-            GroupId = group,
-            OrganizationUserId = user.OrganizationUser.Id
-        }));
+        var requestedCollectionIds = organizationUsersList.SelectMany(x => x.Collections).Select(c => c.Id).Distinct().ToList();
+        var requestedGroupIds = organizationUsersList.SelectMany(x => x.Groups).Distinct().ToList();
+        var requestedCollections = requestedCollectionIds.Count == 0
+            ? []
+            : await dbContext.Collections.Where(c => requestedCollectionIds.Contains(c.Id)).ToListAsync();
+        var collectionOrganizationIds = requestedCollections.ToDictionary(c => c.Id, c => c.OrganizationId);
+        var groupOrganizationIds = requestedGroupIds.Count == 0
+            ? []
+            : await dbContext.Groups
+                .Where(g => requestedGroupIds.Contains(g.Id))
+                .ToDictionaryAsync(g => g.Id, g => g.OrganizationId);
 
-        // Bump RevisionDate on all affected collections
-        var affectedCollectionIds = organizationUserCollection
-            .SelectMany(x => x.Collections)
-            .Select(c => c.Id)
-            .Distinct()
-            .ToList();
-        if (affectedCollectionIds.Count > 0)
-        {
-            var organizationId = organizationUserCollection.First().OrganizationUser.OrganizationId;
-            var affectedCollections = await dbContext.Collections
-                .Where(c => c.OrganizationId == organizationId
-                    && affectedCollectionIds.Contains(c.Id))
-                .ToListAsync();
-            // Use the same RevisionDate as the created OrganizationUsers
-            var revisionDate = organizationUserCollection.First().OrganizationUser.RevisionDate;
-            foreach (var c in affectedCollections)
+        dbContext.OrganizationUsers.AddRange(Mapper.Map<List<OrganizationUser>>(organizationUsersList.Select(x => x.OrganizationUser)));
+        var collectionUsers = organizationUsersList.SelectMany(
+            x => x.Collections.Where(c =>
+                collectionOrganizationIds.TryGetValue(c.Id, out var collectionOrganizationId) &&
+                collectionOrganizationId == x.OrganizationUser.OrganizationId),
+            (user, collection) => new CollectionUser
             {
-                c.RevisionDate = revisionDate;
-            }
+                CollectionId = collection.Id,
+                HidePasswords = collection.HidePasswords,
+                OrganizationUserId = user.OrganizationUser.Id,
+                Manage = collection.Manage,
+                ReadOnly = collection.ReadOnly
+            }).ToList();
+        dbContext.CollectionUsers.AddRange(collectionUsers);
+        dbContext.GroupUsers.AddRange(organizationUsersList.SelectMany(
+            x => x.Groups.Where(g =>
+                groupOrganizationIds.TryGetValue(g, out var groupOrganizationId) &&
+                groupOrganizationId == x.OrganizationUser.OrganizationId),
+            (user, group) => new GroupUser
+            {
+                GroupId = group,
+                OrganizationUserId = user.OrganizationUser.Id
+            }));
+
+        // Bump RevisionDate on the collections that were actually attached, using the same RevisionDate as the
+        // created OrganizationUsers
+        var attachedCollectionIds = collectionUsers.Select(cu => cu.CollectionId).ToHashSet();
+        var revisionDate = organizationUsersList[0].OrganizationUser.RevisionDate;
+        foreach (var c in requestedCollections.Where(c => attachedCollectionIds.Contains(c.Id)))
+        {
+            c.RevisionDate = revisionDate;
         }
 
         await dbContext.SaveChangesAsync();
@@ -1110,6 +1161,133 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
             return Mapper.Map<List<Core.Entities.OrganizationUser>>(await query.ToListAsync());
         }
     }
+
+    /// <inheritdoc />
+    public DatabaseTransactionAction UpdateStatusAndKeyById(Guid id,
+        OrganizationUserStatusType status, string? key, DateTime revisionDate)
+    {
+        return async (connection, transaction) =>
+        {
+            using var scope = ServiceScopeFactory.CreateScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
+
+            await dbContext.OrganizationUsers
+                .Where(ou => ou.Id == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(ou => ou.Status, status)
+                    .SetProperty(ou => ou.Key, key)
+                    .SetProperty(ou => ou.RevisionDate, revisionDate));
+        };
+    }
+
+    /// <inheritdoc />
+    public DatabaseTransactionAction DeleteManyByIds(IEnumerable<Guid> ids)
+    {
+        return async (connection, transaction) =>
+        {
+            var idsList = ids.ToList();
+            if (idsList.Count == 0)
+            {
+                return;
+            }
+
+            using var scope = ServiceScopeFactory.CreateScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
+
+            await DeleteManyOrganizationUsersAndRelatedDataAsync(dbContext, idsList);
+        };
+    }
+
+    private static async Task DeleteManyOrganizationUsersAndRelatedDataAsync(
+        DatabaseContext dbContext, List<Guid> organizationUserIds)
+    {
+        await dbContext.UserBumpAccountRevisionDateByOrganizationUserIdsAsync(organizationUserIds);
+
+        var organizationUsersToDelete = await dbContext.OrganizationUsers
+            .Where(ou => organizationUserIds.Contains(ou.Id))
+            .Include(ou => ou.User)
+            .ToListAsync();
+
+        var collectionUsers = await dbContext.CollectionUsers
+            .Where(cu => organizationUserIds.Contains(cu.OrganizationUserId))
+            .ToListAsync();
+
+        var collectionIds = collectionUsers.Select(cu => cu.CollectionId).Distinct().ToList();
+
+        var collections = await dbContext.Collections
+            .Where(c => collectionIds.Contains(c.Id))
+            .ToListAsync();
+
+        var collectionsToUpdate = collections
+            .Where(c => c.Type == CollectionType.DefaultUserCollection)
+            .ToList();
+
+        var collectionUserLookup = collectionUsers.ToLookup(cu => cu.CollectionId);
+
+        foreach (var collection in collectionsToUpdate)
+        {
+            var collectionUser = collectionUserLookup[collection.Id].FirstOrDefault();
+            if (collectionUser != null)
+            {
+                var orgUser = organizationUsersToDelete.FirstOrDefault(ou => ou.Id == collectionUser.OrganizationUserId);
+
+                if (orgUser?.User != null)
+                {
+                    if (string.IsNullOrEmpty(collection.DefaultUserCollectionEmail))
+                    {
+                        var emailToUse = !string.IsNullOrEmpty(orgUser.Email)
+                            ? orgUser.Email
+                            : orgUser.User.Email;
+
+                        if (!string.IsNullOrEmpty(emailToUse))
+                        {
+                            collection.DefaultUserCollectionEmail = emailToUse;
+                        }
+                    }
+                    collection.Type = CollectionType.SharedCollection;
+                }
+            }
+        }
+
+        await dbContext.CollectionUsers
+            .Where(cu => organizationUserIds.Contains(cu.OrganizationUserId))
+            .ExecuteDeleteAsync();
+
+        await dbContext.GroupUsers
+            .Where(gu => organizationUserIds.Contains(gu.OrganizationUserId))
+            .ExecuteDeleteAsync();
+
+        await dbContext.UserProjectAccessPolicy
+            .Where(ap => organizationUserIds.Contains(ap.OrganizationUserId!.Value))
+            .ExecuteDeleteAsync();
+
+        await dbContext.UserServiceAccountAccessPolicy
+            .Where(ap => organizationUserIds.Contains(ap.OrganizationUserId!.Value))
+            .ExecuteDeleteAsync();
+
+        await dbContext.UserSecretAccessPolicy
+            .Where(ap => organizationUserIds.Contains(ap.OrganizationUserId!.Value))
+            .ExecuteDeleteAsync();
+
+        await dbContext.OrganizationSponsorships
+            .Where(os => organizationUserIds.Contains(os.SponsoringOrganizationUserId))
+            .ExecuteDeleteAsync();
+
+        var organizationUserGroups = organizationUsersToDelete.GroupBy(ou => ou.OrganizationId);
+        foreach (var organizationGroup in organizationUserGroups)
+        {
+            var organizationId = organizationGroup.Key;
+            var userIdsForOrg = organizationGroup.Select(ou => ou.UserId).ToList();
+            await dbContext.SsoUsers
+                .Where(su => su.OrganizationId == organizationId && userIdsForOrg.Contains(su.UserId))
+                .ExecuteDeleteAsync();
+        }
+
+        await dbContext.OrganizationUsers
+            .Where(ou => organizationUserIds.Contains(ou.Id))
+            .ExecuteDeleteAsync();
+    }
+
 #nullable disable
 
 

@@ -5,7 +5,10 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
 using Bit.Core.Auth.UserFeatures.UserEmail;
+using Bit.Core.Billing.Organizations.Commands;
+using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Business;
@@ -25,6 +28,7 @@ public class UpdateOrganizationUserCommand(
     IOrganizationUserRepository organizationUserRepository,
     IUpdateOrganizationUserValidator validator,
     ICountNewSmSeatsRequiredQuery countNewSmSeatsRequiredQuery,
+    IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
     IUpdateSecretsManagerSubscriptionCommand updateSecretsManagerSubscriptionCommand,
     IPricingClient pricingClient,
     IEventService eventService,
@@ -53,6 +57,7 @@ public class UpdateOrganizationUserCommand(
         var organizationUser = request.OrganizationUserToUpdate.UpdateOrganizationUser(request.NewType,
             request.NewPermissions,
             request.NewAccessSecretsManager,
+            request.NewAccessPam,
             timeProvider);
 
         if (request.IsEnablingSecretsManager())
@@ -64,9 +69,18 @@ public class UpdateOrganizationUserCommand(
             }
         }
 
+        if (request.IsEnablingPam())
+        {
+            var commandError = await TryEnablingPamAsync(request);
+            if (commandError is not null)
+            {
+                return commandError;
+            }
+        }
+
         if (request.IsEmailChanged() || request.IsNameChanged())
         {
-            var commandError = await TryApplyAccountChangesAsync(request);
+            var commandError = await TryApplyAccountChangesAsync(request, organizationUser);
             if (commandError is not null)
             {
                 return commandError;
@@ -94,7 +108,7 @@ public class UpdateOrganizationUserCommand(
         return new None();
     }
 
-    private async Task<CommandError?> TryApplyAccountChangesAsync(UpdateOrganizationUserRequest request)
+    private async Task<CommandError?> TryApplyAccountChangesAsync(UpdateOrganizationUserRequest request, OrganizationUser organizationUser)
     {
         if (request.UserToUpdate is null)
         {
@@ -118,6 +132,7 @@ public class UpdateOrganizationUserCommand(
                 await changeEmailCommand.ChangeEmailAsync(request.UserToUpdate, request.NewEmail!);
 
                 await TrySendEmailChangedNotificationAsync(previousEmail, request);
+                await eventService.LogOrganizationUserEventAsync(organizationUser, EventType.OrganizationUser_AdminChangedEmail);
             }
             else
             {
@@ -139,8 +154,8 @@ public class UpdateOrganizationUserCommand(
     private static CommandError MapEmailChangeError(BadRequestException ex) => ex.Message switch
     {
         ChangeEmailCommand.EmailAlreadyInUseError => new EmailAlreadyInUseError(),
-        OrganizationDomainAllowEmailChangeQuery.EmailClaimedByOrganizationError => new EmailClaimedByAnotherOrganizationError(),
-        OrganizationDomainAllowEmailChangeQuery.EmailNotOnVerifiedDomainError => new NewEmailDomainNotClaimedError(),
+        var msg when msg == new EmailClaimedByOrganizationError().Message => new EmailClaimedByAnotherOrganizationError(),
+        var msg when msg == new EmailNotOnVerifiedDomainError().Message => new NewEmailDomainNotClaimedError(),
         _ => new EmailChangeFailedError(ex.Message)
     };
 
@@ -186,6 +201,17 @@ public class UpdateOrganizationUserCommand(
         }
 
         return null;
+    }
+
+    private async Task<CommandError?> TryEnablingPamAsync(UpdateOrganizationUserRequest request)
+    {
+        if (!PrivilegedControlsSeatOccupancy.OccupiesSeat(request.OrganizationUserToUpdate.Status))
+        {
+            return null;
+        }
+
+        var reservation = await reservePrivilegedControlsSeatsCommand.RunAsync(request.Organization, 1);
+        return reservation.Error;
     }
 
     private async Task<UpdateOrganizationUserRequest> LoadUserToUpdateAsync(UpdateOrganizationUserRequest request)

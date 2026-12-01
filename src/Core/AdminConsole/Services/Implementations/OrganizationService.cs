@@ -4,10 +4,15 @@
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteReminders;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Validation.PasswordManager;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.AdminConsole.Utilities.v2;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Constants;
@@ -15,6 +20,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Context;
@@ -50,13 +56,17 @@ public class OrganizationService : IOrganizationService
     private readonly ICountNewSmSeatsRequiredQuery _countNewSmSeatsRequiredQuery;
     private readonly IUpdateSecretsManagerSubscriptionCommand _updateSecretsManagerSubscriptionCommand;
     private readonly IProviderRepository _providerRepository;
-    private readonly IFeatureService _featureService;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IHasConfirmedOwnersExceptQuery _hasConfirmedOwnersExceptQuery;
     private readonly IPricingClient _pricingClient;
     private readonly ISendOrganizationInvitesCommand _sendOrganizationInvitesCommand;
     private readonly IStripeAdapter _stripeAdapter;
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand;
     private readonly TimeProvider _timeProvider;
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand;
+    private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
+    private readonly IRevertPrivilegedControlsSeatsCommand _revertPrivilegedControlsSeatsCommand;
+    private readonly IValidatePrivilegedControlsSeatReservationQuery _validatePrivilegedControlsSeatReservationQuery;
 
     public OrganizationService(
         IOrganizationRepository organizationRepository,
@@ -74,13 +84,17 @@ public class OrganizationService : IOrganizationService
         ICountNewSmSeatsRequiredQuery countNewSmSeatsRequiredQuery,
         IUpdateSecretsManagerSubscriptionCommand updateSecretsManagerSubscriptionCommand,
         IProviderRepository providerRepository,
-        IFeatureService featureService,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery,
         IPricingClient pricingClient,
         ISendOrganizationInvitesCommand sendOrganizationInvitesCommand,
         IStripeAdapter stripeAdapter,
         IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
+        IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
+        IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand,
+        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -104,6 +118,10 @@ public class OrganizationService : IOrganizationService
         _stripeAdapter = stripeAdapter;
         _updateOrganizationSubscriptionCommand = updateOrganizationSubscriptionCommand;
         _timeProvider = timeProvider;
+        _replaceOrganizationAndUpdateCacheCommand = replaceOrganizationAndUpdateCacheCommand;
+        _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
+        _revertPrivilegedControlsSeatsCommand = revertPrivilegedControlsSeatsCommand;
+        _validatePrivilegedControlsSeatReservationQuery = validatePrivilegedControlsSeatReservationQuery;
     }
 
     public async Task<string> AdjustStorageAsync(Guid organizationId, short storageAdjustmentGb)
@@ -130,7 +148,7 @@ public class OrganizationService : IOrganizationService
             plan.PasswordManager.StripeStoragePlanId,
             plan.PasswordManager.BaseStorageGb,
             plan);
-        await ReplaceAndUpdateCacheAsync(organization);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
         return secret;
     }
 
@@ -146,6 +164,14 @@ public class OrganizationService : IOrganizationService
         if (maxAutoscaleSeats.HasValue && newSeatCount > maxAutoscaleSeats.Value)
         {
             throw new BadRequestException("Cannot set max seat autoscaling below seat count.");
+        }
+
+        if (organization.UsePam &&
+            _featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support) &&
+            !BillingExtensions.PrivilegedControlsAutoscaleLimitFits(organization.MaxAutoscalePamSeats, maxAutoscaleSeats))
+        {
+            throw new BadRequestException(
+                "You cannot set a Password Manager autoscale limit lower than the Privileged Controls autoscale limit.");
         }
 
         if (seatAdjustment != 0)
@@ -190,7 +216,7 @@ public class OrganizationService : IOrganizationService
 
         organization.MaxAutoscaleSeats = maxAutoscaleSeats;
 
-        await ReplaceAndUpdateCacheAsync(organization);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
     }
 
     public async Task<string> AdjustSeatsAsync(Guid organizationId, int seatAdjustment)
@@ -273,6 +299,15 @@ public class OrganizationService : IOrganizationService
             throw new BadRequestException("You cannot have more Secrets Manager seats than Password Manager seats.");
         }
 
+        // Only decreases are checked; adding seats is never blocked by this rule.
+        if (organization.UsePam &&
+            seatAdjustment < 0 &&
+            newSeatTotal < organization.PamSeats &&
+            _featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support))
+        {
+            throw new BadRequestException(new PrivilegedControlsSeatsMustNotExceedPasswordManagerSeatsError().Message);
+        }
+
         _logger.LogInformation("{Method}: Invoking _paymentService.AdjustSeatsAsync with {AdditionalSeats} additional seats for Organization ({OrganizationID})",
             nameof(AdjustSeatsAsync), additionalSeats, organization.Id);
 
@@ -295,7 +330,7 @@ public class OrganizationService : IOrganizationService
 
         _logger.LogInformation("{Method}: Invoking _organizationRepository.ReplaceAsync with {Seats} seats for Organization ({OrganizationID})", nameof(AdjustSeatsAsync), organization.Seats, organization.Id); ;
 
-        await ReplaceAndUpdateCacheAsync(organization);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
 
         if (organization.Seats.HasValue && organization.MaxAutoscaleSeats.HasValue &&
             organization.Seats == organization.MaxAutoscaleSeats)
@@ -327,7 +362,7 @@ public class OrganizationService : IOrganizationService
         {
             org.ExpirationDate = expirationDate;
             org.RevisionDate = DateTime.UtcNow;
-            await ReplaceAndUpdateCacheAsync(org);
+            await _replaceOrganizationAndUpdateCacheCommand.RunAsync(org);
         }
     }
 
@@ -347,7 +382,7 @@ public class OrganizationService : IOrganizationService
             }
         }
 
-        await ReplaceAndUpdateCacheAsync(organization, EventType.Organization_Updated);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization, EventType.Organization_Updated);
 
         if (updateBilling && !string.IsNullOrWhiteSpace(organization.GatewayCustomerId))
         {
@@ -502,9 +537,16 @@ public class OrganizationService : IOrganizationService
             throw new NotFoundException();
         }
 
-        var existingEmails = new HashSet<string>(await _organizationUserRepository.SelectKnownEmailsAsync(
-                organizationId, invites.SelectMany(i => i.invite.Emails), false),
+        var requestedEmails = invites.SelectMany(i => i.invite.Emails).ToList();
+
+        var existingEmails = new HashSet<string>(
+            await _organizationUserRepository.SelectKnownEmailsAsync(organizationId, requestedEmails, false),
             StringComparer.InvariantCultureIgnoreCase);
+
+        var stagedUsersByEmail = (await _organizationUserRepository
+                .GetManyByOrganizationEmailsAsync(organizationId, requestedEmails))
+            .Where(ou => ou.Status == OrganizationUserStatusType.Staged)
+            .ToDictionary(ou => ou.Email, StringComparer.InvariantCultureIgnoreCase);
 
         // Seat autoscaling
         var initialSmSeatCount = organization.SmSeats;
@@ -513,7 +555,9 @@ public class OrganizationService : IOrganizationService
         {
             var seatCounts = await _organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(organization.Id);
             var availableSeats = organization.Seats.Value - seatCounts.Total;
-            newSeatsRequired = invites.Sum(i => i.invite.Emails.Count()) - existingEmails.Count() - availableSeats;
+            // Staged matches are promoted rather than skipped, so they still need a seat.
+            var skippedEmailCount = existingEmails.Count(email => !stagedUsersByEmail.ContainsKey(email));
+            newSeatsRequired = invites.Sum(i => i.invite.Emails.Count()) - skippedEmailCount - availableSeats;
         }
 
         if (newSeatsRequired > 0)
@@ -521,7 +565,7 @@ public class OrganizationService : IOrganizationService
             var (canScale, failureReason) = await CanScaleAsync(organization, newSeatsRequired);
             if (!canScale)
             {
-                throw new BadRequestException(failureReason);
+                throw new BadRequestException(await ToInviteSeatLimitMessageAsync(organization, failureReason));
             }
         }
 
@@ -530,7 +574,7 @@ public class OrganizationService : IOrganizationService
         var inviteWithSmAccessCount = invites
             .Where(i => i.invite.AccessSecretsManager)
             .SelectMany(i => i.invite.Emails)
-            .Count(email => !existingEmails.Contains(email));
+            .Count(email => !existingEmails.Contains(email) || stagedUsersByEmail.ContainsKey(email));
 
         var additionalSmSeatsRequired =
             await _countNewSmSeatsRequiredQuery.CountNewSmSeatsRequiredAsync(organization.Id, inviteWithSmAccessCount);
@@ -552,9 +596,11 @@ public class OrganizationService : IOrganizationService
         var orgUsersWithoutCollections = new List<OrganizationUser>();
         var orgUsersWithCollections = new List<(OrganizationUser, IEnumerable<CollectionAccessSelection>)>();
         var orgUserGroups = new List<(OrganizationUser, IEnumerable<Guid>)>();
+        var stagedInvitations = new Dictionary<Guid, (OrganizationUser OrgUser, OrganizationUserInvite Invite)>();
         var orgUserInvitedCount = 0;
         var exceptions = new List<Exception>();
         var events = new List<(OrganizationUser, EventType, DateTime?)>();
+        var now = _timeProvider.GetUtcNow();
         foreach (var (invite, externalId) in invites)
         {
             // Prevent duplicate invitations
@@ -562,25 +608,23 @@ public class OrganizationService : IOrganizationService
             {
                 try
                 {
+                    // A Staged row already exists, so it is promoted below rather than created here. Emails
+                    // are deduplicated within an invite but not across them, so keying by row promotes once.
+                    if (stagedUsersByEmail.TryGetValue(email, out var stagedOrgUser))
+                    {
+                        stagedInvitations.TryAdd(stagedOrgUser.Id, (stagedOrgUser, invite));
+                        continue;
+                    }
+
                     // Make sure user is not already invited
                     if (existingEmails.Contains(email))
                     {
                         continue;
                     }
 
-                    var orgUser = new OrganizationUser
-                    {
-                        OrganizationId = organizationId,
-                        UserId = null,
-                        Email = email.ToLowerInvariant(),
-                        Key = null,
-                        Type = invite.Type.Value,
-                        Status = OrganizationUserStatusType.Invited,
-                        AccessSecretsManager = invite.AccessSecretsManager,
-                        ExternalId = externalId,
-                        CreationDate = DateTime.UtcNow,
-                        RevisionDate = DateTime.UtcNow,
-                    };
+                    var orgUser = OrganizationUser.CreateInvited(organizationId, email, invite.Type.Value, externalId,
+                        now);
+                    orgUser.AccessSecretsManager = invite.AccessSecretsManager;
 
                     if (invite.Type == OrganizationUserType.Custom)
                     {
@@ -616,9 +660,62 @@ public class OrganizationService : IOrganizationService
             throw new AggregateException("One or more errors occurred while inviting users.", exceptions);
         }
 
-        var allOrgUsers = orgUsersWithoutCollections
+        // Snapshot the provisioned state before promoting in memory so it can be rolled back if needed
+        var stagedSnapshots = stagedInvitations.Values.ToDictionary(
+            staged => staged.OrgUser.Id,
+            staged => new StagedUserSnapshot(
+                staged.OrgUser.Status,
+                staged.OrgUser.Type,
+                staged.OrgUser.Permissions,
+                staged.OrgUser.AccessSecretsManager,
+                staged.OrgUser.RevisionDate));
+
+        // Promote the staged rows set aside above. They keep their Id and ExternalId because SCIM and
+        // Directory Connector key off both, and only the fields the invite specifies are overwritten.
+        // The reminder fields match what sending the invites stores, because the promotion is saved after the send.
+        var inviteReminderDueDate = now.UtcDateTime
+            .AddHours(InviteReminderSchedule.GetIntervalHours(_globalSettings, _logger));
+        foreach (var (orgUser, invite) in stagedInvitations.Values)
+        {
+            orgUser.Type = invite.Type.Value;
+            orgUser.Invite(now);
+            orgUser.AccessSecretsManager = invite.AccessSecretsManager;
+            orgUser.InviteReminderDueDate = inviteReminderDueDate;
+            orgUser.InviteRemindersSentCount = 0;
+            // Custom permissions only apply to the Custom role, and a staged row may already carry some.
+            orgUser.Permissions = null;
+
+            if (invite.Type == OrganizationUserType.Custom)
+            {
+                orgUser.SetPermissions(invite.Permissions ?? new Permissions());
+            }
+
+            events.Add((orgUser, EventType.OrganizationUser_Invited, DateTime.UtcNow));
+        }
+
+        var createdOrgUsers = orgUsersWithoutCollections
             .Concat(orgUsersWithCollections.Select(u => u.Item1))
             .ToList();
+
+        var allOrgUsers = createdOrgUsers
+            .Concat(stagedInvitations.Values.Select(s => s.OrgUser))
+            .ToList();
+
+        // Staged members keep any Privileged Controls access they were given, and become Invited, which occupies a seat.
+        var privilegedControlsSeatsToReserve = organization.UsePam
+            ? stagedInvitations.Values.Count(s => s.OrgUser.AccessPam)
+            : 0;
+        var initialPrivilegedControlsSeats = organization.PamSeats;
+
+        var validationError = await _validatePrivilegedControlsSeatReservationQuery.RunAsync(
+            organization, privilegedControlsSeatsToReserve, Math.Max(0, newSeatsRequired));
+        if (validationError != null)
+        {
+            throw new BadRequestException(validationError.Message);
+        }
+
+        // Staged rows whose promotion has actually committed, and so must be put back if the batch fails.
+        var promotedStagedUsers = new List<OrganizationUser>();
 
         try
         {
@@ -646,13 +743,43 @@ public class OrganizationService : IOrganizationService
                 await _updateSecretsManagerSubscriptionCommand.UpdateSubscriptionAsync(smSubscriptionUpdate);
             }
 
+            if (privilegedControlsSeatsToReserve > 0)
+            {
+                await ReservePrivilegedControlsSeatsAsync(organization, privilegedControlsSeatsToReserve);
+            }
+
             await SendInvitesAsync(allOrgUsers, organization, invitingUserId);
+
+            // Staged users' changes are handled separately to avoid unnecessary conditions above
+            foreach (var (orgUser, invite) in stagedInvitations.Values)
+            {
+                if (invite.Collections != null && invite.Collections.Any())
+                {
+                    await _organizationUserRepository.ReplaceAsync(orgUser, invite.Collections);
+                }
+                else
+                {
+                    await _organizationUserRepository.ReplaceAsync(orgUser);
+                }
+
+                promotedStagedUsers.Add(orgUser);
+
+                if (invite.Groups != null && invite.Groups.Any())
+                {
+                    await _organizationUserRepository.UpdateGroupsAsync(orgUser.Id, invite.Groups, revisionDate);
+                }
+            }
         }
         catch (Exception e)
         {
-            // Revert any added users.
-            var invitedOrgUserIds = allOrgUsers.Select(ou => ou.Id);
-            await _organizationUserRepository.DeleteManyAsync(invitedOrgUserIds);
+            // Revert any created/non-staged users.
+            await _organizationUserRepository.DeleteManyAsync(createdOrgUsers.Select(ou => ou.Id));
+
+            // Demote any staged rows that were promoted before the failure.
+            await RestorePromotedStagedUsersAsync(promotedStagedUsers, stagedSnapshots);
+
+            await ReleasePrivilegedControlsSeatsAsync(organization, initialPrivilegedControlsSeats);
+
             var currentOrganization = await _organizationRepository.GetByIdAsync(organization.Id);
 
             // Revert autoscaling
@@ -683,6 +810,83 @@ public class OrganizationService : IOrganizationService
         }
 
         return (allOrgUsers, events);
+    }
+
+    /// <summary>
+    /// The fields <see cref="SaveUsersSendInvitesAsync"/> overwrites when it promotes a staged member, captured
+    /// before the overwrite so the promotion can be undone.
+    /// </summary>
+    private sealed record StagedUserSnapshot(
+        OrganizationUserStatusType Status,
+        OrganizationUserType Type,
+        string Permissions,
+        bool AccessSecretsManager,
+        DateTime RevisionDate);
+
+    /// <summary>
+    /// Puts promoted staged members back to the state they were provisioned in. Collections and groups are
+    /// intentionally not restored here due to the increased chance of failures causing failures
+    /// </summary>
+    private async Task RestorePromotedStagedUsersAsync(
+        List<OrganizationUser> promotedStagedUsers,
+        Dictionary<Guid, StagedUserSnapshot> stagedSnapshots)
+    {
+        if (promotedStagedUsers.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var orgUser in promotedStagedUsers)
+        {
+            if (!stagedSnapshots.TryGetValue(orgUser.Id, out var snapshot))
+            {
+                continue;
+            }
+
+            orgUser.Status = snapshot.Status;
+            orgUser.Type = snapshot.Type;
+            orgUser.Permissions = snapshot.Permissions;
+            orgUser.AccessSecretsManager = snapshot.AccessSecretsManager;
+            orgUser.RevisionDate = snapshot.RevisionDate;
+            orgUser.ClearInviteReminders();
+        }
+
+        await _organizationUserRepository.ReplaceManyAsync(promotedStagedUsers);
+    }
+
+    private async Task ReservePrivilegedControlsSeatsAsync(Organization organization, int seatsRequested)
+    {
+        var reservation = await _reservePrivilegedControlsSeatsCommand.RunAsync(organization, seatsRequested);
+        if (reservation.Success)
+        {
+            return;
+        }
+
+        throw reservation.Error is InternalError
+            ? new InvalidOperationException(reservation.Error.Message, reservation.Exception)
+            : new BadRequestException(reservation.Error.Message);
+    }
+
+    /// <summary>
+    /// Restores the Privileged Controls seat count captured before the reservation when the invite fails.
+    /// </summary>
+    private async Task ReleasePrivilegedControlsSeatsAsync(Organization organization, int? initialPrivilegedControlsSeats)
+    {
+        if (initialPrivilegedControlsSeats is null || initialPrivilegedControlsSeats == organization.PamSeats)
+        {
+            return;
+        }
+
+        try
+        {
+            await _revertPrivilegedControlsSeatsCommand.RunAsync(organization, initialPrivilegedControlsSeats.Value);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "Failed to release Privileged Controls seat(s) for organization {OrganizationId}",
+                organization.Id);
+        }
     }
 
     private async Task SendInvitesAsync(IEnumerable<OrganizationUser> orgUsers, Organization organization, Guid? invitingUserId = null) =>
@@ -736,11 +940,44 @@ public class OrganizationService : IOrganizationService
             organization.MaxAutoscaleSeats.HasValue &&
             organization.MaxAutoscaleSeats.Value < organization.Seats.Value + seatsToAdd)
         {
-            return (false, $"Seat limit has been reached.");
+            return (false, SeatLimitHasBeenReachedMessage);
         }
 
         return (true, failureReason);
     }
+
+    /// <summary>
+    /// The flow-neutral seat limit message. <see cref="CanScaleAsync"/> also backs member restore, Families
+    /// sponsorship and SSO just-in-time provisioning, so it stays neutral for them. Only the invite flow swaps in
+    /// the seat-count wording, via <see cref="ToInviteSeatLimitMessageAsync"/>.
+    /// </summary>
+    public const string SeatLimitHasBeenReachedMessage = "Seat limit has been reached.";
+
+    /// <summary>
+    /// Design approved the seat-count wording for the invite flow only, so the substitution happens here rather
+    /// than inside <see cref="CanScaleAsync"/>. Any other failure reason is passed through untouched.
+    /// </summary>
+    private async Task<string> ToInviteSeatLimitMessageAsync(Organization organization, string failureReason)
+    {
+        if (failureReason != SeatLimitHasBeenReachedMessage)
+        {
+            return failureReason;
+        }
+
+        var seatLimitMessage = await CanManageBillingAsync(organization.Id)
+            ? PasswordManagerSeatLimitHasBeenReachedError.Code
+            : PasswordManagerSeatLimitHasBeenReachedNoBillingAccessError.Code;
+
+        return string.Format(seatLimitMessage, organization.MaxAutoscaleSeats!.Value);
+    }
+
+    /// <summary>
+    /// Seat scaling is also triggered by callers without an authenticated member (SCIM, the Public API, and
+    /// background work), where nobody could raise the seat limit in place. <see cref="ICurrentContext.EditSubscription"/>
+    /// requires a user, so short circuit those callers.
+    /// </summary>
+    private async Task<bool> CanManageBillingAsync(Guid organizationId) =>
+        _currentContext.UserId.HasValue && await _currentContext.EditSubscription(organizationId);
 
     public async Task AutoAddSeatsAsync(Organization organization, int seatsToAdd)
     {
@@ -797,26 +1034,6 @@ public class OrganizationService : IOrganizationService
                 await _eventService.LogOrganizationUserEventAsync(organizationUser,
                     EventType.OrganizationUser_UnlinkedSso);
             }
-        }
-    }
-
-
-    public async Task ReplaceAndUpdateCacheAsync(Organization org, EventType? orgEvent = null)
-    {
-        try
-        {
-            await _organizationRepository.ReplaceAsync(org);
-            await _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(org);
-
-            if (orgEvent.HasValue)
-            {
-                await _eventService.LogOrganizationEventAsync(org, orgEvent.Value);
-            }
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "An error occurred while calling {Method} for Organization ({OrganizationID})", nameof(ReplaceAndUpdateCacheAsync), org.Id);
-            throw;
         }
     }
 
@@ -1053,6 +1270,16 @@ public class OrganizationService : IOrganizationService
         }
 
         if (permissions.DeleteAnyCollection && !org.Permissions.DeleteAnyCollection)
+        {
+            return false;
+        }
+
+        if (permissions.ManageAccessRules && !org.Permissions.ManageAccessRules)
+        {
+            return false;
+        }
+
+        if (permissions.ManageRotation && !org.Permissions.ManageRotation)
         {
             return false;
         }

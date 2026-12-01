@@ -1,4 +1,6 @@
-﻿using Bit.SeederUtility.Commands;
+﻿using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Options;
+using Bit.SeederUtility.Commands;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Cli;
@@ -43,6 +45,196 @@ public class OrganizationArgsTests
         args.OwnerEmail = null;
         var options = args.ToOptions();
         Assert.Null(options.OwnerEmail);
+    }
+
+    [Fact]
+    public void Validate_StripeBillingOnFreePlan_Throws()
+    {
+        var args = BaseArgs();
+        args.PlanType = "free";
+        args.StripeBilling = true;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("Free plan", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_StripeBillingOnPaidPlan_Passes()
+    {
+        var args = BaseArgs();
+        args.PlanType = "teams-monthly";
+        args.StripeBilling = true;
+
+        args.Validate();
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 7)]
+    [InlineData(true, 7)]
+    public void Validate_TrialFlagsWithoutStripeBilling_Throws(bool skipTrial, int? trialDays)
+    {
+        var args = BaseArgs();
+        args.SkipTrial = skipTrial;
+        args.TrialDays = trialDays;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("--stripe-billing", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_SkipTrialAndTrialDaysTogether_Throws()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.SkipTrial = true;
+        args.TrialDays = 7;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("mutually exclusive", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(31)]
+    public void Validate_TrialDaysOutOfRange_Throws(int trialDays)
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.TrialDays = trialDays;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("between 1 and 30", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void Validate_TrialDaysAtRangeBoundaries_Passes(int trialDays)
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.TrialDays = trialDays;
+
+        args.Validate();
+    }
+
+    [Fact]
+    public void ToOptions_WithoutStripeBilling_LeavesBillingNull()
+    {
+        // The zero-Stripe-calls default: null is what every seeding path reads as "no billing".
+        Assert.Null(BaseArgs().ToOptions().StripeBilling);
+    }
+
+    [Fact]
+    public void ToOptions_StripeBillingDefaults_ThirtyDayTrial()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+
+        var billing = args.ToOptions().StripeBilling;
+
+        Assert.NotNull(billing);
+        Assert.False(billing.SkipTrial);
+        Assert.Equal(30, billing.TrialDays);
+    }
+
+    [Fact]
+    public void ToOptions_StripeBillingWithTrialDays_MapsTheValue()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.TrialDays = 14;
+
+        var billing = args.ToOptions().StripeBilling;
+
+        Assert.NotNull(billing);
+        Assert.Equal(14, billing.TrialDays);
+    }
+
+    [Fact]
+    public void ToOptions_SkipTrial_MapsTheFlag()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.SkipTrial = true;
+
+        var billing = args.ToOptions().StripeBilling;
+
+        Assert.NotNull(billing);
+        Assert.True(billing.SkipTrial);
+    }
+
+    [Fact]
+    public void ToOptions_StripeBillingDefaults_VisaAtTheUsAddress()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+
+        var billing = args.ToOptions().StripeBilling;
+
+        Assert.NotNull(billing);
+        Assert.Equal(new StripeBillingProfile(), billing.Profile);
+    }
+
+    [Theory]
+    [InlineData("visa", null)]
+    [InlineData(null, "de")]
+    public void Validate_CardOrAddressWithoutStripeBilling_Throws(string? card, string? address)
+    {
+        var args = BaseArgs();
+        args.StripeCard = card;
+        args.StripeAddress = address;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("--stripe-billing", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("bogus", null)]
+    [InlineData(null, "bogus")]
+    public void Validate_UnknownCardOrAddress_Throws(string? card, string? address)
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.StripeCard = card;
+        args.StripeAddress = address;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("'bogus'", ex.Message);
+    }
+
+    [Fact]
+    public void ToOptions_CardAndAddress_MapIntoTheProfile()
+    {
+        var args = BaseArgs();
+        args.StripeBilling = true;
+        args.StripeCard = "fails-on-charge";
+        args.StripeAddress = "de-vat";
+
+        var billing = args.ToOptions().StripeBilling;
+
+        Assert.NotNull(billing);
+        Assert.Equal(
+            new StripeBillingProfile { Card = StripeTestCard.FailsOnCharge, Address = StripeTestAddress.GermanyWithVatId },
+            billing.Profile);
+    }
+
+    [Fact]
+    public void ToOptions_UsePam_MapsToOverrides()
+    {
+        var args = BaseArgs();
+        args.UsePam = true;
+
+        Assert.True(args.ToOptions().Overrides?.UsePam);
+    }
+
+    [Fact]
+    public void ToOptions_UsePamUnset_LeavesOverrideNull()
+    {
+        // Null means "leave the plan default alone" rather than explicitly turning PAM off.
+        Assert.Null(BaseArgs().ToOptions().Overrides?.UsePam);
     }
 
     private static OrganizationArgs BaseArgs() => new()

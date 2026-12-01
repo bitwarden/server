@@ -12,7 +12,7 @@ using Bit.Core.Billing.Payment.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Context;
-using Bit.Core.Services;
+using Bitwarden.Server.Sdk.Features;
 using Stripe;
 using Stripe.Tax;
 
@@ -102,7 +102,12 @@ public class GetOrganizationWarningsQuery(
 
         var remainingTrialDays = (int)Math.Ceiling((subscription.TrialEnd.Value - now).TotalDays);
 
-        return new FreeTrialWarning { RemainingTrialDays = remainingTrialDays };
+        var isSalesAssisted = subscription.Metadata.TryGetValue(
+                                  StripeConstants.MetadataKeys.TrialInitiationPath,
+                                  out var trialInitiationPath) &&
+                              trialInitiationPath == StripeConstants.TrialInitiationPaths.SalesAssisted;
+
+        return new FreeTrialWarning { RemainingTrialDays = remainingTrialDays, IsSalesAssisted = isSalesAssisted };
     }
 
     private async Task<InactiveSubscriptionWarning?> GetInactiveSubscriptionWarningAsync(
@@ -118,7 +123,7 @@ public class GetOrganizationWarningsQuery(
         // If the organization is enabled or the subscription is active, don't return a warning.
         if (organization.Enabled || subscription is not
             {
-                Status: SubscriptionStatus.Unpaid or SubscriptionStatus.Canceled
+                Status: SubscriptionStatus.Unpaid or SubscriptionStatus.Canceled or SubscriptionStatus.IncompleteExpired
             })
         {
             return null;
@@ -142,7 +147,7 @@ public class GetOrganizationWarningsQuery(
                 {
                     Resolution = "add_payment_method"
                 },
-                SubscriptionStatus.Canceled => new InactiveSubscriptionWarning
+                SubscriptionStatus.Canceled or SubscriptionStatus.IncompleteExpired => new InactiveSubscriptionWarning
                 {
                     Resolution = "resubscribe"
                 },

@@ -10,6 +10,9 @@
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 
+# Re-include Subscriptions.User: on case-insensitive checkouts *.user above matches this dir.
+!src/Libraries/Subscriptions.User/
+
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/
@@ -243,4 +246,6 @@ bitwarden_license/src/Sso/Sso.zip
 
 # Claude Code
 CLAUDE.local.md
+AppHost/appsettings.local.json
 .worktrees/
+.playwright-mcp/

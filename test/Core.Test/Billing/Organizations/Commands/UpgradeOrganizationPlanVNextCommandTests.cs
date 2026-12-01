@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
@@ -8,7 +9,6 @@ using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Models.Data;
-using Bit.Core.Services;
 using Bit.Core.Test.Billing.Mocks;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -22,7 +22,7 @@ namespace Bit.Core.Test.Billing.Organizations.Commands;
 public class UpgradeOrganizationPlanVNextCommandTests
 {
     private readonly IOrganizationBillingService _organizationBillingService = Substitute.For<IOrganizationBillingService>();
-    private readonly IOrganizationService _organizationService = Substitute.For<IOrganizationService>();
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand = Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
@@ -34,7 +34,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         _command = new UpgradeOrganizationPlanVNextCommand(
             Substitute.For<ILogger<UpgradeOrganizationPlanVNextCommand>>(),
             _organizationBillingService,
-            _organizationService,
+            _replaceOrganizationAndUpdateCacheCommand,
             _pricingClient,
             _priceIncreaseScheduler,
             _stripeAdapter,
@@ -101,7 +101,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
 
         Assert.True(result.IsT0);
         await _organizationBillingService.Received(1).Finalize(Arg.Any<OrganizationSale>());
-        await _organizationService.Received(1).ReplaceAndUpdateCacheAsync(organization, null);
+        await _replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(organization, null);
         Assert.Equal(targetPlan.Name, organization.Plan);
         Assert.Equal(targetPlan.Type, organization.PlanType);
         Assert.Equal(targetPlan.PasswordManager.BaseStorageGb, organization.MaxStorageGb);
@@ -191,9 +191,74 @@ public class UpgradeOrganizationPlanVNextCommandTests
             Arg.Is<OrganizationSubscriptionChangeSet>(cs =>
                 cs.Changes.Count >= 1 &&
                 cs.ChargeImmediately));
-        await _organizationService.Received(1).ReplaceAndUpdateCacheAsync(organization, null);
+        await _replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(organization, null);
         Assert.Equal(targetPlan.Name, organization.Plan);
         Assert.Equal(targetPlan.Type, organization.PlanType);
+    }
+
+    // Regression (PM-40866): a Teams 2019 org at/under its 5 included seats has only the base bundle
+    // line, so the base line is repointed to the Enterprise seat price at the org's seat count with no
+    // overage removal
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Run_Teams2019ToEnterprise_AtBaseSeats_ChangesBasePriceWithoutRemovingOverage(bool isAnnual)
+    {
+        var currentPlan = MockPlans.Get(isAnnual ? PlanType.TeamsAnnually2019 : PlanType.TeamsMonthly2019);
+        var targetPlan = MockPlans.Get(isAnnual ? PlanType.EnterpriseAnnually : PlanType.EnterpriseMonthly);
+        var organization = CreateOrganization(
+            isAnnual ? PlanType.TeamsAnnually2019 : PlanType.TeamsMonthly2019, seats: 5);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(currentPlan);
+        SetupSubscriptionCommandSuccess();
+
+        var result = await _command.Run(organization, targetPlan, null);
+
+        Assert.True(result.IsT0);
+        await _updateOrganizationSubscriptionCommand.Received(1).Run(
+            organization,
+            Arg.Is<OrganizationSubscriptionChangeSet>(cs =>
+                cs.Changes.Any(c => c.IsT1
+                    && c.AsT1.CurrentPriceId == currentPlan.PasswordManager.StripePlanId
+                    && c.AsT1.UpdatedPriceId == targetPlan.PasswordManager.StripeSeatPlanId
+                    && c.AsT1.Quantity == organization.Seats)
+                && cs.Changes.All(c => !c.IsT2)));
+    }
+
+    // Regression (PM-40866): a Teams 2019 org above its 5 included seats carries a per-seat overage line
+    // on top of the base bundle. The upgrade must collapse both onto one Enterprise seat line - repoint
+    // the base line to the Enterprise seat price at the org's seat count, AND remove the overage line so
+    // it doesn't linger next to the new line and double-bill.
+    [Fact]
+    public async Task Run_Teams2019ToEnterprise_AboveBaseSeats_RemovesOverage()
+    {
+        var currentPlan = MockPlans.Get(PlanType.TeamsAnnually2019);           // base + overage, BaseSeats = 5
+        var targetPlan = MockPlans.Get(PlanType.EnterpriseAnnually);
+        var organization = CreateOrganization(PlanType.TeamsAnnually2019, seats: 10);   // 10 > 5 => has an overage line
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(currentPlan);
+
+        // Capture the change set handed to the update command so we can assert on its individual changes.
+        OrganizationSubscriptionChangeSet changeSet = null;
+        BillingCommandResult<Subscription> success = new Subscription();
+        _updateOrganizationSubscriptionCommand
+            .Run(Arg.Any<Organization>(), Arg.Do<OrganizationSubscriptionChangeSet>(cs => changeSet = cs))
+            .Returns(success);
+
+        var result = await _command.Run(organization, targetPlan, null);
+
+        Assert.True(result.IsT0);
+        Assert.NotNull(changeSet);
+
+        // ChangeItemPrice (the T1 case of the OrganizationSubscriptionChange union): the base bundle line
+        // is repointed to the Enterprise seat price, quantity set to the org's total seats.
+        var priceChange = Assert.Single(changeSet.Changes.Where(c => c.IsT1)).AsT1;
+        Assert.Equal(currentPlan.PasswordManager.StripePlanId, priceChange.CurrentPriceId);   // from: base bundle
+        Assert.Equal(targetPlan.PasswordManager.StripeSeatPlanId, priceChange.UpdatedPriceId); // to: Enterprise seat
+        Assert.Equal(organization.Seats, priceChange.Quantity);
+
+        // RemoveItem (the T2 case): the current plan's per-seat overage line is dropped, so it collapses
+        // into the single Enterprise seat line instead of remaining as a separate charge.
+        var removal = Assert.Single(changeSet.Changes.Where(c => c.IsT2)).AsT2;
+        Assert.Equal(currentPlan.PasswordManager.StripeSeatPlanId, removal.PriceId);
     }
 
     [Fact]
@@ -355,7 +420,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
 
         // Result is mapped through — BadRequest becomes T1
         Assert.True(result.IsT1);
-        await _organizationService.DidNotReceive().ReplaceAndUpdateCacheAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
+        await _replaceOrganizationAndUpdateCacheCommand.DidNotReceive().RunAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
     }
 
     [Fact]
@@ -500,8 +565,8 @@ public class UpgradeOrganizationPlanVNextCommandTests
         Assert.True(result.IsT3);
         await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs()
             .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionChangeSet>());
-        await _organizationService.DidNotReceive()
-            .ReplaceAndUpdateCacheAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
+        await _replaceOrganizationAndUpdateCacheCommand.DidNotReceive()
+            .RunAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
     }
 
     private void SetupSubscriptionCommandSuccess()

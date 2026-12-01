@@ -72,6 +72,8 @@ public class RegisterFinishRequestModel : IValidatableObject
 
     public string? SalesAssistedToken { get; set; }
 
+    public OpenOrgInviteRequestModel? OpenOrgInvite { get; set; }
+
     public User ToUser(bool isV2Encryption)
     {
         // TODO remove IsV2Encryption bool and simplify logic below after a compatibility period - once V2 accounts are supported
@@ -89,6 +91,8 @@ public class RegisterFinishRequestModel : IValidatableObject
                 KdfParallelism = MasterPasswordUnlock?.Kdf.Parallelism ?? KdfParallelism,
                 MasterPasswordSalt = MasterPasswordUnlock?.Salt,
                 Key = MasterPasswordUnlock?.MasterKeyWrappedUserKey ?? UserSymmetricKey
+                // Note: V1 register flows do not set the UserKeyId; those accounts report it later
+                // through the backfill endpoint.
             };
 
             user = UserAsymmetricKeys?.ToUser(user)!;
@@ -132,6 +136,7 @@ public class RegisterFinishRequestModel : IValidatableObject
             MasterKeyWrappedUserKey = unlockData?.MasterKeyWrappedUserKey ?? UserSymmetricKey ?? throw new BadRequestException("MasterKeyWrappedUserKey couldn't be found on either the MasterPasswordUnlockData or the UserSymmetricKey property passed in."),
             MasterPasswordAuthenticationHash = authenticationData?.MasterPasswordAuthenticationHash ?? MasterPasswordHash ?? throw new BadRequestException("MasterPasswordHash couldn't be found on either the MasterPasswordAuthenticationData or the MasterPasswordHash property passed in."),
             Salt = unlockData?.Salt,
+            UserKeyId = unlockData?.ContainedKeyId,
         };
     }
 
@@ -200,6 +205,16 @@ public class RegisterFinishRequestModel : IValidatableObject
             }
         }
 
+        // 2.5 A salt that contains '@' is an email-derived salt. Clients derive it as the trimmed,
+        //     lowercased email, so any other email-derived value gives a salt that clients cannot
+        //     reproduce. A salt without '@' is not email-derived and is accepted as sent.
+        if (IsEmailDerivedSaltThatDoesNotMatchEmail(MasterPasswordUnlock?.Salt))
+        {
+            yield return new ValidationResult(
+                "Invalid master password salt.",
+                [nameof(MasterPasswordUnlock.Salt)]);
+        }
+
         // 3. Validate root kdf values if kdf values are not in the unlock and authentication.
         if (MasterPasswordUnlock == null && MasterPasswordAuthentication == null)
         {
@@ -245,7 +260,8 @@ public class RegisterFinishRequestModel : IValidatableObject
                 [nameof(AccountKeys.PublicKeyEncryptionKeyPair.PublicKey), nameof(AccountKeys.PublicKeyEncryptionKeyPair.WrappedPrivateKey)]);
         }
 
-        // 4. Lastly, validate access token type and presence. Must be done last because of yield break.
+        // 4. Resolve access token type; short-circuit if no valid token was provided.
+        //    Must be done after all other checks above because of the yield break below.
         RegisterFinishTokenType tokenType;
         var tokenTypeResolved = true;
         try
@@ -264,6 +280,15 @@ public class RegisterFinishRequestModel : IValidatableObject
             yield break;
         }
 
+        // 5. OpenOrgInvite is only compatible with the EmailVerification token type.
+        if (OpenOrgInvite is not null && tokenType != RegisterFinishTokenType.EmailVerification)
+        {
+            yield return new ValidationResult(
+                $"{nameof(OpenOrgInvite)} is only valid with an {nameof(EmailVerificationToken)}.",
+                [nameof(OpenOrgInvite)]);
+        }
+
+        // 6. Validate token presence per resolved type.
         switch (tokenType)
         {
             case RegisterFinishTokenType.EmailVerification:
@@ -330,5 +355,25 @@ public class RegisterFinishRequestModel : IValidatableObject
                 yield return new ValidationResult("Invalid registration finish request");
                 break;
         }
+    }
+
+    /// <summary>
+    /// Clients lowercase with the Unicode full mapping, which differs from <see cref="string.ToLowerInvariant"/> in
+    /// two cases. Both reject the client salt:
+    /// <list type="number">
+    ///   <item>İ (U+0130): clients give i + U+0307, and ToLowerInvariant keeps İ. Every email-derived salt is
+    ///   rejected when the email contains İ. A salt that keeps İ would match ToLowerInvariant, but clients derive
+    ///   the master key from its lowercase form, so later master password changes would fail.</item>
+    ///   <item>Σ at the end of a word: clients give ς, and ToLowerInvariant gives σ.</item>
+    /// </list>
+    /// Typing the email in lowercase avoids both, except for İ in the top-level domain, where the email check does
+    /// not allow U+0307.
+    /// </summary>
+    private bool IsEmailDerivedSaltThatDoesNotMatchEmail(string? salt)
+    {
+        return salt is not null &&
+               salt.Contains('@') &&
+               (Email.Contains('\u0130') ||
+                !string.Equals(salt, Email.ToLowerInvariant().Trim(), StringComparison.Ordinal));
     }
 }

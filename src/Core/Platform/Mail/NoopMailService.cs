@@ -26,7 +26,8 @@ public class NoopMailService : IMailService
         return Task.FromResult(0);
     }
 
-    public Task SendRegistrationVerificationEmailAsync(string email, string hint, string? fromMarketing)
+    public Task SendRegistrationVerificationEmailAsync(string email, string hint, string? fromMarketing,
+        string? sealedOpenOrgInviteData = null)
     {
         return Task.FromResult(0);
     }
@@ -90,6 +91,11 @@ public class NoopMailService : IMailService
     }
 
     public Task SendUpdatedOrganizationInviteEmailsAsync(OrganizationInvitesInfo orgInvitesInfo)
+    {
+        return Task.FromResult(0);
+    }
+
+    public Task SendOrganizationInviteReminderEmailsAsync(OrganizationInvitesInfo orgInvitesInfo, int reminderNumber)
     {
         return Task.FromResult(0);
     }
@@ -323,7 +329,7 @@ public class NoopMailService : IMailService
         return Task.FromResult(0);
     }
 
-    public Task SendTrustedDeviceAdminApprovalEmailAsync(string email, DateTime utcNow, string ip, string deviceTypeAndIdentifier)
+    public Task SendTrustedDeviceAdminApprovalEmailAsync(string email, DateTime utcNow, string ip, string deviceTypeDisplayName)
     {
         return Task.FromResult(0);
     }
@@ -341,7 +347,7 @@ public class NoopMailService : IMailService
     }
     public Task SendRequestSMAccessToAdminEmailAsync(IEnumerable<string> adminEmails, string organizationName, string userRequestingAccess, string emailContent) => throw new NotImplementedException();
 
-    public Task SendFamiliesForEnterpriseRemoveSponsorshipsEmailAsync(string email, string offerAcceptanceDate,
+    public Task SendFamiliesForEnterpriseRemoveSponsorshipsEmailAsync(string email,
         string organizationId,
         string organizationName)
     {

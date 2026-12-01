@@ -4,6 +4,7 @@ using Bit.Api.Tools.Models.Request;
 using Bit.Core.Exceptions;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
+using Bit.Core.Tools.Models.Data;
 using Bit.Core.Tools.Services;
 using Bit.Test.Common.Helpers;
 using NSubstitute;
@@ -65,7 +66,7 @@ public class SendRequestModelTests
         var deletionDate = DateTime.UtcNow.AddDays(5);
         var sendRequest = new SendRequestModel
         {
-            AuthType = AuthType.Password,
+            AuthType = AuthType.Email,
             DeletionDate = deletionDate,
             Disabled = false,
             ExpirationDate = null,
@@ -74,15 +75,22 @@ public class SendRequestModelTests
             MaxAccessCount = null,
             Name = "encrypted_name",
             Notes = null,
-            Password = "Password",
-            Data = "encrypted_data",
+            Emails = "owner@bitwarden.com",
+            Data = new SendDataModel
+            {
+                EncryptionVersion = SendEncryptionType.V1,
+                Data = "{ \"name\": \"ENCRYPTED_VALUE\" }",
+                Metadata = new SendItemMetadataModel
+                {
+                    ItemId = Guid.NewGuid(),
+                    CreationDate = DateTime.UtcNow,
+                    RevisionDate = DateTime.UtcNow,
+                },
+            },
             Type = SendType.Item,
         };
 
         var sendAuthorizationService = Substitute.For<ISendAuthorizationService>();
-        sendAuthorizationService.HashPassword(Arg.Any<string>())
-            .Returns((info) => $"hashed_{(string)info[0]}");
-
         var send = sendRequest.ToSend(Guid.NewGuid(), sendAuthorizationService);
 
         Assert.Equal(deletionDate, send.DeletionDate);
@@ -90,8 +98,86 @@ public class SendRequestModelTests
         Assert.Null(send.ExpirationDate);
         Assert.False(send.HideEmail);
         Assert.Equal("encrypted_key", send.Key);
-        Assert.Equal("hashed_Password", send.Password);
-        Assert.Equal("encrypted_data", send.Data);
+        Assert.Equal("owner@bitwarden.com", send.Emails);
+        var sendItemData = JsonSerializer.Deserialize<SendItemData>(send.Data);
+        Assert.Equal(sendItemData.EncryptionVersion, sendRequest.Data.EncryptionVersion);
+        Assert.Equal(sendItemData.Data, sendRequest.Data.Data);
+    }
+
+    [Fact]
+    public void ToSend_Item_StoresMetadata()
+    {
+        var itemId = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var encryptedFolderName = "encrypted_folder_name";
+        var encryptedCollectionName = "encrypted_collection_name";
+        var encryptedOrgName = "encrypted_org_name";
+        var sendRequest = new SendRequestModel
+        {
+            AuthType = AuthType.Email,
+            DeletionDate = DateTime.UtcNow.AddDays(5),
+            Key = "encrypted_key",
+            Name = "encrypted_name",
+            Emails = "owner@bitwarden.com",
+            Data = new SendDataModel
+            {
+                EncryptionVersion = SendEncryptionType.V1,
+                Data = "sealed_blob",
+                Metadata = new SendItemMetadataModel
+                {
+                    ItemId = itemId,
+                    CreationDate = now,
+                    RevisionDate = now,
+                    FolderName = encryptedFolderName,
+                    CollectionNames = [encryptedCollectionName],
+                    OrganizationName = encryptedOrgName,
+                },
+            },
+            Type = SendType.Item,
+        };
+
+        var send = sendRequest.ToSend(Guid.NewGuid(), Substitute.For<ISendAuthorizationService>());
+
+        var sendItemData = JsonSerializer.Deserialize<SendItemData>(send.Data);
+        Assert.Equal(itemId, sendItemData.Metadata?.ItemId);
+        Assert.Equal(now, sendItemData.Metadata?.CreationDate);
+        Assert.Equal(now, sendItemData.Metadata?.RevisionDate);
+        Assert.Equal(encryptedFolderName, sendItemData.Metadata?.FolderName);
+        Assert.Single(sendItemData.Metadata.CollectionNames);
+        Assert.Equal(encryptedCollectionName, sendItemData.Metadata.CollectionNames[0]);
+        Assert.Equal(encryptedOrgName, sendItemData.Metadata.OrganizationName);
+    }
+
+    [Fact]
+    public void ToSend_Item_NullMetadata()
+    {
+        var sendRequest = new SendRequestModel
+        {
+            AuthType = AuthType.Email,
+            DeletionDate = DateTime.UtcNow.AddDays(5),
+            Key = "encrypted_key",
+            Name = "encrypted_name",
+            Emails = "owner@bitwarden.com",
+            Data = new SendDataModel { EncryptionVersion = SendEncryptionType.V1, Data = "sealed_blob" },
+            Type = SendType.Item,
+        };
+
+        var sendAuthorizationService = Substitute.For<ISendAuthorizationService>();
+
+        Assert.Throws<ArgumentNullException>(() => sendRequest.ToSend(Guid.NewGuid(), sendAuthorizationService));
+    }
+
+    [Fact]
+    public void SendDataModel_MissingMetadata_IsInvalid()
+    {
+        var model = new SendDataModel { EncryptionVersion = SendEncryptionType.V1, Data = "sealed_blob" };
+
+        var results = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+        var valid = System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+            model, new System.ComponentModel.DataAnnotations.ValidationContext(model), results, true);
+
+        Assert.False(valid);
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(SendDataModel.Metadata)));
     }
 
     [Fact]
@@ -100,7 +186,7 @@ public class SendRequestModelTests
         var deletionDate = DateTime.UtcNow.AddDays(5);
         var sendRequest = new SendRequestModel
         {
-            AuthType = AuthType.Password,
+            AuthType = AuthType.Email,
             DeletionDate = deletionDate,
             Disabled = false,
             ExpirationDate = null,
@@ -109,14 +195,12 @@ public class SendRequestModelTests
             MaxAccessCount = null,
             Name = "encrypted_name",
             Notes = null,
-            Password = "Password",
+            Emails = "owner@bitwarden.com",
             Data = null,
             Type = SendType.Item,
         };
 
         var sendAuthorizationService = Substitute.For<ISendAuthorizationService>();
-        sendAuthorizationService.HashPassword(Arg.Any<string>())
-            .Returns((info) => $"hashed_{(string)info[0]}");
 
         Assert.Throws<ArgumentNullException>(() => sendRequest.ToSend(Guid.NewGuid(), sendAuthorizationService));
     }

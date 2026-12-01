@@ -1,18 +1,11 @@
 ﻿using Bit.Core.AdminConsole.Entities;
-using Bit.Core.AdminConsole.Entities.Provider;
-using Bit.Core.AdminConsole.Enums;
-using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
-using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AcceptMembership;
-using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
-using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
-using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
-using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
-using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
-using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
+using Bit.Core.Billing.Organizations.Commands;
+using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -25,115 +18,33 @@ using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Xunit;
-using static Bit.Core.AdminConsole.Utilities.v2.Validation.ValidationResultHelpers;
 
 namespace Bit.Core.Test.AdminConsole.OrganizationFeatures.InviteLinks;
 
 [SutProviderCustomize]
 public class AcceptOrganizationInviteLinkCommandTests
 {
+    public static IEnumerable<object[]> SeatExpansionFailures() =>
+    [
+        [new BadRequestException("seat failure")],
+        [new GatewayException("seat failure")],
+    ];
+
+    // Membership and policy validation lives in IAcceptInviteLinkMembershipValidator (covered by its own
+    // tests); the command must surface any validator error and persist nothing.
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithLinkNotFound_ReturnsInviteLinkNotFound(
-        AcceptOrganizationInviteLinkRequest request,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<InviteLinkNotFound>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithCodeMismatch_ReturnsInviteLinkNotFound(
-        AcceptOrganizationInviteLinkRequest request,
-        OrganizationInviteLink inviteLink,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        inviteLink.OrganizationId = request.OrganizationId;
-        inviteLink.Code = Guid.NewGuid().ToString();
-
-        sutProvider.GetDependency<IOrganizationInviteLinkRepository>()
-            .GetByOrganizationIdAsync(request.OrganizationId)
-            .Returns(inviteLink);
-
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<InviteLinkNotFound>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithOrganizationNotFound_ReturnsInviteLinkNotFound(
+    public async Task AcceptAsync_WhenValidatorReturnsError_SurfacesErrorAndDoesNotPersist(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
-        var code = Guid.NewGuid();
-        inviteLink.OrganizationId = organization.Id;
-        inviteLink.Code = code.ToString();
-
-        sutProvider.GetDependency<IOrganizationInviteLinkRepository>()
-            .GetByOrganizationIdAsync(organization.Id)
-            .Returns(inviteLink);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = code,
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<InviteLinkNotFound>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithOrganizationDisabled_ReturnsInviteLinkNotFound(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        organization.Enabled = false;
-        inviteLink.OrganizationId = organization.Id;
-        var code = Guid.NewGuid();
-        inviteLink.Code = code.ToString();
-
-        sutProvider.GetDependency<IOrganizationInviteLinkRepository>()
-            .GetByOrganizationIdAsync(organization.Id)
-            .Returns(inviteLink);
-
-        sutProvider.GetDependency<IOrganizationRepository>()
-            .GetByIdAsync(organization.Id)
-            .Returns(organization);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = code,
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<InviteLinkNotFound>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithOrganizationNotUsingInviteLinks_ReturnsInviteLinkNotAvailable(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        organization.Enabled = true;
-        organization.UseInviteLinks = false;
-        inviteLink.OrganizationId = organization.Id;
-
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-        organization.UseInviteLinks = false;
+
+        sutProvider.GetDependency<IAcceptInviteLinkMembershipValidator>()
+            .ValidateAsync(Arg.Any<AcceptInviteLinkMembershipValidationRequest>())
+            .Returns(new TwoFactorRequiredForMembershipError());
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -141,151 +52,22 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsError);
-        Assert.IsType<InviteLinkNotAvailable>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithEmailDomainNotAllowed_ReturnsError(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        inviteLink.AllowedDomains = "[\"allowed.com\"]";
-        user.Email = "user@notallowed.com";
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<EmailDomainNotAllowed>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithUnverifiedEmail_ReturnsEmailNotVerified(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        user.EmailVerified = false;
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<EmailNotVerified>(result.AsError);
-
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(default!);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceAsync(default!);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithRevokedMember_ReturnsOrganizationAccessRevoked(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        OrganizationUser revokedOrganizationUser,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        revokedOrganizationUser.Status = OrganizationUserStatusType.Revoked;
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organization.Id, user.Id)
-            .Returns(revokedOrganizationUser);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<OrganizationAccessRevoked>(result.AsError);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithRevokedEmailInvite_ReturnsOrganizationAccessRevoked(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        OrganizationUser revokedEmailInvite,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        revokedEmailInvite.Status = OrganizationUserStatusType.Revoked;
-        revokedEmailInvite.Email = user.Email;
-        revokedEmailInvite.UserId = null;
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationEmailAsync(organization.Id, user.Email)
-            .Returns(revokedEmailInvite);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<OrganizationAccessRevoked>(result.AsError);
+        Assert.IsType<TwoFactorRequiredForMembershipError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory]
-    [BitAutoData(OrganizationUserStatusType.Accepted)]
-    [BitAutoData(OrganizationUserStatusType.Confirmed)]
-    public async Task AcceptAsync_WithAlreadyMember_ReturnsAlreadyOrganizationMember(
-        OrganizationUserStatusType status,
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        OrganizationUser existingOrganizationUser,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        existingOrganizationUser.Status = status;
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organization.Id, user.Id)
-            .Returns(existingOrganizationUser);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<AlreadyOrganizationMember>(result.AsError);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(Arg.Any<OrganizationUser>());
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
     }
 
     [Theory, BitAutoData]
@@ -296,15 +78,26 @@ public class AcceptOrganizationInviteLinkCommandTests
         OrganizationUser invitedOrganizationUser,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
         invitedOrganizationUser.Status = OrganizationUserStatusType.Invited;
         invitedOrganizationUser.Email = user.Email;
         invitedOrganizationUser.UserId = null;
         invitedOrganizationUser.ExternalId = "ext-123";
+        invitedOrganizationUser.InviteReminderDueDate = DateTime.UtcNow;
+        invitedOrganizationUser.InviteRemindersSentCount = 1;
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 2;
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationEmailAsync(organization.Id, user.Email)
-            .Returns(invitedOrganizationUser);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            ExistingOrganizationUser = invitedOrganizationUser,
+        });
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -312,8 +105,11 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsSuccess);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
@@ -322,7 +118,9 @@ public class AcceptOrganizationInviteLinkCommandTests
                 ou.Status == OrganizationUserStatusType.Accepted &&
                 ou.UserId == user.Id &&
                 ou.Email == null &&
-                ou.ExternalId == "ext-123"));
+                ou.ExternalId == "ext-123" &&
+                ou.InviteReminderDueDate == null &&
+                ou.InviteRemindersSentCount == null));
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
@@ -331,28 +129,19 @@ public class AcceptOrganizationInviteLinkCommandTests
             .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
     }
 
+    // A Staged row is excluded from the occupied seat count, so promoting it to Accepted consumes a seat.
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithFreeAdmin_AdminLimitReached_ReturnsError(
+    public async Task AcceptAsync_WithStagedMembership_AndSeatsAvailable_AcceptsWithoutAutoscaling(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
-        OrganizationUser invitedOrganizationUser,
+        OrganizationUser stagedOrganizationUser,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-        organization.PlanType = PlanType.Free;
-        invitedOrganizationUser.Status = OrganizationUserStatusType.Invited;
-        invitedOrganizationUser.Type = OrganizationUserType.Admin;
-        invitedOrganizationUser.Email = user.Email;
-        invitedOrganizationUser.UserId = null;
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationEmailAsync(organization.Id, user.Email)
-            .Returns(invitedOrganizationUser);
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetCountByFreeOrganizationAdminUserAsync(user.Id)
-            .Returns(1);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
+        stagedOrganizationUser.ExternalId = "ext-123";
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -360,68 +149,43 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
-        Assert.True(result.IsError);
-        Assert.IsType<OnlyOneFreeOrganizationAdminAllowed>(result.AsError);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithFreeAdmin_NotAtLimit_Succeeds(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        OrganizationUser invitedOrganizationUser,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        organization.PlanType = PlanType.Free;
-        invitedOrganizationUser.Status = OrganizationUserStatusType.Invited;
-        invitedOrganizationUser.Type = OrganizationUserType.Admin;
-        invitedOrganizationUser.Email = user.Email;
-        invitedOrganizationUser.UserId = null;
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationEmailAsync(organization.Id, user.Email)
-            .Returns(invitedOrganizationUser);
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetCountByFreeOrganizationAdminUserAsync(user.Id)
-            .Returns(0);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
+        // Assert
         Assert.True(result.IsSuccess);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
             .ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
-                ou.Id == invitedOrganizationUser.Id &&
-                ou.Type == OrganizationUserType.Admin));
+                ou.Id == stagedOrganizationUser.Id &&
+                ou.Status == OrganizationUserStatusType.Accepted &&
+                ou.UserId == user.Id &&
+                ou.Email == null &&
+                ou.ExternalId == "ext-123"));
+        await sutProvider.GetDependency<IOrganizationService>()
+            .DidNotReceiveWithAnyArgs()
+            .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
     }
 
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithSingleOrgPolicyViolation_ReturnsError(
+    public async Task AcceptAsync_WithStagedMembership_AndOrganizationAtCapacity_AutoAddsSeat(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
+        OrganizationUser stagedOrganizationUser,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
 
-        sutProvider.GetDependency<IAcceptOrganizationMembershipValidator>()
-            .ValidateAsync(Arg.Any<AcceptOrganizationMembershipValidationRequest>())
-            .Returns(Task.FromResult(
-                Invalid(new AcceptOrganizationMembershipValidationResult(),
-                    new UserIsAMemberOfAnotherOrganization())));
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 5;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -429,96 +193,33 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
-        Assert.True(result.IsError);
+        // Assert
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationService>()
+            .Received(1)
+            .AutoAddSeatsAsync(organization, 1);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(Arg.Any<OrganizationUser>());
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceAsync(Arg.Any<OrganizationUser>());
+            .Received(1)
+            .ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id == stagedOrganizationUser.Id &&
+                ou.Status == OrganizationUserStatusType.Accepted));
     }
 
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithTwoFactorPolicy_UserLacks2FA_ReturnsError(
+    public async Task AcceptAsync_WithStagedMembership_AndNoSeatsAvailable_ReturnsError(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
+        OrganizationUser stagedOrganizationUser,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        sutProvider.GetDependency<IAcceptOrganizationMembershipValidator>()
-            .ValidateAsync(Arg.Any<AcceptOrganizationMembershipValidationRequest>())
-            .Returns(Task.FromResult(
-                Invalid(new AcceptOrganizationMembershipValidationResult(),
-                    new TwoFactorRequiredForMembership())));
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<TwoFactorRequiredForMembership>(result.AsError);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(Arg.Any<OrganizationUser>());
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoEnroll_MissingResetPasswordKey_ReturnsError(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        sutProvider.GetDependency<IPolicyRequirementQuery>()
-            .GetAsync<ResetPasswordPolicyRequirement>(user.Id)
-            .Returns(new ResetPasswordPolicyRequirement(
-            [
-                new PolicyDetails
-                {
-                    OrganizationId = organization.Id,
-                    PolicyType = PolicyType.ResetPassword,
-                    OrganizationUserStatus = OrganizationUserStatusType.Confirmed,
-                    PolicyData = "{\"autoEnrollEnabled\": true}"
-                }
-            ]));
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user,
-            ResetPasswordKey = null
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<ResetPasswordKeyRequired>(result.AsError);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithNoSeatsAvailable_ReturnsError(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
         organization.Seats = 2;
         organization.MaxAutoscaleSeats = 2;
 
@@ -532,10 +233,208 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsError);
-        Assert.IsType<OrganizationHasNoAvailableSeats>(result.AsError);
+        Assert.IsType<OrganizationHasNoAvailableSeatsError>(result.AsError);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(Arg.Any<OrganizationUser>());
+        await sutProvider.GetDependency<IEventService>()
+            .DidNotReceiveWithAnyArgs()
+            .LogOrganizationUserEventAsync(Arg.Any<OrganizationUser>(), Arg.Any<EventType>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_StagedMemberWithPrivilegedControls_AtLimit_JoinsWithoutPrivilegedControls(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser stagedOrganizationUser,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
+        stagedOrganizationUser.AccessPam = true;
+        var memberEmail = stagedOrganizationUser.Email!;
+        sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .RunAsync(organization, 1)
+            .Returns(new PrivilegedControlsSeatReservationResult(new PrivilegedControlsSeatLimitReachedError()));
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        var sendSeatNeededEmailCommand = sutProvider.GetDependency<ISendPrivilegedControlsSeatNeededEmailCommand>();
+
+        var result = await sutProvider.Sut.AcceptAsync(BuildRequest(organization, inviteLink, user));
+
+        Assert.True(result.IsSuccess);
+        Received.InOrder(() =>
+        {
+            organizationUserRepository.ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id == stagedOrganizationUser.Id &&
+                ou.Status == OrganizationUserStatusType.Accepted &&
+                !ou.AccessPam));
+            sendSeatNeededEmailCommand.RunAsync(organization, memberEmail);
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_StagedMemberWithPrivilegedControls_ReservationFailed_JoinsWithoutPrivilegedControlsOrEmail(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser stagedOrganizationUser,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
+        stagedOrganizationUser.AccessPam = true;
+        sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .RunAsync(organization, 1)
+            .Returns(new PrivilegedControlsSeatReservationResult(
+                new PrivilegedControlsSeatReservationUnexpectedError(), new TimeoutException("Stripe is unreachable.")));
+
+        var result = await sutProvider.Sut.AcceptAsync(BuildRequest(organization, inviteLink, user));
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .ReplaceAsync(Arg.Is<OrganizationUser>(ou => ou.Id == stagedOrganizationUser.Id && !ou.AccessPam));
+        await sutProvider.GetDependency<ISendPrivilegedControlsSeatNeededEmailCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_StagedMemberWithPrivilegedControls_SeatAvailable_JoinsWithPrivilegedControls(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser stagedOrganizationUser,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
+        stagedOrganizationUser.AccessPam = true;
+
+        var result = await sutProvider.Sut.AcceptAsync(BuildRequest(organization, inviteLink, user));
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>().Received(1).RunAsync(organization, 1);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id == stagedOrganizationUser.Id &&
+                ou.Status == OrganizationUserStatusType.Accepted &&
+                ou.AccessPam));
+        await sutProvider.GetDependency<ISendPrivilegedControlsSeatNeededEmailCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_StagedMemberWithoutPrivilegedControls_ReservesNoPrivilegedControlsSeat(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser stagedOrganizationUser,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupStagedMembership(organization, user, stagedOrganizationUser, sutProvider);
+        stagedOrganizationUser.AccessPam = false;
+
+        var result = await sutProvider.Sut.AcceptAsync(BuildRequest(organization, inviteLink, user));
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_NotStaged_DoesNotReservePrivilegedControlsSeat(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser invitedOrganizationUser,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        invitedOrganizationUser.OrganizationId = organization.Id;
+        invitedOrganizationUser.Status = OrganizationUserStatusType.Invited;
+        invitedOrganizationUser.Email = user.Email;
+        invitedOrganizationUser.UserId = null;
+        invitedOrganizationUser.AccessPam = true;
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            ExistingOrganizationUser = invitedOrganizationUser,
+        });
+
+        var result = await sutProvider.Sut.AcceptAsync(BuildRequest(organization, inviteLink, user));
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id == invitedOrganizationUser.Id && ou.Status == OrganizationUserStatusType.Accepted));
+        await sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default);
+    }
+
+    private static AcceptOrganizationInviteLinkRequest BuildRequest(
+        Organization organization, OrganizationInviteLink inviteLink, User user) =>
+        new()
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user
+        };
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_WithAutoConfirmPolicy_AndNoSeatsAvailable_ReturnsErrorAndDoesNotPersist(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AutoConfirmPolicyEnabled = true,
+        });
+
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 2;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        var request = new AcceptOrganizationInviteLinkRequest
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user
+        };
+
+        // Act
+        var result = await sutProvider.Sut.AcceptAsync(request);
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<OrganizationHasNoAvailableSeatsError>(result.AsError);
+        await sutProvider.GetDependency<IOrganizationService>()
+            .DidNotReceiveWithAnyArgs()
+            .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
@@ -544,48 +443,22 @@ public class AcceptOrganizationInviteLinkCommandTests
             .LogOrganizationUserEventAsync(Arg.Any<OrganizationUser>(), Arg.Any<EventType>());
     }
 
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoConfirmPolicy_AndNoSeatsAvailable_DoesNotDeleteEa(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        SetupAutoConfirmPolicy(organization, user, sutProvider);
-        organization.Seats = 2;
-        organization.MaxAutoscaleSeats = 2;
-
-        sutProvider.GetDependency<IOrganizationRepository>()
-            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
-            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<OrganizationHasNoAvailableSeats>(result.AsError);
-        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
-            .DidNotReceiveWithAnyArgs()
-            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
-    }
-
     [Theory]
-    [BitAutoData(typeof(BadRequestException))]
-    [BitAutoData(typeof(GatewayException))]
-    public async Task AcceptAsync_WithAutoAddSeats_BusinessFailure_ReturnsSeatAddFailed(
-        Type exceptionType,
+    [BitMemberAutoData(nameof(SeatExpansionFailures))]
+    public async Task AcceptAsync_WithAutoAddSeats_BusinessFailure_ReturnsSeatAddFailedError(
+        Exception businessFailure,
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AutoConfirmPolicyEnabled = true,
+        });
         organization.Seats = 1;
         organization.MaxAutoscaleSeats = 5;
 
@@ -593,9 +466,6 @@ public class AcceptOrganizationInviteLinkCommandTests
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 1, Sponsored = 0 });
 
-        Exception businessFailure = exceptionType == typeof(BadRequestException)
-            ? new BadRequestException("seat failure")
-            : new GatewayException("seat failure");
         sutProvider.GetDependency<IOrganizationService>()
             .AutoAddSeatsAsync(organization, 1)
             .Throws(businessFailure);
@@ -606,13 +476,19 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsError);
-        Assert.IsType<SeatAddFailed>(result.AsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
     }
 
     [Theory, BitAutoData]
@@ -622,7 +498,9 @@ public class AcceptOrganizationInviteLinkCommandTests
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
+
         organization.Seats = 1;
         organization.MaxAutoscaleSeats = 5;
 
@@ -641,6 +519,7 @@ public class AcceptOrganizationInviteLinkCommandTests
             User = user
         };
 
+        // Act & Assert
         await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.AcceptAsync(request));
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
@@ -655,13 +534,13 @@ public class AcceptOrganizationInviteLinkCommandTests
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-        SetupAutoConfirmPolicy(organization, user, sutProvider);
-
-        var adminDetails = new OrganizationUserUserDetails { Email = "admin@example.com" };
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(organization.Id, OrganizationUserType.Admin)
-            .Returns(new List<OrganizationUserUserDetails> { adminDetails });
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AutoConfirmPolicyEnabled = true,
+        });
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -669,8 +548,11 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsSuccess);
         var organizationUser = result.AsSuccess;
         Assert.Equal(organization.Id, organizationUser.OrganizationId);
@@ -689,16 +571,13 @@ public class AcceptOrganizationInviteLinkCommandTests
             .DidNotReceiveWithAnyArgs()
             .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
 
-        await sutProvider.GetDependency<IMailService>()
+        await sutProvider.GetDependency<INotifyAdminsOfAcceptedUserCommand>()
             .Received(1)
-            .SendOrganizationAcceptedEmailAsync(
-                organization,
-                user.Email,
-                Arg.Is<IEnumerable<string>>(emails => emails.Contains(adminDetails.Email)));
+            .NotifyAsync(organization, organizationUser, user);
 
-        await sutProvider.GetDependency<IPushAutoConfirmNotificationCommand>()
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
             .Received(1)
-            .PushAsync(user.Id, organization.Id);
+            .DeleteAllByUserIdAsync(user.Id);
 
         await sutProvider.GetDependency<IEventService>()
             .Received(1)
@@ -714,20 +593,13 @@ public class AcceptOrganizationInviteLinkCommandTests
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        sutProvider.GetDependency<IPolicyRequirementQuery>()
-            .GetAsync<ResetPasswordPolicyRequirement>(user.Id)
-            .Returns(new ResetPasswordPolicyRequirement(
-            [
-                new PolicyDetails
-                {
-                    OrganizationId = organization.Id,
-                    PolicyType = PolicyType.ResetPassword,
-                    OrganizationUserStatus = OrganizationUserStatusType.Confirmed,
-                    PolicyData = "{\"autoEnrollEnabled\": true}"
-                }
-            ]));
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AccountRecoveryAutoEnrollEnabled = true,
+        });
 
         var resetPasswordKey = "valid-key-123";
         var request = new AcceptOrganizationInviteLinkRequest
@@ -737,8 +609,11 @@ public class AcceptOrganizationInviteLinkCommandTests
             User = user,
             ResetPasswordKey = resetPasswordKey
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsSuccess);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
             .Received(1)
@@ -747,12 +622,13 @@ public class AcceptOrganizationInviteLinkCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithNoAutoEnroll_DoesNotEnrollUser(
+    public async Task AcceptAsync_WithPoliciesDisabled_SkipsPolicySideEffects(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
 
         var request = new AcceptOrganizationInviteLinkRequest
@@ -761,136 +637,38 @@ public class AcceptOrganizationInviteLinkCommandTests
             Code = Guid.Parse(inviteLink.Code),
             User = user
         };
+
+        // Act
         var result = await sutProvider.Sut.AcceptAsync(request);
 
+        // Assert
         Assert.True(result.IsSuccess);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
             .DidNotReceiveWithAnyArgs()
             .UpdateUserResetPasswordEnrollmentAsync(
                 Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoConfirmPolicy_Enabled_DeletesEmergencyAccess(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        SetupAutoConfirmPolicy(organization, user, sutProvider);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsSuccess);
         await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
+        await sutProvider.GetDependency<INotifyAdminsOfAcceptedUserCommand>()
             .Received(1)
-            .DeleteAllByUserIdAsync(user.Id);
+            .NotifyAsync(organization, result.AsSuccess, user);
     }
 
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoConfirmPolicy_Disabled_DoesNotDeleteEmergencyAccess(
+    public async Task AcceptAsync_WithAutoConfirmPolicy_EmergencyAccessDeleteThrows_ThrowsWithoutPersisting(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
+        // Arrange
         SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        var request = new AcceptOrganizationInviteLinkRequest
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
         {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsSuccess);
-        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
-            .DidNotReceiveWithAnyArgs()
-            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithProviderUser_ReturnsProviderUsersCannotAcceptInviteLink(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        ProviderUser providerUser,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        sutProvider.GetDependency<IProviderUserRepository>()
-            .GetManyByUserAsync(user.Id)
-            .Returns([providerUser]);
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<ProviderUsersCannotAcceptInviteLink>(result.AsError);
-        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
-            .DidNotReceiveWithAnyArgs()
-            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoConfirmPolicy_AndMultiOrgUser_ReturnsError(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-
-        sutProvider.GetDependency<IAcceptOrganizationMembershipValidator>()
-            .ValidateAsync(Arg.Any<AcceptOrganizationMembershipValidationRequest>())
-            .Returns(Task.FromResult(
-                Invalid(new AcceptOrganizationMembershipValidationResult(),
-                    new UserCannotBelongToAnotherOrganization())));
-
-        var request = new AcceptOrganizationInviteLinkRequest
-        {
-            OrganizationId = organization.Id,
-            Code = Guid.Parse(inviteLink.Code),
-            User = user
-        };
-        var result = await sutProvider.Sut.AcceptAsync(request);
-
-        Assert.True(result.IsError);
-        Assert.IsType<UserCannotBelongToAnotherOrganization>(result.AsError);
-        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
-            .DidNotReceiveWithAnyArgs()
-            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .CreateAsync(Arg.Any<OrganizationUser>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoConfirmPolicy_EaDeleteThrows_ThrowsWithoutPersisting(
-        Organization organization,
-        OrganizationInviteLink inviteLink,
-        User user,
-        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
-    {
-        SetupHappyPath(organization, inviteLink, user, sutProvider);
-        SetupAutoConfirmPolicy(organization, user, sutProvider);
+            Organization = organization,
+            AutoConfirmPolicyEnabled = true,
+        });
 
         sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
             .DeleteAllByUserIdAsync(user.Id)
@@ -903,6 +681,7 @@ public class AcceptOrganizationInviteLinkCommandTests
             User = user
         };
 
+        // Act & Assert
         await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.AcceptAsync(request));
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
@@ -913,19 +692,31 @@ public class AcceptOrganizationInviteLinkCommandTests
             .CreateAsync(Arg.Any<OrganizationUser>());
     }
 
-    private static void SetupAutoConfirmPolicy(
+    private static void SetupValidationResult(
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider,
+        AcceptInviteLinkMembershipValidationResult validationResult)
+        => sutProvider.GetDependency<IAcceptInviteLinkMembershipValidator>()
+            .ValidateAsync(Arg.Any<AcceptInviteLinkMembershipValidationRequest>())
+            .Returns(validationResult);
+
+    // A Staged membership: SCIM/Directory-Connector provisioned, email set, not yet linked to a User.
+    // Call after SetupHappyPath, which stubs the validator as returning no membership.
+    private static void SetupStagedMembership(
         Organization organization,
         User user,
+        OrganizationUser stagedOrganizationUser,
         SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
     {
-        sutProvider.GetDependency<IAcceptOrganizationMembershipValidator>()
-            .ValidateAsync(Arg.Is<AcceptOrganizationMembershipValidationRequest>(r =>
-                r.OrganizationId == organization.Id && r.User == user))
-            .Returns(Task.FromResult(
-                Valid(new AcceptOrganizationMembershipValidationResult
-                {
-                    AutoConfirmPolicyEnabled = true
-                })));
+        stagedOrganizationUser.OrganizationId = organization.Id;
+        stagedOrganizationUser.Status = OrganizationUserStatusType.Staged;
+        stagedOrganizationUser.Email = user.Email;
+        stagedOrganizationUser.UserId = null;
+
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            ExistingOrganizationUser = stagedOrganizationUser,
+        });
     }
 
     private static void SetupHappyPath(
@@ -936,6 +727,7 @@ public class AcceptOrganizationInviteLinkCommandTests
     {
         org.Enabled = true;
         org.UseInviteLinks = true;
+        org.UsePolicies = true;
         org.Seats = 10;
         org.MaxAutoscaleSeats = null;
         link.OrganizationId = org.Id;
@@ -944,50 +736,18 @@ public class AcceptOrganizationInviteLinkCommandTests
         user.Email = "user@example.com";
         user.EmailVerified = true;
 
-        sutProvider.GetDependency<IOrganizationInviteLinkRepository>()
-            .GetByOrganizationIdAsync(org.Id)
-            .Returns(link);
-
-        sutProvider.GetDependency<IOrganizationRepository>()
-            .GetByIdAsync(org.Id)
-            .Returns(org);
-
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(org.Id)
             .Returns(new OrganizationSeatCounts { Users = 1, Sponsored = 0 });
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
-            .Returns((OrganizationUser?)null);
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult { Organization = org });
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationEmailAsync(org.Id, user.Email)
-            .Returns((OrganizationUser?)null);
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByUserAsync(user.Id)
-            .Returns(new List<OrganizationUser>());
-
-        sutProvider.GetDependency<IProviderUserRepository>()
-            .GetManyByUserAsync(user.Id)
-            .Returns([]);
-
-        sutProvider.GetDependency<IPolicyRequirementQuery>()
-            .GetAsync<ResetPasswordPolicyRequirement>(user.Id)
-            .Returns(new ResetPasswordPolicyRequirement([]));
-
-        sutProvider.GetDependency<IAcceptOrganizationMembershipValidator>()
-            .ValidateAsync(Arg.Is<AcceptOrganizationMembershipValidationRequest>(r =>
-                r.OrganizationId == org.Id && r.User == user))
-            .Returns(Task.FromResult(
-                Valid(new AcceptOrganizationMembershipValidationResult())));
+        sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .RunAsync(org, Arg.Any<int>())
+            .Returns(new PrivilegedControlsSeatReservationResult());
 
         sutProvider.GetDependency<IStripePaymentService>()
             .HasSecretsManagerStandalone(org)
             .Returns(false);
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(org.Id, OrganizationUserType.Admin)
-            .Returns(new List<OrganizationUserUserDetails>());
     }
 }

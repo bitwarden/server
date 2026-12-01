@@ -1,7 +1,12 @@
 ﻿using System.Data.Common;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Entities.Provider;
+using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Xunit;
@@ -36,6 +41,249 @@ public class OrganizationRepositoryTests
         Assert.Equal(2, result.Count);
         Assert.Contains(result, org => org.Id == organization1.Id);
         Assert.Contains(result, org => org.Id == organization2.Id);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithPamSeats_RoundTripsPamSeatColumns(
+        IOrganizationRepository organizationRepository)
+    {
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org PAM",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+            PamSeats = 5,
+            MaxAutoscalePamSeats = 10,
+        });
+
+        var read = await organizationRepository.GetByIdAsync(created.Id);
+
+        Assert.NotNull(read);
+        Assert.Equal(5, read.PamSeats);
+        Assert.Equal(10, read.MaxAutoscalePamSeats);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithoutPamSeatMinimum_PamSeatMinimumIsNull(
+        IOrganizationRepository organizationRepository)
+    {
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org PAM Minimum Unset",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+        });
+
+        var read = await organizationRepository.GetByIdAsync(created.Id);
+
+        Assert.NotNull(read);
+        Assert.Null(read.PamSeatMinimum);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithPamSeatMinimum_RoundTripsThroughReadPaths(
+        IOrganizationRepository organizationRepository)
+    {
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org PAM Minimum",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+            PamSeatMinimum = 10,
+        });
+
+        var readById = await organizationRepository.GetByIdAsync(created.Id);
+        var readManyByIds = await organizationRepository.GetManyByIdsAsync([created.Id]);
+
+        Assert.NotNull(readById);
+        Assert.Equal(10, readById.PamSeatMinimum);
+        var readFromMany = Assert.Single(readManyByIds);
+        Assert.Equal(10, readFromMany.PamSeatMinimum);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_WithPamSeatMinimum_PersistsValue(
+        IOrganizationRepository organizationRepository)
+    {
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org PAM Minimum Replace",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+        });
+
+        created.PamSeatMinimum = 10;
+        await organizationRepository.ReplaceAsync(created);
+
+        var read = await organizationRepository.GetByIdAsync(created.Id);
+
+        Assert.NotNull(read);
+        Assert.Equal(10, read.PamSeatMinimum);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithoutOrganizationKeyId_OrganizationKeyIdIsNull(
+        IOrganizationRepository organizationRepository)
+    {
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org Key Id Unset",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+        });
+
+        var read = await organizationRepository.GetByIdAsync(created.Id);
+
+        Assert.NotNull(read);
+        Assert.Null(read.OrganizationKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithOrganizationKeyId_RoundTripsThroughReadPaths(
+        IOrganizationRepository organizationRepository)
+    {
+        const string organizationKeyId = "0123456789abcdef0123456789abcdef";
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org Key Id",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+            OrganizationKeyId = organizationKeyId,
+        });
+
+        var readById = await organizationRepository.GetByIdAsync(created.Id);
+        var readManyByIds = await organizationRepository.GetManyByIdsAsync([created.Id]);
+
+        Assert.NotNull(readById);
+        Assert.Equal(organizationKeyId, readById.OrganizationKeyId);
+        var readFromMany = Assert.Single(readManyByIds);
+        Assert.Equal(organizationKeyId, readFromMany.OrganizationKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_WithOrganizationKeyId_DoesNotChangeOrganizationKeyId(
+        IOrganizationRepository organizationRepository)
+    {
+        const string organizationKeyId = "fedcba9876543210fedcba9876543210";
+        var created = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org Key Id Replace",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+            OrganizationKeyId = organizationKeyId,
+        });
+
+        // A replace from a stale read must not clear or change the key id.
+        created.OrganizationKeyId = null;
+        created.Name = "Test Org Key Id Replaced";
+        await organizationRepository.ReplaceAsync(created);
+
+        var read = await organizationRepository.GetByIdAsync(created.Id);
+
+        Assert.NotNull(read);
+        Assert.Equal("Test Org Key Id Replaced", read.Name);
+        Assert.Equal(organizationKeyId, read.OrganizationKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task SetOrganizationKeyIdAsync_WithoutOrganizationKeyId_SetsOrganizationKeyId(
+        IOrganizationRepository organizationRepository)
+    {
+        var organizationKeyId = KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef")!;
+        var organization = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org Without Key Id",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+        });
+
+        var result = await organizationRepository.SetOrganizationKeyIdAsync(organization.Id, organizationKeyId);
+
+        Assert.True(result);
+        var read = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(read);
+        Assert.Equal(organizationKeyId.ToString(), read.OrganizationKeyId);
+        Assert.Equal(DateTime.UtcNow, read.RevisionDate, TimeSpan.FromMinutes(1));
+    }
+
+    [Theory, DatabaseData]
+    public async Task SetOrganizationKeyIdAsync_WithOrganizationKeyId_DoesNotChangeOrganizationKeyId(
+        IOrganizationRepository organizationRepository)
+    {
+        var newKeyId = KeyId.FromHexEncodedString("fedcba9876543210fedcba9876543210")!;
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var existingKeyId = organization.GetOrganizationKeyId()!;
+
+        var result = await organizationRepository.SetOrganizationKeyIdAsync(organization.Id, newKeyId);
+
+        Assert.False(result);
+        var read = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(read);
+        Assert.Equal(existingKeyId.ToString(), read.OrganizationKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task SetOrganizationKeyIdAsync_OrganizationDoesNotExist_ReturnsFalse(
+        IOrganizationRepository organizationRepository)
+    {
+        var organizationKeyId = KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef")!;
+
+        var result = await organizationRepository.SetOrganizationKeyIdAsync(Guid.NewGuid(), organizationKeyId);
+
+        Assert.False(result);
+    }
+
+    [Theory, DatabaseData]
+    public async Task BuildSetOrganizationKeyIdAction_WithoutOrganizationKeyId_SetsOrganizationKeyId(
+        IOrganizationRepository organizationRepository,
+        Database database,
+        IServiceProvider serviceProvider)
+    {
+        var organizationKeyId = KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef")!;
+        var organization = await organizationRepository.CreateAsync(new Organization
+        {
+            Name = "Test Org Without Key Id",
+            BillingEmail = "test@email.com",
+            Plan = "Test",
+            PrivateKey = "privatekey",
+        });
+
+        await DatabaseTransactionActionTestHelper.ExecuteAsync(database,
+            organizationRepository.BuildSetOrganizationKeyIdAction(organization.Id, organizationKeyId),
+            serviceProvider);
+
+        var read = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(read);
+        Assert.Equal(organizationKeyId.ToString(), read.OrganizationKeyId);
+        Assert.Equal(DateTime.UtcNow, read.RevisionDate, TimeSpan.FromMinutes(1));
+    }
+
+    [Theory, DatabaseData]
+    public async Task BuildSetOrganizationKeyIdAction_WithOrganizationKeyId_ThrowsAndDoesNotChangeOrganizationKeyId(
+        IOrganizationRepository organizationRepository,
+        Database database,
+        IServiceProvider serviceProvider)
+    {
+        var newKeyId = KeyId.FromHexEncodedString("fedcba9876543210fedcba9876543210")!;
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var existingKeyId = organization.GetOrganizationKeyId()!;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DatabaseTransactionActionTestHelper.ExecuteAsync(database,
+                organizationRepository.BuildSetOrganizationKeyIdAction(organization.Id, newKeyId),
+                serviceProvider));
+
+        var read = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(read);
+        Assert.Equal(existingKeyId.ToString(), read.OrganizationKeyId);
     }
 
     [Theory, DatabaseData]
@@ -234,7 +482,7 @@ public class OrganizationRepositoryTests
         Assert.NotNull(updateResult);
         Assert.Equal(organization.Id, updateResult.Id);
         Assert.True(updateResult.SyncSeats);
-        Assert.Equal(requestDate.ToString("yyyy-MM-dd HH:mm:ss"), updateResult.RevisionDate.ToString("yyyy-MM-dd HH:mm:ss"));
+        Assert.Equal(requestDate, updateResult.RevisionDate, TimeSpan.FromSeconds(1));
     }
 
     [DatabaseData, Theory]
@@ -256,7 +504,7 @@ public class OrganizationRepositoryTests
         Assert.NotNull(updateResult);
         Assert.Equal(organization.Id, updateResult.Id);
         Assert.True(updateResult.SyncSeats);
-        Assert.Equal(requestDate.ToString("yyyy-MM-dd HH:mm:ss"), updateResult.RevisionDate.ToString("yyyy-MM-dd HH:mm:ss"));
+        Assert.Equal(requestDate, updateResult.RevisionDate, TimeSpan.FromSeconds(1));
     }
 
     [DatabaseData, Theory]
@@ -276,7 +524,7 @@ public class OrganizationRepositoryTests
         Assert.NotNull(updateResult);
         Assert.Equal(organization.Id, updateResult.Id);
         Assert.True(updateResult.SyncSeats);
-        Assert.Equal(requestDate.ToString("yyyy-MM-dd HH:mm:ss"), updateResult.RevisionDate.ToString("yyyy-MM-dd HH:mm:ss"));
+        Assert.Equal(requestDate, updateResult.RevisionDate, TimeSpan.FromSeconds(1));
     }
 
     [DatabaseData, Theory]
@@ -376,6 +624,83 @@ public class OrganizationRepositoryTests
         Assert.Null(orgUserAfter.UserId);
     }
 
+    [DatabaseTheory, DatabaseData]
+    public async Task InitializeOrganizationAsync_WithSetOrganizationKeyIdAction_SetsOrganizationKeyId(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        var (user, organization, organizationUser) = await CreatePendingOrganizationWithUserAsync(
+            userRepository, organizationRepository, organizationUserRepository);
+        var organizationKeyId = KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef")!;
+
+        organization.Enabled = true;
+        organization.Status = OrganizationStatusType.Created;
+        organization.PublicKey = "public-key";
+        organization.PrivateKey = "private-key";
+        organization.RevisionDate = DateTime.UtcNow;
+
+        organizationUser.Status = OrganizationUserStatusType.Confirmed;
+        organizationUser.UserId = user.Id;
+        organizationUser.Key = "user-key";
+        organizationUser.Email = null;
+
+        var confirmOwnerAction = organizationUserRepository.BuildConfirmOwnerAction(organizationUser);
+        await organizationRepository.InitializeOrganizationAsync(organization, confirmOwnerAction,
+            [organizationRepository.BuildSetOrganizationKeyIdAction(organization.Id, organizationKeyId)]);
+
+        var updatedOrg = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(updatedOrg);
+        Assert.Equal(OrganizationStatusType.Created, updatedOrg.Status);
+        Assert.Equal("public-key", updatedOrg.PublicKey);
+        Assert.Equal(organizationKeyId.ToString(), updatedOrg.OrganizationKeyId);
+
+        var updatedOrgUser = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.NotNull(updatedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Confirmed, updatedOrgUser.Status);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task InitializeOrganizationAsync_WhenAdditionalActionFails_RollsBackAllChanges(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        var (user, organization, organizationUser) = await CreatePendingOrganizationWithUserAsync(
+            userRepository, organizationRepository, organizationUserRepository);
+
+        organization.Enabled = true;
+        organization.Status = OrganizationStatusType.Created;
+        organization.PublicKey = "public-key";
+        organization.PrivateKey = "private-key";
+        organization.RevisionDate = DateTime.UtcNow;
+
+        organizationUser.Status = OrganizationUserStatusType.Confirmed;
+        organizationUser.UserId = user.Id;
+        organizationUser.Key = "user-key";
+        organizationUser.Email = null;
+
+        DatabaseTransactionAction failingAction = (_, _) =>
+            throw new Exception("Simulated failure to test rollback");
+
+        var confirmOwnerAction = organizationUserRepository.BuildConfirmOwnerAction(organizationUser);
+        await Assert.ThrowsAsync<Exception>(async () =>
+            await organizationRepository.InitializeOrganizationAsync(organization, confirmOwnerAction,
+                [failingAction]));
+
+        var orgAfter = await organizationRepository.GetByIdAsync(organization.Id);
+        Assert.NotNull(orgAfter);
+        Assert.False(orgAfter.Enabled);
+        Assert.Equal(OrganizationStatusType.Pending, orgAfter.Status);
+        Assert.Null(orgAfter.PublicKey);
+        Assert.Null(orgAfter.PrivateKey);
+
+        var orgUserAfter = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.NotNull(orgUserAfter);
+        Assert.Equal(OrganizationUserStatusType.Invited, orgUserAfter.Status);
+        Assert.Null(orgUserAfter.UserId);
+    }
+
     [Theory, DatabaseData]
     public async Task GetAbilityAsync_WithExistingOrganization_ReturnsCorrectAbility(
         IOrganizationRepository organizationRepository)
@@ -452,5 +777,156 @@ public class OrganizationRepositoryTests
         });
 
         return (user, organization, organizationUser);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetAddableToProviderByUserIdAsync_StandaloneOrg_Included(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange — an org meeting all addable criteria with no ProviderOrganization link.
+        var user = await userRepository.CreateTestUserAsync();
+        var organization = await CreateAddableOrganizationAsync(organizationRepository);
+        await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        // Act
+        var result = await organizationRepository.GetAddableToProviderByUserIdAsync(user.Id, ProviderType.Msp);
+
+        // Assert
+        Assert.Contains(result, o => o.Id == organization.Id);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetAddableToProviderByUserIdAsync_ResellerLinkedOrg_Excluded(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository,
+        IProviderRepository providerRepository,
+        IProviderOrganizationRepository providerOrganizationRepository)
+    {
+        // Arrange — the regression PM-39894 addresses: a reseller-linked org keeps
+        // Status = Created, so it looks addable, but it already has a ProviderOrganization row.
+        var user = await userRepository.CreateTestUserAsync();
+        var organization = await CreateAddableOrganizationAsync(organizationRepository);
+        await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        var provider = await providerRepository.CreateAsync(new Provider
+        {
+            Name = $"Reseller {CombGuid.Generate()}",
+            Type = ProviderType.Reseller,
+            Status = ProviderStatusType.Created,
+            Enabled = true,
+            BillingEmail = "reseller@example.com"
+        });
+        await providerOrganizationRepository.CreateAsync(new ProviderOrganization
+        {
+            ProviderId = provider.Id,
+            OrganizationId = organization.Id
+        });
+
+        // Act
+        var result = await organizationRepository.GetAddableToProviderByUserIdAsync(user.Id, ProviderType.Msp);
+
+        // Assert
+        Assert.DoesNotContain(result, o => o.Id == organization.Id);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetAddableToProviderByUserIdAsync_MspLinkedOrg_Excluded(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository,
+        IProviderRepository providerRepository,
+        IProviderOrganizationRepository providerOrganizationRepository)
+    {
+        // Arrange — an org already linked to an MSP provider must not be addable again.
+        var user = await userRepository.CreateTestUserAsync();
+        var organization = await CreateAddableOrganizationAsync(organizationRepository);
+        await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        var provider = await providerRepository.CreateAsync(new Provider
+        {
+            Name = $"MSP {CombGuid.Generate()}",
+            Type = ProviderType.Msp,
+            Status = ProviderStatusType.Created,
+            Enabled = true,
+            BillingEmail = "msp@example.com"
+        });
+        await providerOrganizationRepository.CreateAsync(new ProviderOrganization
+        {
+            ProviderId = provider.Id,
+            OrganizationId = organization.Id
+        });
+
+        // Act
+        var result = await organizationRepository.GetAddableToProviderByUserIdAsync(user.Id, ProviderType.Msp);
+
+        // Assert
+        Assert.DoesNotContain(result, o => o.Id == organization.Id);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetAddableToProviderByUserIdAsync_LinkedOrg_ExcludedForBusinessUnit(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository,
+        IProviderRepository providerRepository,
+        IProviderOrganizationRepository providerOrganizationRepository)
+    {
+        // Arrange — the provider-link exclusion must apply to the BusinessUnit branch of the
+        // query too, not just MSP; this pins the predicate's placement outside the OR'd
+        // plan-type group.
+        var user = await userRepository.CreateTestUserAsync();
+        var organization = await CreateAddableOrganizationAsync(organizationRepository);
+        await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        var provider = await providerRepository.CreateAsync(new Provider
+        {
+            Name = $"Reseller {CombGuid.Generate()}",
+            Type = ProviderType.Reseller,
+            Status = ProviderStatusType.Created,
+            Enabled = true,
+            BillingEmail = "reseller@example.com"
+        });
+        await providerOrganizationRepository.CreateAsync(new ProviderOrganization
+        {
+            ProviderId = provider.Id,
+            OrganizationId = organization.Id
+        });
+
+        // Act
+        var result = await organizationRepository.GetAddableToProviderByUserIdAsync(
+            user.Id, ProviderType.BusinessUnit);
+
+        // Assert
+        Assert.DoesNotContain(result, o => o.Id == organization.Id);
+    }
+
+    /// <summary>
+    /// Builds an Organization inline that satisfies every predicate of the addable-to-provider query.
+    /// The shared <c>CreateTestOrganizationAsync</c> helper defaults to Status = Managed and
+    /// UseSecretsManager = true, both of which the query excludes, so we construct the org directly.
+    /// </summary>
+    private static Task<Organization> CreateAddableOrganizationAsync(
+        IOrganizationRepository organizationRepository)
+    {
+        var id = CombGuid.Generate();
+        return organizationRepository.CreateAsync(new Organization
+        {
+            Name = $"addable-{id}",
+            BillingEmail = $"billing-{id}@example.com",
+            Plan = "Enterprise (Annually)",
+            PlanType = PlanType.EnterpriseAnnually,
+            Status = OrganizationStatusType.Created,
+            Enabled = true,
+            UseSecretsManager = false,
+            Seats = 5,
+            Gateway = GatewayType.Stripe,
+            GatewayCustomerId = $"cus_{id}",
+            GatewaySubscriptionId = $"sub_{id}",
+            PublicKey = "test-public-key",
+            PrivateKey = "test-private-key"
+        });
     }
 }

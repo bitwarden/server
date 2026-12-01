@@ -4,11 +4,14 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
+using Bit.Core.Billing.Licenses;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.Models;
 using Bit.Core.Models.Data;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
@@ -83,7 +86,77 @@ public class SelfHostedOrganizationSignUpCommandTests
 
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
-            .PushSyncOrgKeysAsync(owner.Id);
+            .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncOrgKeys && n.TargetId == owner.Id));
+    }
+
+    [Theory, BitAutoData]
+    public async Task SignUpAsync_WithPamLicense_GrantsOwnerPamAccess(
+        User owner, string ownerKey, string collectionName,
+        string publicKey, string privateKey,
+        SutProvider<SelfHostedOrganizationSignUpCommand> sutProvider)
+    {
+        // Arrange
+        var globalSettings = sutProvider.GetDependency<IGlobalSettings>();
+        var license = CreateValidOrganizationLicense(globalSettings);
+
+        SetupCommonMocks(sutProvider, owner);
+        SetupLicenseValidation(sutProvider, license);
+
+        sutProvider.GetDependency<ILicensingService>()
+            .GetClaimsPrincipalFromLicense(license)
+            .Returns(new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(OrganizationLicenseConstants.UsePam, "true"),
+                new Claim(OrganizationLicenseConstants.UseSecretsManager, "false")])));
+
+        sutProvider.GetDependency<IDeviceRepository>()
+            .GetManyByUserIdAsync(owner.Id)
+            .Returns(new List<Device>());
+
+        // Act
+        await sutProvider.Sut.SignUpAsync(license, owner, ownerKey, collectionName, publicKey, privateKey);
+
+        // Assert
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .CreateAsync(Arg.Is<OrganizationUser>(user =>
+                user.Type == OrganizationUserType.Owner &&
+                user.AccessPam &&
+                !user.AccessSecretsManager));
+    }
+
+    [Theory, BitAutoData]
+    public async Task SignUpAsync_WithoutPamLicense_DoesNotGrantOwnerPamAccess(
+        User owner, string ownerKey, string collectionName,
+        string publicKey, string privateKey,
+        SutProvider<SelfHostedOrganizationSignUpCommand> sutProvider)
+    {
+        // Arrange
+        var globalSettings = sutProvider.GetDependency<IGlobalSettings>();
+        var license = CreateValidOrganizationLicense(globalSettings);
+
+        SetupCommonMocks(sutProvider, owner);
+        SetupLicenseValidation(sutProvider, license);
+
+        sutProvider.GetDependency<ILicensingService>()
+            .GetClaimsPrincipalFromLicense(license)
+            .Returns(new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(OrganizationLicenseConstants.UsePam, "false"),
+                new Claim(OrganizationLicenseConstants.UseSecretsManager, "true")])));
+
+        sutProvider.GetDependency<IDeviceRepository>()
+            .GetManyByUserIdAsync(owner.Id)
+            .Returns(new List<Device>());
+
+        // Act
+        await sutProvider.Sut.SignUpAsync(license, owner, ownerKey, collectionName, publicKey, privateKey);
+
+        // Assert
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .CreateAsync(Arg.Is<OrganizationUser>(user =>
+                user.Type == OrganizationUserType.Owner &&
+                !user.AccessPam &&
+                user.AccessSecretsManager));
     }
 
     [Theory, BitAutoData]
@@ -295,7 +368,7 @@ public class SelfHostedOrganizationSignUpCommandTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpAsync(license, owner, ownerKey, collectionName, publicKey, privateKey));
 
-        Assert.Contains("You may not create an organization. You belong to an organization which has a policy that prohibits you from being a member of any other organization.", exception.Message);
+        Assert.Contains(new UserCannotCreateOrg().Message, exception.Message);
     }
 
     [Theory, BitAutoData]

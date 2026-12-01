@@ -6,9 +6,9 @@ using Bit.Core.Exceptions;
 using Bit.Core.KeyManagement.Enums;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.KeyManagement.Repositories;
-using Bit.Core.KeyManagement.UserKey;
 using Bit.Core.KeyManagement.UserKey.Implementations;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
+using Bit.Core.Models;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -36,6 +36,7 @@ public class RotateUserAccountKeysCommandTests
     private static readonly string _mockEncryptedType7String = "7.AOs41Hd8OQiCPXjyJKCiDA==";
     private static readonly string _mockEncryptedType7String2 = "7.Mi1iaXR3YXJkZW4tZGF0YQo=";
     private static readonly string _mockSalt = "salt@example.com";
+    private const string _mockOldKeyId = "fedcba9876543210fedcba9876543210";
 
     [Theory, BitAutoData]
     public async Task PasswordChangeAndRotateUserAccountKeysAsync_WrongOldMasterPassword_Rejects(SutProvider<RotateUserAccountKeysCommand> sutProvider, User user,
@@ -164,7 +165,7 @@ public class RotateUserAccountKeysCommandTests
         SetV1ModelUser(model);
 
         model.AccountKeys.PublicKeyEncryptionKeyPairData.PublicKey = "new-public";
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
     }
 
@@ -176,7 +177,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType2String;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
     }
 
@@ -188,7 +189,7 @@ public class RotateUserAccountKeysCommandTests
         SetV1ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType7String;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("The provided account private key was not wrapped with AES-256-CBC-HMAC", ex.Message);
     }
@@ -200,7 +201,7 @@ public class RotateUserAccountKeysCommandTests
         SetV1ExistingUser(user, signatureRepository);
         SetV1ModelUser(model);
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions);
         Assert.Empty(saveEncryptedDataActions);
     }
@@ -212,7 +213,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ExistingUser(user, signatureRepository);
         SetV2ModelUser(model);
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions);
         Assert.NotEmpty(saveEncryptedDataActions);
         Assert.Equal(user.SecurityState, model.AccountKeys.SecurityStateData!.SecurityState);
@@ -226,7 +227,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.SignatureKeyPairData.VerifyingKey = "different-verifying-key";
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("The provided verifying key does not match the user's current verifying key.", ex.Message);
     }
@@ -239,7 +240,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.SignedPublicKey = null;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("No signed public key provided, but the user already has a signature key pair.", ex.Message);
     }
@@ -252,7 +253,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.SignatureKeyPairData.WrappedSigningKey = _mockEncryptedType2String;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("The provided signing key data is not wrapped with XChaCha20-Poly1305.", ex.Message);
     }
@@ -265,7 +266,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.SignatureKeyPairData.VerifyingKey = "";
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("The provided signature key pair data does not contain a valid verifying key.", ex.Message);
     }
@@ -278,7 +279,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = _mockEncryptedType2String;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("The provided private key encryption key is not wrapped with XChaCha20-Poly1305.", ex.Message);
     }
@@ -291,7 +292,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.SignedPublicKey = null;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("No signed public key provided, but the user already has a signature key pair.", ex.Message);
     }
@@ -304,7 +305,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.SecurityStateData = null;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("No signed security state provider for V2 user", ex.Message);
     }
@@ -317,7 +318,7 @@ public class RotateUserAccountKeysCommandTests
         SetV2ModelUser(model);
         model.AccountKeys.SignatureKeyPairData = null;
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("Signature key pair data is required for V2 encryption.", ex.Message);
     }
@@ -330,7 +331,7 @@ public class RotateUserAccountKeysCommandTests
         SetV1ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = "";
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<ArgumentException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("Invalid encryption type string.", ex.Message);
     }
@@ -343,7 +344,7 @@ public class RotateUserAccountKeysCommandTests
         SetV1ModelUser(model);
         model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey = "9.xxx";
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
         var ex = await Assert.ThrowsAsync<ArgumentException>(async () => await sutProvider.Sut.UpdateAccountKeysAsync(model, user, saveEncryptedDataActions));
         Assert.Equal("Invalid encryption type string.", ex.Message);
     }
@@ -365,12 +366,12 @@ public class RotateUserAccountKeysCommandTests
         send.RevisionDate = oldDate;
         model.Sends = [send];
 
-        var saveEncryptedDataActions = new List<UpdateEncryptedDataForKeyRotation>();
+        var saveEncryptedDataActions = new List<DatabaseTransactionAction>();
 
         sutProvider.Sut.UpdateUserData(model, user, saveEncryptedDataActions);
         foreach (var dataAction in saveEncryptedDataActions)
         {
-            await dataAction.Invoke();
+            await dataAction.Invoke(null!, null!);
         }
 
         var updatedCiphers = sutProvider.GetDependency<ICipherRepository>()
@@ -405,7 +406,7 @@ public class RotateUserAccountKeysCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithV2UpgradeToken_NoLogout(
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithV2UpgradeToken_IgnoresTokenAndLogsOut(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, PasswordChangeAndRotateUserAccountKeysData model)
     {
         // Arrange
@@ -427,17 +428,15 @@ public class RotateUserAccountKeysCommandTests
         // Act
         await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model);
 
-        // Assert - Security stamp is not updated
-        Assert.Equal(originalSecurityStamp, user.SecurityStamp);
+        // Assert - A manual rotation always logs out, so the token is never stored
+        Assert.Null(user.V2UpgradeToken);
 
-        // Assert - Token is stored on user
-        Assert.NotNull(user.V2UpgradeToken);
-        Assert.Contains(_mockEncryptedType7String, user.V2UpgradeToken);
-        Assert.Contains(_mockEncryptedType2String, user.V2UpgradeToken);
+        // Assert - Security stamp is updated
+        Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
 
-        // Assert - Push notification sent with KeyRotation reason
+        // Assert - Standard logout push, not KeyRotation reason
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id, false, Enums.PushNotificationLogOutReason.KeyRotation);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory, BitAutoData]
@@ -468,7 +467,7 @@ public class RotateUserAccountKeysCommandTests
 
         // Assert - Push notification sent without reason
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory, BitAutoData]
@@ -508,11 +507,11 @@ public class RotateUserAccountKeysCommandTests
 
         // Assert - Push notification sent without reason (standard logout)
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory, BitAutoData]
-    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithExistingToken_WithNewToken_UpdatesToken(
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_WithExistingToken_WithNewToken_ClearsToken(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, PasswordChangeAndRotateUserAccountKeysData model)
     {
         // Arrange
@@ -523,13 +522,12 @@ public class RotateUserAccountKeysCommandTests
 
         var originalSecurityStamp = user.SecurityStamp = Guid.NewGuid().ToString();
 
-        // User has existing token from previous rotation
-        var oldToken = new V2UpgradeTokenData
+        // User has existing token from a previous upgrade rotation
+        user.V2UpgradeToken = new V2UpgradeTokenData
         {
             WrappedUserKey1 = _mockEncryptedType7String,
             WrappedUserKey2 = _mockEncryptedType2String
-        };
-        user.V2UpgradeToken = oldToken.ToJson();
+        }.ToJson();
 
         // Model provides NEW token
         model.BaseData.V2UpgradeToken = new V2UpgradeTokenData
@@ -544,21 +542,15 @@ public class RotateUserAccountKeysCommandTests
         // Act
         await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model);
 
-        // Assert - Security stamp is not updated (no logout)
-        Assert.Equal(originalSecurityStamp, user.SecurityStamp);
+        // Assert - Neither the old nor the new token survives a manual rotation
+        Assert.Null(user.V2UpgradeToken);
 
-        // Assert - Token contains new wrapped keys
-        Assert.NotNull(user.V2UpgradeToken);
-        Assert.Contains(_mockEncryptedType7String2, user.V2UpgradeToken);
-        Assert.Contains(_mockEncryptedType2String2, user.V2UpgradeToken);
+        // Assert - Security stamp is updated
+        Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
 
-        // Assert - Token does NOT contain old wrapped keys
-        Assert.DoesNotContain(oldToken.WrappedUserKey1, user.V2UpgradeToken);
-        Assert.DoesNotContain(oldToken.WrappedUserKey2, user.V2UpgradeToken);
-
-        // Assert - Push notification sent with KeyRotation reason (no logout)
+        // Assert - Standard logout push, not KeyRotation reason
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id, false, Enums.PushNotificationLogOutReason.KeyRotation);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory, BitAutoData]
@@ -593,7 +585,7 @@ public class RotateUserAccountKeysCommandTests
 
         // Assert - Standard logout push, not KeyRotation reason
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory, BitAutoData]
@@ -628,6 +620,38 @@ public class RotateUserAccountKeysCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_RotationAndPasswordChangeDatesAreEqual(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, PasswordChangeAndRotateUserAccountKeysData model)
+    {
+        SetTestKdfAndSaltForUserAndModel(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV1ExistingUser(user, signatureRepository);
+        SetV1ModelUser(model.BaseData);
+
+        sutProvider.GetDependency<IUserService>()
+            .CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
+            .Returns(true);
+
+        // The password service stamps its own read of the clock, which must not leak into the dates.
+        sutProvider.GetDependency<IMasterPasswordService>()
+            .PrepareUpdateExistingMasterPasswordAsync(user, Arg.Any<UpdateExistingPasswordData>())
+            .Returns(_ =>
+            {
+                user.LastPasswordChangeDate = DateTime.UtcNow.AddSeconds(5);
+                return OneOf<User, IdentityError[]>.FromT0(user);
+            });
+
+        var before = DateTime.UtcNow;
+
+        await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model);
+
+        // Both dates carry one fresh timestamp taken after the password service ran.
+        Assert.NotNull(user.LastKeyRotationDate);
+        Assert.Equal(user.LastPasswordChangeDate, user.LastKeyRotationDate);
+        Assert.InRange(user.LastKeyRotationDate!.Value, before, DateTime.UtcNow);
+    }
+
+    [Theory, BitAutoData]
     public async Task PasswordChangeAndRotateUserAccountKeysAsync_MasterPasswordServiceFails_ReturnsFailedAndSkipsPersist(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, PasswordChangeAndRotateUserAccountKeysData model)
     {
@@ -653,9 +677,9 @@ public class RotateUserAccountKeysCommandTests
         Assert.False(result.Succeeded);
         Assert.Contains(result.Errors, e => e.Code == "SomeError");
         await sutProvider.GetDependency<IUserRepository>().DidNotReceive()
-            .UpdateUserKeyAndEncryptedDataV2Async(Arg.Any<User>(), Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(Arg.Any<User>(), Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         await sutProvider.GetDependency<IPushNotificationService>().DidNotReceive()
-            .PushLogOutAsync(Arg.Any<Guid>(), Arg.Any<bool>(), Arg.Any<PushNotificationLogOutReason?>());
+            .PushAsync(Arg.Any<PushNotification<LogOutPushNotification>>());
     }
 
     [Theory, BitAutoData]
@@ -748,10 +772,10 @@ public class RotateUserAccountKeysCommandTests
 
         Assert.Equal(model.MasterPasswordUnlockData.MasterKeyWrappedUserKey, user.Key);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -778,7 +802,7 @@ public class RotateUserAccountKeysCommandTests
         Assert.Contains(_mockEncryptedType2String, user.V2UpgradeToken);
         Assert.Equal(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id, false, PushNotificationLogOutReason.KeyRotation);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id && n.Payload.Reason == PushNotificationLogOutReason.KeyRotation));
     }
 
     [Theory]
@@ -803,7 +827,140 @@ public class RotateUserAccountKeysCommandTests
         Assert.Null(user.V2UpgradeToken);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_V1UserWithV2UpgradeToken_SetsTokenOnOrganizationUsers(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        // Arrange
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV1ExistingUser(user, signatureRepository);
+        SetV1ModelUser(model.BaseData);
+
+        var token = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = _mockEncryptedType7String,
+            WrappedUserKey2 = _mockEncryptedType2String
+        };
+        model.BaseData.V2UpgradeToken = token;
+
+        var organizationUser = CreateOrganizationUserEnrolledInAccountRecovery();
+        model.BaseData.OrganizationUsers = [organizationUser];
+
+        // Act
+        await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
+
+        // Assert - The organization admin receives the same token the user stored
+        Assert.Equal(token.ToJson(), organizationUser.V2UpgradeToken);
+        Assert.Equal(user.V2UpgradeToken, organizationUser.V2UpgradeToken);
+
+        sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .UpdateForKeyRotation(user.Id, Arg.Is<IEnumerable<OrganizationUser>>(organizationUsers =>
+                HasSingleOrganizationUserWithToken(organizationUsers, organizationUser.Id, token.ToJson())));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_V1UserWithoutV2UpgradeToken_ClearsTokenOnOrganizationUsers(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        // Arrange
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV1ExistingUser(user, signatureRepository);
+        SetV1ModelUser(model.BaseData);
+
+        model.BaseData.V2UpgradeToken = null;
+
+        // Membership carries a stale token from an earlier upgrade rotation
+        var organizationUser = CreateOrganizationUserEnrolledInAccountRecovery();
+        organizationUser.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = _mockEncryptedType7String,
+            WrappedUserKey2 = _mockEncryptedType2String
+        }.ToJson();
+        model.BaseData.OrganizationUsers = [organizationUser];
+
+        // Act
+        await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
+
+        // Assert - Stale token cleared, so no admin can act on an outdated user key
+        Assert.Null(organizationUser.V2UpgradeToken);
+
+        sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .UpdateForKeyRotation(user.Id, Arg.Is<IEnumerable<OrganizationUser>>(organizationUsers =>
+                HasSingleOrganizationUserWithToken(organizationUsers, organizationUser.Id, null)));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_V2UserWithV2UpgradeToken_ClearsTokenOnOrganizationUsers(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        // Arrange
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+
+        model.BaseData.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = _mockEncryptedType7String,
+            WrappedUserKey2 = _mockEncryptedType2String
+        };
+
+        var organizationUser = CreateOrganizationUserEnrolledInAccountRecovery();
+        model.BaseData.OrganizationUsers = [organizationUser];
+
+        // Act
+        await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
+
+        // Assert - The token is meaningless for a user who is already V2
+        Assert.Null(organizationUser.V2UpgradeToken);
+
+        sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .UpdateForKeyRotation(user.Id, Arg.Is<IEnumerable<OrganizationUser>>(organizationUsers =>
+                HasSingleOrganizationUserWithToken(organizationUsers, organizationUser.Id, null)));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_V1UserNotEnrolledInAccountRecovery_DoesNotSetTokenOnOrganizationUser(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        // Arrange
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV1ExistingUser(user, signatureRepository);
+        SetV1ModelUser(model.BaseData);
+
+        model.BaseData.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = _mockEncryptedType7String,
+            WrappedUserKey2 = _mockEncryptedType2String
+        };
+
+        var organizationUser = CreateOrganizationUserNotEnrolledInAccountRecovery();
+        model.BaseData.OrganizationUsers = [organizationUser];
+
+        // Act
+        await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
+
+        // Assert - The user keeps the token, but the membership does not get a copy
+        Assert.NotNull(user.V2UpgradeToken);
+        Assert.Null(organizationUser.V2UpgradeToken);
+
+        sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .UpdateForKeyRotation(user.Id, Arg.Is<IEnumerable<OrganizationUser>>(organizationUsers =>
+                HasSingleOrganizationUserWithToken(organizationUsers, organizationUser.Id, null)));
     }
 
     [Theory]
@@ -846,9 +1003,9 @@ public class RotateUserAccountKeysCommandTests
         Assert.Null(user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -867,9 +1024,9 @@ public class RotateUserAccountKeysCommandTests
         Assert.Null(user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -896,7 +1053,7 @@ public class RotateUserAccountKeysCommandTests
         Assert.Contains(_mockEncryptedType2String, user.V2UpgradeToken);
         Assert.Equal(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id, false, PushNotificationLogOutReason.KeyRotation);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id && n.Payload.Reason == PushNotificationLogOutReason.KeyRotation));
     }
 
     [Theory]
@@ -917,7 +1074,7 @@ public class RotateUserAccountKeysCommandTests
         Assert.Null(user.V2UpgradeToken);
         Assert.Null(user.Key);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -942,7 +1099,7 @@ public class RotateUserAccountKeysCommandTests
         Assert.Null(user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -988,9 +1145,9 @@ public class RotateUserAccountKeysCommandTests
         Assert.Equal(model.KeyConnectorKeyWrappedUserKey, user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -1009,9 +1166,9 @@ public class RotateUserAccountKeysCommandTests
         Assert.Equal(model.KeyConnectorKeyWrappedUserKey, user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<UpdateEncryptedDataForKeyRotation>>());
+            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
 
     [Theory]
@@ -1038,7 +1195,7 @@ public class RotateUserAccountKeysCommandTests
         Assert.Contains(_mockEncryptedType2String, user.V2UpgradeToken);
         Assert.Equal(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id, false, PushNotificationLogOutReason.KeyRotation);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id && n.Payload.Reason == PushNotificationLogOutReason.KeyRotation));
     }
 
     [Theory]
@@ -1063,7 +1220,178 @@ public class RotateUserAccountKeysCommandTests
         Assert.Equal(model.KeyConnectorKeyWrappedUserKey, user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
-            .PushLogOutAsync(user.Id);
+            .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_RecordsTheNewUserKeyId(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+
+        await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
+
+        Assert.Equal(model.BaseData.NewUserKeyId, user.GetUserKeyId());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task TdeRotateUserAccountKeysAsync_RecordsTheNewUserKeyId(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, TdeRotateUserAccountKeysData model)
+    {
+        SetupTdeUser(user);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+
+        await sutProvider.Sut.TdeRotateUserAccountKeysAsync(user, model);
+
+        Assert.Equal(model.BaseData.NewUserKeyId, user.GetUserKeyId());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task KeyConnectorRotateUserAccountKeysAsync_RecordsTheNewUserKeyId(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, KeyConnectorRotateUserAccountKeysData model)
+    {
+        SetupKeyConnectorUser(user);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+
+        await sutProvider.Sut.KeyConnectorRotateUserAccountKeysAsync(user, model);
+
+        Assert.Equal(model.BaseData.NewUserKeyId, user.GetUserKeyId());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_RecordsTheNewUserKeyId(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user,
+        PasswordChangeAndRotateUserAccountKeysData model)
+    {
+        SetTestKdfAndSaltForUserAndModel(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
+            .Returns(true);
+        sutProvider.GetDependency<IMasterPasswordService>()
+            .PrepareUpdateExistingMasterPasswordAsync(user, Arg.Any<UpdateExistingPasswordData>())
+            .Returns(OneOf<User, IdentityError[]>.FromT0(user));
+
+        await sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model);
+
+        Assert.Equal(model.BaseData.NewUserKeyId, user.GetUserKeyId());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task TdeRotateUserAccountKeysAsync_NoKeyIdSupplied_ClearsTheStoredKeyId(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, TdeRotateUserAccountKeysData model)
+    {
+        SetupTdeUser(user);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        // A client that predates the key id field sends none. The rotation still replaces the user
+        // key, so the stored key id names a key that no longer exists and must not survive.
+        model.BaseData.OldUserKeyId = null;
+        model.BaseData.NewUserKeyId = null;
+
+        await sutProvider.Sut.TdeRotateUserAccountKeysAsync(user, model);
+
+        Assert.Null(user.UserKeyId);
+        Assert.Null(user.GetUserKeyId());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task MasterPasswordRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, MasterPasswordRotateUserAccountKeysData model)
+    {
+        model = SetupTestData(model);
+        SetupUserKdf(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model));
+
+        await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task TdeRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, TdeRotateUserAccountKeysData model)
+    {
+        SetupTdeUser(user);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            sutProvider.Sut.TdeRotateUserAccountKeysAsync(user, model));
+
+        await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task KeyConnectorRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user, KeyConnectorRotateUserAccountKeysData model)
+    {
+        SetupKeyConnectorUser(user);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            sutProvider.Sut.KeyConnectorRotateUserAccountKeysAsync(user, model));
+
+        await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PasswordChangeAndRotateUserAccountKeysAsync_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user,
+        PasswordChangeAndRotateUserAccountKeysData model)
+    {
+        SetTestKdfAndSaltForUserAndModel(user, model);
+        var signatureRepository = sutProvider.GetDependency<IUserSignatureKeyPairRepository>();
+        SetV2ExistingUser(user, signatureRepository);
+        SetV2ModelUser(model.BaseData);
+        model.BaseData.OldUserKeyId = KeyId.FromHexEncodedString("00112233445566778899aabbccddeeff");
+        sutProvider.GetDependency<IUserService>().CheckPasswordAsync(user, model.OldMasterKeyAuthenticationHash)
+            .Returns(true);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            sutProvider.Sut.PasswordChangeAndRotateUserAccountKeysAsync(user, model));
+
+        await sutProvider.GetDependency<IMasterPasswordService>().DidNotReceiveWithAnyArgs()
+            .PrepareUpdateExistingMasterPasswordAsync(Arg.Any<User>(), Arg.Any<UpdateExistingPasswordData>());
+        await AssertOldUserKeyIdRejectedAsync(sutProvider, user);
+    }
+
+    private static async Task AssertOldUserKeyIdRejectedAsync(SutProvider<RotateUserAccountKeysCommand> sutProvider,
+        User user)
+    {
+        Assert.Equal(_mockOldKeyId, user.UserKeyId);
+        await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
+            .UpdateUserKeyAndEncryptedDataV2Async(Arg.Any<User>(), Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await sutProvider.GetDependency<IPushNotificationService>().DidNotReceiveWithAnyArgs()
+            .PushAsync(Arg.Any<PushNotification<LogOutPushNotification>>());
     }
 
     // Helper functions to set valid test parameters that match each other to the model and user.
@@ -1081,6 +1409,8 @@ public class RotateUserAccountKeysCommandTests
             Salt = _mockSalt,
             Kdf = testKdf,
             MasterKeyWrappedUserKey = _mockEncryptedType2String,
+            // The wrapped user key is the new user key, so it carries the new user key's id.
+            ContainedKeyId = model.BaseData.NewUserKeyId,
         };
         model.MasterPasswordAuthenticationData = new MasterPasswordAuthenticationData
         {
@@ -1104,6 +1434,7 @@ public class RotateUserAccountKeysCommandTests
         user.PrivateKey = _mockEncryptedType2String;
         user.PublicKey = "public";
         user.SignedPublicKey = null;
+        user.SetUserKeyId(KeyId.FromHexEncodedString(_mockOldKeyId));
         userSignatureKeyPairRepository.GetByUserIdAsync(user.Id).ReturnsNull();
     }
 
@@ -1112,6 +1443,7 @@ public class RotateUserAccountKeysCommandTests
         user.PrivateKey = _mockEncryptedType7String;
         user.PublicKey = "public";
         user.SignedPublicKey = "signed-public";
+        user.SetUserKeyId(KeyId.FromHexEncodedString(_mockOldKeyId));
         userSignatureKeyPairRepository.GetByUserIdAsync(user.Id).Returns(new SignatureKeyPairData(SignatureAlgorithm.Ed25519, _mockEncryptedType7String, "verifying-key"));
     }
 
@@ -1120,6 +1452,7 @@ public class RotateUserAccountKeysCommandTests
         model.AccountKeys.PublicKeyEncryptionKeyPairData = new PublicKeyEncryptionKeyPairData(_mockEncryptedType2String, "public", null);
         model.AccountKeys.SignatureKeyPairData = null;
         model.AccountKeys.SecurityStateData = null;
+        model.OldUserKeyId = KeyId.FromHexEncodedString(_mockOldKeyId);
     }
 
     private static void SetV2ModelUser(BaseRotateUserAccountKeysData model)
@@ -1131,6 +1464,7 @@ public class RotateUserAccountKeysCommandTests
             SecurityState = "abc",
             SecurityVersion = 2,
         };
+        model.OldUserKeyId = KeyId.FromHexEncodedString(_mockOldKeyId);
     }
 
     private static MasterPasswordRotateUserAccountKeysData SetupTestData(MasterPasswordRotateUserAccountKeysData model)
@@ -1142,7 +1476,9 @@ public class RotateUserAccountKeysCommandTests
             {
                 Kdf = testKdf,
                 MasterKeyWrappedUserKey = _mockEncryptedType2String,
-                Salt = _mockSalt
+                Salt = _mockSalt,
+                // The wrapped user key is the new user key, so it carries the new user key's id.
+                ContainedKeyId = model.BaseData.NewUserKeyId
             },
             BaseData = model.BaseData
         };
@@ -1174,5 +1510,34 @@ public class RotateUserAccountKeysCommandTests
         user.Key = _mockEncryptedType2String;
         user.MasterPassword = null;
         user.UsesKeyConnector = true;
+    }
+
+    private static bool HasSingleOrganizationUserWithToken(
+        IEnumerable<OrganizationUser> organizationUsers, Guid expectedId, string? expectedToken)
+    {
+        var updated = organizationUsers.ToList();
+        return updated.Count == 1
+            && updated[0].Id == expectedId
+            && updated[0].V2UpgradeToken == expectedToken;
+    }
+
+    private static OrganizationUser CreateOrganizationUserEnrolledInAccountRecovery()
+    {
+        return new OrganizationUser
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = Guid.NewGuid(),
+            ResetPasswordKey = _mockEncryptedType2String,
+        };
+    }
+
+    private static OrganizationUser CreateOrganizationUserNotEnrolledInAccountRecovery()
+    {
+        return new OrganizationUser
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = Guid.NewGuid(),
+            ResetPasswordKey = null,
+        };
     }
 }

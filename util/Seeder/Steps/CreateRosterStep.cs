@@ -17,14 +17,15 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
         var orgKey = context.RequireOrgKey();
         var orgId = context.RequireOrgId();
         var domain = context.RequireDomain();
-        var roster = context.GetSeedReader().Read<SeedRoster>($"rosters.{fixtureName}");
-        var kdfIterations = context.GetKdfIterations();
+        var roster = context.SeedReader.Read<SeedRoster>($"rosters.{fixtureName}");
+        var kdfIterations = context.KdfIterations;
 
         // Phase 1: Create users — build emailPrefix → orgUserId lookup
         var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var emailPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var ownerEmailOverride = context.GetOwnerEmailOverride();
+        var ownerEmailOverride = context.OwnerEmailOverride;
 
         var rosterIndex = 0;
         foreach (var rosterUser in roster.Users)
@@ -40,18 +41,39 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
 
             var orgUserType = ParseRole(rosterUser.Role);
 
-            // Apply --owner-email override to the first owner-role user in the roster.
+            // Email precedence: --owner-email CLI override (first owner only) → roster email override → derived.
             // Roster references (groups, collections) still resolve by FirstName.LastName prefix, so only the
             // stored email changes; downstream lookups continue to work.
             var useOwnerOverride = orgUserType == OrganizationUserType.Owner
                 && context.Owner is null
                 && !string.IsNullOrWhiteSpace(ownerEmailOverride);
-            var email = useOwnerOverride ? ownerEmailOverride! : $"{emailPrefix}@{domain}";
+            var email = useOwnerOverride
+                ? ownerEmailOverride!
+                : !string.IsNullOrWhiteSpace(rosterUser.Email)
+                    ? rosterUser.Email
+                    : $"{emailPrefix}@{domain}";
 
-            var mangledEmail = context.GetMangler().Mangle(email);
-            var password = context.GetPassword();
+            if (!emails.Add(email))
+            {
+                throw new InvalidOperationException(
+                    $"Duplicate email '{email}' in roster '{fixtureName}'. " +
+                    "Check the roster's email overrides for collisions.");
+            }
+
+            var mangledEmail = context.Mangler.Mangle(email);
+            var password = context.Password;
             var userKeys = RustSdkService.GenerateUserKeys(mangledEmail, password, kdfIterations, (uint)rosterIndex++);
-            var (user, _) = UserSeeder.Create(mangledEmail, context.GetPasswordHasher(), context.GetMangler(), keys: userKeys, password: password, kdfIterations: kdfIterations);
+            var (user, _) = UserSeeder.Create(
+                new UserSeed
+                {
+                    Email = mangledEmail,
+                    Name = $"{rosterUser.FirstName} {rosterUser.LastName}",
+                    Keys = userKeys,
+                    Password = password,
+                    KdfIterations = kdfIterations
+                },
+                context.PasswordHasher,
+                context.Mangler);
             var userOrgKey = RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, orgKey);
             var orgUser = org.CreateOrganizationUserWithKey(
                 user, orgUserType, OrganizationUserStatusType.Confirmed, userOrgKey);

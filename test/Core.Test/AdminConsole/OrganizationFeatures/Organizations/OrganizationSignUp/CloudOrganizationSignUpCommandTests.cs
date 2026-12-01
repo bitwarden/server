@@ -1,11 +1,15 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -17,13 +21,16 @@ using Bit.Core.Test.AutoFixture.OrganizationUserFixtures;
 using Bit.Core.Test.Billing.Mocks;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Stripe;
 using Xunit;
 
 namespace Bit.Core.Test.AdminConsole.OrganizationFeatures.Organizations.OrganizationSignUp;
 
 [SutProviderCustomize]
-public class CloudICloudOrganizationSignUpCommandTests
+public class CloudOrganizationSignUpCommandTests
 {
     [Theory]
     [BitAutoData(PlanType.FamiliesAnnually)]
@@ -206,7 +213,7 @@ public class CloudICloudOrganizationSignUpCommandTests
         sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("Organizations with a Managed Service Provider do not support Secrets Manager.", exception.Message);
+        Assert.Contains(new SecretsManagerMspUnsupportedError().Message, exception.Message);
     }
 
     [Theory]
@@ -228,7 +235,7 @@ public class CloudICloudOrganizationSignUpCommandTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("Plan does not allow additional Machine Accounts.", exception.Message);
+        Assert.Contains(new PlanDoesNotAllowAdditionalMachineAccountsError().Message, exception.Message);
     }
 
     [Theory]
@@ -249,7 +256,7 @@ public class CloudICloudOrganizationSignUpCommandTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
            () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("You cannot have more Secrets Manager seats than Password Manager seats", exception.Message);
+        Assert.Contains(new SecretsManagerSeatsMustNotExceedPasswordManagerSeatsError().Message, exception.Message);
     }
 
     [Theory]
@@ -270,7 +277,7 @@ public class CloudICloudOrganizationSignUpCommandTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("You can't subtract Machine Accounts!", exception.Message);
+        Assert.Contains(new CannotSubtractMachineAccountsError().Message, exception.Message);
     }
 
     [Theory]
@@ -303,7 +310,7 @@ public class CloudICloudOrganizationSignUpCommandTests
         // Act & Assert
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("You can only be an admin of one free organization.", exception.Message);
+        Assert.Contains(new FreeOrgAdminLimitError().Message, exception.Message);
     }
 
     [Theory]
@@ -338,7 +345,7 @@ public class CloudICloudOrganizationSignUpCommandTests
         // Act & Assert
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Contains("You may not create an organization. You belong to an organization which has a policy that prohibits you from being a member of any other organization.", exception.Message);
+        Assert.Contains(new UserCannotCreateOrg().Message, exception.Message);
     }
 
     [Theory]
@@ -396,7 +403,7 @@ public class CloudICloudOrganizationSignUpCommandTests
 
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Equal("Trial length must be between 0 and 30 days.", ex.Message);
+        Assert.Equal(new TrialLengthOutOfRangeError().Message, ex.Message);
     }
 
     [Theory]
@@ -414,7 +421,7 @@ public class CloudICloudOrganizationSignUpCommandTests
 
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SignUpOrganizationAsync(signup));
-        Assert.Equal("Trial length must be between 0 and 30 days.", ex.Message);
+        Assert.Equal(new TrialLengthOutOfRangeError().Message, ex.Message);
     }
 
     [Theory]
@@ -495,4 +502,299 @@ public class CloudICloudOrganizationSignUpCommandTests
         await sutProvider.Sut.SignUpOrganizationAsync(signup);
     }
 
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_PassesSeatsToPurchaseCommand(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = 6;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+
+        sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>()
+            .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionCreation>())
+            .Returns(new Subscription());
+
+        await sutProvider.Sut.SignUpOrganizationAsync(signup);
+
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().Received(1).Run(
+            Arg.Any<Organization>(),
+            Arg.Is<OrganizationSubscriptionCreation>(c =>
+                c.PlanType == PlanType.EnterpriseAnnually &&
+                c.SecretsManager == null &&
+                c.PrivilegedControls != null && c.PrivilegedControls.Seats == 6));
+        await sutProvider.GetDependency<IOrganizationBillingService>().DidNotReceive().Finalize(Arg.Any<OrganizationSale>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_FeatureFlagDisabled_DoesNotProvision(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = 11;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(false);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+
+        await sutProvider.Sut.SignUpOrganizationAsync(signup);
+
+        await sutProvider.GetDependency<IOrganizationRepository>().Received(1).CreateAsync(
+            Arg.Is<Organization>(o => o.PamSeats == null && !o.UsePam));
+        await sutProvider.GetDependency<IOrganizationBillingService>().Received(1).Finalize(Arg.Any<OrganizationSale>());
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().DidNotReceiveWithAnyArgs()
+            .Run(default!, default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_SeatsMissing_Throws(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        ArrangePrivilegedControlsSignup(signup, sutProvider, pamSeats: null);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SignUpOrganizationAsync(signup));
+
+        Assert.Equal("Privileged Controls seats are required.", exception.Message);
+        await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceive().CreateAsync(Arg.Any<Organization>());
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().DidNotReceiveWithAnyArgs()
+            .Run(default!, default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_SeatsAbovePmSeats_Throws(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        ArrangePrivilegedControlsSignup(signup, sutProvider, pamSeats: 11);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SignUpOrganizationAsync(signup));
+
+        Assert.Equal("You cannot have more Privileged Controls seats than Password Manager seats.", exception.Message);
+        await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceive().CreateAsync(Arg.Any<Organization>());
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().DidNotReceiveWithAnyArgs()
+            .Run(default!, default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_SeatsEqualPmSeats_Succeeds(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        ArrangePrivilegedControlsSignup(signup, sutProvider, pamSeats: 10);
+
+        await sutProvider.Sut.SignUpOrganizationAsync(signup);
+
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().Received(1).Run(
+            Arg.Any<Organization>(),
+            Arg.Is<OrganizationSubscriptionCreation>(c => c.PrivilegedControls != null && c.PrivilegedControls.Seats == 10));
+    }
+
+    [Theory]
+    [BitAutoData(PlanType.EnterpriseAnnually)]
+    public async Task SignUpAsync_FlagEnabled_WithoutUsePrivilegedControls_UsesFinalize(
+        PlanType planType, OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = planType;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = null;
+        signup.UsePrivilegedControls = false;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+
+        await sutProvider.Sut.SignUpOrganizationAsync(signup);
+
+        await sutProvider.GetDependency<IOrganizationBillingService>().Received(1).Finalize(Arg.Any<OrganizationSale>());
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().DidNotReceiveWithAnyArgs()
+            .Run(default!, default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_MapsSignupOntoPurchase(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.AdditionalStorageGb = 0;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.SkipTrial = false;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = 6;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+        sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>()
+            .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionCreation>())
+            .Returns(new Subscription());
+
+        await sutProvider.Sut.SignUpOrganizationAsync(signup);
+
+        await sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>().Received(1).Run(
+            Arg.Any<Organization>(),
+            Arg.Is<OrganizationSubscriptionCreation>(c =>
+                c.PlanType == PlanType.EnterpriseAnnually &&
+                c.PasswordManager.Seats == signup.AdditionalSeats &&
+                !c.PasswordManager.PremiumAccess &&
+                c.SecretsManager == null &&
+                c.PrivilegedControls != null && c.PrivilegedControls.Seats == signup.PamSeats &&
+                c.Trial.Length == signup.TrialLength &&
+                c.Owner == signup.Owner &&
+                c.CustomerSetup != null && c.CustomerSetup.TokenizedPaymentSource != null &&
+                c.CustomerSetup.TokenizedPaymentSource.Token == signup.PaymentToken));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_CommandThrows_DoesNotPersistOrganization(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = 6;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+        sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>()
+            .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionCreation>())
+            .ThrowsAsync(new BadRequestException("Invalid Privileged Controls plan selected."));
+
+        await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SignUpOrganizationAsync(signup));
+
+        await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceive().CreateAsync(Arg.Any<Organization>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task SignUpAsync_PrivilegedControls_OrganizationSaveFails_RecoversCharges(
+        OrganizationSignup signup, SutProvider<CloudOrganizationSignUpCommand> sutProvider)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = 6;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+        sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>()
+            .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionCreation>())
+            .Returns(new Subscription());
+        sutProvider.GetDependency<IOrganizationRepository>().CreateAsync(Arg.Any<Organization>())
+            .ThrowsAsync(new InvalidOperationException("persistence failed"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.SignUpOrganizationAsync(signup));
+
+        // A persistence failure after the subscription is created must roll back the charges.
+        await sutProvider.GetDependency<IStripePaymentService>().Received(1)
+            .CancelAndRecoverChargesAsync(Arg.Any<Organization>());
+    }
+
+    private static void ArrangePrivilegedControlsSignup(
+        OrganizationSignup signup,
+        SutProvider<CloudOrganizationSignUpCommand> sutProvider,
+        int? pamSeats)
+    {
+        signup.Plan = PlanType.EnterpriseAnnually;
+        signup.AdditionalSeats = 10;
+        signup.PaymentMethodType = PaymentMethodType.Card;
+        signup.PremiumAccessAddon = false;
+        signup.UseSecretsManager = false;
+        signup.IsFromProvider = false;
+        signup.TrialLength = 7;
+        signup.UsePrivilegedControls = true;
+        signup.PamSeats = pamSeats;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(signup.Plan).Returns(MockPlans.Get(signup.Plan));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SingleOrganizationPolicyRequirement>(signup.Owner.Id)
+            .Returns(new SingleOrganizationPolicyRequirement([]));
+        sutProvider.GetDependency<ICreateOrganizationSubscriptionCommand>()
+            .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionCreation>())
+            .Returns(new Subscription());
+    }
 }

@@ -25,7 +25,8 @@ public class ApiResources
                 Claims.OrganizationCustom,
                 Claims.ProviderAdmin,
                 Claims.ProviderServiceUser,
-                Claims.SecretsManagerAccess
+                Claims.SecretsManagerAccess,
+                Claims.PamAccess
             }),
             new(ApiScopes.ApiSendAccess, [
                 JwtClaimTypes.Subject,
@@ -37,6 +38,7 @@ public class ApiResources
             new(ApiScopes.ApiOrganization, new[] { JwtClaimTypes.Subject }),
             new(ApiScopes.ApiInstallation, new[] { JwtClaimTypes.Subject }),
             new(ApiScopes.ApiSecrets, new[] { JwtClaimTypes.Subject, Claims.Organization }),
+            new(ApiScopes.ApiPamCredentialRotation, new[] { JwtClaimTypes.Subject, Claims.Organization, Claims.Type }),
         };
     }
 }

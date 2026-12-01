@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "clients": {
+        "type": "Project"
+      },
+      "data": {
+        "type": "Project"
+      }
+    }
+  }
+}

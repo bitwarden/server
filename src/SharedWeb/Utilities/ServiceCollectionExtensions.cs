@@ -22,12 +22,12 @@ using Bit.Core.Auth.Services.Implementations;
 using Bit.Core.Auth.UserFeatures;
 using Bit.Core.Auth.UserFeatures.Devices;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess;
-using Bit.Core.Auth.UserFeatures.PasswordValidation;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Providers.Services.NoopImplementations;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
 using Bit.Core.Billing.TrialInitiation;
+using Bit.Core.Dirt.Models.Data.EventIntegrations;
 using Bit.Core.Dirt.Reports.ReportFeatures;
 using Bit.Core.Dirt.Reports.Services;
 using Bit.Core.Entities;
@@ -36,6 +36,7 @@ using Bit.Core.HostedServices;
 using Bit.Core.KeyManagement;
 using Bit.Core.NotificationCenter;
 using Bit.Core.OrganizationFeatures;
+using Bit.Core.Pam.Services;
 using Bit.Core.Platform;
 using Bit.Core.Platform.Mail.Delivery;
 using Bit.Core.Platform.Mail.Enqueuing;
@@ -156,6 +157,13 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<ICipherService, CipherService>();
         services.TryAddScoped<ICipherSyncPushService, CipherSyncPushService>();
+        services.TryAddScoped<IPartialCipherWriteGuard, PartialCipherWriteGuard>();
+        // PAM credential leasing is commercial; OSS builds never gate. The commercial Pam library
+        // overrides this default by registering the real gate after AddBaseServices, where the last
+        // registration wins — the shape AddOosServices uses for IProviderService. That override must
+        // be a plain Add*; a TryAdd* would no-op against this default and leave leasing ungated.
+        services.AddScoped<ICipherLeaseGate, UnrestrictedCipherLeaseGate>();
+        services.AddScoped<ILeasingBypassAudit, NoopLeasingBypassAudit>();
         services.AddUserServices(globalSettings);
         services.AddTrialInitiationServices();
         services.AddOrganizationServices(globalSettings);
@@ -234,6 +242,18 @@ public static class ServiceCollectionExtensions
                 DuoUserStateTokenable.DataProtectorPurpose,
                 serviceProvider.GetDataProtectionProvider(),
                 serviceProvider.GetRequiredService<ILogger<DataProtectorTokenFactory<DuoUserStateTokenable>>>()));
+        services.AddSingleton<IDataProtectorTokenFactory<IntegrationOAuthStateTokenable>>(serviceProvider =>
+            new DataProtectorTokenFactory<IntegrationOAuthStateTokenable>(
+                IntegrationOAuthStateTokenable.ClearTextPrefix,
+                IntegrationOAuthStateTokenable.DataProtectorPurpose,
+                serviceProvider.GetDataProtectionProvider(),
+                serviceProvider.GetRequiredService<ILogger<DataProtectorTokenFactory<IntegrationOAuthStateTokenable>>>()));
+        services.AddSingleton<IDataProtectorTokenFactory<TwoFactorRememberTokenable>>(serviceProvider =>
+            new DataProtectorTokenFactory<TwoFactorRememberTokenable>(
+                TwoFactorRememberTokenable.ClearTextPrefix,
+                TwoFactorRememberTokenable.DataProtectorPurpose,
+                serviceProvider.GetDataProtectionProvider(),
+                serviceProvider.GetRequiredService<ILogger<DataProtectorTokenFactory<TwoFactorRememberTokenable>>>()));
 
         services.AddSingleton<IDataProtectorTokenFactory<ProviderDeleteTokenable>>(serviceProvider =>
             new DataProtectorTokenFactory<ProviderDeleteTokenable>(
@@ -255,6 +275,7 @@ public static class ServiceCollectionExtensions
                 serviceProvider.GetDataProtectionProvider(),
                 serviceProvider.GetRequiredService<ILogger<DataProtectorTokenFactory<TwoFactorAuthenticatorUserVerificationTokenable>>>()));
         services.AddSingleton<ITwoFactorUserVerificationTokenableFactory, TwoFactorUserVerificationTokenableFactory>();
+        services.AddSingleton<ITwoFactorRememberTokenableFactory, TwoFactorRememberTokenableFactory>();
         services.AddSingleton<IDataProtectorTokenFactory<TwoFactorUserVerificationTokenable>>(
             serviceProvider => new DataProtectorTokenFactory<TwoFactorUserVerificationTokenable>(
                 TwoFactorUserVerificationTokenable.ClearTextPrefix,
@@ -293,7 +314,10 @@ public static class ServiceCollectionExtensions
         });
         services.AddScoped<IStripePaymentService, StripePaymentService>();
         services.AddScoped<IPaymentHistoryService, PaymentHistoryService>();
+        services.TryAddTransient(typeof(IOtpTokenProvider<>), typeof(OtpTokenProvider<>));
         services.AddScoped<ITwoFactorEmailService, TwoFactorEmailService>();
+        services.AddScoped<INewDeviceVerificationOtpStore, NewDeviceVerificationOtpStore>();
+        services.AddScoped<IUserVerificationOtpStore, UserVerificationOtpStore>();
         // Legacy mailer service
         services.AddSingleton<IStripeSyncService, StripeSyncService>();
         services.AddSingleton<IMailService, HandlebarsMailService>();
@@ -311,23 +335,8 @@ public static class ServiceCollectionExtensions
         services.AddOrganizationAbilityCache(globalSettings);
         services.AddProviderAbilityCache(globalSettings);
 
-        var awsConfigured = CoreHelpers.SettingHasValue(globalSettings.Amazon?.AccessKeySecret);
-        if (awsConfigured && CoreHelpers.SettingHasValue(globalSettings.Mail?.SendGridApiKey))
-        {
-            services.AddSingleton<IMailDeliveryService, MultiServiceMailDeliveryService>();
-        }
-        else if (awsConfigured)
-        {
-            services.AddSingleton<IMailDeliveryService, AmazonSesMailDeliveryService>();
-        }
-        else if (CoreHelpers.SettingHasValue(globalSettings.Mail?.Smtp?.Host))
-        {
-            services.AddSingleton<IMailDeliveryService, MailKitSmtpMailDeliveryService>();
-        }
-        else
-        {
-            services.AddSingleton<IMailDeliveryService, NoopMailDeliveryService>();
-        }
+        services.ConfigureMailDeliveryOptionsFromGlobalSettings();
+        services.AddMailDelivery();
 
         services.AddPush(globalSettings);
         services.AddPushRegistration();
@@ -405,10 +414,8 @@ public static class ServiceCollectionExtensions
     public static IdentityBuilder AddCustomIdentityServices(
         this IServiceCollection services, GlobalSettings globalSettings)
     {
-        services.TryAddTransient(typeof(IOtpTokenProvider<>), typeof(OtpTokenProvider<>));
-
         services.AddScoped<IOrganizationDuoUniversalTokenProvider, OrganizationDuoUniversalTokenProvider>();
-        services.Configure<PasswordHasherOptions>(options => options.IterationCount = PasswordValidationConstants.PasswordHasherKdfIterations);
+        services.AddUserPasswordHasher();
         services.Configure<TwoFactorRememberTokenProviderOptions>(options =>
         {
             options.TokenLifespan = TimeSpan.FromDays(30);
@@ -444,8 +451,6 @@ public static class ServiceCollectionExtensions
             .AddTokenProvider<DataProtectorTokenProvider<User>>(TokenOptions.DefaultProvider)
             .AddTokenProvider<AuthenticatorTokenProvider>(
                 CoreHelpers.CustomProviderName(TwoFactorProviderType.Authenticator))
-            .AddTokenProvider<EmailTwoFactorTokenProvider>(
-                CoreHelpers.CustomProviderName(TwoFactorProviderType.Email))
             .AddTokenProvider<YubicoOtpTokenProvider>(
                 CoreHelpers.CustomProviderName(TwoFactorProviderType.YubiKey))
             .AddTokenProvider<DuoUniversalTokenProvider>(
@@ -640,6 +645,7 @@ public static class ServiceCollectionExtensions
                 options.Origins = new HashSet<string> {
                     globalSettings.BaseServiceUri.Vault,
                     Constants.BrowserExtensions.ChromeId,
+                    Constants.BrowserExtensions.ChromeBetaId,
                     Constants.BrowserExtensions.EdgeId,
                     Constants.BrowserExtensions.OperaId
                  };

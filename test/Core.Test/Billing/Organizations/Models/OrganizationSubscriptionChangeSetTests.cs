@@ -108,6 +108,76 @@ public class OrganizationSubscriptionChangeSetBuilderTests
     }
 
     [Fact]
+    public void AddPrivilegedControlsSeats_AddsPrivilegedControlsSeatItem()
+    {
+        var plan = GetPlan(PlanType.EnterpriseAnnually);
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(plan)
+            .AddPrivilegedControlsSeats(12)
+            .Build();
+
+        var change = Assert.Single(changeSet.Changes);
+        var item = change.AsT0;
+        Assert.Equal(plan.PrivilegedControls.StripeSeatPlanId, item.PriceId);
+        Assert.Equal(12, item.Quantity);
+    }
+
+    [Fact]
+    public void AddPrivilegedControlsSeats_SetsChargeImmediately()
+    {
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(GetPlan(PlanType.EnterpriseAnnually))
+            .AddPrivilegedControlsSeats(12)
+            .Build();
+
+        Assert.True(changeSet.ChargeImmediately);
+    }
+
+    [Fact]
+    public void UpdatePrivilegedControlsSeats_UpdatesPrivilegedControlsSeatItem()
+    {
+        var plan = GetPlan(PlanType.EnterpriseAnnually);
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(plan)
+            .UpdatePrivilegedControlsSeats(15)
+            .Build();
+
+        var change = Assert.Single(changeSet.Changes);
+        var item = change.AsT3;
+        Assert.Equal(plan.PrivilegedControls.StripeSeatPlanId, item.PriceId);
+        Assert.Equal(15, item.Quantity);
+    }
+
+    [Fact]
+    public void UpdatePrivilegedControlsSeats_DoesNotSetChargeImmediately()
+    {
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(GetPlan(PlanType.EnterpriseAnnually))
+            .UpdatePrivilegedControlsSeats(15)
+            .Build();
+
+        Assert.False(changeSet.ChargeImmediately);
+    }
+
+    [Fact]
+    public void RemovePrivilegedControlsSeats_RemovesPrivilegedControlsSeatItem()
+    {
+        var plan = GetPlan(PlanType.EnterpriseAnnually);
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(plan)
+            .RemovePrivilegedControlsSeats()
+            .Build();
+
+        var change = Assert.Single(changeSet.Changes);
+        Assert.Equal(plan.PrivilegedControls.StripeSeatPlanId, change.AsT2.PriceId);
+    }
+
+    [Fact]
+    public void RemovePrivilegedControlsSeats_SetsChargeImmediately()
+    {
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(GetPlan(PlanType.EnterpriseAnnually))
+            .RemovePrivilegedControlsSeats()
+            .Build();
+
+        Assert.True(changeSet.ChargeImmediately);
+    }
+
+    [Fact]
     public void EstablishSponsorship_SetsChargeImmediately()
     {
         var plan = GetPlan(PlanType.FamiliesAnnually);
@@ -183,6 +253,56 @@ public class OrganizationSubscriptionChangeSetBuilderTests
         var priceChange = change.AsT1;
         Assert.Equal(currentPlan.PasswordManager.StripeSeatPlanId, priceChange.CurrentPriceId);
         Assert.Equal(targetPlan.PasswordManager.StripeSeatPlanId, priceChange.UpdatedPriceId);
+    }
+
+    // Regression (PM-40866): Teams 2019 is a packaged base+overage plan. Above its included seats the
+    // collapse repoints the base line to the target seat price at the given count and removes the overage line.
+    [Fact]
+    public void ChangePackagedPasswordManagerPrice_AboveBaseSeats_RepointsBaseAndRemovesOverage()
+    {
+        var currentPlan = GetPlan(PlanType.TeamsAnnually2019);   // BaseSeats = 5
+        var targetPlan = GetPlan(PlanType.EnterpriseAnnually);
+
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(currentPlan)
+            .ChangePackagedPasswordManagerPrice(targetPlan, seatCount: 10)
+            .Build();
+
+        var priceChange = changeSet.Changes.Where(c => c.IsT1).Select(c => c.AsT1).Single();
+        Assert.Equal(currentPlan.PasswordManager.StripePlanId, priceChange.CurrentPriceId);
+        Assert.Equal(targetPlan.PasswordManager.StripeSeatPlanId, priceChange.UpdatedPriceId);
+        Assert.Equal(10, priceChange.Quantity);
+
+        var removeItem = changeSet.Changes.Where(c => c.IsT2).Select(c => c.AsT2).Single();
+        Assert.Equal(currentPlan.PasswordManager.StripeSeatPlanId, removeItem.PriceId);
+    }
+
+    // At/under its included seats there is no overage line, so nothing is removed.
+    [Fact]
+    public void ChangePackagedPasswordManagerPrice_AtBaseSeats_RepointsBaseWithoutRemovingOverage()
+    {
+        var currentPlan = GetPlan(PlanType.TeamsAnnually2019);   // BaseSeats = 5
+        var targetPlan = GetPlan(PlanType.EnterpriseAnnually);
+
+        var changeSet = OrganizationSubscriptionChangeSet.Builder(currentPlan)
+            .ChangePackagedPasswordManagerPrice(targetPlan, seatCount: 5)
+            .Build();
+
+        var priceChange = changeSet.Changes.Where(c => c.IsT1).Select(c => c.AsT1).Single();
+        Assert.Equal(currentPlan.PasswordManager.StripePlanId, priceChange.CurrentPriceId);
+        Assert.Equal(5, priceChange.Quantity);
+        Assert.DoesNotContain(changeSet.Changes, c => c.IsT2);
+    }
+
+    // The collapse is only valid for a packaged base+overage plan; a pure seat-based plan is rejected.
+    [Fact]
+    public void ChangePackagedPasswordManagerPrice_NonPackagedPlan_Throws()
+    {
+        var currentPlan = GetPlan(PlanType.TeamsAnnually);   // pure seat-based, no base price
+        var targetPlan = GetPlan(PlanType.EnterpriseAnnually);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            OrganizationSubscriptionChangeSet.Builder(currentPlan)
+                .ChangePackagedPasswordManagerPrice(targetPlan, seatCount: 10));
     }
 
     [Fact]

@@ -1,12 +1,16 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Models.Business.Tokenables;
+using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Interfaces;
@@ -30,7 +34,8 @@ public class RegisterUserCommand : IRegisterUserCommand
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IPolicyQuery _policyQuery;
     private readonly IOrganizationDomainRepository _organizationDomainRepository;
-    private readonly IFeatureService _featureService;
+    private readonly IValidateOrganizationInviteLinkQuery _validateOrganizationInviteLinkQuery;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
 
     private readonly IDataProtectorTokenFactory<OrgUserInviteTokenable> _orgUserInviteTokenDataFactory;
     private readonly IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> _registrationEmailVerificationTokenDataFactory;
@@ -53,7 +58,8 @@ public class RegisterUserCommand : IRegisterUserCommand
             IOrganizationRepository organizationRepository,
             IPolicyQuery policyQuery,
             IOrganizationDomainRepository organizationDomainRepository,
-            IFeatureService featureService,
+            IValidateOrganizationInviteLinkQuery validateOrganizationInviteLinkQuery,
+            Bitwarden.Server.Sdk.Features.IFeatureService featureService,
             IDataProtectionProvider dataProtectionProvider,
             IDataProtectorTokenFactory<OrgUserInviteTokenable> orgUserInviteTokenDataFactory,
             IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> registrationEmailVerificationTokenDataFactory,
@@ -69,6 +75,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         _organizationRepository = organizationRepository;
         _policyQuery = policyQuery;
         _organizationDomainRepository = organizationDomainRepository;
+        _validateOrganizationInviteLinkQuery = validateOrganizationInviteLinkQuery;
         _featureService = featureService;
 
         _orgUserInviteTokenDataFactory = orgUserInviteTokenDataFactory;
@@ -116,7 +123,7 @@ public class RegisterUserCommand : IRegisterUserCommand
     {
         TryValidateOrgInviteToken(orgInviteToken, orgUserId, user);
         var orgUser = await SetUserEmail2FaIfOrgPolicyEnabledAsync(orgUserId, user);
-        if (orgUser == null && orgUserId.HasValue)
+        if (orgUserId.HasValue && orgUser?.Status != OrganizationUserStatusType.Invited)
         {
             throw new BadRequestException("Invalid organization user invitation.");
         }
@@ -230,21 +237,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         var orgUser = await _organizationUserRepository.GetByIdAsync(orgUserId.Value);
         if (orgUser != null)
         {
-            var twoFactorPolicy = await _policyQuery.RunAsync(orgUser.OrganizationId,
-                PolicyType.TwoFactorAuthentication);
-            if (twoFactorPolicy.Enabled)
-            {
-                user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
-                {
-
-                    [TwoFactorProviderType.Email] = new TwoFactorProvider
-                    {
-                        MetaData = new Dictionary<string, object> { ["Email"] = user.Email.ToLowerInvariant() },
-                        Enabled = true
-                    }
-                });
-                _userService.SetTwoFactorProvider(user, TwoFactorProviderType.Email);
-            }
+            await SetUserEmail2FaIfOrgPolicyEnabledByOrgIdAsync(orgUser.OrganizationId, user);
         }
         return orgUser;
     }
@@ -271,7 +264,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var tokenable = ValidateRegistrationEmailVerificationTokenable(emailVerificationToken, user.Email);
 
-        user.EmailVerified = true;
+        user.EmailVerified = WasRegistrationTokenSentByEmail(tokenable);
         user.Name = tokenable.Name;
         user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
 
@@ -282,6 +275,61 @@ public class RegisterUserCommand : IRegisterUserCommand
         }
 
         return result;
+    }
+
+    public async Task<IdentityResult> RegisterUserViaEmailVerificationTokenAndOpenOrgInvite(
+        User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken, OpenOrgInviteRequestModel openOrgInvite)
+    {
+        var validationResult = await _validateOrganizationInviteLinkQuery.ValidateAsync(
+            openOrgInvite.OrganizationId, openOrgInvite.Code, user.Email);
+        if (validationResult.IsError)
+        {
+            throw new BadRequestException("Invalid or expired organization invite link.");
+        }
+
+        await ValidateEmailDomainNotBlockedAsync(user.Email, openOrgInvite.OrganizationId);
+
+        var tokenable = ValidateRegistrationEmailVerificationTokenable(emailVerificationToken, user.Email);
+
+        await SetUserEmail2FaIfOrgPolicyEnabledByOrgIdAsync(openOrgInvite.OrganizationId, user);
+
+        user.EmailVerified = WasRegistrationTokenSentByEmail(tokenable);
+        user.Name = tokenable.Name;
+        user.ApiKey = CoreHelpers.SecureRandomString(30); // API key can't be null.
+
+        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        if (result == IdentityResult.Success)
+        {
+            var organization = await _organizationRepository.GetByIdAsync(openOrgInvite.OrganizationId);
+            await SendWelcomeEmailAsync(user, organization);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Parallel of <see cref="SetUserEmail2FaIfOrgPolicyEnabledAsync"/> for callers that already know
+    /// the target organization id and have no OrganizationUser row to look up (e.g. open-org-invite,
+    /// where the invite has not yet been accepted).
+    /// </summary>
+    private async Task SetUserEmail2FaIfOrgPolicyEnabledByOrgIdAsync(Guid organizationId, User user)
+    {
+        var twoFactorPolicy = await _policyQuery.RunAsync(organizationId, PolicyType.TwoFactorAuthentication);
+        if (!twoFactorPolicy.Enabled)
+        {
+            return;
+        }
+
+        user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        {
+            [TwoFactorProviderType.Email] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object> { ["Email"] = user.Email.ToLowerInvariant() },
+                Enabled = true
+            }
+        });
+        _userService.SetTwoFactorProvider(user, TwoFactorProviderType.Email);
     }
 
     public async Task<IdentityResult> RegisterUserViaOrganizationSponsoredFreeFamilyPlanInviteToken(User user, RegisterFinishData registerFinishData,
@@ -399,7 +447,7 @@ public class RegisterUserCommand : IRegisterUserCommand
     private void ValidateProviderInviteToken(string providerInviteToken, Guid providerUserId, string userEmail)
     {
         if (!CoreHelpers.TokenIsValid("ProviderUserInvite", _providerServiceDataProtector, providerInviteToken, userEmail, providerUserId,
-                _globalSettings.OrganizationInviteExpirationHours))
+                _globalSettings.ProviderInviteExpirationHours))
         {
             throw new BadRequestException("Invalid provider invite token.");
         }
@@ -416,6 +464,17 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         return tokenable;
     }
+
+    /// <summary>
+    /// Returns true when the registration token was delivered by email. Only an emailed token proves
+    /// that the registering user owns the email address; a token returned directly to the caller does not.
+    /// Tokens without <see cref="RegistrationEmailVerificationTokenable.EmailSent"/> were issued before
+    /// that property existed; at that time a token was emailed only when email verification was enabled.
+    /// </summary>
+    // TODO: PM-45479 - Drop the EnableEmailVerification fallback and the doc comment
+    // sentence about tokens issued before EmailSent existed.
+    private bool WasRegistrationTokenSentByEmail(RegistrationEmailVerificationTokenable tokenable) =>
+        tokenable.EmailSent ?? _globalSettings.EnableEmailVerification;
 
     private SalesAssistedRegistrationTokenable ValidateSalesAssistedRegistrationTokenable(
         string salesAssistedToken, string email)

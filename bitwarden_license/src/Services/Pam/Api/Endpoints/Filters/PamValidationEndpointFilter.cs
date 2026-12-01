@@ -4,25 +4,33 @@ using Bit.Core.Models.Api;
 namespace Bit.Services.Pam.Api.Endpoints.Filters;
 
 /// <summary>
-/// Minimal API equivalent of the MVC <c>ModelStateValidationFilterAttribute</c>: runs DataAnnotations validation
-/// (including <see cref="IValidatableObject"/>) over the request-model arguments and, on failure, short-circuits
-/// with Bitwarden's internal <see cref="ErrorResponseModel"/> 400 — the same body the controllers produced.
+/// Minimal API equivalent of the MVC <c>ModelStateValidationFilterAttribute</c>. Also validates nested request models,
+/// which <see cref="Validator.TryValidateObject(object, ValidationContext, ICollection{ValidationResult}, bool)"/>
+/// does not recurse into.
 /// </summary>
+/// <remarks>
+/// Request models are recognized by namespace, so this project needs no reference to the types. The vault cipher
+/// request namespaces are included for the rotation cipher routes that <c>Bit.Api</c> maps into the same group.
+/// </remarks>
 public class PamValidationEndpointFilter : IEndpointFilter
 {
-    private const string RequestModelNamespace = "Bit.Services.Pam.Api.Models.Request";
+    // Matched by prefix and suffix, so request models in nested features such as AccessConnector.Rotation are covered.
+    private const string RequestModelNamespacePrefix = "Bit.Services.Pam.";
+    private const string RequestModelNamespaceSuffix = ".Api.Models.Request";
+    private const string VaultRequestModelNamespace = "Bit.Api.Vault.Models";
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         foreach (var argument in context.Arguments)
         {
-            if (argument is null || argument.GetType().Namespace != RequestModelNamespace)
+            if (!IsRequestModel(argument))
             {
                 continue;
             }
 
             var results = new List<ValidationResult>();
-            if (Validator.TryValidateObject(argument, new ValidationContext(argument), results, validateAllProperties: true))
+            Validate(argument!, results, new HashSet<object>(ReferenceEqualityComparer.Instance));
+            if (results.Count == 0)
             {
                 continue;
             }
@@ -41,4 +49,46 @@ public class PamValidationEndpointFilter : IEndpointFilter
 
         return await next(context);
     }
+
+    private static void Validate(object model, List<ValidationResult> results, HashSet<object> visited)
+    {
+        if (!visited.Add(model))
+        {
+            return;
+        }
+
+        Validator.TryValidateObject(model, new ValidationContext(model), results, validateAllProperties: true);
+
+        foreach (var property in model.GetType().GetProperties())
+        {
+            if (property.GetIndexParameters().Length != 0)
+            {
+                continue;
+            }
+
+            var value = property.GetValue(model);
+            if (IsRequestModel(value))
+            {
+                Validate(value!, results, visited);
+            }
+            else if (value is System.Collections.IEnumerable items and not string)
+            {
+                foreach (var item in items)
+                {
+                    if (IsRequestModel(item))
+                    {
+                        Validate(item!, results, visited);
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsRequestModel(object? value) =>
+        value is not null
+        && value.GetType().Namespace is { } ns
+        && ((ns.StartsWith(RequestModelNamespacePrefix, StringComparison.Ordinal)
+                && ns.EndsWith(RequestModelNamespaceSuffix, StringComparison.Ordinal))
+            || ns == VaultRequestModelNamespace
+            || ns == VaultRequestModelNamespace + ".Request");
 }

@@ -3,6 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
@@ -10,12 +11,23 @@ using Bit.Core.Vault.Models.Data;
 
 namespace Bit.Api.Vault.Models.Request;
 
-public class CipherRequestModel
+public class CipherRequestModel : IValidatableObject
 {
     /// <summary>
     /// The Id of the user that encrypted the cipher. It should always represent a UserId.
     /// </summary>
+    [Obsolete("Use EncryptedByKeyId instead, which identifies the key the cipher was encrypted with.")]
     public Guid? EncryptedFor { get; set; }
+
+    /// <summary>
+    /// Hex-encoded key id of the key the client held when it encrypted this cipher: the user key for a
+    /// user-owned cipher, the organization key for an organization cipher. Absent for clients that
+    /// predate the field. For a user-owned cipher it must match the acting user's current user key id;
+    /// for an organization cipher it is not validated, because organizations carry no key id yet.
+    /// </summary>
+    [KeyId]
+    public string EncryptedByKeyId { get; set; }
+
     public CipherType Type { get; set; }
 
     [StringLength(36)]
@@ -24,7 +36,6 @@ public class CipherRequestModel
     public bool Favorite { get; set; }
     public CipherRepromptType Reprompt { get; set; }
     public string Key { get; set; }
-    [Required]
     [EncryptedString]
     [EncryptedStringLength(1000)]
     public string Name { get; set; }
@@ -67,9 +78,104 @@ public class CipherRequestModel
     public DateTime? LastKnownRevisionDate { get; set; } = null;
     public DateTime? ArchivedDate { get; set; }
 
+    /// <summary>
+    /// The key the client encrypted this cipher with, or null when it did not supply one.
+    /// </summary>
+    public KeyId GetEncryptedByKeyId() =>
+        KeyId.FromHexEncodedString(string.IsNullOrEmpty(EncryptedByKeyId) ? null : EncryptedByKeyId);
+
+    /// <summary>
+    /// Blob-encrypted ciphers carry all their content in <see cref="Data"/> and leave Name unused.
+    /// Every other format still stores Name as a structured field, so it stays required there.
+    /// </summary>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        var isBlobEncrypted = new Cipher { Data = Data }.IsDataBlobEncrypted();
+
+        if (!isBlobEncrypted && string.IsNullOrWhiteSpace(Name))
+        {
+            yield return new ValidationResult(
+                "The Name field is required.", new[] { nameof(Name) });
+        }
+
+        if (!string.IsNullOrWhiteSpace(Data) && !isBlobEncrypted)
+        {
+            var error = ValidateDataShape();
+            if (error != null)
+            {
+                yield return error;
+            }
+        }
+
+        if (Attachments != null)
+        {
+            // The legacy map's values are file names that clients store encrypted. Attributes cannot be
+            // applied to a dictionary's value type, so validate them here to match Attachments2.
+            var encryptedString = new EncryptedStringAttribute();
+            var encryptedStringLength = new EncryptedStringLengthAttribute(1000);
+
+            foreach (var attachment in Attachments.Where(a =>
+                         !encryptedString.IsValid(a.Value) || !encryptedStringLength.IsValid(a.Value)))
+            {
+                yield return new ValidationResult(
+                    $"The attachment file name for {attachment.Key} is not a valid encrypted string.",
+                    new[] { nameof(Attachments) });
+            }
+        }
+    }
+
+    private ValidationResult ValidateDataShape()
+    {
+        const string msg = "The Data field is not valid for the specified Type.";
+        try
+        {
+            object result;
+            switch (Type)
+            {
+                case CipherType.Login:
+                    result = JsonSerializer.Deserialize<CipherLoginData>(Data);
+                    break;
+                case CipherType.Card:
+                    result = JsonSerializer.Deserialize<CipherCardData>(Data);
+                    break;
+                case CipherType.Identity:
+                    result = JsonSerializer.Deserialize<CipherIdentityData>(Data);
+                    break;
+                case CipherType.SecureNote:
+                    result = JsonSerializer.Deserialize<CipherSecureNoteData>(Data);
+                    break;
+                case CipherType.SSHKey:
+                    result = JsonSerializer.Deserialize<CipherSSHKeyData>(Data);
+                    break;
+                case CipherType.BankAccount:
+                    result = JsonSerializer.Deserialize<CipherBankAccountData>(Data);
+                    break;
+                case CipherType.DriversLicense:
+                    result = JsonSerializer.Deserialize<CipherDriversLicenseData>(Data);
+                    break;
+                case CipherType.Passport:
+                    result = JsonSerializer.Deserialize<CipherPassportData>(Data);
+                    break;
+                default:
+                    return null;
+            }
+            return result == null ? new ValidationResult(msg, new[] { nameof(Data) }) : null;
+        }
+        catch (JsonException)
+        {
+            return new ValidationResult(msg, new[] { nameof(Data) });
+        }
+    }
+
+    /// <summary>
+    /// True when this cipher is owned by an organization, and so is encrypted with the organization
+    /// key rather than the acting user's key.
+    /// </summary>
+    public bool IsOrganizationCipher => !string.IsNullOrWhiteSpace(OrganizationId);
+
     public CipherDetails ToCipherDetails(Guid userId, bool allowOrgIdSet = true)
     {
-        var hasOrgId = !string.IsNullOrWhiteSpace(OrganizationId);
+        var hasOrgId = IsOrganizationCipher;
         var cipher = new CipherDetails
         {
             Type = Type,
@@ -184,8 +290,14 @@ public class CipherRequestModel
                 {
                     continue;
                 }
+                // The legacy map carries only a file name and cannot express a per-attachment key.
+                // Applying it to a keyed attachment would null out the only copy of that key and
+                // render the file permanently undecryptable, so leave modern attachments untouched.
+                if (attachment.Value.Key != null)
+                {
+                    continue;
+                }
                 attachment.Value.FileName = attachmentForKey;
-                attachment.Value.Key = null;
             }
         }
 
@@ -234,6 +346,7 @@ public class CipherRequestModel
             PasswordRevisionDate = Login.PasswordRevisionDate,
             Totp = Login.Totp,
             AutofillOnPageLoad = Login.AutofillOnPageLoad,
+            HttpAuthenticationEnabled = Login.HttpAuthenticationEnabled,
             Fido2Credentials = Login.Fido2Credentials == null ? null : Login.Fido2Credentials.ToCipherLoginFido2CredentialData(),
         };
     }
@@ -462,6 +575,12 @@ public class CipherCollectionsRequestModel
 {
     [Required]
     public IEnumerable<string> CollectionIds { get; set; }
+}
+
+public class CipherSharedFoldersRequestModel
+{
+    [Required]
+    public IEnumerable<string> SharedFolderIds { get; set; }
 }
 
 public class CipherBulkArchiveRequestModel

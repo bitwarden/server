@@ -7,9 +7,12 @@ using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Api.Models.Request;
 using Bit.Api.Models.Request.Organizations;
 using Bit.Api.Models.Response;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
+using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Organizations.AnnualUpgradeOffer.Queries;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Entities;
 using Bit.Core.Billing.Organizations.Models;
@@ -49,7 +52,9 @@ public class OrganizationsController(
     ISubscriberService subscriberService,
     IOrganizationInstallationRepository organizationInstallationRepository,
     IPricingClient pricingClient,
-    IReinstateSubscriptionCommand reinstateSubscriptionCommand)
+    IReinstateSubscriptionCommand reinstateSubscriptionCommand,
+    IGetPendingAnnualUpgradeQuery getPendingAnnualUpgradeQuery,
+    Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     : Controller
 {
     [HttpGet("{id:guid}/subscription")]
@@ -75,9 +80,18 @@ public class OrganizationsController(
 
         var plan = await pricingClient.GetPlanOrThrow(organization.PlanType);
 
+        int? occupiedPamSeats = organization.UsePam
+            ? await organizationUserRepository.GetOccupiedPamSeatCountByOrganizationIdAsync(organization.Id)
+            : null;
+
+        var includePrivilegedControlsPlanFeatures = featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support);
+
         if (string.IsNullOrEmpty(organization.GatewaySubscriptionId))
         {
-            return new OrganizationSubscriptionResponseModel(organization, plan);
+            return new OrganizationSubscriptionResponseModel(
+                organization, plan, occupiedPamSeats,
+                organization.IsOnPrivilegedControlsSalesInitiatedTrial(plan, subscriptionHasPrivilegedControlsSeats: false),
+                includePrivilegedControlsPlanFeatures);
         }
 
         var subscriptionInfo = await paymentService.GetSubscriptionAsync(organization);
@@ -88,7 +102,17 @@ public class OrganizationsController(
 
         var hideSensitiveData = !await currentContext.EditSubscription(id);
 
-        return new OrganizationSubscriptionResponseModel(organization, subscriptionInfo, plan, hideSensitiveData);
+        // A pending annual upgrade requires an attached subscription schedule, so skip the query when
+        // the already-fetched subscription has none.
+        var pendingAnnualUpgrade = string.IsNullOrEmpty(subscriptionInfo.Subscription?.ScheduleId)
+            ? null
+            : await getPendingAnnualUpgradeQuery.Run(organization);
+
+        return new OrganizationSubscriptionResponseModel(
+            organization, subscriptionInfo, plan, hideSensitiveData, pendingAnnualUpgrade, occupiedPamSeats,
+            organization.IsOnPrivilegedControlsSalesInitiatedTrial(
+                plan, subscriptionInfo.Subscription?.HasPrivilegedControlsSeats == true),
+            includePrivilegedControlsPlanFeatures);
     }
 
     [HttpGet("{id:guid}/license")]

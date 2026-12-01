@@ -8,6 +8,7 @@ using Bit.Core.AdminConsole.Services;
 using Bit.Core.Billing;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Organizations.AnnualUpgradeOffer;
 using Bit.Core.Billing.Organizations.Extensions;
 using Bit.Core.Billing.Organizations.PlanMigration;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
@@ -30,6 +31,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
     private readonly IStripeEventService _stripeEventService;
     private readonly IStripeEventUtilityService _stripeEventUtilityService;
     private readonly IOrganizationService _organizationService;
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand;
     private readonly IStripeAdapter _stripeAdapter;
     private readonly IOrganizationSponsorshipRenewCommand _organizationSponsorshipRenewCommand;
     private readonly IUserService _userService;
@@ -42,7 +44,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
     private readonly IProviderService _providerService;
     private readonly IPushNotificationAdapter _pushNotificationAdapter;
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler;
-    private readonly IFeatureService _featureService;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IOrganizationPlanMigrationCohortRepository _cohortRepository;
     private readonly IOrganizationPlanMigrationCohortAssignmentRepository _cohortAssignmentRepository;
     private readonly ILogger<SubscriptionUpdatedHandler> _logger;
@@ -51,6 +53,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
         IStripeEventService stripeEventService,
         IStripeEventUtilityService stripeEventUtilityService,
         IOrganizationService organizationService,
+        IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IStripeAdapter stripeAdapter,
         IOrganizationSponsorshipRenewCommand organizationSponsorshipRenewCommand,
         IUserService userService,
@@ -63,7 +66,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
         IProviderService providerService,
         IPushNotificationAdapter pushNotificationAdapter,
         IPriceIncreaseScheduler priceIncreaseScheduler,
-        IFeatureService featureService,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         IOrganizationPlanMigrationCohortRepository cohortRepository,
         IOrganizationPlanMigrationCohortAssignmentRepository cohortAssignmentRepository,
         ILogger<SubscriptionUpdatedHandler> logger)
@@ -71,6 +74,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
         _stripeEventService = stripeEventService;
         _stripeEventUtilityService = stripeEventUtilityService;
         _organizationService = organizationService;
+        _replaceOrganizationAndUpdateCacheCommand = replaceOrganizationAndUpdateCacheCommand;
         _providerService = providerService;
         _stripeAdapter = stripeAdapter;
         _organizationSponsorshipRenewCommand = organizationSponsorshipRenewCommand;
@@ -93,7 +97,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
 
     public async Task HandleAsync(Event parsedEvent)
     {
-        var subscription = await _stripeEventService.GetSubscription(parsedEvent, true, ["customer.discount", "discounts", "latest_invoice", "test_clock"]);
+        var subscription = await _stripeEventService.GetSubscription(parsedEvent, true, ["customer.discount.source.coupon", "discounts.source.coupon", "latest_invoice", "test_clock"]);
         SubscriberId subscriberId = subscription;
 
         var subscriber = await GetSubscriberAsync(subscriberId);
@@ -147,6 +151,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
                     await HandleScheduleTriggeredFamiliesMigrationAsync(parsedEvent, subscription, organization.Id);
 
                     await HandleScheduleTriggeredBusinessMigrationAsync(parsedEvent, subscription, organization.Id);
+                    await HandleScheduleTriggeredAnnualUpgradeOfferAsync(parsedEvent, subscription, organization.Id);
 
                     await _organizationService.UpdateExpirationDateAsync(organization.Id, currentPeriodEnd);
 
@@ -419,10 +424,10 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
 
         var customerHasSecretsManagerTrial = subscription.Customer
             ?.Discount
-            ?.Coupon
+            ?.Source?.Coupon
             ?.Id == "sm-standalone";
 
-        var subscriptionHasSecretsManagerTrial = subscription.Discounts.Select(discount => discount.Coupon.Id)
+        var subscriptionHasSecretsManagerTrial = subscription.Discounts.Select(discount => discount.Source?.Coupon?.Id)
             .Contains(CouponIDs.SecretsManagerStandalone);
 
         if (customerHasSecretsManagerTrial)
@@ -443,8 +448,9 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
     {
         try
         {
-            // Only act on schedule-managed subscriptions (schedule transitions set ScheduleId)
-            if (subscription.ScheduleId == null)
+            // Only act on schedule-managed subscriptions (the event's copy still carries the schedule
+            // even when the schedule has released by the time the event is processed)
+            if (!HadScheduleWhenEventFired(parsedEvent))
             {
                 return;
             }
@@ -495,7 +501,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
             organization.UsersGetPremium = familiesPlan.UsersGetPremium;
             organization.Seats = familiesPlan.PasswordManager.BaseSeats;
 
-            await _organizationRepository.ReplaceAsync(organization);
+            await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
 
             _logger.LogInformation(
                 "Updated organization ({OrganizationId}) to FamiliesAnnually plan after schedule transition",
@@ -518,6 +524,14 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
         }
     }
 
+    /// <summary>
+    /// The event's copy of the subscription is frozen when the price changed, so it still shows the
+    /// schedule when the event is processed after the schedule released (late delivery or a Stripe
+    /// retry). A fresh fetch of the subscription would not.
+    /// </summary>
+    private static bool HadScheduleWhenEventFired(Event parsedEvent) =>
+        parsedEvent.Data.Object is Subscription { ScheduleId: not null };
+
     private async Task HandleScheduleTriggeredBusinessMigrationAsync(
         Event parsedEvent,
         Subscription subscription,
@@ -530,7 +544,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
                 return;
             }
 
-            if (subscription.ScheduleId == null)
+            if (!HadScheduleWhenEventFired(parsedEvent))
             {
                 return;
             }
@@ -645,7 +659,7 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
                 organization.Seats = (int)Math.Max(Math.Max(1L, billedSeatQuantity), (long)(organization.SmSeats ?? 0));
             }
 
-            await _organizationRepository.ReplaceAsync(organization);
+            await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
 
             var sourceProvidedServiceAccounts = sourcePlan.SecretsManager?.BaseServiceAccount ?? 0;
             var targetProvidedServiceAccounts = targetPlan.SecretsManager?.BaseServiceAccount ?? 0;
@@ -730,6 +744,75 @@ public class SubscriptionUpdatedHandler : ISubscriptionUpdatedHandler
                 exception,
                 "Failed to handle schedule-triggered business migration for organization ({OrganizationId})",
                 organizationId);
+        }
+    }
+
+    private async Task HandleScheduleTriggeredAnnualUpgradeOfferAsync(
+        Event parsedEvent,
+        Subscription subscription,
+        Guid organizationId)
+    {
+        // Not flag-gated: schedules redeemed before the flag is turned off must still be honored.
+        // The monthly to annual price swap is expected on a single event, so any failure here has
+        // to surface as a non-200 for Stripe to redeliver it. Replaying is a no-op: once PlanType
+        // is annual, ResolveAnnualLatestPlanType returns null and the handler returns early.
+        try
+        {
+            if (!HadScheduleWhenEventFired(parsedEvent))
+            {
+                return;
+            }
+
+            var previousSubscription = parsedEvent.Data.PreviousAttributes?.ToObject<Subscription>() as Subscription;
+            if (previousSubscription?.Items?.Data == null)
+            {
+                return;
+            }
+
+            var organization = await _organizationRepository.GetByIdAsync(organizationId);
+            if (organization is null)
+            {
+                return;
+            }
+
+            // Still the monthly plan at this point.
+            var targetPlanType = AnnualUpgradeOfferPlans.ResolveAnnualLatestPlanType(organization.PlanType);
+            if (targetPlanType is null)
+            {
+                return;
+            }
+
+            var sourcePlan = await _pricingClient.GetPlanOrThrow(organization.PlanType);
+            var sourcePriceId = sourcePlan.PasswordManager.StripeSeatPlanId;
+            if (string.IsNullOrEmpty(sourcePriceId) ||
+                !previousSubscription.Items.Data.Any(item => item.Price?.Id == sourcePriceId))
+            {
+                return;
+            }
+
+            var targetPlan = await _pricingClient.GetPlanOrThrow(targetPlanType.Value);
+            var targetPriceId = targetPlan.PasswordManager.StripeSeatPlanId;
+            if (string.IsNullOrEmpty(targetPriceId) ||
+                !subscription.Items.Any(item => item.Price?.Id == targetPriceId))
+            {
+                return;
+            }
+
+            organization.ChangePlan(targetPlan);
+            await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
+
+            _logger.LogInformation(
+                "Schedule-triggered annual upgrade applied for organization ({OrganizationId}): PlanType {SourcePlanType} -> {TargetPlanType}",
+                organizationId,
+                sourcePlan.Type,
+                targetPlan.Type);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception,
+                "Failed to handle schedule-triggered annual upgrade for organization ({OrganizationId})",
+                organizationId);
+            throw;
         }
     }
 

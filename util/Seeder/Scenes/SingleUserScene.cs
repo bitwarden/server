@@ -1,12 +1,19 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Security.Cryptography;
+using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
+using Bit.Core.Settings;
+using Bit.Core.Utilities;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace Bit.Seeder.Scenes;
 
@@ -20,6 +27,9 @@ public struct SingleUserSceneResult
     public string PublicKey { get; init; }
     public string PrivateKey { get; init; }
     public string ApiKey { get; init; }
+    public bool PremiumLicenseWritten { get; init; }
+    public string? PremiumLicenseWarning { get; init; }
+    public string? TwoFactorRecoveryCode { get; init; }
 }
 
 /// <summary>
@@ -29,7 +39,10 @@ public class SingleUserScene(
     IPasswordHasher<User> passwordHasher,
     IUserRepository userRepository,
     IManglerService manglerService,
-    ILicensingService licenseService) : IScene<SingleUserScene.Request, SingleUserSceneResult>
+    Func<ILicensingService> licenseServiceFactory,
+    ISeederLicenseSigner licenseSigner,
+    IGlobalSettings globalSettings,
+    ILogger<SingleUserScene> logger) : IScene<SingleUserScene.Request, SingleUserSceneResult>
 {
     public class Request
     {
@@ -43,48 +56,90 @@ public class SingleUserScene(
         public GatewayType? Gateway { get; set; }
         public string? GatewayCustomerId { get; set; }
         public string? GatewaySubscriptionId { get; set; }
+        /// <summary>
+        /// PBKDF2 iteration count. Null uses <see cref="UserSeed.DefaultKdfIterations"/>.
+        /// </summary>
+        public int? KdfIterations { get; set; }
+        /// <summary>
+        /// Enrolls the user in email two-factor authentication, delivered to the (mangled) account email.
+        /// </summary>
+        public bool EnrollInEmail2Fa { get; set; } = false;
+        /// <summary>
+        /// Stores an undecryptable private key, the state the web Data Recovery tool detects and replaces.
+        /// </summary>
+        public bool CorruptPrivateKey { get; set; } = false;
     }
+
+    private const int MinKdfIterations = 5_000;
 
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
-        var (user, keys) = UserSeeder.Create(
-            request.Email,
-            passwordHasher,
-            manglerService,
-            emailVerified: request.EmailVerified || request.Premium,
-            premium: request.Premium,
-            maxStorageGb: request.Premium ? (short)1 : null,
-            password: request.Password);
-
-        if (request.Premium)
+        if (request.KdfIterations is { } kdfIterations &&
+            (kdfIterations < MinKdfIterations || kdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max))
         {
-            user.PremiumExpirationDate = DateTime.UtcNow.AddYears(1);
+            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
+                $"KdfIterations must be between {MinKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
         }
 
-        UserSeeder.ApplyBilling(
-            user,
-            request.Gateway,
-            request.GatewayCustomerId,
-            request.GatewaySubscriptionId);
+        if (request.SelfHosted && request.Premium)
+        {
+            globalSettings.ThrowIfNotSelfHosted("A SelfHosted premium user");
+        }
+
+        globalSettings.ThrowIfSelfHostedWithGatewayIds(request.GatewayCustomerId, request.GatewaySubscriptionId);
+
+        var (user, keys) = UserSeeder.Create(
+            new UserSeed
+            {
+                Email = request.Email,
+                EmailVerified = request.EmailVerified || request.Premium,
+                Premium = request.Premium,
+                MaxStorageGb = request.Premium ? (short)1 : null,
+                Password = request.Password,
+                Gateway = request.Gateway,
+                GatewayCustomerId = request.GatewayCustomerId,
+                GatewaySubscriptionId = request.GatewaySubscriptionId,
+                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations
+            },
+            passwordHasher,
+            manglerService);
+
+        if (request.EnrollInEmail2Fa)
+        {
+            user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+            {
+                [TwoFactorProviderType.Email] = new TwoFactorProvider
+                {
+                    MetaData = new Dictionary<string, object> { ["Email"] = user.Email.ToLowerInvariant() },
+                    Enabled = true
+                }
+            });
+            // UserService.SetTwoFactorProvider generates a recovery code on enrollment; mirror it.
+            user.TwoFactorRecoveryCode = CoreHelpers.SecureRandomString(32, upper: false, special: false);
+        }
+
+        if (request.CorruptPrivateKey)
+        {
+            // Corrupt the first IV char so the MAC check fails (mirrors QA's manual DB script).
+            var privateKey = user.PrivateKey!;
+            user.PrivateKey = privateKey[..2] + (privateKey[2] == 'X' ? 'Y' : 'X') + privateKey[3..];
+        }
 
         await userRepository.CreateAsync(user);
 
+        var licenseOutcome = default(LicenseWriteOutcome);
         if (request.SelfHosted && user.Premium)
         {
-            try
-            {
-                await SelfHostLicenseService.WriteLicenseAsync(licenseService, user);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or CryptographicException)
-            {
-                Console.WriteLine($"[SingleUserScene] Non-fatal license write failure for user '{user.Id}': {ex}");
-            }
+            licenseOutcome = await SelfHostLicenseService.WriteLicenseAsync(licenseServiceFactory, licenseSigner, user, logger);
         }
 
         return new SceneResult<SingleUserSceneResult>(
             result: new SingleUserSceneResult
             {
+                PremiumLicenseWritten = licenseOutcome.Written,
+                PremiumLicenseWarning = licenseOutcome.Warning,
                 UserId = user.Id,
+                TwoFactorRecoveryCode = user.TwoFactorRecoveryCode,
                 Kdf = user.Kdf.ToString(),
                 KdfIterations = user.KdfIterations,
                 Key = user.Key!,

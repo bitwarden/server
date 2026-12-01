@@ -14,7 +14,11 @@
     @AccessSecretsManager BIT = 0,
     @RevocationReason TINYINT = NULL,
     @StatusNew SMALLINT = NULL,
-    @AccessPam BIT = 0
+    @AccessPam BIT = 0,
+    @V2UpgradeToken VARCHAR(MAX) = NULL,
+    @InviteReminderDueDate DATETIME2(7) = NULL,
+    @InviteRemindersSentCount TINYINT = NULL,
+    @ExternalName NVARCHAR(300) = NULL
 AS
 BEGIN
     SET NOCOUNT ON
@@ -36,7 +40,11 @@ BEGIN
         [AccessSecretsManager],
         [RevocationReason],
         [StatusNew],
-        [AccessPam]
+        [AccessPam],
+        [V2UpgradeToken],
+        [InviteReminderDueDate],
+        [InviteRemindersSentCount],
+        [ExternalName]
     )
     VALUES
     (
@@ -55,6 +63,10 @@ BEGIN
         @AccessSecretsManager,
         @RevocationReason,
         @StatusNew,
-        @AccessPam
+        @AccessPam,
+        @V2UpgradeToken,
+        @InviteReminderDueDate,
+        @InviteRemindersSentCount,
+        @ExternalName
     )
 END

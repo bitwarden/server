@@ -1,5 +1,7 @@
 ﻿using System.Text.Json;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Licenses;
 using Bit.Core.Billing.Licenses.Extensions;
@@ -8,7 +10,6 @@ using Bit.Core.Billing.Services;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data.Organizations;
-using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
 
@@ -24,18 +25,18 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
 {
     private readonly ILicensingService _licensingService;
     private readonly IGlobalSettings _globalSettings;
-    private readonly IOrganizationService _organizationService;
-    private readonly IFeatureService _featureService;
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
 
     public UpdateOrganizationLicenseCommand(
         ILicensingService licensingService,
         IGlobalSettings globalSettings,
-        IOrganizationService organizationService,
-        IFeatureService featureService)
+        IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
         _licensingService = licensingService;
         _globalSettings = globalSettings;
-        _organizationService = organizationService;
+        _replaceOrganizationAndUpdateCacheCommand = replaceOrganizationAndUpdateCacheCommand;
         _featureService = featureService;
     }
 
@@ -44,7 +45,7 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
     {
         if (currentOrganizationUsingLicenseKey != null && currentOrganizationUsingLicenseKey.Id != selfHostedOrganization.Id)
         {
-            throw new BadRequestException("License is already in use by another organization.");
+            throw new BadRequestException(new LicenseAlreadyInUseError().Message);
         }
 
         var claimsPrincipal = _licensingService.GetClaimsPrincipalFromLicense(license);
@@ -52,6 +53,7 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
         // If the license has a Token (claims-based), extract all properties from claims BEFORE validation
         // This ensures that CanUseLicense validation has access to the correct values from claims
         // Otherwise, fall back to using the properties already on the license object (backward compatibility)
+        // PamSeats is the one exception: it postdates the legacy hash, so an unsigned value is discarded (PM-44602).
         if (claimsPrincipal != null)
         {
             license.Name = claimsPrincipal.GetValue<string>(OrganizationLicenseConstants.Name);
@@ -91,6 +93,7 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
             license.UseMyItems = claimsPrincipal.GetValue<bool>(OrganizationLicenseConstants.UseMyItems);
             license.UseInviteLinks = claimsPrincipal.GetValue<bool>(OrganizationLicenseConstants.UseInviteLinks);
             license.UsePam = claimsPrincipal.GetValue<bool>(OrganizationLicenseConstants.UsePam);
+            license.PamSeats = claimsPrincipal.GetValue<int?>(OrganizationLicenseConstants.PamSeats);
             license.MaxStorageGb = claimsPrincipal.GetValue<short?>(OrganizationLicenseConstants.MaxStorageGb);
             license.InstallationId = claimsPrincipal.GetValue<Guid>(OrganizationLicenseConstants.InstallationId);
             license.LicenseType = claimsPrincipal.GetValue<LicenseType>(OrganizationLicenseConstants.LicenseType);
@@ -101,9 +104,14 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
             license.LimitCollectionCreationDeletion = claimsPrincipal.GetValue<bool>(OrganizationLicenseConstants.LimitCollectionCreationDeletion);
             license.AllowAdminAccessToAllCollectionItems = claimsPrincipal.GetValue<bool>(OrganizationLicenseConstants.AllowAdminAccessToAllCollectionItems);
         }
+        else
+        {
+            license.PamSeats = null;
+        }
 
+        var useSharedFolderTerminology = _featureService.IsEnabled(FeatureFlagKeys.VFO1Foundation);
         var canUse = license.CanUse(_globalSettings, _licensingService, claimsPrincipal, out var exception) &&
-            selfHostedOrganization.CanUseLicense(license, out exception);
+            selfHostedOrganization.CanUseLicense(license, useSharedFolderTerminology, out exception);
 
         if (!canUse)
         {
@@ -128,6 +136,6 @@ public class UpdateOrganizationLicenseCommand : IUpdateOrganizationLicenseComman
 
         organization.UpdateFromLicense(license, _featureService);
 
-        await _organizationService.ReplaceAndUpdateCacheAsync(organization);
+        await _replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
     }
 }

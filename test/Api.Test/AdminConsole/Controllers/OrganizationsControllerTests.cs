@@ -10,6 +10,7 @@ using Bit.Core.AdminConsole.Models.Business.Tokenables;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationApiKeys.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.Repositories;
@@ -29,7 +30,7 @@ using Bit.Core.Services;
 using Bit.Core.Test.AdminConsole.AutoFixture;
 using Bit.Core.Test.Billing.Mocks;
 using Bit.Core.Tokens;
-using Bit.Infrastructure.EntityFramework.AdminConsole.Models.Provider;
+using Bit.Infrastructure.EntityFramework.Providers.Models;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -68,8 +69,7 @@ public class OrganizationsControllerTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.Leave(orgId));
 
-        Assert.Contains("Your organization's Single Sign-On settings prevent you from leaving.",
-            exception.Message);
+        Assert.Contains(new LeaveOrgSsoBlockedError().Message, exception.Message);
 
         await sutProvider.GetDependency<IRemoveOrganizationUserCommand>().DidNotReceiveWithAnyArgs().UserLeaveAsync(default, default);
     }
@@ -102,8 +102,7 @@ public class OrganizationsControllerTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.Leave(orgId));
 
-        Assert.Contains("Claimed user account cannot leave claiming organization. Contact your organization administrator for additional details.",
-            exception.Message);
+        Assert.Contains(new LeaveOrgClaimedAccountError().Message, exception.Message);
 
         await sutProvider.GetDependency<IRemoveOrganizationUserCommand>().DidNotReceiveWithAnyArgs().RemoveUserAsync(default, default);
     }
@@ -353,7 +352,7 @@ public class OrganizationsControllerTests
         sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
 
         // Token has a matching organization Id but an expiration date two hours in the past.
-        var expiredTokenData = new OrgDeleteTokenable(organization, -2);
+        var expiredTokenData = new OrgDeleteTokenable { Id = organization.Id, ExpirationDate = DateTime.UtcNow.AddHours(-2) };
         sutProvider.GetDependency<IDataProtectorTokenFactory<OrgDeleteTokenable>>()
             .TryUnprotect(model.Token, out expiredTokenData).Returns(true);
 

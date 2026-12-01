@@ -25,9 +25,11 @@ public static class SwaggerGenOptionsExt
         config.SchemaFilter<EnumSchemaFilter>();
         config.SchemaFilter<EncryptedStringSchemaFilter>();
         config.SchemaFilter<Base64UrlSchemaFilter>();
+        config.SchemaFilter<RawJsonSchemaFilter>();
 
         config.OperationFilter<ActionNameOperationFilter>();
         config.OperationFilter<BindNeverOperationFilter>();
+        config.OperationFilter<MultipartFileUploadOperationFilter>();
         config.DocumentFilter<SendAccessBearerOperationFilter>();
 
         // Set the operation ID to the name of the controller followed by the name of the function.

@@ -7,7 +7,6 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.M
 using Bit.Core.AdminConsole.Utilities.DebuggingInstruments;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.KeyManagement.UserKey;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
@@ -470,6 +469,21 @@ public class OrganizationUserRepository : Repository<OrganizationUser, Guid>, IO
         }
     }
 
+    public async Task<ICollection<OrganizationUser>> GetManyByOrganizationEmailsAsync(Guid organizationId,
+        IEnumerable<string> emails)
+    {
+        var emailsTvp = emails.ToArrayTVP("Email");
+        using (var connection = new SqlConnection(ConnectionString))
+        {
+            var results = await connection.QueryAsync<OrganizationUser>(
+                "[dbo].[OrganizationUser_ReadManyByOrganizationIdEmails]",
+                new { OrganizationId = organizationId, Emails = emailsTvp },
+                commandType: CommandType.StoredProcedure);
+
+            return results.ToList();
+        }
+    }
+
     public async Task DeleteManyAsync(IEnumerable<Guid> organizationUserIds)
     {
         using (var connection = new SqlConnection(ConnectionString))
@@ -596,7 +610,7 @@ public class OrganizationUserRepository : Repository<OrganizationUser, Guid>, IO
     }
 
     /// <inheritdoc />
-    public UpdateEncryptedDataForKeyRotation UpdateForKeyRotation(
+    public DatabaseTransactionAction UpdateForKeyRotation(
         Guid userId, IEnumerable<OrganizationUser> resetPasswordKeys)
     {
         return async (connection, transaction) =>
@@ -646,6 +660,43 @@ public class OrganizationUserRepository : Repository<OrganizationUser, Guid>, IO
                 Status = status
             },
             commandType: CommandType.StoredProcedure);
+    }
+
+    public async Task StartInviteReminderSequencesAsync(IEnumerable<Guid> organizationUserIds, DateTime dueDate)
+    {
+        var parameters = new DynamicParameters(new
+        {
+            OrganizationUserIds = organizationUserIds.ToGuidIdArrayTVP()
+        });
+        // Use DATETIME2(7). Dapper's default DATETIME rounds the date to approximately 3 ms.
+        parameters.Add("@DueDate", dueDate, DbType.DateTime2, null, 7);
+
+        await using var connection = new SqlConnection(ConnectionString);
+
+        await connection.ExecuteAsync(
+            "[dbo].[OrganizationUser_UpdateManyStartInviteReminderSequences]",
+            parameters,
+            commandType: CommandType.StoredProcedure);
+    }
+
+    public async Task<ICollection<OrganizationUserInviteReminder>> ClaimInviteReminderSequencesAsync(DateTime now,
+        DateTime oldestDueDate, DateTime nextDueDate, int batchSize)
+    {
+        var parameters = new DynamicParameters(new { BatchSize = batchSize });
+        // Use DATETIME2(7). Dapper's default DATETIME rounds the dates to approximately 3 ms.
+        // This moves the limits of the claim.
+        parameters.Add("@Now", now, DbType.DateTime2, null, 7);
+        parameters.Add("@OldestDueDate", oldestDueDate, DbType.DateTime2, null, 7);
+        parameters.Add("@NextDueDate", nextDueDate, DbType.DateTime2, null, 7);
+
+        await using var connection = new SqlConnection(ConnectionString);
+
+        var results = await connection.QueryAsync<OrganizationUserInviteReminder>(
+            "[dbo].[OrganizationUser_UpdateManyClaimInviteReminderSequences]",
+            parameters,
+            commandType: CommandType.StoredProcedure);
+
+        return results.ToList();
     }
 
     public async Task<IEnumerable<OrganizationUserUserDetails>> GetManyDetailsByRoleAsync(Guid organizationId, OrganizationUserType role)
@@ -775,5 +826,44 @@ public class OrganizationUserRepository : Repository<OrganizationUser, Guid>, IO
 
             return results.ToList();
         }
+    }
+
+    /// <inheritdoc />
+    public DatabaseTransactionAction UpdateStatusAndKeyById(Guid id,
+        OrganizationUserStatusType status, string? key, DateTime revisionDate)
+    {
+        return async (connection, transaction) =>
+        {
+            await connection.ExecuteAsync(
+                "[dbo].[OrganizationUser_UpdateStatusKeyById]",
+                new
+                {
+                    Id = id,
+                    Status = (short)status,
+                    Key = key,
+                    RevisionDate = revisionDate
+                },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure);
+        };
+    }
+
+    /// <inheritdoc />
+    public DatabaseTransactionAction DeleteManyByIds(IEnumerable<Guid> ids)
+    {
+        return async (connection, transaction) =>
+        {
+            var idsList = ids.ToList();
+            if (idsList.Count == 0)
+            {
+                return;
+            }
+
+            await connection.ExecuteAsync(
+                "[dbo].[OrganizationUser_DeleteByIds]",
+                new { Ids = idsList.ToGuidIdArrayTVP() },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure);
+        };
     }
 }

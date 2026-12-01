@@ -5,6 +5,7 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Models.Data.Provider;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
@@ -15,6 +16,7 @@ using Bit.Core.Billing.Providers.Models;
 using Bit.Core.Billing.Providers.Repositories;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -26,6 +28,7 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Braintree;
 using CsvHelper;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Stripe;
@@ -863,8 +866,10 @@ public class ProviderBillingServiceTests
         BillingAddress billingAddress)
     {
         provider.Name = "MSP";
-        billingAddress.Country = "AD";
-        billingAddress.TaxId = new TaxID("es_nif", "12345678Z");
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "GB123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "GB123456789").Returns("gb_vat");
 
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
         var tokenizedPaymentMethod = new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.BankAccount, Token = "token" };
@@ -886,7 +891,7 @@ public class ProviderBillingServiceTests
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Name == provider.SubscriberType() &&
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Value == provider.DisplayName() &&
                 o.Metadata["region"] == "" &&
-                o.TaxIdData.FirstOrDefault().Type == billingAddress.TaxId.Code &&
+                o.TaxIdData.FirstOrDefault().Type == "gb_vat" &&
                 o.TaxIdData.FirstOrDefault().Value == billingAddress.TaxId.Value))
             .Throws<StripeException>();
 
@@ -904,8 +909,10 @@ public class ProviderBillingServiceTests
         BillingAddress billingAddress)
     {
         provider.Name = "MSP";
-        billingAddress.Country = "AD";
-        billingAddress.TaxId = new TaxID("es_nif", "12345678Z");
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "GB123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "GB123456789").Returns("gb_vat");
 
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
         var tokenizedPaymentMethod = new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.PayPal, Token = "token" };
@@ -926,7 +933,7 @@ public class ProviderBillingServiceTests
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Value == provider.DisplayName() &&
                 o.Metadata["region"] == "" &&
                 o.Metadata["btCustomerId"] == "braintree_customer_id" &&
-                o.TaxIdData.FirstOrDefault().Type == billingAddress.TaxId.Code &&
+                o.TaxIdData.FirstOrDefault().Type == "gb_vat" &&
                 o.TaxIdData.FirstOrDefault().Value == billingAddress.TaxId.Value))
             .Throws<StripeException>();
 
@@ -943,8 +950,10 @@ public class ProviderBillingServiceTests
         BillingAddress billingAddress)
     {
         provider.Name = "MSP";
-        billingAddress.Country = "AD";
-        billingAddress.TaxId = new TaxID("es_nif", "12345678Z");
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "GB123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "GB123456789").Returns("gb_vat");
 
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
 
@@ -973,7 +982,7 @@ public class ProviderBillingServiceTests
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Name == provider.SubscriberType() &&
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Value == provider.DisplayName() &&
                 o.Metadata["region"] == "" &&
-                o.TaxIdData.FirstOrDefault().Type == billingAddress.TaxId.Code &&
+                o.TaxIdData.FirstOrDefault().Type == "gb_vat" &&
                 o.TaxIdData.FirstOrDefault().Value == billingAddress.TaxId.Value))
             .Returns(expected);
 
@@ -992,8 +1001,10 @@ public class ProviderBillingServiceTests
         BillingAddress billingAddress)
     {
         provider.Name = "MSP";
-        billingAddress.Country = "AD";
-        billingAddress.TaxId = new TaxID("es_nif", "12345678Z");
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "GB123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "GB123456789").Returns("gb_vat");
 
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
 
@@ -1021,7 +1032,7 @@ public class ProviderBillingServiceTests
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Value == provider.DisplayName() &&
                 o.Metadata["region"] == "" &&
                 o.Metadata["btCustomerId"] == "braintree_customer_id" &&
-                o.TaxIdData.FirstOrDefault().Type == billingAddress.TaxId.Code &&
+                o.TaxIdData.FirstOrDefault().Type == "gb_vat" &&
                 o.TaxIdData.FirstOrDefault().Value == billingAddress.TaxId.Value))
             .Returns(expected);
 
@@ -1037,8 +1048,10 @@ public class ProviderBillingServiceTests
         BillingAddress billingAddress)
     {
         provider.Name = "MSP";
-        billingAddress.Country = "AD";
-        billingAddress.TaxId = new TaxID("es_nif", "12345678Z");
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "GB123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "GB123456789").Returns("gb_vat");
 
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
 
@@ -1063,7 +1076,7 @@ public class ProviderBillingServiceTests
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Name == provider.SubscriberType() &&
                 o.InvoiceSettings.CustomFields.FirstOrDefault().Value == provider.DisplayName() &&
                 o.Metadata["region"] == "" &&
-                o.TaxIdData.FirstOrDefault().Type == billingAddress.TaxId.Code &&
+                o.TaxIdData.FirstOrDefault().Type == "gb_vat" &&
                 o.TaxIdData.FirstOrDefault().Value == billingAddress.TaxId.Value))
             .Returns(expected);
 
@@ -1119,6 +1132,97 @@ public class ProviderBillingServiceTests
                 options.TaxExempt == null));
 
         Assert.Equivalent(expected, actual);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SetupCustomer_NorthernIrelandTaxId_UsesEUVAT(
+        SutProvider<ProviderBillingService> sutProvider,
+        Provider provider,
+        BillingAddress billingAddress)
+    {
+        provider.Name = "MSP";
+        billingAddress.Country = "GB";
+        billingAddress.TaxId = new TaxID("gb_vat", "XI123456789");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("GB", "XI123456789")
+            .Returns(StripeConstants.TaxIdType.EUVAT);
+
+        var tokenizedPaymentMethod = new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.Card, Token = "token" };
+
+        sutProvider.GetDependency<IStripeAdapter>().CreateCustomerAsync(Arg.Any<CustomerCreateOptions>())
+            .Returns(new Customer { Id = "customer_id" });
+
+        await sutProvider.Sut.SetupCustomer(provider, tokenizedPaymentMethod, billingAddress);
+
+        await sutProvider.GetDependency<IStripeAdapter>().Received(1).CreateCustomerAsync(
+            Arg.Is<CustomerCreateOptions>(options =>
+                options.TaxIdData.Count == 1 &&
+                options.TaxIdData[0].Type == StripeConstants.TaxIdType.EUVAT &&
+                options.TaxIdData[0].Value == "XI123456789"));
+    }
+
+    [Theory, BitAutoData]
+    public async Task SetupCustomer_SpanishCIFSentAsEUVAT_AddsBothSpanishNIFAndEUVAT(
+        SutProvider<ProviderBillingService> sutProvider,
+        Provider provider,
+        BillingAddress billingAddress)
+    {
+        provider.Name = "MSP";
+        billingAddress.Country = "ES";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "A12345678");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("ES", "A12345678")
+            .Returns(StripeConstants.TaxIdType.SpanishNIF);
+
+        var tokenizedPaymentMethod = new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.Card, Token = "token" };
+
+        sutProvider.GetDependency<IStripeAdapter>().CreateCustomerAsync(Arg.Any<CustomerCreateOptions>())
+            .Returns(new Customer { Id = "customer_id" });
+
+        await sutProvider.Sut.SetupCustomer(provider, tokenizedPaymentMethod, billingAddress);
+
+        await sutProvider.GetDependency<IStripeAdapter>().Received(1).CreateCustomerAsync(
+            Arg.Is<CustomerCreateOptions>(options =>
+                options.TaxIdData.Count == 2 &&
+                options.TaxIdData.Any(taxId =>
+                    taxId.Type == StripeConstants.TaxIdType.SpanishNIF && taxId.Value == "A12345678") &&
+                options.TaxIdData.Any(taxId =>
+                    taxId.Type == StripeConstants.TaxIdType.EUVAT && taxId.Value == "ESA12345678")));
+    }
+
+    [Theory, BitAutoData]
+    public async Task SetupCustomer_UnderivableTaxId_FallsBackToClientCodeAndWarns(
+        SutProvider<ProviderBillingService> sutProvider,
+        Provider provider,
+        BillingAddress billingAddress)
+    {
+        provider.Name = "MSP";
+        billingAddress.Country = "MK";
+        billingAddress.TaxId = new TaxID(StripeConstants.TaxIdType.EUVAT, "MK1234567890123");
+
+        sutProvider.GetDependency<ITaxService>().GetStripeTaxCode("MK", "MK1234567890123").Returns((string?)null);
+
+        var tokenizedPaymentMethod = new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.Card, Token = "token" };
+
+        sutProvider.GetDependency<IStripeAdapter>().CreateCustomerAsync(Arg.Any<CustomerCreateOptions>())
+            .Returns(new Customer { Id = "customer_id" });
+
+        await sutProvider.Sut.SetupCustomer(provider, tokenizedPaymentMethod, billingAddress);
+
+        await sutProvider.GetDependency<IStripeAdapter>().Received(1).CreateCustomerAsync(
+            Arg.Is<CustomerCreateOptions>(options =>
+                options.TaxIdData.Count == 1 &&
+                options.TaxIdData[0].Type == StripeConstants.TaxIdType.EUVAT &&
+                options.TaxIdData[0].Value == "MK1234567890123"));
+
+        sutProvider.GetDependency<ILogger<ProviderBillingService>>().Received(1).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString()!.Contains("MK") &&
+                                    state.ToString()!.Contains(StripeConstants.TaxIdType.EUVAT) &&
+                                    !state.ToString()!.Contains("MK1234567890123")),
+            null,
+            Arg.Any<Func<object, Exception?, string>>());
     }
 
     #endregion
@@ -2247,6 +2351,7 @@ public class ProviderBillingServiceTests
     {
         organization.PlanType = planType;
         organization.Seats = 10;
+        organization.UsePam = false;
 
         sutProvider.GetDependency<IStripeAdapter>()
             .CancelSubscriptionAsync(organization.GatewaySubscriptionId, Arg.Any<SubscriptionCancelOptions>())
@@ -2336,7 +2441,7 @@ public class ProviderBillingServiceTests
 
         var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
-        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+        var replaceOrganizationAndUpdateCacheCommand = sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>();
         var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
         var customerId = organization.GatewayCustomerId;
         var subscriptionId = organization.GatewaySubscriptionId;
@@ -2351,7 +2456,7 @@ public class ProviderBillingServiceTests
         {
             priceIncreaseScheduler.Release(customerId, subscriptionId, orgId);
             stripeAdapter.CancelSubscriptionAsync(subscriptionId, Arg.Any<SubscriptionCancelOptions>());
-            organizationRepository.ReplaceAsync(organization);
+            replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
             providerOrganizationRepository.CreateAsync(Arg.Any<ProviderOrganization>());
         });
         await priceIncreaseScheduler.Received(1).Release(customerId, subscriptionId, orgId);
@@ -2371,7 +2476,7 @@ public class ProviderBillingServiceTests
         ArrangeAddExistingOrganizationHappyPath(sutProvider, provider, organization);
 
         var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
-        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+        var replaceOrganizationAndUpdateCacheCommand = sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>();
         var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
         var eventService = sutProvider.GetDependency<IEventService>();
         // Capture before Act — AddExistingOrganization clears GatewaySubscriptionId
@@ -2385,7 +2490,7 @@ public class ProviderBillingServiceTests
 
         // Assert
         await priceIncreaseScheduler.Received(1).Release(customerId, subscriptionId, orgId);
-        await organizationRepository.Received(1).ReplaceAsync(organization);
+        await replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(organization);
         Assert.Equal(MockPlans.Get(PlanType.EnterpriseMonthly).HasRiskInsights, organization.UseRiskInsights);
         await providerOrganizationRepository.Received(1).CreateAsync(Arg.Is<ProviderOrganization>(po =>
             po.ProviderId == provider.Id && po.OrganizationId == organization.Id && po.Key == key));
@@ -2432,7 +2537,7 @@ public class ProviderBillingServiceTests
 
         var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
-        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+        var replaceOrganizationAndUpdateCacheCommand = sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>();
         var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
         var customerId = organization.GatewayCustomerId;
         var subscriptionId = organization.GatewaySubscriptionId;
@@ -2449,11 +2554,11 @@ public class ProviderBillingServiceTests
             priceIncreaseScheduler.Release(customerId, subscriptionId, orgId);
             stripeAdapter.UpdateSubscriptionAsync(subscriptionId, Arg.Any<SubscriptionUpdateOptions>());
             stripeAdapter.CancelSubscriptionAsync(subscriptionId, Arg.Any<SubscriptionCancelOptions>());
-            organizationRepository.ReplaceAsync(organization);
+            replaceOrganizationAndUpdateCacheCommand.RunAsync(organization);
             providerOrganizationRepository.CreateAsync(Arg.Any<ProviderOrganization>());
         });
         await priceIncreaseScheduler.Received(1).Release(customerId, subscriptionId, orgId);
-        await organizationRepository.Received(1).ReplaceAsync(Arg.Is<Organization>(o =>
+        await replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(Arg.Is<Organization>(o =>
             o.Id == organization.Id && o.PlanType == PlanType.TeamsMonthly));
     }
 
@@ -2469,10 +2574,11 @@ public class ProviderBillingServiceTests
         provider.Type = ProviderType.Msp;
         organization.GatewayCustomerId = "cus_release_fails";
         organization.GatewaySubscriptionId = "sub_release_fails";
+        organization.UsePam = false;
 
         var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
         var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
-        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+        var replaceOrganizationAndUpdateCacheCommand = sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>();
         var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
         var eventService = sutProvider.GetDependency<IEventService>();
         var subscriptionId = organization.GatewaySubscriptionId;
@@ -2490,10 +2596,84 @@ public class ProviderBillingServiceTests
             .UpdateSubscriptionAsync(subscriptionId, Arg.Any<SubscriptionUpdateOptions>());
         await stripeAdapter.Received(0)
             .CancelSubscriptionAsync(subscriptionId, Arg.Any<SubscriptionCancelOptions>());
+        await replaceOrganizationAndUpdateCacheCommand.Received(0).RunAsync(Arg.Any<Organization>());
+        await providerOrganizationRepository.Received(0).CreateAsync(Arg.Any<ProviderOrganization>());
+        await eventService.Received(0).LogProviderOrganizationEventAsync(
+            Arg.Any<ProviderOrganization>(), Arg.Any<EventType>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task AddExistingOrganization_OrgAlreadyBelongsToProvider_ThrowsAndShortCircuits(
+        Provider provider,
+        Organization organization,
+        string key,
+        SutProvider<ProviderBillingService> sutProvider)
+    {
+        // Arrange — the organization already has a ProviderOrganization row (PM-39894).
+        // The guard must fire before any billing side effects (Release/Stripe) or repo writes.
+        provider.Type = ProviderType.Msp;
+
+        var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
+        providerOrganizationRepository
+            .GetByOrganizationId(organization.Id)
+            .Returns(new ProviderOrganization { OrganizationId = organization.Id });
+
+        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
+        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
+        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+        var eventService = sutProvider.GetDependency<IEventService>();
+
+        // Act
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            sutProvider.Sut.AddExistingOrganization(provider, organization, key));
+
+        // Assert — exact message and nothing downstream of the guard fired (representative calls asserted).
+        Assert.Equal("Organization already belongs to a provider.", exception.Message);
+        await providerOrganizationRepository.Received(1)
+            .GetByOrganizationId(organization.Id);
+        await priceIncreaseScheduler.Received(0)
+            .Release(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>());
+        await stripeAdapter.Received(0)
+            .UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
+        await stripeAdapter.Received(0)
+            .CancelSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionCancelOptions>());
         await organizationRepository.Received(0).ReplaceAsync(Arg.Any<Organization>());
         await providerOrganizationRepository.Received(0).CreateAsync(Arg.Any<ProviderOrganization>());
         await eventService.Received(0).LogProviderOrganizationEventAsync(
             Arg.Any<ProviderOrganization>(), Arg.Any<EventType>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task AddExistingOrganization_OrganizationUsesPam_ThrowsBeforeAnyStripeOperation(
+        Provider provider,
+        Organization organization,
+        string key,
+        SutProvider<ProviderBillingService> sutProvider)
+    {
+        provider.Type = ProviderType.Msp;
+        organization.UsePam = true;
+
+        var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
+        providerOrganizationRepository
+            .GetByOrganizationId(organization.Id)
+            .Returns((ProviderOrganization)null);
+
+        var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();
+        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
+        var organizationRepository = sutProvider.GetDependency<IOrganizationRepository>();
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.AddExistingOrganization(provider, organization, key));
+
+        Assert.Equal(
+            "Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.",
+            exception.Message);
+        await priceIncreaseScheduler.DidNotReceiveWithAnyArgs()
+            .Release(default, default, default);
+        await stripeAdapter.DidNotReceiveWithAnyArgs()
+            .CancelSubscriptionAsync(default, default);
+        await organizationRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(default);
+        await providerOrganizationRepository.DidNotReceiveWithAnyArgs().CreateAsync(default);
     }
 
     [Theory, BitAutoData]
@@ -2515,6 +2695,7 @@ public class ProviderBillingServiceTests
         organization.GatewaySubscriptionId = "sub_stripe_contract";
         organization.PlanType = PlanType.EnterpriseAnnually2020;
         organization.Seats = 10;
+        organization.UsePam = false;
 
         var releaseHasRun = false;
         var priceIncreaseScheduler = sutProvider.GetDependency<IPriceIncreaseScheduler>();

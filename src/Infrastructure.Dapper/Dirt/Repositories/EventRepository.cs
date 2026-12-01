@@ -56,9 +56,10 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
     public async Task<PagedResult<IEvent>> GetManyBySecretAsync(Secret secret,
         DateTime startDate, DateTime endDate, PageOptions pageOptions)
     {
-        return await GetManyAsync($"[{Schema}].[Event_ReadPageBySecretId]",
+        return await GetManyAsync($"[{Schema}].[Event_ReadPageBySecretId_V2]",
                   new Dictionary<string, object?>
                   {
+                      ["@OrganizationId"] = secret.OrganizationId,
                       ["@SecretId"] = secret.Id
                   }, startDate, endDate, pageOptions);
 
@@ -67,9 +68,10 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
     public async Task<PagedResult<IEvent>> GetManyByProjectAsync(Project project,
       DateTime startDate, DateTime endDate, PageOptions pageOptions)
     {
-        return await GetManyAsync($"[{Schema}].[Event_ReadPageByProjectId]",
+        return await GetManyAsync($"[{Schema}].[Event_ReadPageByProjectId_V2]",
                   new Dictionary<string, object?>
                   {
+                      ["@OrganizationId"] = project.OrganizationId,
                       ["@ProjectId"] = project.Id
                   }, startDate, endDate, pageOptions);
 
@@ -152,6 +154,20 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
                 await bulkCopy.WriteToServerAsync(dataTable);
             }
         }
+    }
+
+    public async Task<int> DeleteManyByOrganizationIdAsync(Guid organizationId, CancellationToken cancellationToken = default)
+    {
+        using var connection = new SqlConnection(ConnectionString);
+        // The procedure deletes a bounded number of rows per call (its @MaxRows default), so a
+        // single call completes well within the timeout and the caller's claim lease; the caller
+        // loops until 0 is returned.
+        return await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"[{Schema}].[Event_DeleteManyByOrganizationId]",
+            new { OrganizationId = organizationId },
+            commandType: CommandType.StoredProcedure,
+            commandTimeout: 300,
+            cancellationToken: cancellationToken));
     }
 
     public async Task<PagedResult<IEvent>> GetManyByOrganizationServiceAccountAsync(Guid organizationId, Guid serviceAccountId,
@@ -247,6 +263,12 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
         eventsTable.Columns.Add(domainNameColumn);
         var sendIdColumn = new DataColumn(nameof(e.SendId), typeof(Guid));
         eventsTable.Columns.Add(sendIdColumn);
+        var accessRequestIdColumn = new DataColumn(nameof(e.AccessRequestId), typeof(Guid));
+        eventsTable.Columns.Add(accessRequestIdColumn);
+        var accessLeaseIdColumn = new DataColumn(nameof(e.AccessLeaseId), typeof(Guid));
+        eventsTable.Columns.Add(accessLeaseIdColumn);
+        var systemUserColumn = new DataColumn(nameof(e.SystemUser), typeof(byte));
+        eventsTable.Columns.Add(systemUserColumn);
 
         foreach (DataColumn col in eventsTable.Columns)
         {
@@ -283,6 +305,9 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
             row[grantedServiceAccountIdColumn] = ev.GrantedServiceAccountId.HasValue ? ev.GrantedServiceAccountId.Value : DBNull.Value;
             row[domainNameColumn] = ev.DomainName != null ? (object)ev.DomainName : DBNull.Value;
             row[sendIdColumn] = ev.SendId.HasValue ? ev.SendId.Value : DBNull.Value;
+            row[accessRequestIdColumn] = ev.AccessRequestId.HasValue ? ev.AccessRequestId.Value : DBNull.Value;
+            row[accessLeaseIdColumn] = ev.AccessLeaseId.HasValue ? ev.AccessLeaseId.Value : DBNull.Value;
+            row[systemUserColumn] = ev.SystemUser.HasValue ? (byte)ev.SystemUser.Value : DBNull.Value;
             eventsTable.Rows.Add(row);
         }
 
