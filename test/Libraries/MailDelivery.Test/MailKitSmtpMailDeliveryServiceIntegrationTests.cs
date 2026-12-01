@@ -106,7 +106,7 @@ public class MailKitSmtpMailDeliveryServiceIntegrationTests
             NullLogger<MailKitSmtpMailDeliveryService>.Instance
         );
 
-        await Assert.ThrowsAsync<SslHandshakeException>(
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(
             async () => await mailKitDeliveryService.SendEmailAsync(new MailMessage
             {
                 Subject = "Test",
@@ -114,6 +114,7 @@ public class MailKitSmtpMailDeliveryServiceIntegrationTests
                 TextContent = "Hi",
             }, new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token)
         );
+        Assert.IsType<SslHandshakeException>(exception.InnerException);
     }
 
     [Fact]
@@ -231,7 +232,7 @@ public class MailKitSmtpMailDeliveryServiceIntegrationTests
 
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-        await Assert.ThrowsAsync<SslHandshakeException>(
+        var exception = await Assert.ThrowsAsync<MailDeliveryException>(
             async () => await mailKitDeliveryService.SendEmailAsync(new MailMessage
             {
                 Subject = "Test",
@@ -239,6 +240,7 @@ public class MailKitSmtpMailDeliveryServiceIntegrationTests
                 TextContent = "Hi",
             }, cts.Token)
         );
+        Assert.IsType<SslHandshakeException>(exception.InnerException);
     }
 
     [Fact(Skip = "Requires permission to privileged port")]
