@@ -229,4 +229,15 @@ public class RegistrationEmailVerificationTokenableTests
 
         Assert.Null(result.EmailSent);
     }
+
+    /// <summary>
+    /// The default value must not be a known source. Standard is the only source eligible for some
+    /// features, so a defaulted value that read as Standard would grant eligibility by accident.
+    /// </summary>
+    [Fact]
+    public void RegistrationSource_DefaultValue_IsNotADefinedSource()
+    {
+        Assert.False(Enum.IsDefined(default(RegistrationSource)));
+        Assert.NotEqual(RegistrationSource.Standard, default(RegistrationSource?).GetValueOrDefault());
+    }
 }
