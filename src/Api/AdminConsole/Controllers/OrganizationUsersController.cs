@@ -101,7 +101,6 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IGlobalSettings _globalSettings;
     private readonly IInviteStagedOrganizationUsersCommand _inviteStagedOrganizationUsersCommand;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
-    private readonly IHasConfirmedOwnersExceptQuery _hasConfirmedOwnersExceptQuery;
 
     public OrganizationUsersController(IOrganizationRepository organizationRepository,
         IOrganizationUserRepository organizationUserRepository,
@@ -141,8 +140,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         IGetActingUserForOrganizationQuery getActingUserForOrganizationQuery,
         IGlobalSettings globalSettings,
         IInviteStagedOrganizationUsersCommand inviteStagedOrganizationUsersCommand,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
-        IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery)
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -183,7 +181,6 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _globalSettings = globalSettings;
         _inviteStagedOrganizationUsersCommand = inviteStagedOrganizationUsersCommand;
         _featureService = featureService;
-        _hasConfirmedOwnersExceptQuery = hasConfirmedOwnersExceptQuery;
     }
 
     [HttpGet("{id}")]
@@ -307,14 +304,14 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new NotFoundException();
         }
 
-        var retainingUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
-            ? await GetSoleOwnersOfOtherOrganizationsAsync(organization.Id, [user.Id])
+        var memberUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
+            ? await GetMembersOfOtherOrganizationsAsync(organization.Id, [user.Id])
             : [];
 
         return new OrganizationUserResetPasswordDetailsResponseModel(
             new OrganizationUserResetPasswordDetails(organizationUser, user, organization))
         {
-            IsSoleOwnerOfOtherOrganization = retainingUserIds.Contains(user.Id),
+            IsMemberOfOtherOrganizations = memberUserIds.Contains(user.Id),
         };
     }
 
@@ -341,66 +338,34 @@ public class OrganizationUsersController : BaseAdminConsoleController
         var userIdsByOrganizationUserId = organizationUsers
             .Where(ou => ou.UserId.HasValue && authorizedIds.Contains(ou.Id))
             .ToDictionary(ou => ou.Id, ou => ou.UserId!.Value);
-        var retainingUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
-            ? await GetSoleOwnersOfOtherOrganizationsAsync(orgId, userIdsByOrganizationUserId.Values)
+        var memberUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
+            ? await GetMembersOfOtherOrganizationsAsync(orgId, userIdsByOrganizationUserId.Values)
             : [];
 
         return new ListResponseModel<OrganizationUserResetPasswordDetailsResponseModel>(details.Select(memberDetails =>
             new OrganizationUserResetPasswordDetailsResponseModel(memberDetails)
             {
-                IsSoleOwnerOfOtherOrganization =
+                IsMemberOfOtherOrganizations =
                     userIdsByOrganizationUserId.TryGetValue(memberDetails.OrganizationUserId, out var userId) &&
-                    retainingUserIds.Contains(userId),
+                    memberUserIds.Contains(userId),
             }));
     }
 
     /// <summary>
-    /// Return user IDs for users who are the sole owner of organizations other than <paramref name="recoveringOrganizationId"/>.
+    /// Return user IDs for users who are members of organizations other than <paramref name="recoveringOrganizationId"/>.
     /// </summary>
-    private async Task<HashSet<Guid>> GetSoleOwnersOfOtherOrganizationsAsync(
+    private async Task<HashSet<Guid>> GetMembersOfOtherOrganizationsAsync(
         Guid recoveringOrganizationId, ICollection<Guid> userIds)
     {
-        var retainingUserIds = new HashSet<Guid>();
         if (userIds.Count == 0)
         {
-            return retainingUserIds;
+            return [];
         }
 
-        var otherMemberships = (await _organizationUserRepository.GetManyByManyUsersAsync(userIds))
-            .Where(ou => ou.OrganizationId != recoveringOrganizationId);
-
-        // Excluding a membership that isn't a confirmed owner leaves the organization's owners unchanged,
-        // so the result for such memberships depends only on the organization.
-        var nonOwnerResultByOrganization = new Dictionary<Guid, bool>();
-
-        foreach (var membership in otherMemberships)
-        {
-            var userId = membership.UserId!.Value;
-            if (retainingUserIds.Contains(userId))
-            {
-                continue;
-            }
-
-            var isConfirmedOwner = membership is
-            { Type: OrganizationUserType.Owner, Status: OrganizationUserStatusType.Confirmed };
-            if (isConfirmedOwner ||
-                !nonOwnerResultByOrganization.TryGetValue(membership.OrganizationId, out var hasOtherOwner))
-            {
-                hasOtherOwner = await _hasConfirmedOwnersExceptQuery.HasConfirmedOwnersExceptAsync(
-                    membership.OrganizationId, [membership.Id]);
-                if (!isConfirmedOwner)
-                {
-                    nonOwnerResultByOrganization[membership.OrganizationId] = hasOtherOwner;
-                }
-            }
-
-            if (!hasOtherOwner)
-            {
-                retainingUserIds.Add(userId);
-            }
-        }
-
-        return retainingUserIds;
+        return (await _organizationUserRepository.GetManyByManyUsersAsync(userIds))
+            .Where(ou => ou.OrganizationId != recoveringOrganizationId)
+            .Select(ou => ou.UserId!.Value)
+            .ToHashSet();
     }
 
     private async Task<bool> CanRecoverAccountAsync(OrganizationUser organizationUser) =>
