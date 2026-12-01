@@ -334,14 +334,13 @@ public class MailKitSmtpMailDeliveryServiceTests
 
         var sut = CreateSutForServer(port, authType, credentialProvider);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        // The outer send-retry loop (MaxSendAttempts = 2) wraps the final auth failure in
-        // MailDeliveryException; persistent bad credentials are retried once per outer attempt,
-        // for up to 4 total authentication attempts.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // The send loop retries once with fresh credentials, then wraps the final failure.
         var exception = await Assert.ThrowsAsync<MailDeliveryException>(() => SendTestMessageAsync(sut, cts.Token));
         Assert.IsType<AuthenticationException>(exception.InnerException);
 
-        await credentialProvider.Received(4).GetCredentialsAsync(Arg.Any<CancellationToken>());
+        await credentialProvider.Received(2).GetCredentialsAsync(Arg.Any<CancellationToken>());
+        await credentialProvider.Received(2).InvalidateAsync(Arg.Any<SaslMechanism>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

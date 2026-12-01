@@ -181,10 +181,9 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
                     }
                     catch (MailKit.Security.AuthenticationException)
                     {
+                        // Drop the rejected token so the send loop's next attempt fetches a fresh one.
                         await _credentialProvider.InvalidateAsync(credentials, cancellationToken);
-                        var retryCredentials = await _credentialProvider.GetCredentialsAsync(cancellationToken);
-                        // A second failure propagates to the caller.
-                        await client.AuthenticateAsync(retryCredentials, cancellationToken);
+                        throw;
                     }
 
                     break;
