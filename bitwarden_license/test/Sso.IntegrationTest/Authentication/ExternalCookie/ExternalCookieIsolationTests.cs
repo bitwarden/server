@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -22,20 +23,19 @@ public class ExternalCookieIsolationTests : IDisposable
 {
     private const string UserEmail = "external_cookie_isolation_user@email.com";
 
-    private readonly DirectoryInfo _keyDirectory;
     private readonly SsoApplicationFactory _ssoFactory;
     private readonly IdentityApplicationFactory _identityFactory;
 
     public ExternalCookieIsolationTests()
     {
-        _keyDirectory = Directory.CreateTempSubdirectory("bw-external-cookie-keys-");
+        var dataProtectionProvider = new EphemeralDataProtectionProvider();
         var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
 
         _ssoFactory = new SsoApplicationFactory();
-        _ssoFactory.ConfigureServices(services => ShareHostInfrastructure(services, cache, _keyDirectory));
+        _ssoFactory.ConfigureServices(services => ShareHostInfrastructure(services, cache, dataProtectionProvider));
 
         _identityFactory = new IdentityApplicationFactory();
-        _identityFactory.ConfigureServices(services => ShareHostInfrastructure(services, cache, _keyDirectory));
+        _identityFactory.ConfigureServices(services => ShareHostInfrastructure(services, cache, dataProtectionProvider));
     }
 
     [Fact]
@@ -79,7 +79,6 @@ public class ExternalCookieIsolationTests : IDisposable
     {
         _identityFactory.Dispose();
         _ssoFactory.Dispose();
-        _keyDirectory.Delete(recursive: true);
     }
 
     /// <summary>
@@ -136,7 +135,7 @@ public class ExternalCookieIsolationTests : IDisposable
     private static void ShareHostInfrastructure(
         IServiceCollection services,
         IDistributedCache cache,
-        DirectoryInfo keyDirectory)
+        IDataProtectionProvider dataProtectionProvider)
     {
         var persistentCacheDescriptors = services
             .Where(d => d.ServiceType == typeof(IDistributedCache) && Equals(d.ServiceKey, "persistent"))
@@ -147,6 +146,7 @@ public class ExternalCookieIsolationTests : IDisposable
         }
 
         services.AddKeyedSingleton("persistent", cache);
-        services.AddDataProtection().PersistKeysToFileSystem(keyDirectory);
+        services.RemoveAll<IDataProtectionProvider>();
+        services.AddSingleton(dataProtectionProvider);
     }
 }

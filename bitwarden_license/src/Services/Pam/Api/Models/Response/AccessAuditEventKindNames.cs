@@ -13,6 +13,7 @@ public static class AccessAuditEventKindNames
     public const string RequestCancelled = "requestCancelled";
     public const string RequestExpiredUnanswered = "requestExpiredUnanswered";
     public const string RequestExpiredUnactivated = "requestExpiredUnactivated";
+    public const string RequestSubmissionRejected = "requestSubmissionRejected";
     public const string LeaseActivated = "leaseActivated";
     public const string LeaseActivationRejected = "leaseActivationRejected";
     public const string LeaseExtended = "leaseExtended";
@@ -20,6 +21,8 @@ public static class AccessAuditEventKindNames
     public const string LeaseExpired = "leaseExpired";
     public const string CredentialAccessed = "credentialAccessed";
     public const string CredentialAccessDenied = "credentialAccessDenied";
+    public const string CredentialUngated = "credentialUngated";
+    public const string VaultExported = "vaultExported";
     public const string RuleCreated = "ruleCreated";
     public const string RuleUpdated = "ruleUpdated";
     public const string RuleDeleted = "ruleDeleted";
@@ -67,6 +70,7 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.RequestCancelled => RequestCancelled,
         AccessAuditEventKind.RequestExpiredUnanswered => RequestExpiredUnanswered,
         AccessAuditEventKind.RequestExpiredUnactivated => RequestExpiredUnactivated,
+        AccessAuditEventKind.RequestSubmissionRejected => RequestSubmissionRejected,
         AccessAuditEventKind.LeaseActivated => LeaseActivated,
         AccessAuditEventKind.LeaseActivationRejected => LeaseActivationRejected,
         AccessAuditEventKind.LeaseExtended => LeaseExtended,
@@ -74,6 +78,8 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.LeaseExpired => LeaseExpired,
         AccessAuditEventKind.CredentialAccessed => CredentialAccessed,
         AccessAuditEventKind.CredentialAccessDenied => CredentialAccessDenied,
+        AccessAuditEventKind.CredentialUngated => CredentialUngated,
+        AccessAuditEventKind.VaultExported => VaultExported,
         AccessAuditEventKind.RuleCreated => RuleCreated,
         AccessAuditEventKind.RuleUpdated => RuleUpdated,
         AccessAuditEventKind.RuleDeleted => RuleDeleted,
