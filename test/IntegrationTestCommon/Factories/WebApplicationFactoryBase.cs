@@ -142,6 +142,10 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 { "OpenTelemetry:Enabled", "false" },
+
+                // Turn off the OpenTelemetry SDK. Each test host's tracer provider listens to activities from the whole
+                // process, so every query and request in any test host would run a callback for each live test host.
+                { "OTEL_SDK_DISABLED", "true" },
             });
         });
         return builder;
