@@ -73,7 +73,7 @@ public class Startup
         services.AddBaseServices(globalSettings);
         services.AddDefaultServices(globalSettings);
         services.AddDistributedCache(globalSettings);
-        services.AddBillingOperations();
+        services.AddBillingOperations(Configuration);
         services.AddPrivilegedControlsSeatAutoscaling();
 
         services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();
