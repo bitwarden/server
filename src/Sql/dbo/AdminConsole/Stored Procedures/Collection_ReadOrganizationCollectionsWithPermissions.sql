@@ -5,6 +5,11 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    -- NOT CALLED BY THE SERVER. The collections access endpoint, the only caller, now reads through
+    -- Collection_ReadWithGroupsAndUsersByOrganizationId and no longer needs the caller's permissions.
+    -- This procedure is kept so that servers from the previous release keep working, and is to be
+    -- dropped in a later release.
+
     -- STEP 1. Copy the organization id into a local variable for the loading queries.
     -- SQL Server compiles a procedure the first time it runs and reuses that plan for every
     -- later caller. Filtering the loading queries on a local variable makes SQL Server plan
@@ -69,7 +74,7 @@ BEGIN
 
     -- STEP 6. Result set 1: all collections (Type IN (0, 1)) with the caller's effective permission.
     -- Shared collections (Type = 0) and My Items collections (Type = 1) are returned together.
-    -- Access Intelligence needs My Items collections to attribute items in a member's personal vault.
+    -- Access Intelligence needed My Items collections to attribute items in a member's personal vault.
     SELECT
         [C].*,
         -- ReadOnly and HidePasswords are the Edit (2) and ViewPassword (1) parts of the highest rank, inverted; no rank means 3
@@ -128,7 +133,7 @@ BEGIN
         [C].[AccessRuleId];
 
     -- STEP 7. Result sets 2 and 3: who is assigned to each collection.
-    -- Group grants first, then member grants. The C# reader depends on that order.
+    -- Group grants first, then member grants. The C# reader depended on that order.
     SELECT
         [CollectionId],
         [GroupId],

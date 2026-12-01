@@ -877,7 +877,7 @@ public class CollectionsControllerTests
 
     [Theory, BitAutoData]
     public async Task GetAllWithAccess_ReturnsAllCollections(
-        Organization organization, Guid userId, SutProvider<CollectionsController> sutProvider)
+        Organization organization, SutProvider<CollectionsController> sutProvider)
     {
         // Mix of shared and My Items collections — all should be returned without filtering
         var sharedCollection = new Collection
@@ -911,7 +911,6 @@ public class CollectionsControllerTests
             new(myItemsCollection, myItemsAccess)
         };
 
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
 
         sutProvider.GetDependency<ICollectionRepository>()
             .GetManyByOrganizationIdWithAccessAsync(organization.Id)
@@ -946,9 +945,8 @@ public class CollectionsControllerTests
 
     [Theory, BitAutoData]
     public async Task GetAllWithAccess_ProviderUser_LogsProviderAccess(
-        Organization organization, Guid userId, SutProvider<CollectionsController> sutProvider)
+        Organization organization, SutProvider<CollectionsController> sutProvider)
     {
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
         sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(true);
 
         await sutProvider.Sut.GetAllWithAccess(organization.Id);
@@ -960,9 +958,8 @@ public class CollectionsControllerTests
 
     [Theory, BitAutoData]
     public async Task GetAllWithAccess_NonProviderUser_DoesNotLogProviderAccess(
-        Organization organization, Guid userId, SutProvider<CollectionsController> sutProvider)
+        Organization organization, SutProvider<CollectionsController> sutProvider)
     {
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
         sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(false);
 
         await sutProvider.Sut.GetAllWithAccess(organization.Id);

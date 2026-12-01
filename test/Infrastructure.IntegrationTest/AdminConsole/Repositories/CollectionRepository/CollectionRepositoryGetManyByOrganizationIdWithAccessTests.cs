@@ -80,8 +80,11 @@ public class CollectionRepositoryGetManyByOrganizationIdWithAccessTests
         var orgUser = await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
         var group = await groupRepository.CreateTestGroupAsync(organization);
 
+        // The user and the group are each assigned to two collections with different permissions, so a grant
+        // reported against the wrong collection fails the test.
         var shared = new Collection { Name = "Shared", OrganizationId = organization.Id };
-        await collectionRepository.CreateAsync(shared, null,
+        await collectionRepository.CreateAsync(shared,
+            [new CollectionAccessSelection { Id = group.Id, ReadOnly = true, HidePasswords = false, Manage = false }],
             [new CollectionAccessSelection { Id = orgUser.Id, ReadOnly = true, HidePasswords = true, Manage = false }]);
 
         var myItems = new Collection
@@ -109,7 +112,9 @@ public class CollectionRepositoryGetManyByOrganizationIdWithAccessTests
 
         var sharedResult = Assert.Single(results, r => r.Item1.Id == shared.Id);
         Assert.Equal(CollectionType.SharedCollection, sharedResult.Item1.Type);
-        Assert.Empty(sharedResult.Item2.Groups);
+        var sharedGroup = Assert.Single(sharedResult.Item2.Groups);
+        Assert.Equal(group.Id, sharedGroup.Id);
+        Assert.Equal((true, false, false), (sharedGroup.ReadOnly, sharedGroup.HidePasswords, sharedGroup.Manage));
         var sharedUser = Assert.Single(sharedResult.Item2.Users);
         Assert.Equal(orgUser.Id, sharedUser.Id);
         Assert.Equal((true, true, false), (sharedUser.ReadOnly, sharedUser.HidePasswords, sharedUser.Manage));
