@@ -23,6 +23,7 @@ using Quartz;
 using Bit.Core.Auth.UserFeatures;
 using Bit.Core.Entities;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.OrganizationFeatures.OrganizationSubscriptions;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Vault.Entities;
@@ -459,12 +460,16 @@ public class Startup
     private static void MapSubscriptionEndpoints(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGroup("/account/billing/subscription")
+            .AddEndpointFilter<RouteGroupBuilder, RequirePaymentProcessorEndpointFilter>()
             .MapUserSubscriptionEndpoints();
         endpoints.MapGroup("/organizations/{organizationId:guid}/billing/subscription")
+            .AddEndpointFilter<RouteGroupBuilder, RequirePaymentProcessorEndpointFilter>()
             .MapOrganizationSubscriptionEndpoints();
         endpoints.MapGroup("/organizations/{organizationId:guid}/billing/subscription")
+            .AddEndpointFilter<RouteGroupBuilder, RequirePaymentProcessorEndpointFilter>()
             .MapOrganizationPrivilegedControlsEndpoints();
         endpoints.MapGroup("/organizations/billing/subscription")
+            .AddEndpointFilter<RouteGroupBuilder, RequirePaymentProcessorEndpointFilter>()
             .MapOrganizationSubscriptionPurchaseEndpoints();
     }
 }
