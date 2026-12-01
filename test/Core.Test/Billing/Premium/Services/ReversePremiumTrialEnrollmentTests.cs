@@ -138,6 +138,43 @@ public class ReversePremiumTrialEnrollmentTests
         Assert.Empty(logger.Messages);
     }
 
+    /// <summary>
+    /// The end date alone grants access and is never written again after the insert, so no outcome
+    /// other than the trial group may leave one on the user, whatever the user arrived with.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, 100, RegistrationSource.PremiumIntent, ReversePremiumTrialGroup.Ineligible)]
+    [InlineData(true, false, 0, RegistrationSource.Standard, ReversePremiumTrialGroup.Control)]
+    [InlineData(false, false, 100, RegistrationSource.Standard, null)] // flag off: not evaluated
+    [InlineData(true, true, 100, RegistrationSource.Standard, null)]   // self-hosted: not evaluated
+    public void Assign_WhenUserArrivesWithTrialValues_ClearsEndDateUnlessAssignedTrial(
+        bool flagEnabled, bool selfHosted, int percentage, RegistrationSource source,
+        ReversePremiumTrialGroup? expectedGroup)
+    {
+        var (sut, _) = CreateSut(flagEnabled, selfHosted, percentage, draw: 0);
+        var user = NewUser();
+        user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial;
+        user.ReversePremiumTrialEndDate = _creationDate.AddDays(365);
+
+        sut.Assign(user, RegistrationPath.EmailVerification, source);
+
+        Assert.Equal(expectedGroup, user.ReversePremiumTrialGroup);
+        Assert.Null(user.ReversePremiumTrialEndDate);
+    }
+
+    [Fact]
+    public void Assign_WhenUserArrivesWithAnEndDate_TrialGroupGetsTheComputedEndDate()
+    {
+        var (sut, _) = CreateSut(percentage: 100, draw: 0);
+        var user = NewUser();
+        user.ReversePremiumTrialEndDate = _creationDate.AddDays(365);
+
+        sut.Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+
+        Assert.Equal(ReversePremiumTrialGroup.Trial, user.ReversePremiumTrialGroup);
+        Assert.Equal(_creationDate.AddDays(30), user.ReversePremiumTrialEndDate);
+    }
+
     [Theory]
     [InlineData(false, false)] // flag off
     [InlineData(true, true)]   // self-hosted

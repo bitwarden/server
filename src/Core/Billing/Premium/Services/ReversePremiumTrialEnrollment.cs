@@ -33,6 +33,11 @@ public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
     public ReversePremiumTrialAssignment? Assign(
         User user, RegistrationPath registrationPath, RegistrationSource? registrationSource = null)
     {
+        // The end date alone grants access and both values are insert-only, so they are decided here
+        // and nowhere else. Anything already on the user is discarded before the outcome is applied.
+        user.ReversePremiumTrialGroup = null;
+        user.ReversePremiumTrialEndDate = null;
+
         if (_globalSettings.SelfHosted || !_featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial))
         {
             // Not evaluated: both columns stay null and there is nothing to record.
