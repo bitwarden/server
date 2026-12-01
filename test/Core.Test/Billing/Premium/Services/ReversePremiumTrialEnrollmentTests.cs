@@ -101,6 +101,7 @@ public class ReversePremiumTrialEnrollmentTests
     [InlineData(RegistrationPath.EmailVerification, RegistrationSource.PaidPlanTrial, "paid-plan-trial")]
     [InlineData(RegistrationPath.EmailVerification, null, "source-unknown")]
     [InlineData(RegistrationPath.EmailVerification, (RegistrationSource)200, "source-unknown")]
+    [InlineData(RegistrationPath.EmailVerification, default(RegistrationSource), "source-unknown")]
     [InlineData(RegistrationPath.EmailVerificationWithOpenOrganizationInvite, RegistrationSource.Standard, "organization-invite")]
     [InlineData(RegistrationPath.OrganizationInvite, null, "organization-invite")]
     [InlineData(RegistrationPath.SponsoredFamilies, null, "sponsored-families")]
