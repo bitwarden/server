@@ -8,6 +8,7 @@ using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -24,6 +25,7 @@ namespace Bit.Api.Providers.Controllers;
 
 [Route("providers/{providerId:guid}/clients")]
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class ProviderClientsController(
     ICurrentContext currentContext,
     ILogger<ProviderClientsController> logger,

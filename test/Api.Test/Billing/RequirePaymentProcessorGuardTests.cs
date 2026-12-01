@@ -1,7 +1,9 @@
 ﻿using Bit.Api.Billing.Controllers;
+using Bit.Api.Providers.Controllers;
 using Bit.Core.Billing.Filters;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
+using AdminConsoleOrganizationsController = Bit.Api.AdminConsole.Controllers.OrganizationsController;
 
 namespace Bit.Api.Test.Billing;
 
@@ -38,6 +40,40 @@ public class RequirePaymentProcessorGuardTests
     public void PlansController_IsNotGuarded()
     {
         Assert.False(typeof(PlansController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+    }
+
+    [Fact]
+    public void OrganizationSignup_IsGuarded()
+    {
+        AssertActionGuarded(typeof(AdminConsoleOrganizationsController), nameof(AdminConsoleOrganizationsController.Post));
+    }
+
+    [Fact]
+    public void OrganizationCreateWithoutPayment_IsGuarded()
+    {
+        AssertActionGuarded(typeof(AdminConsoleOrganizationsController),
+            nameof(AdminConsoleOrganizationsController.CreateWithoutPaymentAsync));
+    }
+
+    [Fact]
+    public void ProviderClientsController_IsGuarded()
+    {
+        Assert.True(typeof(ProviderClientsController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+    }
+
+    [Fact]
+    public void ProviderOrganizationsController_IsGuarded()
+    {
+        Assert.True(typeof(ProviderOrganizationsController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+    }
+
+    private static void AssertActionGuarded(Type controller, string actionName)
+    {
+        var methods = controller.GetMethods().Where(method => method.Name == actionName).ToList();
+        Assert.NotEmpty(methods);
+        Assert.All(methods, method =>
+            Assert.True(method.IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true),
+                $"{controller.Name}.{actionName} is missing [RequirePaymentProcessor]"));
     }
 
     private static bool IsInBillingControllersNamespace(Type type) =>

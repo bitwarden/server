@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Billing.Constants;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Models.Api.Requests.Accounts;
 using Bit.Core.Billing.TrialInitiation.Registration;
 using Bit.Core.Utilities;
@@ -14,6 +15,7 @@ public class AccountsController(
 {
     [HttpPost("trial/send-verification-email")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     public async Task<IActionResult> PostTrialInitiationSendVerificationEmailAsync([FromBody] TrialSendVerificationEmailRequestModel model)
     {
         var trialLength = model.TrialLength ?? TrialInitiationConstants.DefaultTrialLengthDays;
