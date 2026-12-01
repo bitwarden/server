@@ -50,6 +50,11 @@ internal sealed record AppHostSettings
     internal string? NgrokAuthToken { get; init; }
 
     /// <summary>
+    /// The Azurite storage emulator.
+    /// </summary>
+    internal AzuriteSettings Azurite { get; init; } = new();
+
+    /// <summary>
     /// The MailCatcher container.
     /// </summary>
     internal required MailCatcherSettings MailCatcher { get; init; }
@@ -68,4 +73,9 @@ internal sealed record AppHostSettings
     /// The web vault npm watch build.
     /// </summary>
     internal required WebFrontendSettings WebFrontend { get; init; }
+
+    /// <summary>
+    /// The optional Key Connector service.
+    /// </summary>
+    internal required KeyConnectorSettings KeyConnector { get; init; }
 }

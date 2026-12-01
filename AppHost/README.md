@@ -46,9 +46,11 @@ the services wait for the databases and secrets setup to finish before launching
 | `eventsProcessor`              | .NET project              | Events processor (waits for Azurite)                                                                                       |
 | `icons`                        | .NET project              | Icons service                                                                                                              |
 | `identity`                     | .NET project              | Identity / auth service                                                                                                    |
+| `key-connector`                | .NET project (optional)   | Key Connector (**explicit start**; only if the key-connector repo is present, see [Key Connector](#key-connector))         |
 | `notifications`                | .NET project              | Notifications service (waits for Azurite)                                                                                  |
 | `scim`                         | .NET project              | SCIM provisioning service                                                                                                  |
 | `sso`                          | .NET project              | SSO service                                                                                                                |
+| `seeder`                       | Custom resource           | Seeds the database from dashboard commands; idle until you run one (see [Seeding](#seeding))                               |
 
 ## Configuration
 
@@ -99,6 +101,7 @@ AppHost password to set (see [Databases](#databases)).
 | `Scripts:DbMigration`           | `migrate.ps1`                      | Migration script filename (relative to `WorkingDirectory`)                                             |
 | `Scripts:AzuriteSetup`          | `setup_azurite.ps1`                | Azurite setup script filename                                                                          |
 | `Scripts:SecretsSetup`          | `setup_secrets.ps1`                | Secrets setup script filename                                                                          |
+| `Azurite:DataPath`              | _(empty)_                          | Folder mounted as Azurite's data; empty keeps Aspire's data volume                                     |
 | `MailCatcher:Image`             | `sj26/mailcatcher:latest`          | Docker image for MailCatcher                                                                           |
 | `MailCatcher:SmtpPort`          | `10250`                            | Host SMTP port                                                                                         |
 | `MailCatcher:WebPort`           | `1080`                             | MailCatcher web UI port                                                                                |
@@ -106,6 +109,8 @@ AppHost password to set (see [Databases](#databases)).
 | `Parameters:sso-org-id`         | `yourOrgIdHere`                    | Org ID for SAML SSO testing; the IdP builds its SP entity ID and ACS URL from it                       |
 | `WebFrontend:Port`              | `8080`                             | Web frontend port (incremented by 1 in self-hosted mode)                                               |
 | `WebFrontend:Url`               | `https://bitwarden.test`           | Web frontend base URL; the resolved port is appended automatically                                     |
+| `KeyConnector:ProjectPath`      | `../../key-connector/src/KeyConnector/KeyConnector.csproj` | Key Connector project path; the resource is skipped if the file is missing |
+| `KeyConnector:Port`             | `5000`                             | Key Connector HTTP port                                                                                |
 
 ## Databases
 
@@ -236,24 +241,49 @@ dotnet user-secrets remove "Database:Image"
 dotnet user-secrets remove "Database:Type"
 ```
 
+## Seeding
+
+Each `seeder` command builds `util/SeederUtility` incrementally, so it picks up Seeder changes, then runs it from the repository root. Nothing runs until you click a command. The Seeder writes to the database in its user secrets, which `setup-secrets` copies from `dev/secrets.json`.
+
+| Command           | Runs                                                                                                          |
+|-------------------|---------------------------------------------------------------------------------------------------------------|
+| Seed preset       | `preset`, with a group (a folder under `util/Seeder/Seeds/fixtures/presets/`) and one of that group's presets |
+| Seed organization | `organization`                                                                                                |
+| Seed individual   | `individual`                                                                                                  |
+
+Each dialog offers some of its command's flags. For the rest, run the CLI directly (`dotnet run --project util/SeederUtility -- <command> --help`); the [Seeder Utility README](../util/SeederUtility/README.md#commands) lists every flag.
+
+- Run the migration for your database first. Seeding doesn't wait for it, and a seed against an unmigrated database fails with a SQL error.
+- One seed runs at a time. A second returns `Another seed is running`.
+- Check **Mangle** when you rerun a seed, so its emails don't collide with the earlier run.
+- On success the dialog shows the CLI's result rows, including the logins and the seeded password (`asdfasdfasdf` by default). On failure it shows the CLI's `Error:` line, else its last non-stack-trace stderr line, else the exit code. A failed build says so. The `seeder` console log has the full output.
+- The density, plan type, org structure and region lists are copied from the CLI; a value it no longer accepts fails with its error. Leave a choice on `CLI default` to use the CLI's default.
+- Number fields round decimals to whole numbers.
+- Aspire 13.6.5's dashboard can drop its connection when you open a second command dialog. Reload the page to bring the dialog back.
+
 ## Optional Features
 
-### Web Frontend
+### Clients
 
-Runs the web client alongside the server services. Requires the Bitwarden
-[clients](https://github.com/bitwarden/clients) repo cloned as a sibling to `server`.
+Runs the [clients](https://github.com/bitwarden/clients) apps alongside the server services. Requires the clients repo cloned as a sibling to `server`. If it's not at `../../clients/apps`, override the path:
 
-1. If the clients repo is not at `../../clients/apps`, override the path:
+```bash
+dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
+```
 
-   ```bash
-   dotnet user-secrets set "ClientsPath" "<path/to/clients/apps>"
-   ```
+Each resource under the `clients` group starts with **explicit start**. Start the ones you need from the dashboard.
 
-2. Run `dotnet run` as normal. The `web-frontend` resource starts with **explicit start** — open
-   the Aspire dashboard and start it manually when you're ready.
+- `clients-install` runs `npm ci` at the clients repo root. Stop the other client resources first, because it deletes `node_modules`.
+- `web-frontend` is the web vault. In self-hosted mode it uses the `build:bit:selfhost:watch` npm script and its port is incremented by 1, matching the server services.
+- `browser-extension` writes the Chrome build to `apps/browser/build`. Load it once with "Load unpacked" in `chrome://extensions`.
+- `desktop` needs the Rust toolchain, because the main-process watch builds the native module. It opens the Electron window. Point it at the local server in its settings.
+- `cli` writes `apps/cli/build/bw.js`. Run `node build/bw.js config server https://localhost:8080` once from `apps/cli`.
 
-In self-hosted mode the web frontend automatically uses the `build:bit:selfhost:watch` npm script
-and its port is incremented by 1 (matching the server services).
+### Key Connector
+
+Runs [Key Connector](https://github.com/bitwarden/key-connector) from a `key-connector` clone next to `server`, or from `KeyConnector:ProjectPath`. Complete its [setup guide](https://contributing.bitwarden.com/getting-started/business/key-connector) first; the AppHost doesn't manage its certificate or database secrets.
+
+Start `key-connector` from the dashboard after `identity`. It accepts CORS requests only from `https://localhost:<web frontend port>`, so open the web vault on `localhost`, and set the organization's Key Connector URL to `http://localhost:<KeyConnector:Port>`.
 
 ### Ngrok (Billing Webhook Tunneling)
 

@@ -22,8 +22,9 @@ internal static class AzuriteResource
         /// <summary>
         /// Adds the persistent Azurite emulator and the <c>azurite-setup</c> script that runs once it is up.
         /// </summary>
+        /// <param name="setupGroup">The dashboard group the <c>azurite-setup</c> script nests under.</param>
         /// <returns>The resource builder for the Azure Storage resource backed by the emulator.</returns>
-        internal IResourceBuilder<AzureStorageResource> ConfigureAzurite()
+        internal IResourceBuilder<AzureStorageResource> ConfigureAzurite(IResourceBuilder<ResourceGroup> setupGroup)
         {
             var settings = builder.Settings;
 
@@ -47,14 +48,22 @@ internal static class AzuriteResource
                         .WithBlobPort(_blobPort)
                         .WithQueuePort(_queuePort)
                         .WithTablePort(_tablePort)
-                        .WithDataVolume()
                         .WithLifetime(ContainerLifetime.Persistent);
+                    if (string.IsNullOrWhiteSpace(settings.Azurite.DataPath))
+                    {
+                        emulator.WithDataVolume();
+                    }
+                    else
+                    {
+                        emulator.WithDataBindMount(settings.Azurite.DataPath);
+                    }
                 });
 
             builder
                 .AddExecutable("azurite-setup", "pwsh", settings.WorkingDirectory, "-File",
                     settings.Scripts.AzuriteSetup)
                 .WaitFor(azurite)
+                .WithParentRelationship(setupGroup)
                 .ExcludeFromManifest();
             return azurite;
         }
