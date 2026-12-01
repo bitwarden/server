@@ -112,6 +112,26 @@ public class OrganizationUsersControllerBulkEnableSecretsManagerTests
     }
 
     [Fact]
+    public async Task BulkEnableSecretsManagerVNext_GrantsAccessToEveryMember()
+    {
+        await SetSmSeatsAsync(10);
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var firstMember = await CreateMemberAsync();
+        var secondMember = await CreateMemberAsync();
+
+        var response = await PutEnableSecretsManagerVNextAsync(firstMember.Id, secondMember.Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var rows = await ReadRowsAsync(response);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(string.Empty, rows[firstMember.Id]);
+        Assert.Equal(string.Empty, rows[secondMember.Id]);
+        await AssertAccessSecretsManagerAsync(firstMember, true);
+        await AssertAccessSecretsManagerAsync(secondMember, true);
+    }
+
+    [Fact]
     public async Task BulkEnableSecretsManagerVNext_ReturnsARowPerIdAndGrantsOnlyMembersThatCanHaveAccess()
     {
         await SetSmSeatsAsync(10);
