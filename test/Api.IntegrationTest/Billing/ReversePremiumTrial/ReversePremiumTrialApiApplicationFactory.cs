@@ -9,6 +9,8 @@ using Bitwarden.Server.Sdk.Features;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using PremiumPlan = Bit.Core.Billing.Pricing.Premium.Plan;
+using PremiumPurchasable = Bit.Core.Billing.Pricing.Premium.Purchasable;
 
 namespace Bit.Api.IntegrationTest.Billing.ReversePremiumTrial;
 
@@ -20,6 +22,20 @@ namespace Bit.Api.IntegrationTest.Billing.ReversePremiumTrial;
 public class ReversePremiumTrialApiApplicationFactory : ApiApplicationFactory
 {
     private const long BytesPerGb = 1073741824L;
+    private const int PremiumPlanStorageGb = 3;
+
+    private static readonly PremiumPlan PremiumPlan = new()
+    {
+        Name = "Premium",
+        Available = true,
+        Seat = new PremiumPurchasable { StripePriceId = "premium-annually", Price = 10 },
+        Storage = new PremiumPurchasable
+        {
+            StripePriceId = "personal-storage-gb-annually",
+            Price = 4,
+            Provided = PremiumPlanStorageGb,
+        },
+    };
 
     private readonly string _storageRoot =
         Path.Combine(Path.GetTempPath(), $"pm45170-rt-{Guid.NewGuid():N}");
@@ -29,6 +45,13 @@ public class ReversePremiumTrialApiApplicationFactory : ApiApplicationFactory
         UpdateConfiguration("globalSettings:attachment:baseDirectory", Path.Combine(_storageRoot, "attachments"));
         UpdateConfiguration("globalSettings:send:baseDirectory", Path.Combine(_storageRoot, "sends"));
         SubstituteService<IFeatureService>(_ => { });
+        // A fixed Premium plan, so no test depends on the pricing service being reachable. Its storage is
+        // deliberately not the 1 GB a Free account gets, so the storage tests prove the limit comes from the plan.
+        SubstituteService<IPricingClient>(pricingClient =>
+        {
+            pricingClient.GetAvailablePremiumPlan().Returns(PremiumPlan);
+            pricingClient.ListPremiumPlans().Returns([PremiumPlan]);
+        });
         SubstituteService<IPushNotificationService>(_ => { });
     }
 
@@ -71,13 +94,9 @@ public class ReversePremiumTrialApiApplicationFactory : ApiApplicationFactory
         SetReversePremiumTrialAsync(userId, DateTime.UtcNow.AddMinutes(-1));
 
     /// <summary>
-    /// The storage the available Premium plan includes, read from the same pricing client the server uses.
+    /// The storage the stubbed Premium plan includes.
     /// </summary>
-    public async Task<long> GetPremiumPlanStorageBytesAsync()
-    {
-        var premiumPlan = await GetService<IPricingClient>().GetAvailablePremiumPlan();
-        return (short)premiumPlan.Storage.Provided * BytesPerGb;
-    }
+    public static long PremiumPlanStorageBytes => PremiumPlanStorageGb * BytesPerGb;
 
     public async Task SetStorageUsedAsync(Guid userId, long storageBytes)
     {

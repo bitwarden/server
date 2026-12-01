@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Models.Response;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Billing.Enums;
@@ -89,10 +90,21 @@ public class ReversePremiumTrialTwoFactorTests : IClassFixture<ReversePremiumTri
     {
         _factory.SetReversePremiumTrialFlag(flagEnabled);
         var (owner, _) = await _factory.CreateFreeUserAsync();
-        // A Free organization does not give its members Premium, so only the trial can.
-        var (organization, _) = await OrganizationTestHelpers.SignUpAsync(_factory, plan: PlanType.Free,
-            ownerEmail: owner.Email, billingEmail: owner.Email);
-        // A token issued after sign-up carries the owner's organization claims.
+        // A Free organization does not give its members Premium, so only the trial can. It is created through the
+        // repository, not through sign-up, which would look the plan up in the pricing service.
+        var organization = await _factory.GetService<IOrganizationRepository>().CreateAsync(new Organization
+        {
+            Name = "Reverse trial two-factor batch",
+            BillingEmail = owner.Email,
+            Plan = "Free",
+            PlanType = PlanType.Free,
+            Enabled = true,
+            UsersGetPremium = false,
+            Seats = 10,
+        });
+        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, owner.Email,
+            OrganizationUserType.Owner);
+        // A token issued after joining carries the owner's organization claims.
         var (ownerToken, _) = await _factory.LoginAsync(owner.Email);
 
         var duoTrialMember = await CreateUserWithOnlyProviderAsync(TwoFactorProviderType.Duo, TrialState.Active);

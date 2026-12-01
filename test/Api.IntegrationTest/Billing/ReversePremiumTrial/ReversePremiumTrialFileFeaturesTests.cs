@@ -95,8 +95,7 @@ public class ReversePremiumTrialFileFeaturesTests : IClassFixture<ReversePremium
     [Fact]
     public async Task CreateFileSend_ActiveTrial_StorageLimitIsThePremiumPlanStorage()
     {
-        var premiumPlanStorageBytes = await _factory.GetPremiumPlanStorageBytesAsync();
-        Assert.True(premiumPlanStorageBytes > 0);
+        var premiumPlanStorageBytes = ReversePremiumTrialApiApplicationFactory.PremiumPlanStorageBytes;
         using var client = await CreateUserClientAsync(flagEnabled: true, onTrial: true,
             storageUsedBytes: premiumPlanStorageBytes - SmallFileBytes);
 
@@ -110,8 +109,7 @@ public class ReversePremiumTrialFileFeaturesTests : IClassFixture<ReversePremium
     [Fact]
     public async Task CreateAttachment_ActiveTrial_StorageLimitIsThePremiumPlanStorage()
     {
-        var premiumPlanStorageBytes = await _factory.GetPremiumPlanStorageBytesAsync();
-        Assert.True(premiumPlanStorageBytes > 0);
+        var premiumPlanStorageBytes = ReversePremiumTrialApiApplicationFactory.PremiumPlanStorageBytes;
         using var client = await CreateUserClientAsync(flagEnabled: true, onTrial: true,
             storageUsedBytes: premiumPlanStorageBytes - SmallFileBytes);
         var cipherId = await CreatePersonalCipherAsync(client);
