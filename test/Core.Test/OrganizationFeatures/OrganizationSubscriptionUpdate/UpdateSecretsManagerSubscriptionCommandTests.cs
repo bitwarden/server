@@ -1302,6 +1302,72 @@ public class UpdateSecretsManagerSubscriptionCommandTests
             .RunAsync(default!);
     }
 
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSubscriptionAsync_WithinGraceAndLimitChanged_Blocked_ThrowsAndDoesNotSave(
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var (update, subscription) = SetUpWithinGraceUpdateWithLimitChange(organization, sutProvider);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization, subscription).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UpdateSubscriptionAsync(update));
+
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSubscriptionAsync_WithinGraceAndLimitChanged_NotBlocked_SavesWithoutStripeUpdate(
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var (update, subscription) = SetUpWithinGraceUpdateWithLimitChange(organization, sutProvider);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization, subscription).Returns(false);
+
+        await sutProvider.Sut.UpdateSubscriptionAsync(update);
+
+        await sutProvider.GetDependency<IUpdateOrganizationSubscriptionCommand>().DidNotReceiveWithAnyArgs()
+            .Run(default, default, default);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().Received(1)
+            .RunAsync(Arg.Is<Organization>(o => o.SmServiceAccounts == 180 && o.MaxAutoscaleSmServiceAccounts == 300));
+    }
+
+    // A migrated Enterprise org (base 50 + grace 150 => 200 free) moving from 150 to 180 machine accounts stays
+    // free, so nothing goes to Stripe; the request also changes the machine account autoscale limit.
+    private static (SecretsManagerSubscriptionUpdate, Subscription) SetUpWithinGraceUpdateWithLimitChange(
+        Organization organization,
+        SutProvider<UpdateSecretsManagerSubscriptionCommand> sutProvider)
+    {
+        var plan = MockPlans.Get(PlanType.EnterpriseAnnually);
+        organization.PlanType = plan.Type;
+        organization.Seats = 400;
+        organization.SmSeats = 10;
+        organization.MaxAutoscaleSmSeats = 20;
+        organization.SmServiceAccounts = 150;
+        organization.MaxAutoscaleSmServiceAccounts = 400;
+
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+
+        var subscription = SubscriptionWithGrace(150);
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(organization.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+
+        var update = new SecretsManagerSubscriptionUpdate(organization, plan, true)
+        {
+            SmServiceAccounts = 180,
+            MaxAutoscaleSmServiceAccounts = 300
+        };
+
+        return (update, subscription);
+    }
+
     private static SecretsManagerSubscriptionUpdate SetUpLimitOnlyUpdate(
         Plan plan,
         Organization organization,
