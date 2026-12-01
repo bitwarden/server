@@ -13,8 +13,8 @@ public sealed class BillingCapabilityStartupLogger(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        logger.LogInformation(Core.Constants.BypassFiltersEventId,
-            "Billing capability: HasPaymentProcessor={HasPaymentProcessor}", settings.Value.HasPaymentProcessor);
+        logger.LogInformation("Billing capability: HasPaymentProcessor={HasPaymentProcessor}",
+            settings.Value.HasPaymentProcessor);
         return Task.CompletedTask;
     }
 

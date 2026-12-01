@@ -22,7 +22,6 @@ public class BillingCapabilityStartupLoggerTests
 
         var record = Assert.Single(logger.Collector.GetSnapshot());
         Assert.Equal(LogLevel.Information, record.Level);
-        Assert.Equal(Constants.BypassFiltersEventId, record.Id.Id);
         Assert.Contains(record.StructuredState!,
             kv => kv.Key == "HasPaymentProcessor" && kv.Value == hasPaymentProcessor.ToString());
     }
