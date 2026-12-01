@@ -7,6 +7,7 @@ using Bit.Admin.Models;
 using Bit.Admin.Utilities;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
@@ -259,6 +260,7 @@ public class ToolsController : Controller
     }
 
     [RequirePermission(Permission.Tools_GenerateLicenseFile)]
+    [RequirePaymentProcessor]
     public IActionResult GenerateLicense()
     {
         return View();
@@ -267,6 +269,7 @@ public class ToolsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Tools_GenerateLicenseFile)]
+    [RequirePaymentProcessor]
     public async Task<IActionResult> GenerateLicense(LicenseModel model)
     {
         if (!ModelState.IsValid)

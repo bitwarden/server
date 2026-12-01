@@ -17,6 +17,7 @@ using Bit.Core.AdminConsole.Services;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Providers.Entities;
 using Bit.Core.Billing.Providers.Models;
@@ -527,6 +528,7 @@ public class ProvidersController : Controller
 
     [HttpGet]
     [RequirePermission(Permission.Provider_Edit)]
+    [RequirePaymentProcessor]
     public async Task<IActionResult> CreateOrganization(Guid providerId)
     {
         var provider = await _providerRepository.GetByIdAsync(providerId);
@@ -542,6 +544,7 @@ public class ProvidersController : Controller
 
     [HttpPost]
     [RequirePermission(Permission.Provider_Edit)]
+    [RequirePaymentProcessor]
     public async Task<IActionResult> CreateOrganization(Guid providerId, OrganizationEditModel model)
     {
         var provider = await _providerRepository.GetByIdAsync(providerId);
