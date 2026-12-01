@@ -8,6 +8,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -126,6 +127,15 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
     protected override IHostBuilder? CreateHostBuilder()
     {
         var builder = base.CreateHostBuilder();
+        // Tests never change the configuration files, so the host does not need to watch them. On macOS, a test run
+        // that builds more than 256 hosts with these watches hangs while it builds the next host.
+        builder?.ConfigureHostConfiguration(config =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                { "hostBuilder:reloadConfigOnChange", "false" },
+            });
+        });
         // Disable OTel to prevent OTLP export attempts hanging test runs in CI.
         builder?.ConfigureAppConfiguration((_, config) =>
         {
@@ -199,6 +209,10 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
             var dbContextOptions =
                 services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>));
             services.Remove(dbContextOptions);
+
+            // Keep data protection keys in memory. This must come before Migrate: the EF model keeps the data protector
+            // of the provider that Migrate builds from these services, and every test host in the process shares that model.
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
             // Add database to the service collection
             TestDatabase.AddDatabase(services);
