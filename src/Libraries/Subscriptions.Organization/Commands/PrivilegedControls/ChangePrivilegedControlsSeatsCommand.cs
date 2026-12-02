@@ -1,8 +1,8 @@
 ﻿using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Helpers;
-using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bitwarden.Server.Sdk.Environment;
