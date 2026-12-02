@@ -15,7 +15,8 @@
     var canCreateTransaction = AccessControlService.UserHasPermission(Permission.Tools_CreateEditTransaction);
     var canPromoteAdmin = AccessControlService.UserHasPermission(Permission.Tools_PromoteAdmin);
     var canPromoteProviderServiceUser = AccessControlService.UserHasPermission(Permission.Tools_PromoteProviderServiceUser);
-    var canGenerateLicense = AccessControlService.UserHasPermission(Permission.Tools_GenerateLicenseFile);
+    var canGenerateLicense = AccessControlService.UserHasPermission(Permission.Tools_GenerateLicenseFile)
+        && BillingCapability.Value.HasPaymentProcessor;
     var enablePersonalDiscounts = FeatureService.IsEnabled(FeatureFlagKeys.PM29108_EnablePersonalDiscounts);
     var canManageCohorts =
         AccessControlService.UserHasPermission(Permission.Tools_ManagePlanMigrationCohorts)
