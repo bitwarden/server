@@ -2,7 +2,6 @@
 
 using System.ComponentModel.DataAnnotations;
 using Bit.Core.Auth.Enums;
-using Bit.Core.Utilities;
 
 namespace Bit.Api.Auth.Models.Request;
 
@@ -21,12 +20,12 @@ public class ConnectedAppRequestModel
     public ConnectedAppType Type { get; set; } = ConnectedAppType.AgentAccess;
 
     /// <summary>
-    /// The agent-access PSK encrypted with the user's key. Server-opaque ciphertext — the plaintext PSK
-    /// never reaches the server.
+    /// The agent-access PSK sealed under the user's key as an opaque <c>DataEnvelope</c> blob (a
+    /// JSON object produced by the SDK). Server-opaque ciphertext — the plaintext PSK never reaches
+    /// the server, and the server does not interpret the blob's structure.
     /// </summary>
     [Required]
-    [EncryptedString]
-    [EncryptedStringLength(2000)]
+    [StringLength(5000)]
     public required string Key { get; set; }
 }
 
