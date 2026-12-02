@@ -1,7 +1,7 @@
 ﻿using Bit.Api.KeyManagement.Validators;
 using Bit.Api.Vault.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
 using Bit.Test.Common.AutoFixture;
@@ -23,7 +23,9 @@ public class FolderRotationValidatorTests
         userFolders.Add(new Folder { Id = Guid.NewGuid(), Name = "Missing Folder" });
         sutProvider.GetDependency<IFolderRepository>().GetManyByUserIdAsync(user.Id).Returns(userFolders);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, folders));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.ValidateAsync(user, folders));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingFolder, exception.Reason);
     }
 
     [Theory]
@@ -47,6 +49,8 @@ public class FolderRotationValidatorTests
         var userFolders = folders.Select(f => f.ToFolder(new Folder())).ToList();
         sutProvider.GetDependency<IFolderRepository>().GetManyByUserIdAsync(user.Id).Returns(userFolders);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<FolderWithIdRequestModel>()));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<FolderWithIdRequestModel>()));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingFolder, exception.Reason);
     }
 }
