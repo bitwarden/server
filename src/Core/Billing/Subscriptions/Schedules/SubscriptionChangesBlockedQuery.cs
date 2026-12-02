@@ -38,24 +38,34 @@ public class SubscriptionChangesBlockedQuery(
             return false;
         }
 
-        if (subscription == null)
+        var resolvedSubscription = subscription ?? await GetSubscriptionAsync(organization);
+        if (resolvedSubscription == null)
         {
-            if (string.IsNullOrEmpty(organization.GatewaySubscriptionId))
-            {
-                return false;
-            }
-
-            subscription = await stripeAdapter.GetSubscriptionAsync(
-                organization.GatewaySubscriptionId,
-                new SubscriptionGetOptions { Expand = ["schedule"] });
+            return false;
         }
 
-        return SubscriptionScheduleOwnershipMapper.Map(subscription) switch
+        return SubscriptionScheduleOwnershipMapper.Map(resolvedSubscription) switch
         {
             SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized => true,
             SubscriptionScheduleOwnership.Unexpanded => throw new InvalidOperationException(
-                $"Subscription '{subscription.Id}' has a schedule that was not expanded."),
+                $"Subscription '{resolvedSubscription.Id}' has a schedule that was not expanded."),
             _ => false
         };
+    }
+
+    /// <summary>
+    /// Fetches the organization's subscription with <c>schedule</c> expanded, or returns null without calling Stripe
+    /// when the organization has no Stripe subscription.
+    /// </summary>
+    private async Task<Subscription?> GetSubscriptionAsync(Organization organization)
+    {
+        if (string.IsNullOrEmpty(organization.GatewaySubscriptionId))
+        {
+            return null;
+        }
+
+        return await stripeAdapter.GetSubscriptionAsync(
+            organization.GatewaySubscriptionId,
+            new SubscriptionGetOptions { Expand = ["schedule"] });
     }
 }
