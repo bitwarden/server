@@ -2571,6 +2571,59 @@ public class CiphersControllerTests
             () => sutProvider.Sut.PostFileForExistingAttachment(cipherId, attachmentId));
         Assert.Equal("Invalid content.", exception.Message);
     }
+
+    [Theory, BitAutoData]
+    public async Task PostFileForExistingAttachment_CipherNotFound_ThrowsNotFound(
+        Guid cipherId, string attachmentId, Guid userId, SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userId).Returns((CipherDetails)null);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "multipart/form-data; boundary=test";
+        sutProvider.Sut.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostFileForExistingAttachment(cipherId, attachmentId));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .UploadFileForExistingAttachmentAsync(default!, default!, default!, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostFileForExistingAttachment_WithValidatedAttachment_ThrowsNotFound(
+        Guid cipherId, string attachmentId, Guid userId, SutProvider<CiphersController> sutProvider)
+    {
+        var attachmentData = new CipherAttachment.MetaData
+        {
+            Size = 100,
+            FileName = "test.txt",
+            Validated = true
+        };
+
+        var cipherDetails = new CipherDetails
+        {
+            Id = cipherId,
+            UserId = userId,
+            Type = CipherType.Login,
+            Data = "{}"
+        };
+        cipherDetails.SetAttachments(new Dictionary<string, CipherAttachment.MetaData>
+        {
+            { attachmentId, attachmentData }
+        });
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userId).Returns(cipherDetails);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "multipart/form-data; boundary=test";
+        sutProvider.Sut.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostFileForExistingAttachment(cipherId, attachmentId));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .UploadFileForExistingAttachmentAsync(default!, default!, default!, default, default);
+    }
     [Theory, BitAutoData]
     public async Task GetAttachmentData_LeasingGatedCipher_ThrowsNotFoundAndDoesNotIssueUrl(
         Guid cipherId, string attachmentId, Guid userId,

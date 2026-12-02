@@ -1658,6 +1658,10 @@ public class CiphersController : Controller
 
         var userId = _userService.GetProperUserId(User).Value;
         var cipher = await GetByIdAsync(id, userId);
+        if (cipher == null)
+        {
+            throw new NotFoundException();
+        }
 
         var orgAdmin = false;
         if (cipher.OrganizationId.HasValue &&
@@ -1666,7 +1670,7 @@ public class CiphersController : Controller
             orgAdmin = true;
         }
         var attachments = cipher?.GetAttachments();
-        if (attachments == null || !attachments.TryGetValue(attachmentId, out var attachmentData))
+        if (attachments == null || !attachments.TryGetValue(attachmentId, out var attachmentData) || attachmentData.Validated)
         {
             throw new NotFoundException();
         }
