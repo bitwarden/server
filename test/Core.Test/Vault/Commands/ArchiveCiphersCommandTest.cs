@@ -62,18 +62,19 @@ public class ArchiveCiphersCommandTest
             .GetManyByUserIdAsync(user.Id)
             .Returns(new List<CipherDetails> { cipher });
 
-        var repoRevisionDate = DateTime.UtcNow;
+        var originalRevisionDate = cipher.RevisionDate;
+        var repoArchiveDate = DateTime.UtcNow;
 
         sutProvider.GetDependency<ICipherRepository>()
             .ArchiveAsync(Arg.Any<IEnumerable<Guid>>(), user.Id)
-            .Returns(repoRevisionDate);
+            .Returns(repoArchiveDate);
 
         // Act
         var result = await sutProvider.Sut.ArchiveManyAsync(new[] { cipher.Id }, user.Id);
 
         // Assert
         var archivedCipher = Assert.Single(result);
-        Assert.Equal(repoRevisionDate, archivedCipher.RevisionDate);
-        Assert.Equal(repoRevisionDate, archivedCipher.ArchivedDate);
+        Assert.Equal(originalRevisionDate, archivedCipher.RevisionDate);
+        Assert.Equal(repoArchiveDate, archivedCipher.ArchivedDate);
     }
 }
