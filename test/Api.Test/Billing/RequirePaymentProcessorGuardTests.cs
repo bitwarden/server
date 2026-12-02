@@ -56,6 +56,13 @@ public class RequirePaymentProcessorGuardTests
     }
 
     [Fact]
+    public void OrganizationStoragePurchase_IsGuarded()
+    {
+        AssertActionGuarded(typeof(AdminConsoleOrganizationsController),
+            nameof(AdminConsoleOrganizationsController.PostStorage));
+    }
+
+    [Fact]
     public void ProviderClientsController_IsGuarded()
     {
         Assert.True(typeof(ProviderClientsController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));

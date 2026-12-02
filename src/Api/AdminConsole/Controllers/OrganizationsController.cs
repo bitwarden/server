@@ -247,6 +247,7 @@ public class OrganizationsController : Controller
 
     [HttpPost("{id}/storage")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     public async Task<PaymentResponseModel> PostStorage(string id, [FromBody] StorageRequestModel model)
     {
         var orgIdGuid = new Guid(id);
