@@ -41,6 +41,9 @@ jobs:
 
       - name: Cache cargo registry
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          # The Rust crate is not at the repository root, so the action cannot find it by default.
+          workspaces: "util/RustSdk/rust -> target"
 
       - name: Print environment
         run: |
