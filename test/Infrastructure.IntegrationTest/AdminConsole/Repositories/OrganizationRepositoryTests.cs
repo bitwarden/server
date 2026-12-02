@@ -588,6 +588,36 @@ public class OrganizationRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
+    public async Task InitializeOrganizationAsync_SavesOwnerRevisionDateAndClearsInviteReminders(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        var (user, organization, organizationUser) = await CreatePendingOrganizationWithUserAsync(
+            userRepository, organizationRepository, organizationUserRepository);
+        organizationUser.InviteReminderDueDate = DateTime.UtcNow.AddDays(1);
+        organizationUser.InviteRemindersSentCount = 1;
+        await organizationUserRepository.ReplaceAsync(organizationUser);
+
+        var revisionDate = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        organization.Enabled = true;
+        organization.Status = OrganizationStatusType.Created;
+        organization.PublicKey = "public-key";
+        organization.PrivateKey = "private-key";
+        organizationUser.Accept(user.Id);
+        organizationUser.Confirm("user-key", revisionDate);
+
+        var confirmOwnerAction = organizationUserRepository.BuildConfirmOwnerAction(organizationUser);
+        await organizationRepository.InitializeOrganizationAsync(organization, confirmOwnerAction);
+
+        var updatedOrgUser = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.NotNull(updatedOrgUser);
+        Assert.Equal(revisionDate.UtcDateTime, updatedOrgUser.RevisionDate, TimeSpan.FromSeconds(1));
+        Assert.Null(updatedOrgUser.InviteReminderDueDate);
+        Assert.Null(updatedOrgUser.InviteRemindersSentCount);
+    }
+
+    [DatabaseTheory, DatabaseData]
     public async Task InitializeOrganizationAsync_WhenOrgUserActionFails_RollsBackAllChanges(
         IUserRepository userRepository,
         IOrganizationRepository organizationRepository,

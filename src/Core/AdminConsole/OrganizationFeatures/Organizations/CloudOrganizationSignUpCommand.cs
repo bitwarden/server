@@ -359,18 +359,13 @@ public class CloudOrganizationSignUpCommand(
             OrganizationUser orgUser = null;
             if (ownerId != default)
             {
-                orgUser = new OrganizationUser
-                {
-                    OrganizationId = organization.Id,
-                    UserId = ownerId,
-                    Key = ownerKey,
-                    AccessSecretsManager = organization.UseSecretsManager,
-                    Type = OrganizationUserType.Owner,
-                    Status = OrganizationUserStatusType.Confirmed,
-                    CreationDate = organization.CreationDate,
-                    RevisionDate = organization.CreationDate
-                };
-                orgUser.SetNewId();
+                orgUser = OrganizationUser.CreateConfirmed(
+                    organization.Id,
+                    ownerId,
+                    ownerKey,
+                    OrganizationUserType.Owner,
+                    creationDate: organization.CreationDate);
+                orgUser.AccessSecretsManager = organization.UseSecretsManager;
 
                 await organizationUserRepository.CreateAsync(orgUser);
 

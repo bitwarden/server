@@ -118,6 +118,36 @@ public class ConfirmOrganizationInviteLinkCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task ConfirmAsync_WithEmailInvitation_LinksUserAndConfirms(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser invitedOrganizationUser,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, invitedOrganizationUser, sutProvider);
+        invitedOrganizationUser.Status = OrganizationUserStatusType.Invited;
+        invitedOrganizationUser.Email = user.Email;
+        invitedOrganizationUser.UserId = null;
+        invitedOrganizationUser.Key = null;
+        organization.Seats = null;
+
+        var request = BuildRequest(inviteLink, user);
+
+        var result = await sutProvider.Sut.ConfirmAsync(request);
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id == invitedOrganizationUser.Id &&
+                ou.Status == OrganizationUserStatusType.Confirmed &&
+                ou.UserId == user.Id &&
+                ou.Email == null &&
+                ou.Key == request.OrgUserKey));
+    }
+
+    [Theory, BitAutoData]
     public async Task ConfirmAsync_WithExistingMembership_ClearsInviteReminders(
         Organization organization,
         OrganizationInviteLink inviteLink,
@@ -171,11 +201,13 @@ public class ConfirmOrganizationInviteLinkCommandTests
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
             .CreateAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.Id != Guid.Empty &&
                 ou.OrganizationId == organization.Id &&
                 ou.UserId == user.Id &&
                 ou.Status == OrganizationUserStatusType.Confirmed &&
                 ou.Type == OrganizationUserType.User &&
-                ou.Key == request.OrgUserKey));
+                ou.Key == request.OrgUserKey &&
+                ou.Email == null));
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .ReplaceAsync(Arg.Any<OrganizationUser>());

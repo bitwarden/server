@@ -114,12 +114,10 @@ public class InitPendingOrganizationCommand : IInitPendingOrganizationCommand
         org.RevisionDate = _timeProvider.GetUtcNow().UtcDateTime;
     }
 
-    private static void PrepareOrganizationUserForConfirmation(OrganizationUser orgUser, InitPendingOrganizationRequest request)
+    private void PrepareOrganizationUserForConfirmation(OrganizationUser orgUser, InitPendingOrganizationRequest request)
     {
-        orgUser.Status = OrganizationUserStatusType.Confirmed;
-        orgUser.UserId = request.User.Id;
-        orgUser.Key = request.EncryptedOrganizationSymmetricKey;
-        orgUser.Email = null;
+        orgUser.Accept(request.User.Id);
+        orgUser.Confirm(request.EncryptedOrganizationSymmetricKey, _timeProvider.GetUtcNow());
     }
 
     private async Task VerifyUserEmailAsync(User user)
