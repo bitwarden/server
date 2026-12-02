@@ -5,7 +5,7 @@ namespace Bit.Core.Billing.Pricing.StaticPlans;
 
 /// <summary>
 /// The FedRAMP catalog's copy of the cloud Enterprise (Annually) plan, with every price set to zero and every
-/// Stripe price ID removed.
+/// Stripe price ID removed. Privileged Controls is left off because it is not part of the FedRAMP V1 launch.
 /// </summary>
 public sealed record StaticEnterpriseAnnuallyPlan : Plan
 {
@@ -66,11 +66,6 @@ public sealed record StaticEnterpriseAnnuallyPlan : Plan
             HasAdditionalServiceAccountOption = true,
             AdditionalPricePerServiceAccount = 0,
             MaxProjects = 0
-        };
-
-        PrivilegedControls = new PrivilegedControlsPlanFeatures
-        {
-            BaseSeats = 0
         };
     }
 }

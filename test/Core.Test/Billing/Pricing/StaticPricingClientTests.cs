@@ -90,13 +90,12 @@ public class StaticPricingClientTests
     }
 
     [Fact]
-    public async Task GetPlan_EnterpriseAnnually_SupportsPrivilegedControlsWithZeroSeats()
+    public async Task GetPlan_EnterpriseAnnually_DoesNotSupportPrivilegedControls()
     {
         var plan = await _sut.GetPlan(PlanType.EnterpriseAnnually);
 
         Assert.NotNull(plan);
-        Assert.True(plan.SupportsPrivilegedControls);
-        Assert.Equal(0, plan.PrivilegedControls.BaseSeats);
+        Assert.False(plan.SupportsPrivilegedControls);
     }
 
     [Fact]
@@ -125,10 +124,6 @@ public class StaticPricingClientTests
         Assert.Equal(0, secretsManager.SeatPrice);
         Assert.Equal(0, secretsManager.BasePrice);
         Assert.Equal(0, secretsManager.AdditionalPricePerServiceAccount);
-
-        var privilegedControls = plan.PrivilegedControls;
-        Assert.Null(privilegedControls.StripeSeatPlanId);
-        Assert.Equal(0, privilegedControls.SeatPrice);
     }
 
     [Theory]

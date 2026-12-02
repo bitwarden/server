@@ -24,12 +24,12 @@ public class PlanResponseModelTests
     }
 
     [Fact]
-    public void Constructor_StaticEnterpriseAnnuallyPlanWithPrivilegedControls_Builds()
+    public void Constructor_StaticEnterpriseAnnuallyPlan_LeavesPrivilegedControlsNull()
     {
         var model = new PlanResponseModel(new StaticEnterpriseAnnuallyPlan(), includePrivilegedControls: true);
 
         Assert.Equal(PlanType.EnterpriseAnnually, model.Type);
-        Assert.NotNull(model.PrivilegedControls);
+        Assert.Null(model.PrivilegedControls);
     }
 
     [Fact]
