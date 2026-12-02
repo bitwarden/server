@@ -1567,7 +1567,7 @@ public class CiphersController : Controller
             {
                 throw new BadRequestException(new CannotPurgeClaimedAccountError().Message);
             }
-            await _cipherService.PurgeUserVaultAsync(user.Id);
+            await _cipherRepository.DeleteByUserIdAsync(user.Id);
         }
         else
         {

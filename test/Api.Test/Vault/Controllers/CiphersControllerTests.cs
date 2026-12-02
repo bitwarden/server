@@ -2052,9 +2052,9 @@ public class CiphersControllerTests
 
         await sutProvider.Sut.PostPurge(model);
 
-        await sutProvider.GetDependency<ICipherService>()
+        await sutProvider.GetDependency<ICipherRepository>()
             .Received(1)
-            .PurgeUserVaultAsync(user.Id);
+            .DeleteByUserIdAsync(user.Id);
     }
 
     /// <summary>
