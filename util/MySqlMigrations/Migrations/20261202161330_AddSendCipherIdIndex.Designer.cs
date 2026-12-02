@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Bit.MySqlMigrations.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261117111324_AddSendCipherIdIndex")]
+    [Migration("20261202161330_AddSendCipherIdIndex")]
     partial class AddSendCipherIdIndex
     {
         /// <inheritdoc />

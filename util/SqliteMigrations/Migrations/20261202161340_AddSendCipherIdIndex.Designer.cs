@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Bit.SqliteMigrations.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261117111310_AddSendCipherIdIndex")]
+    [Migration("20261202161340_AddSendCipherIdIndex")]
     partial class AddSendCipherIdIndex
     {
         /// <inheritdoc />

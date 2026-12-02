@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Bit.PostgresMigrations.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261117111317_AddSendCipherIdIndex")]
+    [Migration("20261202161335_AddSendCipherIdIndex")]
     partial class AddSendCipherIdIndex
     {
         /// <inheritdoc />
