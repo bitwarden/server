@@ -8,8 +8,8 @@ using Xunit;
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 /// <summary>
-/// Exercises OrganizationUserScene through POST /seed: a Staged member is recorded by email only (no
-/// <c>UserId</c>, <c>Key</c> or <c>ExternalId</c>), so the invite link accept flow can find it by email.
+/// Exercises OrganizationUserScene through POST /seed: a Staged member is recorded by email (no
+/// <c>UserId</c> or <c>Key</c>), so the invite link accept flow can find it by email.
 /// </summary>
 public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
 {
