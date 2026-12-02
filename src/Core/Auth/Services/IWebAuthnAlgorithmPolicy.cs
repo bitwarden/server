@@ -1,0 +1,36 @@
+﻿using Fido2NetLib;
+
+namespace Bit.Core.Auth.Services;
+
+/// <summary>
+/// Applies the WebAuthn algorithm allowlist in <c>globalSettings:fido2:allowedAlgorithms</c> to passkey and
+/// two-factor WebAuthn credentials.
+/// </summary>
+/// <remarks>
+/// fido2-net-lib imports a credential public key while it parses the data, before it compares the key algorithm with
+/// the request. For an EdDSA key, that import runs libsodium. Callers must use this policy before they send
+/// credential data to <see cref="IFido2"/>, so that libsodium never runs for an algorithm that is not allowed.
+/// When the allowlist is not configured, the policy allows all algorithms and does not parse the credential data.
+/// </remarks>
+public interface IWebAuthnAlgorithmPolicy
+{
+    /// <summary>
+    /// The algorithms to advertise in the <c>pubKeyCredParams</c> of a credential creation request.
+    /// </summary>
+    IReadOnlyList<PubKeyCredParam> PubKeyCredParams { get; }
+
+    /// <summary>
+    /// Checks the attestation of a new credential: the credential public key, the attestation statement algorithm,
+    /// and the attestation certificate keys.
+    /// </summary>
+    /// <returns><c>true</c> when the allowlist permits the attestation; <c>false</c> when it does not, or when the
+    /// attestation is malformed.</returns>
+    bool IsAttestationAllowed(AuthenticatorAttestationRawResponse attestationResponse);
+
+    /// <summary>
+    /// Checks a stored COSE-encoded credential public key before an assertion is verified with it.
+    /// </summary>
+    /// <returns><c>true</c> when the allowlist permits the key; <c>false</c> when it does not, or when the key is
+    /// malformed.</returns>
+    bool IsCredentialPublicKeyAllowed(byte[]? credentialPublicKey);
+}
