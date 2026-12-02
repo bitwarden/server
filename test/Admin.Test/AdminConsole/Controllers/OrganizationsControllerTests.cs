@@ -1,4 +1,5 @@
-﻿using Bit.Admin.AdminConsole.Controllers;
+﻿using System.Text.Json;
+using Bit.Admin.AdminConsole.Controllers;
 using Bit.Admin.AdminConsole.Models;
 using Bit.Admin.Enums;
 using Bit.Admin.Services;
@@ -2087,7 +2088,7 @@ public class OrganizationsControllerTests
     [BitAutoData]
     [SutProviderCustomize]
     [Theory]
-    public async Task Edit_Get_StaticCatalog_RendersEnterpriseOnly(
+    public async Task Edit_Get_StaticCatalog_GivesThePlanScriptOnlyEnterpriseAnnually(
         Organization organization,
         SutProvider<OrganizationsController> sutProvider)
     {
@@ -2097,8 +2098,12 @@ public class OrganizationsControllerTests
 
         var result = await sutProvider.Sut.Edit(organization.Id);
 
-        Assert.IsType<ViewResult>(result);
-        await sutProvider.GetDependency<IPricingClient>().Received(1).ListPlans();
+        // The view serializes GetPlansHelper() to JSON for the plan feature-default script, so read it the same way.
+        var model = Assert.IsType<OrganizationEditModel>(Assert.IsType<ViewResult>(result).Model);
+        using var plansJson = JsonDocument.Parse(JsonSerializer.Serialize(model.GetPlansHelper()));
+        var planTypes = plansJson.RootElement.EnumerateArray()
+            .Select(plan => (PlanType)plan.GetProperty("Type").GetInt32());
+        Assert.Equal([PlanType.EnterpriseAnnually], planTypes);
     }
 
     [BitAutoData]
