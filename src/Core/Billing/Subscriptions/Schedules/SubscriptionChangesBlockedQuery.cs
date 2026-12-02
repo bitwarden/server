@@ -22,7 +22,7 @@ public interface ISubscriptionChangesBlockedQuery
     /// the query fetches it.
     /// </param>
     /// <exception cref="InvalidOperationException">
-    /// The subscription passed in has a schedule that was not expanded.
+    /// The subscription checked, whether passed in or fetched, has a schedule that was not expanded.
     /// </exception>
     Task<bool> Run(Organization organization, Subscription? subscription = null);
 }

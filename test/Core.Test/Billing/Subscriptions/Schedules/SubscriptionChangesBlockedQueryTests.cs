@@ -95,9 +95,27 @@ public class SubscriptionChangesBlockedQueryTests
         SutProvider<SubscriptionChangesBlockedQuery> sutProvider)
     {
         EnableFlag(sutProvider);
-        var subscription = new Subscription { Id = "sub_1", ScheduleId = "sub_sched_1", Schedule = null };
+        var subscription = new Subscription { Id = "sub_passed", ScheduleId = "sub_sched_1", Schedule = null };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.Run(organization, subscription));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sutProvider.Sut.Run(organization, subscription));
+
+        Assert.Contains("sub_passed", exception.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_NoSubscriptionPassedIn_FetchedScheduleNotExpanded_ThrowsNamingFetchedSubscription(
+        Organization organization,
+        SutProvider<SubscriptionChangesBlockedQuery> sutProvider)
+    {
+        EnableFlag(sutProvider);
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionGetOptions>())
+            .Returns(new Subscription { Id = "sub_fetched", ScheduleId = "sub_sched_1", Schedule = null });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.Run(organization));
+
+        Assert.Contains("sub_fetched", exception.Message);
     }
 
     [Theory, BitAutoData]
