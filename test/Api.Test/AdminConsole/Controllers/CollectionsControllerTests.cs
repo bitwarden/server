@@ -885,6 +885,7 @@ public class CollectionsControllerTests
             Id = Guid.NewGuid(),
             OrganizationId = organization.Id,
             Name = "shared",
+            ExternalId = "shared-external-id",
             Type = CollectionType.SharedCollection
         };
         var sharedAccess = new CollectionAccessDetails
@@ -928,6 +929,8 @@ public class CollectionsControllerTests
         {
             var model = Assert.Single(response.Data, m => m.Id == collection.Id);
             Assert.Equal(collection.Name, model.Name);
+            Assert.Equal(collection.OrganizationId, model.OrganizationId);
+            Assert.Equal(collection.ExternalId, model.ExternalId);
             Assert.Equal(collection.Type, model.Type);
             Assert.Equal(collection.DefaultUserCollectionEmail, model.DefaultUserCollectionEmail);
             AssertSelectionsMatch(access.Users, model.Users);

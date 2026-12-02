@@ -217,6 +217,7 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         });
 
         // Shared collection with a user grant
+        var sharedExternalId = $"Shared-External-{Guid.NewGuid()}";
         var sharedCollection = await OrganizationTestHelpers.CreateCollectionAsync(
             _factory,
             _organization.Id,
@@ -224,7 +225,8 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
             users:
             [
                 new CollectionAccessSelection { Id = _organizationOwner.Id, ReadOnly = true, HidePasswords = false, Manage = false }
-            ]);
+            ],
+            externalId: sharedExternalId);
 
         // Default user collection
         var defaultCollection = new Collection
@@ -264,7 +266,7 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         var data = jsonDoc.RootElement.GetProperty("data").EnumerateArray().ToList();
 
         // The response carries only the fields the reports read
-        string[] collectionProps = ["id", "name", "type", "defaultUserCollectionEmail", "users", "groups", "object"];
+        string[] collectionProps = ["id", "organizationId", "name", "externalId", "type", "defaultUserCollectionEmail", "users", "groups", "object"];
         string[] assignmentProps = ["id", "readOnly", "hidePasswords", "manage"];
         Assert.All(data, c =>
         {
@@ -278,6 +280,8 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         var sharedResult = Assert.Single(data, c => c.GetProperty("id").GetGuid() == sharedCollection.Id);
         Assert.Equal((int)CollectionType.SharedCollection, sharedResult.GetProperty("type").GetInt32());
         Assert.Equal(sharedCollection.Name, sharedResult.GetProperty("name").GetString());
+        Assert.Equal(_organization.Id, sharedResult.GetProperty("organizationId").GetGuid());
+        Assert.Equal(sharedExternalId, sharedResult.GetProperty("externalId").GetString());
         Assert.Equal(JsonValueKind.Null, sharedResult.GetProperty("defaultUserCollectionEmail").ValueKind);
         var sharedUser = Assert.Single(sharedResult.GetProperty("users").EnumerateArray());
         Assert.Equal(_organizationOwner.Id, sharedUser.GetProperty("id").GetGuid());

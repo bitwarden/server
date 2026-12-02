@@ -119,8 +119,8 @@ public class CollectionsController : Controller
 
     /// <summary>
     /// Returns every collection in the organization, shared and My Items, with the users and groups assigned to
-    /// each. Built for reports (Access Intelligence) that attribute access to members. Returns only the fields
-    /// those reports read and does not include the caller's own permissions.
+    /// each. Built for reports (Access Intelligence) that attribute access to members. Returns the collection's
+    /// own fields and its assignments, and does not include the caller's own permissions.
     /// Restricted to users who can read reports, rather than users who manage collections.
     /// </summary>
     [HttpGet("access")]
