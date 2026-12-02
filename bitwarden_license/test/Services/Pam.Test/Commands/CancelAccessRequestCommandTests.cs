@@ -103,14 +103,11 @@ public class CancelAccessRequestCommandTests
             .NotifyRequesterAsync(request.RequesterId);
     }
 
-    [Theory]
-    [BitAutoData(AccessRequestAction.None)]
-    [BitAutoData(AccessRequestAction.Approved)]
-    public async Task CancelAsync_ManagerNoLease_DeniesWithDecisionAndNotifies(
-        AccessRequestAction action, Guid managerId, AccessRequest request)
+    [Theory, BitAutoData]
+    public async Task CancelAsync_ManagerNoLease_DeniesWithDecisionAndNotifies(Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = action;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
@@ -239,7 +236,7 @@ public class CancelAccessRequestCommandTests
         string? reason, Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = AccessRequestAction.None;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
@@ -251,6 +248,33 @@ public class CancelAccessRequestCommandTests
         Assert.Equal("A reason is required when revoking a request.", exception.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
             .CancelWithDecisionAsync(default!, default!, default);
+    }
+
+    [Theory]
+    [BitAutoData((string?)null)]
+    [BitAutoData("")]
+    [BitAutoData("no longer needed")]
+    public async Task CancelAsync_ManagerOnPendingRequest_ThrowsConflictWithoutRetracting(
+        string? reason, Guid managerId, AccessRequest request)
+    {
+        // A pending request is decided, not retracted, so a deny always carries Decide's reason, audit kind and mail.
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.None;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        sutProvider.GetDependency<IApproverCollectionAccessQuery>()
+            .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(managerId, request.Id, reason));
+
+        Assert.Equal("This request is pending; decide it instead.", exception.Message);
+        await AssertNoRetractionAsync(sutProvider);
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
+        await sutProvider.GetDependency<IApproverInboxNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionApproversAsync(default);
+        await sutProvider.GetDependency<IRequesterNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyRequesterAsync(default);
     }
 
     [Theory]
@@ -288,7 +312,7 @@ public class CancelAccessRequestCommandTests
     public async Task CancelAsync_ManagerLosesTheRace_ThrowsConflict(Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = AccessRequestAction.None;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
