@@ -16,7 +16,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -124,40 +123,25 @@ public abstract class WebApplicationFactoryBase<T> : WebApplicationFactory<T>
         });
     }
 
-    protected override IHostBuilder? CreateHostBuilder()
-    {
-        var builder = base.CreateHostBuilder();
-        // Tests never change the configuration files, so the host does not need to watch them. On macOS, a test run
-        // that builds more than 256 hosts with these watches hangs while it builds the next host.
-        builder?.ConfigureHostConfiguration(config =>
-        {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                { "hostBuilder:reloadConfigOnChange", "false" },
-            });
-        });
-        // Disable OTel to prevent OTLP export attempts hanging test runs in CI.
-        builder?.ConfigureAppConfiguration((_, config) =>
-        {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                { "OpenTelemetry:Enabled", "false" },
-
-                // Turn off the OpenTelemetry SDK. Each test host's tracer provider listens to activities from the whole
-                // process, so every query and request in any test host would run a callback for each live test host.
-                { "OTEL_SDK_DISABLED", "true" },
-            });
-        });
-        return builder;
-    }
-
     /// <summary>
     /// Configure the web host to use a SQLite in memory database
     /// </summary>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Tests never change the configuration files, so the host does not need to watch them. On macOS, a test run
+        // that builds more than 256 hosts with these watches hangs while it builds the next host. This is a host
+        // setting: the host reads it before it adds the configuration files.
+        builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
+
         var config = new Dictionary<string, string?>
         {
+            // Disable OTel to prevent OTLP export attempts hanging test runs in CI.
+            { "OpenTelemetry:Enabled", "false" },
+
+            // Turn off the OpenTelemetry SDK. Each test host's tracer provider listens to activities from the whole
+            // process, so every query and request in any test host would run a callback for each live test host.
+            { "OTEL_SDK_DISABLED", "true" },
+
             // Manually insert a EF provider so that ConfigureServices will add EF repositories but we will override
             // DbContextOptions to use an in memory database
             { "globalSettings:databaseProvider", "postgres" },
