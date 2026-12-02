@@ -1,4 +1,4 @@
-using Bit.Core.Tools.Models.Data;
+﻿using Bit.Core.Tools.Models.Data;
 using Xunit;
 
 namespace Bit.Core.Test.Tools.Models;

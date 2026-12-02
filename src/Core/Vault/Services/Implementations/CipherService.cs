@@ -556,7 +556,7 @@ public class CipherService : ICipherService
         var ciphers = await _cipherRepository.GetManyByOrganizationIdAsync(organizationId);
 
         if (excludeDefaultUserCollectionCiphers)
-    {
+        {
             var defaultCollectionIds = (await _collectionRepository.GetManyByOrganizationIdAsync(organizationId))
                 .Where(c => c.Type == CollectionType.DefaultUserCollection)
                 .Select(c => c.Id)

@@ -1,4 +1,4 @@
-using Bit.Core.Billing.Premium.Queries;
+﻿using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;

@@ -1,4 +1,4 @@
-using Bit.Admin.Auth.Jobs;
+﻿using Bit.Admin.Auth.Jobs;
 using Bit.Admin.Tools.Jobs;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Repositories;
