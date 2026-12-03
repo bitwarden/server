@@ -37,6 +37,7 @@ namespace Bit.Admin.Providers.Controllers;
 
 [Authorize]
 [SelfHosted(NotSelfHostedOnly = true)]
+[RequirePaymentProcessorPortal]
 public class ProvidersController : Controller
 {
     private readonly string _stripeUrl;
@@ -528,7 +529,6 @@ public class ProvidersController : Controller
 
     [HttpGet]
     [RequirePermission(Permission.Provider_Edit)]
-    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> CreateOrganization(Guid providerId)
     {
         var provider = await _providerRepository.GetByIdAsync(providerId);
@@ -544,7 +544,6 @@ public class ProvidersController : Controller
 
     [HttpPost]
     [RequirePermission(Permission.Provider_Edit)]
-    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> CreateOrganization(Guid providerId, OrganizationEditModel model)
     {
         var provider = await _providerRepository.GetByIdAsync(providerId);

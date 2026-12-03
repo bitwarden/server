@@ -9,9 +9,9 @@ namespace Bit.Admin.Test.Billing;
 public class RequirePaymentProcessorGuardTests
 {
     [Fact]
-    public void ProvidersCreateOrganization_IsGuarded()
+    public void ProvidersController_IsGuarded()
     {
-        AssertActionGuarded(typeof(ProvidersController), nameof(ProvidersController.CreateOrganization));
+        Assert.True(typeof(ProvidersController).IsDefined(typeof(RequirePaymentProcessorPortalAttribute), inherit: true));
     }
 
     [Fact]
@@ -29,10 +29,8 @@ public class RequirePaymentProcessorGuardTests
     [Fact]
     public void PortalSurfaces_DoNotUseTheThrowingAttribute()
     {
-        var actions = typeof(ProvidersController).GetMethods()
-            .Where(method => method.Name == nameof(ProvidersController.CreateOrganization))
-            .Concat(typeof(ToolsController).GetMethods()
-                .Where(method => method.Name == nameof(ToolsController.GenerateLicense)))
+        var actions = typeof(ToolsController).GetMethods()
+            .Where(method => method.Name == nameof(ToolsController.GenerateLicense))
             .ToList();
 
         Assert.NotEmpty(actions);
@@ -40,6 +38,7 @@ public class RequirePaymentProcessorGuardTests
             Assert.False(method.IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true),
                 $"{method.DeclaringType!.Name}.{method.Name} still uses [RequirePaymentProcessor]"));
         Assert.False(typeof(SalesAssistedTrialController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+        Assert.False(typeof(ProvidersController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
     }
 
     private static void AssertActionGuarded(Type controller, string actionName)

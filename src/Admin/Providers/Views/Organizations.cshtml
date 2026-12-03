@@ -2,10 +2,7 @@
 @using Microsoft.AspNetCore.Mvc.TagHelpers
 @using Bit.Admin.Enums
 @using Bit.Core.Enums
-@using Bit.Core.Billing.Settings
-@using Microsoft.Extensions.Options
 @inject Bit.Admin.Services.IAccessControlService AccessControlService
-@inject IOptions<BillingCapabilitySettings> BillingCapability
 @model ProviderViewModel
 
 @{
@@ -30,10 +27,7 @@
                                 <div class="float-end text-nowrap">
                                     @if (canEditProvider)
                                     {
-                                        if (BillingCapability.Value.HasPaymentProcessor)
-                                        {
-                                            <a asp-controller="Providers" asp-action="CreateOrganization" asp-route-providerId="@Model.Provider.Id" class="btn btn-sm btn-primary text-decoration-none">New Organization</a>
-                                        }
+                                        <a asp-controller="Providers" asp-action="CreateOrganization" asp-route-providerId="@Model.Provider.Id" class="btn btn-sm btn-primary text-decoration-none">New Organization</a>
                                         <a asp-controller="Providers" asp-action="AddExistingOrganization" asp-route-id="@Model.Provider.Id" class="btn btn-sm btn-outline-primary text-decoration-none">Add Existing Organization</a>
                                     }
                                 </div>
