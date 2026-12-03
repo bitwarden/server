@@ -77,6 +77,13 @@ public class TransitionPartnershipEntitlementCommand(
                 entitlement.LastAppliedEffectiveDate);
         }
 
+        if (IsReplay(entitlement, request.Action, effectiveAt))
+        {
+            return new PartnershipEntitlementTransitionResult(
+                entitlement, Applied: false, PartnershipEntitlementAppliedReasons.ReplayedTransition,
+                entitlement.LastAppliedEffectiveDate);
+        }
+
         var transitionError = request.Action switch
         {
             PartnershipEntitlementAction.Activate => Activate(entitlement, request.UserId!.Value, effectiveAt, now),
@@ -158,16 +165,10 @@ public class TransitionPartnershipEntitlementCommand(
                 {
                     return new EntitlementNotProvisioned();
                 }
-                if (!IsWithinResumeWindow(entitlement, now))
-                {
-                    return new EntitlementNotResumable();
-                }
-                if (entitlement.UserId != userId)
-                {
-                    return new EntitlementAlreadyBound();
-                }
-                Rebind(entitlement);
-                return null;
+                // Only the partner's resume reopens a held entitlement, so a partner cancel can't be undone by the customer.
+                return IsWithinResumeWindow(entitlement, now)
+                    ? new EntitlementAlreadyBound()
+                    : new EntitlementNotResumable();
             default:
                 return new EntitlementAlreadyBound();
         }
@@ -250,6 +251,17 @@ public class TransitionPartnershipEntitlementCommand(
         entitlement.CanceledDate = null;
         entitlement.ResumeWindowExpirationDate = null;
     }
+
+    /// <summary>
+    /// A partner transition repeating the last applied one: same effectiveAt, already in the action's target state.
+    /// </summary>
+    private static bool IsReplay(OrganizationPartnershipEntitlement entitlement, PartnershipEntitlementAction action,
+        DateTime effectiveAt) =>
+        effectiveAt == entitlement.LastAppliedEffectiveDate &&
+        (action, entitlement.State) is
+            (PartnershipEntitlementAction.Suspend, PartnershipEntitlementState.Suspended) or
+            (PartnershipEntitlementAction.Resume, PartnershipEntitlementState.Active) or
+            (PartnershipEntitlementAction.Cancel, PartnershipEntitlementState.Canceled);
 
     /// <summary>
     /// Measured against now rather than effectiveAt because the hold can be released once the window ends.

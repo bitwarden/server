@@ -8,6 +8,11 @@ public static class PartnershipEntitlementAppliedReasons
     /// The request's effectiveAt is older than the entitlement's last applied transition.
     /// </summary>
     public const string StaleTransition = "stale_transition";
+
+    /// <summary>
+    /// The request repeats the last applied transition: same effectiveAt, and the entitlement is already in its target state.
+    /// </summary>
+    public const string ReplayedTransition = "replayed_transition";
 }
 
 /// <param name="Entitlement">The entitlement after the request; unchanged when <paramref name="Applied"/> is false.</param>

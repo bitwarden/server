@@ -28,7 +28,6 @@ public class TransitionPartnershipEntitlementCommandTests
         (PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.Resume, PartnershipEntitlementState.Active, EventType.PartnershipEntitlement_Activated),
         (PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.Cancel, PartnershipEntitlementState.Canceled, EventType.PartnershipEntitlement_Deactivated),
         (PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.Resume, PartnershipEntitlementState.Active, EventType.PartnershipEntitlement_Activated),
-        (PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.Activate, PartnershipEntitlementState.Active, EventType.PartnershipEntitlement_Activated),
     ];
 
     public static TheoryData<PartnershipEntitlementState, PartnershipEntitlementAction> LegalTransitions
@@ -84,6 +83,7 @@ public class TransitionPartnershipEntitlementCommandTests
             { PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.Activate, "already_bound" },
             { PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.Suspend, "illegal_transition" },
             { PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.UserExit, "illegal_transition" },
+            { PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.Activate, "already_bound" },
             { PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.Suspend, "illegal_transition" },
             { PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.Cancel, "illegal_transition" },
             { PartnershipEntitlementState.Canceled, PartnershipEntitlementAction.UserExit, "illegal_transition" },
@@ -489,8 +489,32 @@ public class TransitionPartnershipEntitlementCommandTests
         Assert.Equal(PartnershipEntitlementState.Suspended, result.AsSuccess.Entitlement.State);
     }
 
+    [Theory]
+    [InlineData(PartnershipEntitlementState.Active, PartnershipEntitlementAction.Suspend)]
+    [InlineData(PartnershipEntitlementState.Suspended, PartnershipEntitlementAction.Resume)]
+    [InlineData(PartnershipEntitlementState.Active, PartnershipEntitlementAction.Cancel)]
+    public async Task TransitionAsync_ReplayedIdenticalRequest_IsAcknowledgedNotApplied(
+        PartnershipEntitlementState from, PartnershipEntitlementAction action)
+    {
+        var sutProvider = CreateSutProvider();
+        var entitlement = CreateEntitlement(from);
+        ArrangePartnership(sutProvider, entitlement);
+        var effectiveAt = _now.AddMinutes(-5);
+        var request = CreateRequest(entitlement, action, effectiveAt: effectiveAt);
+
+        var applied = await sutProvider.Sut.TransitionAsync(request);
+        var stateAfterFirst = applied.AsSuccess.Entitlement.State;
+        var replay = await sutProvider.Sut.TransitionAsync(request);
+
+        Assert.True(replay.IsSuccess);
+        Assert.False(replay.AsSuccess.Applied);
+        Assert.Equal(PartnershipEntitlementAppliedReasons.ReplayedTransition, replay.AsSuccess.AppliedReason);
+        Assert.Equal(effectiveAt, replay.AsSuccess.LastAppliedAt);
+        Assert.Equal(stateAfterFirst, entitlement.State);
+    }
+
     [Fact]
-    public async Task TransitionAsync_ReplayedIdenticalRequest_IsEvaluatedAgainstNewStateAndRejected()
+    public async Task TransitionAsync_ReplayedIdenticalRequest_DoesNotSaveOrLogAgain()
     {
         var sutProvider = CreateSutProvider();
         var entitlement = CreateEntitlement(PartnershipEntitlementState.Active);
@@ -498,10 +522,30 @@ public class TransitionPartnershipEntitlementCommandTests
         var request = CreateRequest(entitlement, PartnershipEntitlementAction.Suspend, effectiveAt: _now.AddMinutes(-5));
 
         await sutProvider.Sut.TransitionAsync(request);
-        var replay = await sutProvider.Sut.TransitionAsync(request);
+        await sutProvider.Sut.TransitionAsync(request);
 
-        Assert.IsType<IllegalEntitlementTransition>(replay.AsError);
-        Assert.Equal(PartnershipEntitlementState.Suspended, entitlement.State);
+        await sutProvider.GetDependency<IOrganizationPartnershipEntitlementRepository>()
+            .ReceivedWithAnyArgs(1)
+            .ReplaceIfUnchangedAsync(default!, default);
+        await sutProvider.GetDependency<IEventService>()
+            .ReceivedWithAnyArgs(1)
+            .LogOrganizationPartnershipEventAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task TransitionAsync_ActivateByHeldUserInsideWindow_LeavesEntitlementCanceledAndLogsBindingFailed()
+    {
+        var sutProvider = CreateSutProvider();
+        var entitlement = CreateEntitlement(PartnershipEntitlementState.Canceled);
+        var partnership = ArrangePartnership(sutProvider, entitlement);
+
+        var result = await sutProvider.Sut.TransitionAsync(CreateRequest(entitlement, PartnershipEntitlementAction.Activate));
+
+        Assert.IsType<EntitlementAlreadyBound>(result.AsError);
+        Assert.Equal(PartnershipEntitlementState.Canceled, entitlement.State);
+        await sutProvider.GetDependency<IEventService>()
+            .Received(1)
+            .LogOrganizationPartnershipEventAsync(partnership.OrganizationId, EventType.PartnershipEntitlement_BindingFailed, _now);
     }
 
     [Fact]
