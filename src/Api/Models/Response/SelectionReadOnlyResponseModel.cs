@@ -4,6 +4,11 @@ namespace Bit.Api.Models.Response;
 
 public class SelectionReadOnlyResponseModel
 {
+    /// <summary>
+    /// Used to read the model back from JSON.
+    /// </summary>
+    public SelectionReadOnlyResponseModel() { }
+
     public SelectionReadOnlyResponseModel(CollectionAccessSelection selection)
     {
         if (selection == null)

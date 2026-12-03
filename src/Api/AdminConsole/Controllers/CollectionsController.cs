@@ -118,24 +118,22 @@ public class CollectionsController : Controller
     }
 
     /// <summary>
-    /// Returns every collection in the organization, shared and My Items, with the users and groups assigned to
-    /// each. Built for reports (Access Intelligence) that attribute access to members. Returns the collection's
-    /// own fields and its assignments, and does not include the caller's own permissions.
-    /// Restricted to users who can read reports, rather than users who manage collections.
+    /// Returns all collections (of all types) in the organization with the users and groups assigned to
+    /// each. Does not include the caller's own permissions.
     /// </summary>
     [HttpGet("access")]
     [Authorize<AccessReportsRequirement>]
-    public async Task<ListResponseModel<CollectionAccessReportResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
+    public async Task<Bit.HttpExtensions.ListResponseModel<CollectionAssignmentsResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
     {
-        var allOrgCollections = await _collectionRepository.GetManyByOrganizationIdWithAccessAsync(orgId);
+        var collections = await _collectionRepository.GetManyByOrganizationIdWithAccessAsync(orgId);
 
         if (await _currentContext.ProviderUserForOrgAsync(orgId))
         {
             await _providerService.LogProviderAccessToOrganizationAsync(orgId);
         }
 
-        return new ListResponseModel<CollectionAccessReportResponseModel>(
-            allOrgCollections.Select(c => new CollectionAccessReportResponseModel(c.Item1, c.Item2))
+        return new Bit.HttpExtensions.ListResponseModel<CollectionAssignmentsResponseModel>(
+            collections.Select(c => new CollectionAssignmentsResponseModel(c.Item1, c.Item2))
         );
     }
 
@@ -183,7 +181,7 @@ public class CollectionsController : Controller
     }
 
     [HttpPost("")]
-    public async Task<CollectionResponseModel> Post(Guid orgId, [FromBody] CreateCollectionRequestModel model)
+    public async Task<CollectionAccessDetailsResponseModel> Post(Guid orgId, [FromBody] CreateCollectionRequestModel model)
     {
         var collection = model.ToCollection(orgId);
 
@@ -216,7 +214,7 @@ public class CollectionsController : Controller
     }
 
     [HttpPut("{id}")]
-    public async Task<CollectionResponseModel> Put(Guid orgId, [InjectCollection] Collection collection, [FromBody] UpdateCollectionRequestModel model)
+    public async Task<CollectionAccessDetailsResponseModel> Put(Guid orgId, [InjectCollection] Collection collection, [FromBody] UpdateCollectionRequestModel model)
     {
         var authorized = (await _authorizationService.AuthorizeAsync(User, collection, BulkCollectionOperations.Update)).Succeeded;
         if (!authorized)

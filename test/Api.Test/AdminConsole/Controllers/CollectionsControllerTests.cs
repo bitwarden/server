@@ -4,13 +4,11 @@ using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request;
 using Bit.Api.AdminConsole.Models.Response;
 using Bit.Api.Models.Request;
-using Bit.Api.Models.Response;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Collections.Interfaces;
 using Bit.Core.AdminConsole.Services;
 using Bit.Core.Context;
 using Bit.Core.Entities;
-using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
@@ -869,103 +867,6 @@ public class CollectionsControllerTests
             .Returns(AuthorizationResult.Success());
 
         await sutProvider.Sut.GetManyWithDetails(organization.Id);
-
-        await sutProvider.GetDependency<IProviderService>()
-            .DidNotReceive()
-            .LogProviderAccessToOrganizationAsync(Arg.Any<Guid>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_ReturnsAllCollections(
-        Organization organization, SutProvider<CollectionsController> sutProvider)
-    {
-        // Mix of shared and My Items collections — all should be returned without filtering
-        var sharedCollection = new Collection
-        {
-            Id = Guid.NewGuid(),
-            OrganizationId = organization.Id,
-            Name = "shared",
-            ExternalId = "shared-external-id",
-            Type = CollectionType.SharedCollection
-        };
-        var sharedAccess = new CollectionAccessDetails
-        {
-            Users = [new CollectionAccessSelection { Id = Guid.NewGuid(), ReadOnly = true, HidePasswords = true, Manage = false }],
-            Groups = [new CollectionAccessSelection { Id = Guid.NewGuid(), ReadOnly = false, HidePasswords = true, Manage = false }]
-        };
-        var myItemsCollection = new Collection
-        {
-            Id = Guid.NewGuid(),
-            OrganizationId = organization.Id,
-            Name = "my items",
-            Type = CollectionType.DefaultUserCollection,
-            DefaultUserCollectionEmail = "owner@example.com"
-        };
-        var myItemsAccess = new CollectionAccessDetails
-        {
-            Users = [new CollectionAccessSelection { Id = Guid.NewGuid(), ReadOnly = false, HidePasswords = false, Manage = true }],
-            Groups = []
-        };
-        var collections = new List<Tuple<Collection, CollectionAccessDetails>>
-        {
-            new(sharedCollection, sharedAccess),
-            new(myItemsCollection, myItemsAccess)
-        };
-
-
-        sutProvider.GetDependency<ICollectionRepository>()
-            .GetManyByOrganizationIdWithAccessAsync(organization.Id)
-            .Returns(collections);
-
-        var response = await sutProvider.Sut.GetAllWithAccess(organization.Id);
-
-        await sutProvider.GetDependency<ICollectionRepository>()
-            .Received(1)
-            .GetManyByOrganizationIdWithAccessAsync(organization.Id);
-
-        Assert.Equal(2, response.Data.Count());
-
-        foreach (var (collection, access) in collections)
-        {
-            var model = Assert.Single(response.Data, m => m.Id == collection.Id);
-            Assert.Equal(collection.Name, model.Name);
-            Assert.Equal(collection.OrganizationId, model.OrganizationId);
-            Assert.Equal(collection.ExternalId, model.ExternalId);
-            Assert.Equal(collection.Type, model.Type);
-            Assert.Equal(collection.DefaultUserCollectionEmail, model.DefaultUserCollectionEmail);
-            AssertSelectionsMatch(access.Users, model.Users);
-            AssertSelectionsMatch(access.Groups, model.Groups);
-        }
-    }
-
-    private static void AssertSelectionsMatch(
-        IEnumerable<CollectionAccessSelection> expected, IEnumerable<SelectionReadOnlyResponseModel> actual)
-    {
-        Assert.Equal(
-            expected.Select(s => (s.Id, s.ReadOnly, s.HidePasswords, s.Manage)),
-            actual.Select(s => (s.Id, s.ReadOnly, s.HidePasswords, s.Manage)));
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_ProviderUser_LogsProviderAccess(
-        Organization organization, SutProvider<CollectionsController> sutProvider)
-    {
-        sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(true);
-
-        await sutProvider.Sut.GetAllWithAccess(organization.Id);
-
-        await sutProvider.GetDependency<IProviderService>()
-            .Received(1)
-            .LogProviderAccessToOrganizationAsync(organization.Id);
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_NonProviderUser_DoesNotLogProviderAccess(
-        Organization organization, SutProvider<CollectionsController> sutProvider)
-    {
-        sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(false);
-
-        await sutProvider.Sut.GetAllWithAccess(organization.Id);
 
         await sutProvider.GetDependency<IProviderService>()
             .DidNotReceive()
