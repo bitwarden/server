@@ -34,17 +34,24 @@ internal static class SshKeyDataGenerator
 {
     private const int _poolSize = 500;
 
-    private static readonly Lazy<(string Private, string Public, string Fingerprint)[]> _keyPool =
-        new(() => GenerateKeyPool(_poolSize));
+    /// <summary>
+    /// One slot per pool key. Each slot generates its key on first use, exactly once. A caller waits for at most
+    /// one RSA key generation, and parallel callers can fill different slots at the same time.
+    /// </summary>
+    private static readonly Lazy<(string Private, string Public, string Fingerprint)>[] _keyPool =
+        Enumerable.Range(0, _poolSize)
+            .Select(_ => new Lazy<(string Private, string Public, string Fingerprint)>(
+                GenerateKey, LazyThreadSafetyMode.ExecutionAndPublication))
+            .ToArray();
 
     /// <summary>
-    /// Generates a deterministic SSH key based on index from the pre-generated pool.
+    /// Returns the SSH key in the pool slot for <paramref name="index"/>. The same index returns the same key for
+    /// the life of the process.
     /// </summary>
     internal static SshKeyViewDto GenerateByIndex(int index)
     {
-        var poolLength = _keyPool.Value.Length;
-        var poolIndex = ((index % poolLength) + poolLength) % poolLength;
-        var (Private, Public, Fingerprint) = _keyPool.Value[poolIndex];
+        var poolIndex = ((index % _poolSize) + _poolSize) % _poolSize;
+        var (Private, Public, Fingerprint) = _keyPool[poolIndex].Value;
         return new SshKeyViewDto
         {
             PrivateKey = Private,
@@ -53,15 +60,10 @@ internal static class SshKeyDataGenerator
         };
     }
 
-    private static (string, string, string)[] GenerateKeyPool(int count)
+    private static (string Private, string Public, string Fingerprint) GenerateKey()
     {
-        var keys = new (string, string, string)[count];
-        for (var i = 0; i < count; i++)
-        {
-            using var rsa = RSA.Create(2048);
-            keys[i] = (ExportPrivateKey(rsa), ExportPublicKey(rsa), ComputeFingerprint(rsa));
-        }
-        return keys;
+        using var rsa = RSA.Create(2048);
+        return (ExportPrivateKey(rsa), ExportPublicKey(rsa), ComputeFingerprint(rsa));
     }
 
     private static string ExportPrivateKey(RSA rsa)
