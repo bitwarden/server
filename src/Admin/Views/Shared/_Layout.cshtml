@@ -1,11 +1,13 @@
 @using Bit.Admin.Enums;
 @using Bit.Core;
+@using Bit.Core.Billing.Settings;
+@using Microsoft.Extensions.Options;
 
 @inject SignInManager<IdentityUser> SignInManager
 @inject Bit.Core.Settings.GlobalSettings GlobalSettings
 @inject Bit.Admin.Services.IAccessControlService AccessControlService
 @inject Bitwarden.Server.Sdk.Features.IFeatureService FeatureService
-@inject Microsoft.Extensions.Options.IOptions<Bit.Core.Billing.Settings.BillingCapabilitySettings> BillingCapability
+@inject IOptions<BillingCapabilitySettings> BillingCapability
 
 @{
     var canViewUsers = AccessControlService.UserHasPermission(Permission.User_List_View);
