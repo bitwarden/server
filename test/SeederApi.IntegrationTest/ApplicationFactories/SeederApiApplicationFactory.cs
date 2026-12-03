@@ -109,8 +109,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         _seedClient = new Lazy<HttpClient>(CreateAuthenticatedClient);
     }
 
-    private protected IServiceProvider Services => _factory.Services;
-
     private protected static SeederApiApplicationFactoryOptions DefaultOptions => new()
     {
         NullLicenseCertificate = true,
@@ -122,6 +120,23 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         PlayIdTracking = true,
         Accounts = [_defaultAccount]
     };
+
+    private protected IServiceProvider Services => _factory.Services;
+
+    /// <inheritdoc />
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public async Task DisposeAsync()
+    {
+        if (_seedClient.IsValueCreated)
+        {
+            _seedClient.Value.Dispose();
+        }
+
+        await _factory.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
 
     /// <summary>
     /// Creates a client that sends no credentials.
@@ -145,156 +160,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         var client = _factory.CreateClient();
         client.SetBasicAuthentication(username, password);
         return client;
-    }
-
-    /// <inheritdoc />
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    /// <inheritdoc />
-    public async Task DisposeAsync()
-    {
-        if (_seedClient.IsValueCreated)
-        {
-            _seedClient.Value.Dispose();
-        }
-
-        await _factory.DisposeAsync();
-        await _connection.DisposeAsync();
-    }
-
-    private async Task<T> QueryAsync<T>(Func<DatabaseContext, Task<T>> query)
-    {
-        using var scope = _factory.Services.CreateScope();
-        return await query(scope.ServiceProvider.GetRequiredService<DatabaseContext>());
-    }
-
-    private async Task WithServicesAsync(Func<IServiceProvider, Task> action)
-    {
-        using var scope = _factory.Services.CreateScope();
-        await action(scope.ServiceProvider);
-    }
-
-    private void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
-
-        builder.ConfigureAppConfiguration(config =>
-        {
-            DisableOpenTelemetryUnlessOverridden(config);
-
-            config.SetBasePath(AppContext.BaseDirectory)
-                .AddJsonFile("appsettings.json")
-                .AddJsonFile("appsettings.Development.json");
-
-            config.AddUserSecrets(_identityUserSecretsId);
-
-            config.AddInMemoryCollection(_sharedSettings);
-            config.AddInMemoryCollection(VariantSettings());
-        });
-
-        builder.ConfigureTestServices(services =>
-        {
-            services.Remove(services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>)));
-
-            services.AddDataProtection().UseEphemeralDataProtectionProvider();
-
-            services.AddScoped(sp => new DbContextOptionsBuilder<DatabaseContext>()
-                .UseSqlite(_connection)
-                .UseApplicationServiceProvider(sp)
-                .Options);
-
-            Replace<ILicensingService, NoopLicensingService>(services);
-            Replace<IPushRegistrationService, NoopPushRegistrationService>(services);
-            Replace<IEventWriteService, RepositoryEventWriteService>(services);
-            Replace<IEventRepository, EventRepository>(services);
-            Replace<IMailDeliveryService, NoopMailDeliveryService>(services);
-            Replace<IInstallationDeviceRepository, NoopRepos.InstallationDeviceRepository>(services);
-
-            services.Configure<IpRateLimitOptions>(options =>
-            {
-                options.IpWhitelist = [FakeRemoteIpStartupFilter.WhitelistedIp];
-            });
-            services.AddSingleton<IStartupFilter, FakeRemoteIpStartupFilter>();
-
-            services.AddSingleton<ILoggerFactory, NullLoggerFactory>();
-
-            if (_options.SubstituteStripeServices)
-            {
-                Replace(services, Substitute.For<IStripePaymentService>());
-                Replace(services, Substitute.For<IOrganizationBillingService>());
-            }
-
-            if (!_options.PlayIdTracking)
-            {
-                services.AddSingleton<IPlayIdService, NeverPlayIdServices>();
-                services.AddHttpContextAccessor();
-            }
-
-            _options.ConfigureServices?.Invoke(services);
-
-            RemoveScheduledJobs(services);
-        });
-    }
-
-    private static void DisableOpenTelemetryUnlessOverridden(IConfigurationBuilder config) =>
-        config.Sources.Insert(0, new MemoryConfigurationSource
-        {
-            InitialData = new Dictionary<string, string?>
-            {
-                { "OpenTelemetry:Enabled", "false" },
-                { "OTEL_SDK_DISABLED", "true" }
-            }
-        });
-
-    private static void RemoveScheduledJobs(IServiceCollection services) =>
-        services.Remove(services.First(sd =>
-            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(Jobs.JobsHostedService)));
-
-    private Dictionary<string, string?> VariantSettings()
-    {
-        var settings = new Dictionary<string, string?>();
-
-        if (_options.PlayIdTracking)
-        {
-            settings["globalSettings:testPlayIdTrackingEnabled"] = "true";
-        }
-
-        if (_options.SelfHosted)
-        {
-            settings["globalSettings:selfHosted"] = "true";
-            settings["globalSettings:installation:id"] = "10000000-0000-0000-0000-000000000000";
-            settings["globalSettings:dataProtection:directory"] =
-                Path.Join(Path.GetTempPath(), $"seeder-dp-{Guid.NewGuid()}");
-        }
-
-        if (_options.NullLicenseCertificate)
-        {
-            settings["globalSettings:licenseCertificatePath"] = null;
-            settings["globalSettings:licenseCertificatePassword"] = null;
-        }
-
-        for (var i = 0; i < _options.Accounts.Count; i++)
-        {
-            settings[$"seederSettings:Accounts:{i}:Username"] = _options.Accounts[i].Username;
-            settings[$"seederSettings:Accounts:{i}:Password"] = _options.Accounts[i].Password;
-        }
-
-        return settings;
-    }
-
-    private static void Replace<TService, TImplementation>(IServiceCollection services)
-        where TService : class
-        where TImplementation : class, TService
-    {
-        services.RemoveAll<TService>();
-        services.AddSingleton<TService, TImplementation>();
-    }
-
-    private static void Replace<TService>(IServiceCollection services, TService implementation)
-        where TService : class
-    {
-        services.RemoveAll<TService>();
-        services.AddSingleton(implementation);
     }
 
     /// <summary>
@@ -611,6 +476,141 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<OrganizationCipherQuery.Response> GetOrganizationCipherStateAsync(Guid cipherId) =>
         PostQueryAsync<OrganizationCipherQuery.Response>(nameof(OrganizationCipherQuery),
             new OrganizationCipherQuery.Request { CipherId = cipherId });
+
+    private static void DisableOpenTelemetryUnlessOverridden(IConfigurationBuilder config) =>
+        config.Sources.Insert(0, new MemoryConfigurationSource
+        {
+            InitialData = new Dictionary<string, string?>
+            {
+                { "OpenTelemetry:Enabled", "false" },
+                { "OTEL_SDK_DISABLED", "true" }
+            }
+        });
+
+    private static void RemoveScheduledJobs(IServiceCollection services) =>
+        services.Remove(services.First(sd =>
+            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(Jobs.JobsHostedService)));
+
+    private static void Replace<TService, TImplementation>(IServiceCollection services)
+        where TService : class
+        where TImplementation : class, TService
+    {
+        services.RemoveAll<TService>();
+        services.AddSingleton<TService, TImplementation>();
+    }
+
+    private static void Replace<TService>(IServiceCollection services, TService implementation)
+        where TService : class
+    {
+        services.RemoveAll<TService>();
+        services.AddSingleton(implementation);
+    }
+
+    private async Task<T> QueryAsync<T>(Func<DatabaseContext, Task<T>> query)
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await query(scope.ServiceProvider.GetRequiredService<DatabaseContext>());
+    }
+
+    private async Task WithServicesAsync(Func<IServiceProvider, Task> action)
+    {
+        using var scope = _factory.Services.CreateScope();
+        await action(scope.ServiceProvider);
+    }
+
+    private void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
+
+        builder.ConfigureAppConfiguration(config =>
+        {
+            DisableOpenTelemetryUnlessOverridden(config);
+
+            config.SetBasePath(AppContext.BaseDirectory)
+                .AddJsonFile("appsettings.json")
+                .AddJsonFile("appsettings.Development.json");
+
+            config.AddUserSecrets(_identityUserSecretsId);
+
+            config.AddInMemoryCollection(_sharedSettings);
+            config.AddInMemoryCollection(VariantSettings());
+        });
+
+        builder.ConfigureTestServices(services =>
+        {
+            services.Remove(services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>)));
+
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+
+            services.AddScoped(sp => new DbContextOptionsBuilder<DatabaseContext>()
+                .UseSqlite(_connection)
+                .UseApplicationServiceProvider(sp)
+                .Options);
+
+            Replace<ILicensingService, NoopLicensingService>(services);
+            Replace<IPushRegistrationService, NoopPushRegistrationService>(services);
+            Replace<IEventWriteService, RepositoryEventWriteService>(services);
+            Replace<IEventRepository, EventRepository>(services);
+            Replace<IMailDeliveryService, NoopMailDeliveryService>(services);
+            Replace<IInstallationDeviceRepository, NoopRepos.InstallationDeviceRepository>(services);
+
+            services.Configure<IpRateLimitOptions>(options =>
+            {
+                options.IpWhitelist = [FakeRemoteIpStartupFilter.WhitelistedIp];
+            });
+            services.AddSingleton<IStartupFilter, FakeRemoteIpStartupFilter>();
+
+            services.AddSingleton<ILoggerFactory, NullLoggerFactory>();
+
+            if (_options.SubstituteStripeServices)
+            {
+                Replace(services, Substitute.For<IStripePaymentService>());
+                Replace(services, Substitute.For<IOrganizationBillingService>());
+            }
+
+            if (!_options.PlayIdTracking)
+            {
+                services.AddSingleton<IPlayIdService, NeverPlayIdServices>();
+                services.AddHttpContextAccessor();
+            }
+
+            _options.ConfigureServices?.Invoke(services);
+
+            RemoveScheduledJobs(services);
+        });
+    }
+
+    private Dictionary<string, string?> VariantSettings()
+    {
+        var settings = new Dictionary<string, string?>();
+
+        if (_options.PlayIdTracking)
+        {
+            settings["globalSettings:testPlayIdTrackingEnabled"] = "true";
+        }
+
+        if (_options.SelfHosted)
+        {
+            settings["globalSettings:selfHosted"] = "true";
+            settings["globalSettings:installation:id"] = "10000000-0000-0000-0000-000000000000";
+            settings["globalSettings:dataProtection:directory"] =
+                Path.Join(Path.GetTempPath(), $"seeder-dp-{Guid.NewGuid()}");
+        }
+
+        if (_options.NullLicenseCertificate)
+        {
+            settings["globalSettings:licenseCertificatePath"] = null;
+            settings["globalSettings:licenseCertificatePassword"] = null;
+        }
+
+        for (var i = 0; i < _options.Accounts.Count; i++)
+        {
+            settings[$"seederSettings:Accounts:{i}:Username"] = _options.Accounts[i].Username;
+            settings[$"seederSettings:Accounts:{i}:Password"] = _options.Accounts[i].Password;
+        }
+
+        return settings;
+    }
 
     private async Task<TResponse> PostQueryAsync<TResponse>(string template, object arguments)
     {
