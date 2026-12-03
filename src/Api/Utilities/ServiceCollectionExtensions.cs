@@ -1,7 +1,7 @@
 ﻿using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.Tools.Authorization;
-using Bit.Core.Enums;
 using Bit.Core.AdminConsole.Enums.Partnerships;
+using Bit.Core.Enums;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Authorization.Ciphers;
