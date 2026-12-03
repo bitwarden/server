@@ -21,7 +21,7 @@ public class PartnershipEntitlementResponseModelTests
             PartnershipReconciliationExportRecord.SerializerOptions)).RootElement;
 
         Assert.Equal(
-            record.EnumerateObject().Select(p => p.Name).Prepend("object"),
+            record.EnumerateObject().Select(p => p.Name),
             response.EnumerateObject().Select(p => p.Name));
         foreach (var property in record.EnumerateObject())
         {
