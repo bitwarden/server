@@ -9,12 +9,12 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Controllers;
 
-public class SeedControllerTests : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
+public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client;
     private readonly SeederApiApplicationFactory _factory;
 
-    public SeedControllerTests(SeederApiApplicationFactory factory)
+    public SeedingScenesTests(SeederApiApplicationFactory factory)
     {
         _factory = factory;
         _client = _factory.CreateAuthenticatedClient();
