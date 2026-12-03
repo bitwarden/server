@@ -73,12 +73,25 @@ public class RequirePaymentProcessorGuardTests
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
     }
 
+    [Fact]
+    public async Task MapOrganizationSubscriptionPurchaseEndpoints_DefaultSettings_ReachesHandler()
+    {
+        var context = await InvokeProbeAsync(
+            app => app.MapOrganizationSubscriptionPurchaseEndpoints(),
+            hasPaymentProcessor: null);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+    }
+
     private static async Task<HttpContext> InvokeProbeAsync(
-        Func<WebApplication, RouteGroupBuilder> map, bool hasPaymentProcessor)
+        Func<WebApplication, RouteGroupBuilder> map, bool? hasPaymentProcessor)
     {
         var builder = WebApplication.CreateBuilder();
-        builder.Services.Configure<BillingCapabilitySettings>(settings =>
-            settings.HasPaymentProcessor = hasPaymentProcessor);
+        if (hasPaymentProcessor is { } value)
+        {
+            builder.Services.Configure<BillingCapabilitySettings>(settings => settings.HasPaymentProcessor = value);
+        }
+
         var app = builder.Build();
 
         map(app).MapGet("/__probe", () => Results.Ok());
