@@ -1,7 +1,7 @@
 ﻿using Bit.Api.Auth.Models.Request;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 
@@ -38,12 +38,14 @@ public class EmergencyAccessRotationValidator : IRotationValidator<IEnumerable<E
             var emergencyAccess = emergencyAccessKeys.FirstOrDefault(c => c.Id == ea.Id);
             if (emergencyAccess == null)
             {
-                throw new BadRequestException("All existing emergency access keys must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingEmergencyAccess,
+                    "All existing emergency access keys must be included in the rotation.");
             }
 
             if (emergencyAccess.KeyEncrypted == null)
             {
-                throw new BadRequestException("Emergency access keys cannot be set to null during rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingEmergencyAccessKey,
+                    "Emergency access keys cannot be set to null during rotation.");
             }
 
             result.Add(emergencyAccess.ToEmergencyAccess(ea));
