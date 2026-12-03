@@ -9,9 +9,9 @@ using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 #nullable enable
 
-namespace Bit.Identity.IntegrationTest.TokenEndpoint.DecryptionOptions;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class SsoLoginMasterPasswordDecryptionOptionTests
+public class AuthorizationCodeGrantMasterPasswordDecryptionOptionTests
 {
     [Fact]
     public async Task Test_MasterPassword_DecryptionType()

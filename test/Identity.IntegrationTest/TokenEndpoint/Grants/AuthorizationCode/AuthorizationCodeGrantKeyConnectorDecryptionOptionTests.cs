@@ -6,9 +6,9 @@ using static Bit.Identity.IntegrationTest.Helpers.SsoLoginTestHelpers;
 
 #nullable enable
 
-namespace Bit.Identity.IntegrationTest.TokenEndpoint.DecryptionOptions;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class SsoLoginKeyConnectorDecryptionOptionTests
+public class AuthorizationCodeGrantKeyConnectorDecryptionOptionTests
 {
     [Fact]
     public async Task SsoLogin_KeyConnector_ReturnsOptions()

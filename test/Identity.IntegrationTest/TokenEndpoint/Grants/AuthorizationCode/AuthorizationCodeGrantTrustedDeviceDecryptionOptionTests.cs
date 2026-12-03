@@ -19,9 +19,9 @@ using static Bit.Identity.IntegrationTest.Helpers.SsoLoginTestHelpers;
 
 #nullable enable
 
-namespace Bit.Identity.IntegrationTest.TokenEndpoint.DecryptionOptions;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class SsoLoginTrustedDeviceDecryptionOptionTests
+public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
 {
     [Fact]
     public async Task SsoLogin_TrustedDeviceEncryption_ReturnsOptions()
