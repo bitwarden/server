@@ -156,6 +156,10 @@ public class Startup
             app.UsePathBase("/admin");
             app.UseForwardedHeaders(globalSettings);
         }
+        else if (!env.IsDevelopment())
+        {
+            app.UseCookiePolicy(new CookiePolicyOptions { Secure = CookieSecurePolicy.Always });
+        }
 
         if (env.IsDevelopment())
         {
