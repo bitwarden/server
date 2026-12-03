@@ -1812,6 +1812,10 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<string>("ResetPasswordKey")
                         .HasColumnType("text");
 
+                    b.Property<string>("ResetPasswordKeyContainedKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
 

@@ -357,6 +357,15 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
             organizationUser.V2UpgradeToken = organizationUser.IsEnrolledInAccountRecovery()
                 ? user.V2UpgradeToken
                 : null;
+
+            // An upgrade rotation keeps the stored account recovery key (see OrganizationUserRotationValidator), so
+            // the stored contained key id stays. Any other rotation re-wraps the new user key.
+            if (!shouldPersistV2UpgradeToken)
+            {
+                organizationUser.ResetPasswordKeyContainedKeyId = organizationUser.IsEnrolledInAccountRecovery()
+                    ? user.UserKeyId
+                    : null;
+            }
         }
 
         await UpdateAccountKeysAsync(baseModel, user, saveEncryptedDataActions);

@@ -60,6 +60,8 @@ public class OrganizationUserKeyRepository : BaseEntityFrameworkRepository, IOrg
         var updatedIds = new List<Guid>();
         foreach (var update in updates)
         {
+            var containedKeyId = update.AccountRecoveryKey == null ? null : update.UserKeyId;
+
             // The key id and the enrollment are checked in the WHERE clause, so a rotation or a withdrawal cannot
             // slip in between the check and the write. A row that no longer matches is skipped.
             var updatedCount = await dbContext.OrganizationUsers
@@ -72,6 +74,7 @@ public class OrganizationUserKeyRepository : BaseEntityFrameworkRepository, IOrg
                         user.Id == organizationUser.UserId && user.UserKeyId == update.UserKeyId))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(organizationUser => organizationUser.ResetPasswordKey, update.AccountRecoveryKey)
+                    .SetProperty(organizationUser => organizationUser.ResetPasswordKeyContainedKeyId, containedKeyId)
                     // The token is consumed, so the upgrade cannot be replayed.
                     .SetProperty(organizationUser => organizationUser.V2UpgradeToken, (string?)null)
                     .SetProperty(organizationUser => organizationUser.RevisionDate, revisionDate));

@@ -21,6 +21,7 @@ namespace Bit.Core.Test.AdminConsole.OrganizationFeatures.OrganizationUsers.Upda
 public class UpdateUserResetPasswordEnrollmentCommandTests
 {
     private const string ValidResetPasswordKey = "4.YWJjZA==";
+    private const string ContainedKeyId = "0123456789abcdef0123456789abcdef";
 
     [Theory, BitAutoData]
     public async Task UpdateUserResetPasswordEnrollmentAsync_WhenKeyIsProvided_EnrollsUser(
@@ -29,11 +30,14 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
     {
         SetupValidRequest(sutProvider, organizationId, callingUserId, orgUser, org);
+        // Left from an earlier key, which the new key replaces
+        orgUser.ResetPasswordKeyContainedKeyId = ContainedKeyId;
 
         await sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
             organizationId, callingUserId, ValidResetPasswordKey, callingUserId);
 
         Assert.Equal(ValidResetPasswordKey, orgUser.ResetPasswordKey);
+        Assert.Null(orgUser.ResetPasswordKeyContainedKeyId);
         await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(orgUser);
         await sutProvider.GetDependency<IEventService>().Received(1).LogOrganizationUserEventAsync(
             orgUser, EventType.OrganizationUser_ResetPassword_Enroll);
@@ -46,11 +50,13 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
     {
         SetupValidRequest(sutProvider, organizationId, callingUserId, orgUser, org);
+        orgUser.ResetPasswordKeyContainedKeyId = ContainedKeyId;
 
         await sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
             organizationId, callingUserId, null, callingUserId);
 
         Assert.Null(orgUser.ResetPasswordKey);
+        Assert.Null(orgUser.ResetPasswordKeyContainedKeyId);
         await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(orgUser);
         await sutProvider.GetDependency<IEventService>().Received(1).LogOrganizationUserEventAsync(
             orgUser, EventType.OrganizationUser_ResetPassword_Withdraw);

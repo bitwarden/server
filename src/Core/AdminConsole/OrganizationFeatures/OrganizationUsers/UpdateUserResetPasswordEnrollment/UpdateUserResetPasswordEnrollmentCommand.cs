@@ -78,6 +78,8 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
 
         // Store null, not a blank string, to match how the key is read
         orgUser.ResetPasswordKey = isWithdrawal ? null : resetPasswordKey;
+        // The client does not send the id of the user key it wrapped, so the stored id no longer describes the key
+        orgUser.ResetPasswordKeyContainedKeyId = null;
         await _organizationUserRepository.ReplaceAsync(orgUser);
         await _eventService.LogOrganizationUserEventAsync(orgUser,
             isWithdrawal

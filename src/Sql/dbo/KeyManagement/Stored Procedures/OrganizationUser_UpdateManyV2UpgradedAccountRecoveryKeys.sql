@@ -38,6 +38,7 @@ BEGIN
         [dbo].[OrganizationUser]
     SET
         [ResetPasswordKey] = OUI.[AccountRecoveryKey],
+        [ResetPasswordKeyContainedKeyId] = CASE WHEN OUI.[AccountRecoveryKey] IS NULL THEN NULL ELSE OUI.[UserKeyId] END,
         [V2UpgradeToken] = NULL,
         [RevisionDate] = @RevisionDate
     OUTPUT
