@@ -3,7 +3,6 @@ using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Pipeline;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Xunit;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
 
@@ -27,14 +26,7 @@ public sealed class UserBulkRowTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDataProtection();
-        services.AddDbContext<DatabaseContext>(opts =>
-        {
-            opts.UseSqlite(_connection);
-
-            // The model's converters close over this provider's IDataProtector; keep it out of EF's shared cache.
-            opts.ReplaceService<IModelCacheKeyFactory, NonCachingModelCacheKeyFactory>();
-        });
+        services.AddInMemorySqliteDatabase(_connection);
 
         _provider = services.BuildServiceProvider();
         _db = _provider.GetRequiredService<DatabaseContext>();
@@ -57,9 +49,4 @@ public sealed class UserBulkRowTests : IDisposable
 
     private static IEnumerable<string> UserBulkRowColumns() =>
         typeof(UserBulkRow).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name);
-
-    private sealed class NonCachingModelCacheKeyFactory : IModelCacheKeyFactory
-    {
-        public object Create(DbContext context, bool designTime) => new object();
-    }
 }
