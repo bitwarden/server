@@ -82,10 +82,10 @@ public record InvalidReturnUrl()
 
 public record InvalidEntitlementStateFilter()
     : PartnershipValidationError(
-        "State must be one of provisioned, active, suspended, or canceled.", "state", "invalid_request");
+        "State must be one of provisioned, active, suspended, or canceled.", "state", "invalid_state_filter");
 
 public record InvalidRevisedAfter()
-    : PartnershipValidationError("revisedAfter must be an ISO 8601 timestamp.", "revisedAfter", "invalid_request");
+    : PartnershipValidationError("revisedAfter must be an ISO 8601 timestamp.", "revisedAfter", "invalid_revised_after");
 
 public record InvalidContinuationToken()
     : PartnershipValidationError(

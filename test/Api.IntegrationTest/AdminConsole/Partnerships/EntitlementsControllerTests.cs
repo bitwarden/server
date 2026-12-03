@@ -293,7 +293,7 @@ public class EntitlementsControllerTests : IClassFixture<ApiApplicationFactory>
 
         var response = await client.GetAsync($"{Path}?state=pending");
 
-        await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalid_request");
+        await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalid_state_filter");
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public class EntitlementsControllerTests : IClassFixture<ApiApplicationFactory>
 
         var response = await client.GetAsync($"{Path}?revisedAfter=yesterday");
 
-        await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalid_request");
+        await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalid_revised_after");
     }
 
     [Fact]

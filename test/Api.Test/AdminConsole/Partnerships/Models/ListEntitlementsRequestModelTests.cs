@@ -24,11 +24,11 @@ public class ListEntitlementsRequestModelTests
     [InlineData("1")]
     [InlineData("pending")]
     [InlineData("")]
-    public void ToRequest_UnknownState_ReturnsInvalidRequest(string state)
+    public void ToRequest_UnknownState_ReturnsInvalidStateFilter(string state)
     {
         var error = new ListEntitlementsRequestModel { State = state }.ToRequest(Guid.NewGuid()).AsError;
 
-        Assert.Equal("invalid_request", Assert.IsType<InvalidEntitlementStateFilter>(error).Code);
+        Assert.Equal("invalid_state_filter", Assert.IsType<InvalidEntitlementStateFilter>(error).Code);
     }
 
     [Fact]
@@ -52,11 +52,11 @@ public class ListEntitlementsRequestModelTests
     }
 
     [Fact]
-    public void ToRequest_InvalidRevisedAfter_ReturnsInvalidRequest()
+    public void ToRequest_InvalidRevisedAfter_ReturnsInvalidRevisedAfter()
     {
         var error = new ListEntitlementsRequestModel { RevisedAfter = "yesterday" }.ToRequest(Guid.NewGuid()).AsError;
 
-        Assert.Equal("invalid_request", Assert.IsType<InvalidRevisedAfter>(error).Code);
+        Assert.Equal("invalid_revised_after", Assert.IsType<InvalidRevisedAfter>(error).Code);
     }
 
     [Fact]
