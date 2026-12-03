@@ -12,7 +12,7 @@ namespace Bit.Api.AdminConsole.Partnerships;
 /// </summary>
 /// <remarks>
 /// Returns 429 with a <c>Retry-After</c> header when the limit is exceeded. Allows the request when the counter store
-/// is unavailable.
+/// is unavailable or the window is configured under one millisecond.
 /// </remarks>
 public sealed class PartnershipRateLimitFilter(
     IPartnershipRequestContext partnershipRequestContext,
@@ -26,6 +26,13 @@ public sealed class PartnershipRateLimitFilter(
         var partnershipId = partnershipRequestContext.Partnership.Id;
         var limit = globalSettings.Partnerships.RateLimitRequests;
         var windowMilliseconds = (long)globalSettings.Partnerships.RateLimitWindow.TotalMilliseconds;
+        if (windowMilliseconds <= 0)
+        {
+            logger.LogWarning("Partnership rate limit window is under one millisecond; allowing the request. PartnershipId: {PartnershipId}",
+                partnershipId);
+            await next();
+            return;
+        }
 
         var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         var windowIndex = now / windowMilliseconds;

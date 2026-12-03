@@ -106,6 +106,20 @@ public class PartnershipRateLimitFilterTests : IDisposable
         Assert.True(nextCalled());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5_000)]
+    [InlineData(-10_000_000)]
+    public async Task WindowUnderOneMillisecond_AllowsRequest(long windowTicks)
+    {
+        _globalSettings.Partnerships.RateLimitWindow = TimeSpan.FromTicks(windowTicks);
+
+        var (context, nextCalled) = await ExecuteAsync(_partnershipId);
+
+        Assert.Null(context.Result);
+        Assert.True(nextCalled());
+    }
+
     private async Task ExhaustBudgetAsync(Guid partnershipId)
     {
         for (var i = 0; i < Limit; i++)
