@@ -65,6 +65,13 @@
                 });
             }
 
+            const unlinkProviderButton = document.getElementById('unlink-provider');
+            if (unlinkProviderButton != null) {
+                unlinkProviderButton.addEventListener('click', () => {
+                    unlinkProvider('@Model.Organization.Id');
+                });
+            }
+
             function setTrialDefaults(planType) {
                 // Plan
                 document.getElementById('@(nameof(Model.PlanType))').value = planType;
@@ -160,7 +167,7 @@
         @if (canUnlinkFromProvider && Model.Provider is not null)
         {
             <button class="btn btn-outline-danger me-2"
-                    onclick="return unlinkProvider('@Model.Organization.Id');">
+                    id="unlink-provider">
                 Unlink provider
             </button>
         }

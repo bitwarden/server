@@ -57,13 +57,13 @@
                                     <div class="float-end">
                                         @if (canEditProvider)
                                         {
-                                            <a href="#" class="text-danger float-end" onclick="return unlinkProvider('@Model.Provider.Id', '@providerOrganization.Id');">
+                                            <a href="#" class="text-danger float-end" data-unlink-provider-id="@Model.Provider.Id" data-unlink-id="@providerOrganization.Id">
                                                 Unlink provider
                                             </a>
                                         }
                                         @if (providerOrganization.Status == OrganizationStatusType.Pending)
                                         {
-                                            <a href="#" class="float-end me-3" onclick="return resendOwnerInvite('@providerOrganization.OrganizationId');">
+                                            <a href="#" class="float-end me-3" data-resend-owner-invite-id="@providerOrganization.OrganizationId">
                                                 Resend invitation
                                             </a>
                                         }

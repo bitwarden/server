@@ -74,4 +74,47 @@
         }
     }
 
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-resend-owner-invite-id]');
+        if (element) {
+            e.preventDefault();
+            resendOwnerInvite(element.dataset.resendOwnerInviteId);
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-open-url]');
+        if (element) {
+            window.open(element.dataset.openUrl, '_blank');
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-initiate-delete-provider-id]');
+        if (element) {
+            initiateDeleteProvider(element.dataset.initiateDeleteProviderId);
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-delete-provider-id]');
+        if (element) {
+            deleteProvider(element.dataset.deleteProviderId);
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-open-request-delete-modal]');
+        if (element) {
+            openRequestDeleteModal(Number(element.dataset.openRequestDeleteModal));
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-open-delete-modal]');
+        if (element) {
+            openDeleteModal(Number(element.dataset.openDeleteModal));
+        }
+    });
+
 </script>
