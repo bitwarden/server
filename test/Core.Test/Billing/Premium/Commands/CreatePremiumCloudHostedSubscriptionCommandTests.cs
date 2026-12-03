@@ -158,7 +158,11 @@ public class CreatePremiumCloudHostedSubscriptionCommandTests
 
         // Assert
         Assert.True(result.IsT0);
-        await _stripeAdapter.DidNotReceiveWithAnyArgs().CreateSubscriptionAsync(default!);
+        Assert.All(_stripeAdapter.ReceivedCalls(),
+            call => Assert.Equal(nameof(IStripeAdapter.GetSubscriptionAsync), call.GetMethodInfo().Name));
+        Assert.Empty(_braintreeService.ReceivedCalls());
+        Assert.Empty(_braintreeGateway.ReceivedCalls());
+        Assert.Empty(_updatePaymentMethodCommand.ReceivedCalls());
     }
 
     [Theory, BitAutoData]

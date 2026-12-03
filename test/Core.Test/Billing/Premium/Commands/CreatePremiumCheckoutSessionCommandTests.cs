@@ -160,7 +160,7 @@ public class CreatePremiumCheckoutSessionCommandTests
         // Assert
         Assert.True(result.IsT0);
         Assert.Equal("https://vault.example/#/settings/subscription/user-subscription", result.AsT0.CheckoutSessionUrl);
-        await _stripeAdapter.DidNotReceiveWithAnyArgs().CreateCheckoutSessionAsync(default!);
+        Assert.Empty(_stripeAdapter.ReceivedCalls());
     }
 
     [Theory]

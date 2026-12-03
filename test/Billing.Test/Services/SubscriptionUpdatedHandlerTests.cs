@@ -827,6 +827,107 @@ public class SubscriptionUpdatedHandlerTests
         // Assert
         await _organizationDisableCommand.DidNotReceiveWithAnyArgs().DisableAsync(default, default);
         await _organizationService.DidNotReceiveWithAnyArgs().UpdateExpirationDateAsync(default, default);
+
+        if (status == SubscriptionStatus.Unpaid)
+        {
+            await _stripeAdapter.Received(1).UpdateSubscriptionAsync(
+                subscriptionId,
+                Arg.Is<SubscriptionUpdateOptions>(options => ((DateTime?)options.CancelAt).HasValue));
+        }
+        else
+        {
+            await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionAsync(default, default);
+        }
+    }
+
+    [Theory]
+    [InlineData(SubscriptionStatus.Active, SubscriptionStatus.Unpaid, BillingReasons.SubscriptionCycle)]
+    [InlineData(SubscriptionStatus.Incomplete, SubscriptionStatus.IncompleteExpired, BillingReasons.SubscriptionCreate)]
+    public async Task HandleAsync_UserSubscriptionEnded_OtherSubscriptionLookupFails_ThrowsWithoutDisablingPremium(
+        string previousStatus, string status, string billingReason)
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var subscriptionId = "sub_current";
+
+        var subscription = new Subscription
+        {
+            Id = subscriptionId,
+            Status = status,
+            Metadata = new Dictionary<string, string> { { "userId", userId.ToString() } },
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { CurrentPeriodEnd = DateTime.UtcNow.AddDays(30) }]
+            },
+            LatestInvoice = new Invoice { BillingReason = billingReason }
+        };
+
+        var parsedEvent = new Event
+        {
+            Data = new EventData
+            {
+                Object = subscription,
+                PreviousAttributes = JObject.FromObject(new Subscription { Id = subscriptionId, Status = previousStatus })
+            }
+        };
+
+        var user = new User { Id = userId, Premium = true, GatewaySubscriptionId = subscriptionId };
+
+        _stripeEventService.GetSubscription(Arg.Any<Event>(), Arg.Any<bool>(), Arg.Any<List<string>>())
+            .Returns(subscription);
+        _userRepository.GetByIdAsync(userId).Returns(user);
+        _stripeEventUtilityService.FindOtherLiveSubscriptionForUserAsync(user, subscription)
+            .ThrowsAsync(new StripeException("Stripe unavailable"));
+
+        // Act & Assert
+        await Assert.ThrowsAsync<StripeException>(() => _sut.HandleAsync(parsedEvent));
+        await _userService.DidNotReceiveWithAnyArgs().DisablePremiumAsync(default, default);
+        await _userService.DidNotReceiveWithAnyArgs().UpdatePremiumExpirationAsync(default, default);
+    }
+
+    [Theory]
+    [InlineData(SubscriptionStatus.Active, SubscriptionStatus.Unpaid, BillingReasons.SubscriptionCycle)]
+    [InlineData(SubscriptionStatus.Incomplete, SubscriptionStatus.IncompleteExpired, BillingReasons.SubscriptionCreate)]
+    public async Task HandleAsync_OrganizationSubscriptionEnded_OtherSubscriptionLookupFails_ThrowsWithoutDisablingOrganization(
+        string previousStatus, string status, string billingReason)
+    {
+        // Arrange
+        var organizationId = Guid.NewGuid();
+        var subscriptionId = "sub_current";
+
+        var subscription = new Subscription
+        {
+            Id = subscriptionId,
+            Status = status,
+            Metadata = new Dictionary<string, string> { { "organizationId", organizationId.ToString() } },
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { CurrentPeriodEnd = DateTime.UtcNow.AddDays(30) }]
+            },
+            LatestInvoice = new Invoice { BillingReason = billingReason }
+        };
+
+        var parsedEvent = new Event
+        {
+            Data = new EventData
+            {
+                Object = subscription,
+                PreviousAttributes = JObject.FromObject(new Subscription { Id = subscriptionId, Status = previousStatus })
+            }
+        };
+
+        var organization = new Organization { Id = organizationId, Enabled = true, GatewaySubscriptionId = subscriptionId };
+
+        _stripeEventService.GetSubscription(Arg.Any<Event>(), Arg.Any<bool>(), Arg.Any<List<string>>())
+            .Returns(subscription);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _stripeEventUtilityService.FindOtherLiveSubscriptionForOrganizationAsync(organization, subscription)
+            .ThrowsAsync(new StripeException("Stripe unavailable"));
+
+        // Act & Assert
+        await Assert.ThrowsAsync<StripeException>(() => _sut.HandleAsync(parsedEvent));
+        await _organizationDisableCommand.DidNotReceiveWithAnyArgs().DisableAsync(default, default);
+        await _organizationService.DidNotReceiveWithAnyArgs().UpdateExpirationDateAsync(default, default);
     }
 
     [Fact]
