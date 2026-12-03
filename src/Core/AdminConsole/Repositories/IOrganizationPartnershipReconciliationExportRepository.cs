@@ -13,6 +13,18 @@ public interface IOrganizationPartnershipReconciliationExportRepository
     Task<ICollection<OrganizationPartnershipReconciliationExport>> GetManyPendingAsync();
 
     /// <summary>
+    /// The partnership's oldest export that is still Pending or Running, or null when it has none.
+    /// </summary>
+    Task<OrganizationPartnershipReconciliationExport?> GetActiveByOrganizationPartnershipIdAsync(
+        Guid organizationPartnershipId);
+
+    /// <summary>
+    /// Running exports that were started (claimed) at or before <paramref name="startedBefore"/>.
+    /// </summary>
+    Task<ICollection<OrganizationPartnershipReconciliationExport>> GetManyRunningStartedBeforeAsync(
+        DateTime startedBefore);
+
+    /// <summary>
     /// Exports whose ExpirationDate is at or before <paramref name="asOf"/>, in any status.
     /// </summary>
     Task<ICollection<OrganizationPartnershipReconciliationExport>> GetManyExpiredAsync(DateTime asOf);

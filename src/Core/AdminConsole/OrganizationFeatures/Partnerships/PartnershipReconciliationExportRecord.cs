@@ -23,9 +23,16 @@ public record PartnershipReconciliationExportRecord(
     DateTime CreatedAt,
     DateTime UpdatedAt)
 {
+    /// <summary>
+    /// Matches the partner API's entitlement object, so a line reads the same as a GET response.
+    /// </summary>
+    [JsonPropertyOrder(-1)]
+    public string Object => "entitlement";
+
     public static readonly JsonSerializerOptions SerializerOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
     };
 

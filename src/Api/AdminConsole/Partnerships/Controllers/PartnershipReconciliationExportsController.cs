@@ -16,7 +16,8 @@ public class PartnershipReconciliationExportsController(
     : PartnershipControllerBase
 {
     /// <summary>
-    /// Starts an export of all of the partnership's entitlements. Poll the returned export until it completes.
+    /// Starts an export of all of the partnership's entitlements, or returns the one already pending or running. Poll
+    /// the returned export until it completes.
     /// </summary>
     [HttpPost("")]
     [PartnershipIdempotent]
@@ -26,7 +27,7 @@ public class PartnershipReconciliationExportsController(
         var export = await createPartnershipReconciliationExportCommand.CreateAsync(
             partnershipRequestContext.Partnership.Id);
         return Accepted(new PartnershipReconciliationExportResponseModel(
-            new PartnershipReconciliationExportDetails(export, DownloadUrl: null)));
+            new PartnershipReconciliationExportDetails(export, DownloadUrl: null, DownloadUrlExpiresAt: null)));
     }
 
     [HttpGet("{id:guid}")]

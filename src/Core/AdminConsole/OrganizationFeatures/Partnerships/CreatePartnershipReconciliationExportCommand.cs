@@ -14,6 +14,13 @@ public class CreatePartnershipReconciliationExportCommand(
 {
     public async Task<OrganizationPartnershipReconciliationExport> CreateAsync(Guid organizationPartnershipId)
     {
+        // One full scan at a time per partnership. Two requests racing here can still both create one.
+        var active = await exportRepository.GetActiveByOrganizationPartnershipIdAsync(organizationPartnershipId);
+        if (active is not null)
+        {
+            return active;
+        }
+
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var export = new OrganizationPartnershipReconciliationExport
         {

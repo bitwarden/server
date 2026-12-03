@@ -186,6 +186,65 @@ public class OrganizationPartnershipReconciliationExportRepositoryTests
         Assert.Null(await repository.GetByIdAsync(export.Id));
     }
 
+    [Theory, DatabaseData]
+    public async Task GetActiveByOrganizationPartnershipIdAsync_ReturnsOldestPendingOrRunning(
+        IOrganizationPartnershipReconciliationExportRepository repository,
+        IOrganizationPartnershipRepository partnershipRepository,
+        IOrganizationRepository organizationRepository)
+    {
+        var partnership = await CreatePartnershipAsync(partnershipRepository, organizationRepository);
+        var other = await CreatePartnershipAsync(partnershipRepository, organizationRepository);
+        await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Completed, _asOf.AddDays(1),
+            createdAt: _asOf.AddHours(-3));
+        var running = await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Running,
+            _asOf.AddDays(1), createdAt: _asOf.AddHours(-2));
+        await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Pending, _asOf.AddDays(1),
+            createdAt: _asOf.AddHours(-1));
+        await CreateExportAsync(repository, other, PartnershipReconciliationExportStatus.Pending, _asOf.AddDays(1),
+            createdAt: _asOf.AddHours(-4));
+
+        var result = await repository.GetActiveByOrganizationPartnershipIdAsync(partnership.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(running.Id, result.Id);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetActiveByOrganizationPartnershipIdAsync_OnlyFinishedExports_ReturnsNull(
+        IOrganizationPartnershipReconciliationExportRepository repository,
+        IOrganizationPartnershipRepository partnershipRepository,
+        IOrganizationRepository organizationRepository)
+    {
+        var partnership = await CreatePartnershipAsync(partnershipRepository, organizationRepository);
+        await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Completed, _asOf.AddDays(1));
+        await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Failed, _asOf.AddDays(1));
+
+        var result = await repository.GetActiveByOrganizationPartnershipIdAsync(partnership.Id);
+
+        Assert.Null(result);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetManyRunningStartedBeforeAsync_ReturnsRunningStartedAtOrBefore(
+        IOrganizationPartnershipReconciliationExportRepository repository,
+        IOrganizationPartnershipRepository partnershipRepository,
+        IOrganizationRepository organizationRepository)
+    {
+        var partnership = await CreatePartnershipAsync(partnershipRepository, organizationRepository);
+        var stale = await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Running,
+            _asOf.AddDays(1), revisedAt: _asOf);
+        var recent = await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Running,
+            _asOf.AddDays(1), revisedAt: _asOf.AddMinutes(1));
+        var pending = await CreateExportAsync(repository, partnership, PartnershipReconciliationExportStatus.Pending,
+            _asOf.AddDays(1), revisedAt: _asOf.AddHours(-1));
+
+        var ids = (await repository.GetManyRunningStartedBeforeAsync(_asOf)).Select(e => e.Id).ToList();
+
+        Assert.Contains(stale.Id, ids);
+        Assert.DoesNotContain(recent.Id, ids);
+        Assert.DoesNotContain(pending.Id, ids);
+    }
+
     private static async Task<OrganizationPartnership> CreatePartnershipAsync(
         IOrganizationPartnershipRepository partnershipRepository, IOrganizationRepository organizationRepository)
     {
@@ -204,13 +263,14 @@ public class OrganizationPartnershipReconciliationExportRepositoryTests
 
     private static Task<OrganizationPartnershipReconciliationExport> CreateExportAsync(
         IOrganizationPartnershipReconciliationExportRepository repository, OrganizationPartnership partnership,
-        PartnershipReconciliationExportStatus status, DateTime expirationDate)
+        PartnershipReconciliationExportStatus status, DateTime expirationDate, DateTime? createdAt = null,
+        DateTime? revisedAt = null)
         => repository.CreateAsync(new OrganizationPartnershipReconciliationExport
         {
             OrganizationPartnershipId = partnership.Id,
             Status = status,
-            CreationDate = _asOf.AddHours(-1),
+            CreationDate = createdAt ?? _asOf.AddHours(-1),
             ExpirationDate = expirationDate,
-            RevisionDate = _asOf.AddHours(-1),
+            RevisionDate = revisedAt ?? createdAt ?? _asOf.AddHours(-1),
         });
 }

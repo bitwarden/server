@@ -15,6 +15,7 @@ public class GetPartnershipReconciliationExportQueryTests
     private const string DownloadUrl = "https://storage.example.com/export.ndjson?sig=abc";
     private static readonly DateTime _now = new(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
     private static readonly Guid _partnershipId = Guid.NewGuid();
+    private static readonly TimeSpan _downloadUrlLifetime = TimeSpan.FromMinutes(15);
 
     [Fact]
     public async Task GetAsync_Missing_ReturnsNotFound()
@@ -64,6 +65,7 @@ public class GetPartnershipReconciliationExportQueryTests
         var result = await sutProvider.Sut.GetAsync(_partnershipId, export.Id);
 
         Assert.Equal(DownloadUrl, result.AsSuccess.DownloadUrl);
+        Assert.Equal(_now.Add(_downloadUrlLifetime), result.AsSuccess.DownloadUrlExpiresAt);
     }
 
     [Fact]
@@ -75,11 +77,19 @@ public class GetPartnershipReconciliationExportQueryTests
         var result = await sutProvider.Sut.GetAsync(_partnershipId, export.Id);
 
         Assert.Null(result.AsSuccess.DownloadUrl);
+        Assert.Null(result.AsSuccess.DownloadUrlExpiresAt);
     }
 
     private static SutProvider<GetPartnershipReconciliationExportQuery> CreateSutProvider()
     {
         var sutProvider = new SutProvider<GetPartnershipReconciliationExportQuery>()
+            .SetDependency(new Bit.Core.Settings.GlobalSettings
+            {
+                Partnerships = new Bit.Core.Settings.GlobalSettings.PartnershipSettings
+                {
+                    ReconciliationExportDownloadUrlLifetime = _downloadUrlLifetime,
+                },
+            })
             .WithFakeTimeProvider()
             .Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);

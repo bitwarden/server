@@ -45,6 +45,26 @@ public class CreatePartnershipReconciliationExportCommandTests
         Assert.Equal(_now.Add(_retention), export.ExpirationDate);
     }
 
+    [Fact]
+    public async Task CreateAsync_ExportAlreadyActive_ReturnsItWithoutCreatingAnother()
+    {
+        var sutProvider = CreateSutProvider();
+        var partnershipId = Guid.NewGuid();
+        var active = new OrganizationPartnershipReconciliationExport
+        {
+            Id = Guid.NewGuid(),
+            OrganizationPartnershipId = partnershipId,
+            Status = PartnershipReconciliationExportStatus.Running,
+        };
+        var repository = sutProvider.GetDependency<IOrganizationPartnershipReconciliationExportRepository>();
+        repository.GetActiveByOrganizationPartnershipIdAsync(partnershipId).Returns(active);
+
+        var export = await sutProvider.Sut.CreateAsync(partnershipId);
+
+        Assert.Same(active, export);
+        await repository.DidNotReceiveWithAnyArgs().CreateAsync(default!);
+    }
+
     private static SutProvider<CreatePartnershipReconciliationExportCommand> CreateSutProvider()
     {
         var sutProvider = new SutProvider<CreatePartnershipReconciliationExportCommand>()

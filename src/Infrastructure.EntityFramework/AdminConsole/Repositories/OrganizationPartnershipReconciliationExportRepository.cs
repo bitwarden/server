@@ -32,6 +32,31 @@ public class OrganizationPartnershipReconciliationExportRepository
         return Mapper.Map<List<AdminConsoleEntities.OrganizationPartnershipReconciliationExport>>(results);
     }
 
+    public async Task<AdminConsoleEntities.OrganizationPartnershipReconciliationExport?>
+        GetActiveByOrganizationPartnershipIdAsync(Guid organizationPartnershipId)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        var result = await dbContext.OrganizationPartnershipReconciliationExports
+            .Where(e => e.OrganizationPartnershipId == organizationPartnershipId &&
+                        (e.Status == PartnershipReconciliationExportStatus.Pending ||
+                         e.Status == PartnershipReconciliationExportStatus.Running))
+            .OrderBy(e => e.CreationDate)
+            .FirstOrDefaultAsync();
+        return Mapper.Map<AdminConsoleEntities.OrganizationPartnershipReconciliationExport?>(result);
+    }
+
+    public async Task<ICollection<AdminConsoleEntities.OrganizationPartnershipReconciliationExport>>
+        GetManyRunningStartedBeforeAsync(DateTime startedBefore)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        var results = await dbContext.OrganizationPartnershipReconciliationExports
+            .Where(e => e.Status == PartnershipReconciliationExportStatus.Running && e.RevisionDate <= startedBefore)
+            .ToListAsync();
+        return Mapper.Map<List<AdminConsoleEntities.OrganizationPartnershipReconciliationExport>>(results);
+    }
+
     public async Task<ICollection<AdminConsoleEntities.OrganizationPartnershipReconciliationExport>>
         GetManyExpiredAsync(DateTime asOf)
     {

@@ -22,6 +22,9 @@ public class PartnershipReconciliationExportResponseModel : ResponseModel
         if (details.DownloadUrl is not null)
         {
             DownloadUrl = details.DownloadUrl;
+            DownloadUrlExpiresAt = details.DownloadUrlExpiresAt is { } urlExpiry
+                ? DateTime.SpecifyKind(urlExpiry, DateTimeKind.Utc)
+                : null;
             ExpiresAt = DateTime.SpecifyKind(export.ExpirationDate, DateTimeKind.Utc);
         }
     }
@@ -34,10 +37,15 @@ public class PartnershipReconciliationExportResponseModel : ResponseModel
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RecordCount { get; }
     /// <summary>
-    /// A short-lived, read-only URL for the newline-delimited JSON file. Request the export again for a new one.
+    /// A short-lived, read-only URL for the newline-delimited JSON file. Fetch the export again for a new one.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DownloadUrl { get; }
+    /// <summary>
+    /// When <c>downloadUrl</c> stops working. Fetch the export again for a new URL until <c>expiresAt</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? DownloadUrlExpiresAt { get; }
     /// <summary>
     /// When the export and its file are deleted.
     /// </summary>

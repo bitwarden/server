@@ -890,6 +890,10 @@ public class GlobalSettings : IGlobalSettings
         /// How long a reconciliation export and its file are kept before deletion.
         /// </summary>
         public TimeSpan ReconciliationExportRetention { get; set; } = TimeSpan.FromHours(24);
+        /// <summary>
+        /// How long an export may stay running before the job treats it as abandoned and marks it failed.
+        /// </summary>
+        public TimeSpan ReconciliationExportRunningTimeout { get; set; } = TimeSpan.FromHours(1);
 
         /// <exception cref="InvalidOperationException">The key is not configured.</exception>
         public byte[] GetExternalIdHashKey() =>

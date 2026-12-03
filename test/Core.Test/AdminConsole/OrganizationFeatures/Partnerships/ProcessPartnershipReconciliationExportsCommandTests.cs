@@ -5,6 +5,7 @@ using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
+using Bit.Core.AdminConsole.Services.NoopImplementations;
 using Bit.Test.Common.AutoFixture;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -19,6 +20,7 @@ public class ProcessPartnershipReconciliationExportsCommandTests
 {
     private static readonly DateTime _now = new(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan _retention = TimeSpan.FromHours(6);
+    private static readonly TimeSpan _runningTimeout = TimeSpan.FromHours(1);
 
     [Fact]
     public async Task ProcessAsync_Pending_WritesOneLinePerEntitlementWithPartnerFields()
@@ -33,16 +35,17 @@ public class ProcessPartnershipReconciliationExportsCommandTests
 
         var line = Assert.Single(ReadLines(output));
         Assert.Equal(
-            ["externalId", "state", "planType", "accountRef", "metadata", "boundAt", "suspendedAt", "canceledAt",
-                "resumeWindowExpiresAt", "lastAppliedAt", "createdAt", "updatedAt"],
+            ["object", "externalId", "state", "planType", "accountRef", "metadata", "boundAt", "lastAppliedAt",
+                "createdAt", "updatedAt"],
             line.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("entitlement", line.GetProperty("object").GetString());
         Assert.Equal("customer-1", line.GetProperty("externalId").GetString());
         Assert.Equal("active", line.GetProperty("state").GetString());
         Assert.Equal("premium", line.GetProperty("planType").GetString());
         Assert.Equal(entitlement.AccountRef, line.GetProperty("accountRef").GetGuid());
         Assert.Equal("gold", line.GetProperty("metadata").GetProperty("tier").GetString());
         Assert.Equal("2026-10-01T00:00:00Z", line.GetProperty("boundAt").GetString());
-        Assert.Equal(JsonValueKind.Null, line.GetProperty("canceledAt").ValueKind);
+        Assert.False(line.TryGetProperty("canceledAt", out _));
     }
 
     [Fact]
@@ -213,18 +216,64 @@ public class ProcessPartnershipReconciliationExportsCommandTests
         await repository.DidNotReceive().DeleteAsync(expired);
     }
 
-    private static SutProvider<ProcessPartnershipReconciliationExportsCommand> CreateSutProvider()
+    [Fact]
+    public async Task ProcessAsync_RunningPastTimeout_MarksFailedAndDeletesPartialFile()
     {
-        var sutProvider = new SutProvider<ProcessPartnershipReconciliationExportsCommand>()
+        var sutProvider = CreateSutProvider();
+        var abandoned = new OrganizationPartnershipReconciliationExport
+        {
+            Id = Guid.NewGuid(),
+            OrganizationPartnershipId = Guid.NewGuid(),
+            Status = PartnershipReconciliationExportStatus.Running,
+            ExpirationDate = _now.AddHours(1),
+        };
+        var repository = sutProvider.GetDependency<IOrganizationPartnershipReconciliationExportRepository>();
+        repository.GetManyRunningStartedBeforeAsync(_now - _runningTimeout).Returns([abandoned]);
+
+        var result = await sutProvider.Sut.ProcessAsync();
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(PartnershipReconciliationExportStatus.Failed, abandoned.Status);
+        await sutProvider.GetDependency<IPartnershipReconciliationExportStorageService>()
+            .Received(1).DeleteAsync($"{abandoned.OrganizationPartnershipId}/{abandoned.Id}.ndjson");
+        await repository.Received(1).ReplaceAsync(abandoned);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_NoStorageConfigured_MarksFailed()
+    {
+        var sutProvider = CreateSutProvider(new NoopPartnershipReconciliationExportStorageService());
+        var export = ArrangePending(sutProvider);
+        ArrangePages(sutProvider, export, []);
+
+        var result = await sutProvider.Sut.ProcessAsync();
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Completed);
+        Assert.Equal(PartnershipReconciliationExportStatus.Failed, export.Status);
+    }
+
+    private static SutProvider<ProcessPartnershipReconciliationExportsCommand> CreateSutProvider(
+        IPartnershipReconciliationExportStorageService? storageService = null)
+    {
+        var builder = new SutProvider<ProcessPartnershipReconciliationExportsCommand>()
             .SetDependency(new GlobalSettings
             {
-                Partnerships = new GlobalSettings.PartnershipSettings { ReconciliationExportRetention = _retention },
-            })
-            .WithFakeTimeProvider()
-            .Create();
+                Partnerships = new GlobalSettings.PartnershipSettings
+                {
+                    ReconciliationExportRetention = _retention,
+                    ReconciliationExportRunningTimeout = _runningTimeout,
+                },
+            });
+        if (storageService is not null)
+        {
+            builder = builder.SetDependency(storageService);
+        }
+        var sutProvider = builder.WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
         var repository = sutProvider.GetDependency<IOrganizationPartnershipReconciliationExportRepository>();
         repository.GetManyExpiredAsync(Arg.Any<DateTime>()).Returns([]);
+        repository.GetManyRunningStartedBeforeAsync(Arg.Any<DateTime>()).Returns([]);
         repository.GetManyPendingAsync().Returns([]);
         return sutProvider;
     }

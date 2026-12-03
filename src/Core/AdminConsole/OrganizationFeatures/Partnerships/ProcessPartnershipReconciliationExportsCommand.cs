@@ -30,7 +30,7 @@ public class ProcessPartnershipReconciliationExportsCommand(
         var deleted = await DeleteExpiredAsync();
 
         var completed = 0;
-        var failed = 0;
+        var failed = await FailAbandonedAsync();
         foreach (var export in await exportRepository.GetManyPendingAsync())
         {
             bool started;
@@ -81,6 +81,21 @@ public class ProcessPartnershipReconciliationExportsCommand(
         }
 
         return deleted;
+    }
+
+    /// <summary>
+    /// Marks exports left running past the timeout, e.g. by a crashed worker, as failed so partners can request again.
+    /// </summary>
+    private async Task<int> FailAbandonedAsync()
+    {
+        var startedBefore = Now() - globalSettings.Partnerships.ReconciliationExportRunningTimeout;
+        var abandoned = await exportRepository.GetManyRunningStartedBeforeAsync(startedBefore);
+        foreach (var export in abandoned)
+        {
+            await MarkFailedAsync(export, BlobName(export));
+        }
+
+        return abandoned.Count;
     }
 
     private async Task<bool> WriteAsync(OrganizationPartnershipReconciliationExport export)
