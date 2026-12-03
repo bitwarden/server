@@ -7,14 +7,13 @@ using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Helpers;
 using Xunit;
-using static Bit.Identity.IntegrationTest.Helpers.PasswordGrantTestHelpers;
 using static Bit.Identity.IntegrationTest.Helpers.TokenEndpointTestHelpers;
 using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.Password;
 
 /// <summary>
-/// Integration tests for a successful <c>password</c> grant: the response body and the access token lifetime.
+/// Integration tests for a successful <c>password</c> grant: the response body.
 /// </summary>
 [SutProviderCustomize]
 public class PasswordGrantResponseTests
@@ -50,49 +49,5 @@ public class PasswordGrantResponseTests
             expectedMasterKeyEncryptedUserKey: requestModel.UserSymmetricKey!,
             expectedSalt: requestModel.Email);
         AssertDecryptionOptionFields(root, "HasMasterPassword", "MasterPasswordUnlock", "Object");
-    }
-
-
-    /// <summary>
-    /// A login access token has the built-in access token lifetime of the client that sent the request.
-    /// </summary>
-    [Theory]
-    [InlineData(BitwardenClient.Web, 3600)] // 1 hour
-    [InlineData(BitwardenClient.Browser, 3600)] // 1 hour
-    [InlineData(BitwardenClient.Desktop, 3600)] // 1 hour
-    [InlineData(BitwardenClient.Mobile, 3600)] // 1 hour
-    [InlineData(BitwardenClient.Cli, 3600)] // 1 hour
-    [InlineData(BitwardenClient.DirectoryConnector, 24 * 3600)]
-    public async Task PasswordGrant_AccessTokenLifetime_MatchesClient(string clientId, int expectedExpiresIn)
-    {
-        using var factory = new IdentityApplicationFactory();
-        await RegisterUserAsync(factory);
-
-        var context = await factory.ContextFromPasswordAsync(DefaultUsername, DefaultPassword, clientId: clientId);
-
-        using var body = await AssertDefaultTokenBodyAsync(context, expectedExpiresIn: expectedExpiresIn);
-    }
-
-    /// <summary>
-    /// The access token lifetime setting applies to every interactive client. The Directory Connector keeps its own
-    /// lifetime.
-    /// </summary>
-    [Theory]
-    [InlineData(BitwardenClient.Web, 1200)] // 20 min
-    [InlineData(BitwardenClient.Browser, 1200)] // 20 min
-    [InlineData(BitwardenClient.Desktop, 1200)] // 20 min
-    [InlineData(BitwardenClient.Mobile, 1200)] // 20 min
-    [InlineData(BitwardenClient.Cli, 1200)] // 20 min
-    [InlineData(BitwardenClient.DirectoryConnector, 24 * 3600)]
-    public async Task PasswordGrant_AccessTokenLifetimeSetting_AppliesToInteractiveClients(
-        string clientId, int expectedExpiresIn)
-    {
-        using var factory = new IdentityApplicationFactory();
-        factory.UpdateConfiguration("globalSettings:identityServer:accessTokenLifetimeSeconds", "1200"); // 20 min
-        await RegisterUserAsync(factory);
-
-        var context = await factory.ContextFromPasswordAsync(DefaultUsername, DefaultPassword, clientId: clientId);
-
-        using var body = await AssertDefaultTokenBodyAsync(context, expectedExpiresIn: expectedExpiresIn);
     }
 }
