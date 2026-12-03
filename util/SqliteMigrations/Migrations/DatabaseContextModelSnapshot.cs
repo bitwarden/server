@@ -2165,6 +2165,12 @@ namespace Bit.SqliteMigrations.Migrations
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("TEXT");
 
