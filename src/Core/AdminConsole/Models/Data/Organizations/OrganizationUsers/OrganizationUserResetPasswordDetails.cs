@@ -36,6 +36,7 @@ public class OrganizationUserResetPasswordDetails
         MasterPasswordSalt = user.GetMasterPasswordSalt();
         ResetPasswordKey = orgUser.ResetPasswordKey;
         EncryptedPrivateKey = org.PrivateKey;
+        V2UpgradeToken = orgUser.V2UpgradeToken;
     }
     public Guid OrganizationUserId { get; set; }
     public KdfType Kdf { get; set; }
@@ -45,4 +46,5 @@ public class OrganizationUserResetPasswordDetails
     public string MasterPasswordSalt { get; set; }
     public string ResetPasswordKey { get; set; }
     public string EncryptedPrivateKey { get; set; }
+    public string V2UpgradeToken { get; set; }
 }
