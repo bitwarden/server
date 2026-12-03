@@ -1,5 +1,4 @@
-﻿using Bit.Api.AdminConsole.Partnerships.Idempotency;
-using Bit.Api.AdminConsole.Partnerships.Models.Request;
+﻿using Bit.Api.AdminConsole.Partnerships.Models.Request;
 using Bit.Api.AdminConsole.Partnerships.Models.Response;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships.Interfaces;
@@ -18,10 +17,9 @@ public class ActivationLinksController(
 {
     /// <summary>
     /// Mints a short-lived activation link for a provisioned entitlement, or for a canceled one whose binding is
-    /// still inside its resume window.
+    /// still inside its resume window. Not idempotent: minting changes nothing, so each call returns a fresh link.
     /// </summary>
     [HttpPost]
-    [PartnershipIdempotent]
     public async Task<ActionResult<ActivationLinkResponseModel>> PostAsync([FromBody] CreateActivationLinkRequestModel model)
     {
         var result = await createPartnershipActivationLinkCommand.CreateAsync(new CreatePartnershipActivationLinkRequest

@@ -43,6 +43,20 @@ public class ActivationLinksControllerTests : IClassFixture<ApiApplicationFactor
     }
 
     [Fact]
+    public async Task Post_RepeatedWithSameIdempotencyKey_MintsAFreshLinkEachTime()
+    {
+        var (client, partnership) = await CreatePartnerClientAsync();
+        await CreateEntitlementAsync(partnership, "customer-1", PartnershipEntitlementState.Provisioned);
+
+        var first = await PostWithIdempotencyKeyAsync(client, "retry-1");
+        var second = await PostWithIdempotencyKeyAsync(client, "retry-1");
+
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.False(second.Headers.Contains("Idempotent-Replayed"));
+        Assert.NotEqual(await ActivationUrlAsync(first), await ActivationUrlAsync(second));
+    }
+
+    [Fact]
     public async Task Post_UnknownExternalId_Returns404()
     {
         var (client, _) = await CreatePartnerClientAsync();
@@ -130,6 +144,20 @@ public class ActivationLinksControllerTests : IClassFixture<ApiApplicationFactor
         await _factory.LoginWithNewAccount(email);
         return (await _factory.GetService<IUserRepository>().GetByEmailAsync(email))!.Id;
     }
+
+    private static Task<HttpResponseMessage> PostWithIdempotencyKeyAsync(HttpClient client, string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Path)
+        {
+            Content = JsonContent.Create(new { externalId = "customer-1" }),
+        };
+        request.Headers.Add("Idempotency-Key", key);
+        return client.SendAsync(request);
+    }
+
+    private static async Task<string> ActivationUrlAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
+            .GetProperty("activationUrl").GetString()!;
 
     private static async Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
