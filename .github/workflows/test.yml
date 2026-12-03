@@ -9,6 +9,14 @@ on:
       - "hotfix-rc"
   pull_request:
 
+# A new push to a pull request cancels the test run that is still in progress for that pull
+# request, because only the newest commit's result counts. Every other event gets a group of its
+# own (keyed on the run ID), so branch pushes and manual dispatches are never cancelled and never
+# dropped from the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   _AZ_REGISTRY: "bitwardenprod.azurecr.io"
 
