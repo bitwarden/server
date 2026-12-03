@@ -207,7 +207,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
                 .UseApplicationServiceProvider(sp)
                 .Options);
 
-            // Seeded names and emails are stored as given.
             services.TryAddSingleton<IManglerService, NoOpManglerService>();
 
             Replace<ILicensingService, NoopLicensingService>(services);
@@ -388,8 +387,8 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<string> GetUserEmailAsync(Guid userId) =>
         QueryAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync());
 
-    internal Task<bool> UserExistsWithEmailAsync(string email) =>
-        QueryAsync(db => db.Users.AnyAsync(u => u.Email == email));
+    internal Task<bool> UserExistsAsync(Guid userId) =>
+        QueryAsync(db => db.Users.AnyAsync(u => u.Id == userId));
 
     internal bool UserExistsWithEmailEndingWith(string email)
     {
@@ -427,11 +426,11 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<bool> OrganizationExistsAsync(Guid organizationId) =>
         QueryAsync(db => db.Organizations.AnyAsync(o => o.Id == organizationId));
 
-    internal Task<bool> OrganizationExistsWithNameAsync(string name) =>
-        QueryAsync(db => db.Organizations.AnyAsync(o => o.Name == name));
+    internal Task<bool> OrganizationExistsWithNameEndingWithAsync(string name) =>
+        QueryAsync(db => db.Organizations.AnyAsync(o => o.Name.EndsWith(name)));
 
-    internal Task<bool> OrganizationExistsWithNameStartingWithAsync(string namePrefix) =>
-        QueryAsync(db => db.Organizations.AnyAsync(o => o.Name.StartsWith(namePrefix)));
+    internal Task<bool> OrganizationExistsWithNameContainingAsync(string value) =>
+        QueryAsync(db => db.Organizations.AnyAsync(o => o.Name.Contains(value)));
 
     internal Task<bool> PlanMigrationCohortExistsAsync(string cohortName) =>
         QueryAsync(db => db.OrganizationPlanMigrationCohorts.AnyAsync(c => c.Name == cohortName));
@@ -498,9 +497,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
     internal Task<bool> ProviderExistsAsync(Guid providerId) =>
         QueryAsync(db => db.Providers.AnyAsync(p => p.Id == providerId));
-
-    internal Task<bool> ProviderExistsWithNameAsync(string name) =>
-        QueryAsync(db => db.Providers.AnyAsync(p => p.Name == name));
 
     internal Task<bool> ProviderExistsWithNameEndingWithAsync(string providerName) =>
         QueryAsync(db => db.Providers.AnyAsync(p => p.Name!.EndsWith(providerName)));

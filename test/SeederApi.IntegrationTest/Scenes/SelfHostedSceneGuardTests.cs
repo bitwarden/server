@@ -41,7 +41,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Providers");
-        Assert.False(await _factory.ProviderExistsWithNameAsync(name));
+        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(name));
         Assert.False(await _factory.UserIsProviderUserAsync(ownerUserId));
     }
 
@@ -78,7 +78,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
 
         await AssertSelfHostRejectionAsync(response, "Plan migration cohorts");
         Assert.False(await _factory.PlanMigrationCohortExistsAsync(cohortName));
-        Assert.False(await _factory.OrganizationExistsWithNameStartingWithAsync(namePrefix));
+        Assert.False(await _factory.OrganizationExistsWithNameContainingAsync(namePrefix));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(await _factory.OrganizationExistsWithNameAsync(name));
+        Assert.False(await _factory.OrganizationExistsWithNameEndingWithAsync(name));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(await _factory.UserExistsWithEmailAsync(email));
+        Assert.False(_factory.UserExistsWithEmailEndingWith(email));
     }
 
     private static async Task AssertSelfHostRejectionAsync(HttpResponseMessage response, string subject)

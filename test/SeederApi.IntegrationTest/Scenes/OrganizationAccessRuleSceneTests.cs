@@ -18,10 +18,10 @@ public class OrganizationAccessRuleSceneTests : IClassFixture<InPlaySeederApiApp
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
-        await _client.DeleteAsync("/seed");
         _client.Dispose();
+        return Task.CompletedTask;
     }
 
     [Fact]

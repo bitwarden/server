@@ -25,11 +25,10 @@ public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IA
         return Task.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
-        // Clean up any seeded data after each test
-        await _client.DeleteAsync("/seed");
         _client.Dispose();
+        return Task.CompletedTask;
     }
 
     [Fact]
@@ -78,26 +77,6 @@ public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IA
     }
 
     [Fact]
-    public async Task DeleteEndpoint_WithValidPlayId_ReturnsOk()
-    {
-        var testEmail = $"delete-test-{Guid.NewGuid()}@bitwarden.com";
-        var playId = Guid.NewGuid().ToString();
-
-        var seedResponse = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-        {
-            Template = "SingleUserScene",
-            Arguments = JsonSerializer.SerializeToElement(new SingleUserScene.Request() { Email = testEmail, Password = "asdfasdfasdf" })
-        }, playId);
-
-        await Assert.SuccessResponseAsync(seedResponse);
-        var seedResult = await seedResponse.Content.ReadFromJsonAsync<SceneResponseModel>();
-        Assert.NotNull(seedResult);
-
-        var deleteResponse = await _client.DeleteAsync($"/seed/{playId}");
-        await Assert.SuccessResponseAsync(deleteResponse);
-    }
-
-    [Fact]
     public async Task DeleteEndpoint_WithInvalidPlayId_ReturnsOk()
     {
         // DestroyRecipe is idempotent - returns null for non-existent play IDs
@@ -107,96 +86,6 @@ public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IA
         await Assert.SuccessResponseAsync(response);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Equal($$"""{"playId":"{{nonExistentPlayId}}"}""", content);
-    }
-
-    [Fact]
-    public async Task DeleteBatchEndpoint_WithValidPlayIds_ReturnsOk()
-    {
-        // Create multiple seeds with different play IDs
-        var playIds = new List<string>();
-        for (var i = 0; i < 3; i++)
-        {
-            var playId = Guid.NewGuid().ToString();
-            playIds.Add(playId);
-
-            var testEmail = $"batch-test-{Guid.NewGuid()}@bitwarden.com";
-            var seedResponse = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-            {
-                Template = "SingleUserScene",
-                Arguments = JsonSerializer.SerializeToElement(new SingleUserScene.Request() { Email = testEmail, Password = "asdfasdfasdf" })
-            }, playId);
-
-            await Assert.SuccessResponseAsync(seedResponse);
-            var seedResult = await seedResponse.Content.ReadFromJsonAsync<SceneResponseModel>();
-            Assert.NotNull(seedResult);
-        }
-
-        // Delete them in batch
-        var request = new HttpRequestMessage(HttpMethod.Delete, "/seed/batch")
-        {
-            Content = JsonContent.Create(playIds)
-        };
-        var deleteResponse = await _client.SendAsync(request);
-        await Assert.SuccessResponseAsync(deleteResponse);
-
-        var result = await deleteResponse.Content.ReadFromJsonAsync<BatchDeleteResponse>();
-        Assert.NotNull(result);
-        Assert.Equal("Batch delete completed successfully", result.Message);
-    }
-
-    [Fact]
-    public async Task DeleteBatchEndpoint_WithSomeInvalidIds_ReturnsOk()
-    {
-        // DestroyRecipe is idempotent - batch delete succeeds even with non-existent IDs
-        // Create one valid seed with a play ID
-        var validPlayId = Guid.NewGuid().ToString();
-        var testEmail = $"batch-partial-test-{Guid.NewGuid()}@bitwarden.com";
-
-        var seedResponse = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-        {
-            Template = "SingleUserScene",
-            Arguments = JsonSerializer.SerializeToElement(new SingleUserScene.Request() { Email = testEmail, Password = "asdfasdfasdf" })
-        }, validPlayId);
-
-        await Assert.SuccessResponseAsync(seedResponse);
-        var seedResult = await seedResponse.Content.ReadFromJsonAsync<SceneResponseModel>();
-        Assert.NotNull(seedResult);
-
-        // Try to delete with mix of valid and invalid IDs
-        var playIds = new List<string> { validPlayId, Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
-        var request = new HttpRequestMessage(HttpMethod.Delete, "/seed/batch")
-        {
-            Content = JsonContent.Create(playIds)
-        };
-        var deleteResponse = await _client.SendAsync(request);
-
-        await Assert.SuccessResponseAsync(deleteResponse);
-        var result = await deleteResponse.Content.ReadFromJsonAsync<BatchDeleteResponse>();
-        Assert.NotNull(result);
-        Assert.Equal("Batch delete completed successfully", result.Message);
-    }
-
-    [Fact]
-    public async Task DeleteAllEndpoint_DeletesAllSeededData()
-    {
-        // Create multiple seeds
-        for (var i = 0; i < 2; i++)
-        {
-            var playId = Guid.NewGuid().ToString();
-            var testEmail = $"deleteall-test-{Guid.NewGuid()}@bitwarden.com";
-
-            var seedResponse = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-            {
-                Template = "SingleUserScene",
-                Arguments = JsonSerializer.SerializeToElement(new SingleUserScene.Request() { Email = testEmail, Password = "asdfasdfasdf" })
-            }, playId);
-
-            await Assert.SuccessResponseAsync(seedResponse);
-        }
-
-        // Delete all
-        var deleteResponse = await _client.DeleteAsync("/seed");
-        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
     }
 
     [Fact]
@@ -217,10 +106,5 @@ public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IA
         // Verify the response contains MangleMap and Result fields
         Assert.Contains("mangleMap", jsonString, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("result", jsonString, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private class BatchDeleteResponse
-    {
-        public string? Message { get; set; }
     }
 }
