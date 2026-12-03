@@ -1,12 +1,11 @@
 ﻿using Bit.Core.Models.Data;
+using System.Text.Json.Serialization;
 
 namespace Bit.Api.Models.Response;
 
 public class SelectionReadOnlyResponseModel
 {
-    /// <summary>
-    /// Used to read the model back from JSON.
-    /// </summary>
+    [JsonConstructor]
     public SelectionReadOnlyResponseModel() { }
 
     public SelectionReadOnlyResponseModel(CollectionAccessSelection selection)
