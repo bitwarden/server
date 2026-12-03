@@ -43,7 +43,7 @@ public class Token
         }
         catch (Exception e)
         {
-            logger.LogInformation(e, "Failed to unprotect token: {token}", this);
+            logger.LogDebug(e, "Failed to unprotect token: {token}", this);
             throw;
         }
         logger.LogDebug("Unprotected token: {token} to {decryptedToken}", this, unprotected);
