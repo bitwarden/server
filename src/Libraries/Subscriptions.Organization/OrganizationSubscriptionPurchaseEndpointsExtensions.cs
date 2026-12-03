@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using Bit.Core.Auth.Identity;
+using Bit.Core.Billing.Filters;
 using Bit.ExceptionHandling;
 using Bit.Subscriptions.Organization.Handlers;
 using Bit.Subscriptions.Organization.Models.Requests;
@@ -24,6 +25,7 @@ public static class OrganizationSubscriptionPurchaseEndpointsExtensions
         group.WithGroupName("internal");
         group.RequireAuthorization(Policies.Application);
         group.WithBasicExceptionHandling();
+        group.AddEndpointFilter<RouteGroupBuilder, RequirePaymentProcessorEndpointFilter>();
 
         group.AddEndpointFilter(async (context, next) =>
         {

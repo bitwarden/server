@@ -1,6 +1,6 @@
 ﻿using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Settings;
-using Bit.Core.Models.Api;
+using Bit.Core.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -13,22 +13,20 @@ public class RequirePaymentProcessorEndpointFilterTests
         new DefaultEndpointFilterInvocationContext(new DefaultHttpContext());
 
     [Fact]
-    public async Task InvokeAsync_NoPaymentProcessor_Returns400WithErrorResponseAndSkipsNext()
+    public async Task InvokeAsync_NoPaymentProcessor_ThrowsBadRequestAndSkipsNext()
     {
         var sut = new RequirePaymentProcessorEndpointFilter(
             Options.Create(new BillingCapabilitySettings { HasPaymentProcessor = false }));
         var nextCalled = false;
 
-        var result = await sut.InvokeAsync(_context, _ =>
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sut.InvokeAsync(_context, _ =>
         {
             nextCalled = true;
             return ValueTask.FromResult<object?>(null);
-        });
+        }).AsTask());
 
+        Assert.Equal(RequirePaymentProcessorAttribute.ErrorMessage, exception.Message);
         Assert.False(nextCalled);
-        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        var body = Assert.IsType<ErrorResponseModel>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
-        Assert.Equal(RequirePaymentProcessorAttribute.ErrorMessage, body.Message);
     }
 
     [Fact]
