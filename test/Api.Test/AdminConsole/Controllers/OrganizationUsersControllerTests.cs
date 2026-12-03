@@ -41,6 +41,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -76,6 +77,30 @@ public class OrganizationUsersControllerTests
 
         var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
         Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .Received(1)
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
     }
 
     [Theory]
