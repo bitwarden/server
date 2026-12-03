@@ -198,6 +198,9 @@ public class Startup
         services
             .AddScoped<IRotationValidator<IEnumerable<OtherDeviceKeysUpdateRequestModel>, IEnumerable<Device>>,
                 DeviceRotationValidator>();
+        services
+            .AddScoped<IRotationValidator<IEnumerable<ConnectedAppWithIdRequestModel>, IReadOnlyList<ConnectedApp>>,
+                ConnectedAppRotationValidator>();
 
         // Services
         services.AddBaseServices(globalSettings);

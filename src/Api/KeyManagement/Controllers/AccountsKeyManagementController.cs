@@ -45,6 +45,8 @@ public class AccountsKeyManagementController : Controller
     private readonly IRotationValidator<IEnumerable<WebAuthnLoginRotateKeyRequestModel>, IEnumerable<WebAuthnLoginRotateKeyData>>
         _webauthnKeyValidator;
     private readonly IRotationValidator<IEnumerable<OtherDeviceKeysUpdateRequestModel>, IEnumerable<Device>> _deviceValidator;
+    private readonly IRotationValidator<IEnumerable<ConnectedAppWithIdRequestModel>, IReadOnlyList<ConnectedApp>>
+        _connectedAppValidator;
     private readonly IKeyConnectorConfirmationDetailsQuery _keyConnectorConfirmationDetailsQuery;
     private readonly IKeyRotationDataQuery _keyRotationDataQuery;
     private readonly ISetKeyConnectorKeyCommand _setKeyConnectorKeyCommand;
@@ -68,6 +70,8 @@ public class AccountsKeyManagementController : Controller
         IRotationValidator<IEnumerable<WebAuthnLoginRotateKeyRequestModel>, IEnumerable<WebAuthnLoginRotateKeyData>>
             webAuthnKeyValidator,
         IRotationValidator<IEnumerable<OtherDeviceKeysUpdateRequestModel>, IEnumerable<Device>> deviceValidator,
+        IRotationValidator<IEnumerable<ConnectedAppWithIdRequestModel>, IReadOnlyList<ConnectedApp>>
+            connectedAppValidator,
         ISetKeyConnectorKeyCommand setKeyConnectorKeyCommand,
         IConvertUserToKeyConnectorCommand convertUserToKeyConnectorCommand,
         ISetUserKeyIdCommand setUserKeyIdCommand)
@@ -84,6 +88,7 @@ public class AccountsKeyManagementController : Controller
         _organizationUserValidator = organizationUserValidator;
         _webauthnKeyValidator = webAuthnKeyValidator;
         _deviceValidator = deviceValidator;
+        _connectedAppValidator = connectedAppValidator;
         _keyConnectorConfirmationDetailsQuery = keyConnectorConfirmationDetailsQuery;
         _keyRotationDataQuery = keyRotationDataQuery;
         _setKeyConnectorKeyCommand = setKeyConnectorKeyCommand;
@@ -153,6 +158,7 @@ public class AccountsKeyManagementController : Controller
                 Ciphers = await _cipherValidator.ValidateAsync(user, model.AccountData.Ciphers),
                 Folders = await _folderValidator.ValidateAsync(user, model.AccountData.Folders),
                 Sends = await _sendValidator.ValidateAsync(user, model.AccountData.Sends),
+                ConnectedApps = await _connectedAppValidator.ValidateAsync(user, model.AccountData.ConnectedApps),
                 OldUserKeyId = KeyId.FromHexEncodedString(model.OldUserKeyId),
                 NewUserKeyId = KeyId.FromHexEncodedString(model.NewUserKeyId)
             }
@@ -306,6 +312,7 @@ public class AccountsKeyManagementController : Controller
             Ciphers = await _cipherValidator.ValidateAsync(user, request.AccountData.Ciphers),
             Folders = await _folderValidator.ValidateAsync(user, request.AccountData.Folders),
             Sends = await _sendValidator.ValidateAsync(user, request.AccountData.Sends),
+            ConnectedApps = await _connectedAppValidator.ValidateAsync(user, request.AccountData.ConnectedApps),
             OldUserKeyId = KeyId.FromHexEncodedString(request.OldUserKeyId),
             NewUserKeyId = KeyId.FromHexEncodedString(request.NewUserKeyId)
         };
