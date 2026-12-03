@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Billing.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

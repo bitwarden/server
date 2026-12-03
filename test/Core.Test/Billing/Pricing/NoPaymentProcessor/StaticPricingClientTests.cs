@@ -1,9 +1,9 @@
 ﻿using Bit.Core.Billing.Enums;
-using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Exceptions;
 using Xunit;
 
-namespace Bit.Core.Test.Billing.Pricing;
+namespace Bit.Core.Test.Billing.Pricing.NoPaymentProcessor;
 
 public class StaticPricingClientTests
 {

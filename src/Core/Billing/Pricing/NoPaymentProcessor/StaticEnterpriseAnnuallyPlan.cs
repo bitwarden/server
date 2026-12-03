@@ -1,7 +1,7 @@
 ﻿using Bit.Core.Billing.Enums;
 using Bit.Core.Models.StaticStore;
 
-namespace Bit.Core.Billing.Pricing.StaticPlans;
+namespace Bit.Core.Billing.Pricing.NoPaymentProcessor;
 
 /// <summary>
 /// The FedRAMP catalog's copy of the cloud Enterprise (Annually) plan, with every price set to zero and every

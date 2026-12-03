@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Billing.Settings;
 using Bit.Core.Settings;
 using Microsoft.Extensions.DependencyInjection;

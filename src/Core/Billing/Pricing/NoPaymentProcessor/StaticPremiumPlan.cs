@@ -1,4 +1,4 @@
-﻿namespace Bit.Core.Billing.Pricing.StaticPlans;
+﻿namespace Bit.Core.Billing.Pricing.NoPaymentProcessor;
 
 /// <summary>
 /// The FedRAMP catalog's copy of the cloud Premium plan, with every price set to zero and every Stripe price ID

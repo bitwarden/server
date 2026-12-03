@@ -18,6 +18,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Services;
 using Bit.Core.Enums;

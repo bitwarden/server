@@ -1,6 +1,6 @@
 ﻿using Bit.Api.Models.Response;
 using Bit.Core.Billing.Enums;
-using Bit.Core.Billing.Pricing.StaticPlans;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Test.Billing.Mocks.Plans;
 using Xunit;
 

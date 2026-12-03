@@ -1,8 +1,7 @@
 ﻿using Bit.Core.Billing.Enums;
-using Bit.Core.Billing.Pricing.StaticPlans;
 using Bit.Core.Exceptions;
 
-namespace Bit.Core.Billing.Pricing;
+namespace Bit.Core.Billing.Pricing.NoPaymentProcessor;
 
 using OrganizationPlan = Bit.Core.Models.StaticStore.Plan;
 using PremiumPlan = Premium.Plan;
