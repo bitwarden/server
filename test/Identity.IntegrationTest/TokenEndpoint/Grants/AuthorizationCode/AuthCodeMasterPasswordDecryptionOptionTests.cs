@@ -11,10 +11,10 @@ using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class AuthorizationCodeGrantMasterPasswordDecryptionOptionTests
+public class AuthCodeMasterPasswordDecryptionOptionTests
 {
     [Fact]
-    public async Task Test_MasterPassword_DecryptionType()
+    public async Task AuthCodeGrant_MasterPasswordOrganization_ReturnsMasterPasswordOption()
     {
         // Arrange
         // TODO: Dispose the factory. RunSuccessTestAsync creates a factory but does not return it, so no caller can

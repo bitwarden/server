@@ -21,10 +21,10 @@ using static Bit.Identity.IntegrationTest.Helpers.SsoLoginTestHelpers;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
+public class AuthCodeTrustedDeviceDecryptionOptionTests
 {
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryption_ReturnsOptions()
+    public async Task AuthCodeGrant_TrustedDeviceOrganization_ReturnsTrustedDeviceAndMasterPasswordOptions()
     {
         // Arrange
         using var responseBody = await RunSuccessTestAsync(MemberDecryptionType.TrustedDeviceEncryption);
@@ -53,7 +53,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     }
 
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryption_WithAdminResetPolicy_ReturnsOptions()
+    public async Task AuthCodeGrant_MemberInAccountRecovery_HasAdminApproval()
     {
         // Arrange
         using var responseBody = await RunSuccessTestAsync(async factory =>
@@ -98,7 +98,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     }
 
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryptionAndNoMasterPassword_ReturnsOneOption()
+    public async Task AuthCodeGrant_UserWithoutMasterPassword_ReturnsOnlyTrustedDeviceOption()
     {
         using var responseBody = await RunSuccessTestAsync(async factory =>
         {
@@ -159,7 +159,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     /// with the user decryption options.
     /// </summary>
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryptionAndNoMasterPassword_HasLoginApprovingDevice_ReturnsTrue()
+    public async Task AuthCodeGrant_UserWithLoginApprovingDevice_HasLoginApprovingDevice()
     {
         using var responseBody = await RunSuccessTestAsync(async factory =>
         {
@@ -231,7 +231,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     /// back to them for the current device if it has been trusted before.
     /// </summary>
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryptionAndNoMasterPassword_DeviceAlreadyTrusted_ReturnsOneOption()
+    public async Task AuthCodeGrant_TrustedDevice_ReturnsDeviceKeys()
     {
         // Arrange
         var challenge = new string('c', 50);
@@ -319,7 +319,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     ///  TrustedDeviceEncryption.HasManageResetPasswordPermission as true
     /// </summary>
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryption_UserHasManageResetPasswordPermission_ReturnsTrue()
+    public async Task AuthCodeGrant_MemberWithManageResetPassword_HasManageResetPasswordPermission()
     {
         // Arrange
         var challenge = new string('c', 50);
@@ -366,7 +366,7 @@ public class AuthorizationCodeGrantTrustedDeviceDecryptionOptionTests
     }
 
     [Fact]
-    public async Task SsoLogin_TrustedDeviceEncryption_ProviderUserHasManageResetPassword_ReturnsCorrectOptions()
+    public async Task AuthCodeGrant_ProviderUserWithManageResetPassword_HasManageResetPasswordPermission()
     {
         var challenge = new string('c', 50);
 

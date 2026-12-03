@@ -8,10 +8,10 @@ using static Bit.Identity.IntegrationTest.Helpers.SsoLoginTestHelpers;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class AuthorizationCodeGrantKeyConnectorDecryptionOptionTests
+public class AuthCodeKeyConnectorDecryptionOptionTests
 {
     [Fact]
-    public async Task SsoLogin_KeyConnector_ReturnsOptions()
+    public async Task AuthCodeGrant_KeyConnectorOrganization_ReturnsKeyConnectorOption()
     {
         using var responseBody = await RunSuccessTestAsync(async factory =>
         {
