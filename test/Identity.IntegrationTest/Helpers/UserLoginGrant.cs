@@ -1,6 +1,8 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.IntegrationTestCommon;
 using Bit.IntegrationTestCommon.Factories;
+using static Bit.Identity.IntegrationTest.Helpers.AuthorizationCodeGrantTestHelpers;
 using static Bit.Identity.IntegrationTest.Helpers.PasswordGrantTestHelpers;
 
 #nullable enable
@@ -14,6 +16,8 @@ namespace Bit.Identity.IntegrationTest.Helpers;
 /// </summary>
 public sealed class UserLoginGrant(string grantType)
 {
+    private Guid _ssoOrganizationId;
+
     /// <summary>
     /// Registers the default user and everything that the grant type needs to log in that user.
     /// </summary>
@@ -22,12 +26,20 @@ public sealed class UserLoginGrant(string grantType)
         return grantType switch
         {
             "password" => await PasswordGrantTestHelpers.RegisterUserAsync(factory),
+            "authorization_code" => await RegisterUserForSsoLoginAsync(factory),
             _ => throw UnknownGrantType(),
         };
     }
 
+    private async Task<User> RegisterUserForSsoLoginAsync(IdentityApplicationFactory factory)
+    {
+        (var user, _ssoOrganizationId) = await AuthorizationCodeGrantTestHelpers.RegisterSsoUserAsync(factory);
+        return user;
+    }
+
     /// <summary>
-    /// Sends a login request of the grant type for the user. Each call sends a new request.
+    /// Sends a login request of the grant type for the user. For a grant type that redeems a stored credential, such as
+    /// an authorization code, each call stores a new credential.
     /// </summary>
     public async Task<HttpContext> PostLoginAsync(
         IdentityApplicationFactory factory,
@@ -39,6 +51,10 @@ public sealed class UserLoginGrant(string grantType)
         return grantType switch
         {
             "password" => await factory.ContextFromPasswordAsync(user.Email, DefaultPassword,
+                deviceIdentifier: deviceIdentifier, deviceType: deviceType, deviceName: deviceName),
+            "authorization_code" => await PostAuthorizationCodeAsync(factory,
+                await factory.StoreSsoAuthorizationCodeAsync(user.Id, user.Email, _ssoOrganizationId,
+                    DefaultCodeVerifier),
                 deviceIdentifier: deviceIdentifier, deviceType: deviceType, deviceName: deviceName),
             _ => throw UnknownGrantType(),
         };
