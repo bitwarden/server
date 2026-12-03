@@ -1,4 +1,4 @@
-using Bit.Admin.Billing.Filters;
+﻿using Bit.Admin.Billing.Filters;
 using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Settings;
 using Microsoft.AspNetCore.Http;
