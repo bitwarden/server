@@ -32,7 +32,7 @@ public class CollectionAccessSelection
     /// </summary>
     public bool Valid() => !(Manage && (ReadOnly || HidePasswords));
 
-    public CollectionAccessSelection() {}
+    public CollectionAccessSelection() { }
 
     public CollectionAccessSelection(CollectionGroup collectionGroup)
     {

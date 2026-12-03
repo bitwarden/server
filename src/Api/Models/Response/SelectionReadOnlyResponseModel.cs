@@ -1,5 +1,5 @@
-﻿using Bit.Core.Models.Data;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
+using Bit.Core.Models.Data;
 
 namespace Bit.Api.Models.Response;
 
