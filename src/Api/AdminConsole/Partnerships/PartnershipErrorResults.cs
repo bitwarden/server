@@ -18,6 +18,7 @@ public static class PartnershipErrorResults
     public const string InternalErrorCode = "internal_error";
 
     public const string InvalidRequestMessage = "The request body is missing or invalid.";
+    public const string NotFoundMessage = "No partnership endpoint matches this request.";
     public const string RateLimitedMessage = "Too many requests. Retry later.";
     public const string InternalErrorMessage = "An unexpected error occurred. Contact support with the request ID.";
 
@@ -29,6 +30,7 @@ public static class PartnershipErrorResults
         error switch
         {
             EffectiveAtInFuture e => Create(StatusCodes.Status422UnprocessableEntity, e.Code, e.Message, httpContext),
+            PartnershipNotActive e => Create(StatusCodes.Status403Forbidden, e.Code, e.Message, httpContext),
             BadRequestError e => Create(StatusCodes.Status400BadRequest, CodeOf(e, InvalidRequestCode), e.Message,
                 httpContext),
             NotFoundError e => Create(StatusCodes.Status404NotFound, CodeOf(e, NotFoundCode), e.Message, httpContext),
@@ -41,6 +43,12 @@ public static class PartnershipErrorResults
     /// </summary>
     public static ObjectResult InvalidRequest(HttpContext httpContext) =>
         Create(StatusCodes.Status400BadRequest, InvalidRequestCode, InvalidRequestMessage, httpContext);
+
+    /// <summary>
+    /// 404 for a path under the partnership prefix that matches no endpoint.
+    /// </summary>
+    public static PartnershipErrorResponseModel UnmatchedPath(HttpContext httpContext) =>
+        new(NotFoundCode, NotFoundMessage, PartnershipRequestId.Get(httpContext));
 
     /// <summary>
     /// 429 for a request rejected by partnership rate limiting.

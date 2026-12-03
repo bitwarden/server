@@ -68,6 +68,18 @@ public class PartnershipErrorEnvelopeTests : IClassFixture<ApiApplicationFactory
     }
 
     [Fact]
+    public async Task UnmatchedPartnershipPath_Returns404Envelope()
+    {
+        var response = await _client.GetAsync("/partnerships/v1/no-such-endpoint");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await ReadBodyAsync(response);
+        Assert.Equal(["object", "code", "message", "requestId"], body.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("not_found", body.GetProperty("code").GetString());
+        Assert.Equal(RequestIdHeader(response), body.GetProperty("requestId").GetString());
+    }
+
+    [Fact]
     public async Task NonPartnershipPath_HasNoRequestIdHeader()
     {
         var response = await _client.GetAsync("/alive");

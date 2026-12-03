@@ -21,6 +21,7 @@ public class PartnershipErrorResultsTests
         { new EntitlementNotProvisioned(), StatusCodes.Status404NotFound, "not_provisioned" },
         { new PartnershipAlreadyExists(), StatusCodes.Status409Conflict, "partnership_already_exists" },
         { new EntitlementAlreadyBound(), StatusCodes.Status409Conflict, "already_bound" },
+        { new PartnershipNotActive(), StatusCodes.Status403Forbidden, "partnership_not_active" },
     };
 
     [Theory]
