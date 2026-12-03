@@ -27,6 +27,12 @@ public class RequirePaymentProcessorGuardTests
     }
 
     [Fact]
+    public void ToolsPromoteProviderServiceUser_IsGuarded()
+    {
+        AssertActionGuarded(typeof(ToolsController), nameof(ToolsController.PromoteProviderServiceUser));
+    }
+
+    [Fact]
     public void SalesAssistedTrialController_IsGuarded()
     {
         Assert.True(typeof(SalesAssistedTrialController).IsDefined(typeof(RequirePaymentProcessorPortalAttribute), inherit: true));
@@ -36,7 +42,8 @@ public class RequirePaymentProcessorGuardTests
     public void PortalSurfaces_DoNotUseTheThrowingAttribute()
     {
         var actions = typeof(ToolsController).GetMethods()
-            .Where(method => method.Name == nameof(ToolsController.GenerateLicense))
+            .Where(method => method.Name is nameof(ToolsController.GenerateLicense)
+                or nameof(ToolsController.PromoteProviderServiceUser))
             .ToList();
 
         Assert.NotEmpty(actions);
