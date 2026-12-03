@@ -226,18 +226,29 @@ public class EventServiceTests
             e.DeviceType == DeviceType.Server));
     }
 
-    [Theory]
-    [BitAutoData(false, true)]
-    [BitAutoData(true, false)]
-    public async Task LogOrganizationPartnershipEvent_WhenOrgCannotUseEvents_DoesNotLog(bool enabled, bool useEvents,
-        Guid organizationId, EventType eventType, SutProvider<EventService> sutProvider)
+    [Theory, BitAutoData]
+    public async Task LogOrganizationPartnershipEvent_WhenOrgDisabled_DoesNotLog(Guid organizationId,
+        EventType eventType, SutProvider<EventService> sutProvider)
     {
         sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(organizationId)
-            .Returns(new OrganizationAbility { Id = organizationId, Enabled = enabled, UseEvents = useEvents });
+            .Returns(new OrganizationAbility { Id = organizationId, Enabled = false, UseEvents = true });
 
         await sutProvider.Sut.LogOrganizationPartnershipEventAsync(organizationId, eventType);
 
         await sutProvider.GetDependency<IEventWriteService>().DidNotReceiveWithAnyArgs().CreateAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task LogOrganizationPartnershipEvent_WhenPlanLacksEvents_StillLogs(Guid organizationId,
+        EventType eventType, SutProvider<EventService> sutProvider)
+    {
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(organizationId)
+            .Returns(new OrganizationAbility { Id = organizationId, Enabled = true, UseEvents = false });
+
+        await sutProvider.Sut.LogOrganizationPartnershipEventAsync(organizationId, eventType);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateAsync(Arg.Is<IEvent>(e =>
+            e.OrganizationId == organizationId && e.Type == eventType));
     }
 
     [Theory, BitAutoData]

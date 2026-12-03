@@ -381,8 +381,9 @@ public class EventService : IEventService
 
     public async Task LogOrganizationPartnershipEventAsync(Guid organizationId, EventType type, DateTime? date = null)
     {
+        // Not gated on the plan's UseEvents: every partnership lifecycle transition must leave an audit record.
         var orgAbility = await _organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId);
-        if (!CanUseEvents(orgAbility))
+        if (orgAbility is not { Enabled: true })
         {
             return;
         }
