@@ -23,6 +23,8 @@ dotnet test test/SeederApi.IntegrationTest/ --filter "FullyQualifiedName~TestMet
 
 Put each test in the `test/SeederApi.IntegrationTest/` folder named after the top-level source folder of the code it tests (a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`). Only shared test infrastructure belongs at the project root.
 
+A test that sends requests to the SeederApi takes a fixture from `ApplicationFactories/` through `IClassFixture<T>`. A host with different configuration gets a new parameterless fixture there. A read or write the API doesn't expose becomes an intent method on `SeederApiApplicationFactory`. Use `POST /query` when an `IQuery` already covers the read.
+
 ## Pattern Decision Tree
 
 ```text

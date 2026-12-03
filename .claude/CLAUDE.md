@@ -52,6 +52,11 @@
 - Feature flags considered for new features
 - CODEOWNERS file respected
 
+### Testing
+
+- Integration tests follow `test/INTEGRATION_TEST.md`.
+- xUnit 2.6.6 disposes a class fixture only through `IAsyncLifetime` or `IDisposable`. A fixture that implements only `IAsyncDisposable` is never disposed.
+
 ### Key Architectural Decisions
 
 - Use .NET nullable reference types (ADR 0024)
