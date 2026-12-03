@@ -1,5 +1,5 @@
 ﻿using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 
 namespace Bit.Core.KeyManagement.UserKey.Models.Data;
 
@@ -13,7 +13,9 @@ public class KeyConnectorRotateUserAccountKeysData
         var isKeyConnectorUser = user is { Key: not null, MasterPassword: null, UsesKeyConnector: true };
         if (!isKeyConnectorUser)
         {
-            throw new BadRequestException("User is in an invalid state for key connector key rotation.");
+            throw new AccountKeyRotationException(
+                AccountKeyRotationFailureReason.InvalidUserStateForKeyConnectorRotation,
+                "User is in an invalid state for key connector key rotation.");
         }
     }
 }

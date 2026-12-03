@@ -946,7 +946,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_V1ToV2Rotation_WithAccountRecoveryKey_BadRequest(
+    public async Task RotateUserKeysAsync_V1ToV2Rotation_WithAccountRecoveryKey_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         // Arrange
@@ -972,7 +972,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
         // Assert - Sending a key during an upgrade is a client bug, so the whole rotation is refused
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
 
         var membership = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(membership);
@@ -1008,7 +1008,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdDoesNotMatchNewUserKeyId_BadRequest(
+    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdDoesNotMatchNewUserKeyId_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         var user = await SetupUserForKeyRotationAsync(_mockEncryptedType7String, true);
@@ -1017,12 +1017,12 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdWithoutNewUserKeyId_BadRequest(
+    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdWithoutNewUserKeyId_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         var user = await SetupUserForKeyRotationAsync(_mockEncryptedType7String, true);
@@ -1031,7 +1031,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Theory]
