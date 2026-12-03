@@ -1,4 +1,5 @@
 ﻿using Bit.Api.Billing.Models.Responses;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Services;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
@@ -9,6 +10,7 @@ namespace Bit.Api.Billing.Controllers;
 
 [Route("accounts/billing")]
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class AccountsBillingController(
     IStripePaymentService paymentService,
     IUserService userService,

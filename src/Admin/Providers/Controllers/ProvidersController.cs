@@ -4,6 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using Bit.Admin.AdminConsole.Models;
+using Bit.Admin.Billing.Filters;
 using Bit.Admin.Enums;
 using Bit.Admin.Providers.Models;
 using Bit.Admin.Services;
@@ -36,6 +37,7 @@ namespace Bit.Admin.Providers.Controllers;
 
 [Authorize]
 [SelfHosted(NotSelfHostedOnly = true)]
+[RequirePaymentProcessorPortal]
 public class ProvidersController : Controller
 {
     private readonly string _stripeUrl;

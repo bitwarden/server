@@ -2,6 +2,7 @@
 #nullable disable
 
 using System.Text.Json;
+using Bit.Admin.Billing.Filters;
 using Bit.Admin.Enums;
 using Bit.Admin.Models;
 using Bit.Admin.Utilities;
@@ -221,6 +222,7 @@ public class ToolsController : Controller
     }
 
     [RequirePermission(Permission.Tools_PromoteProviderServiceUser)]
+    [RequirePaymentProcessorPortal]
     public IActionResult PromoteProviderServiceUser()
     {
         return View();
@@ -229,6 +231,7 @@ public class ToolsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Tools_PromoteProviderServiceUser)]
+    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> PromoteProviderServiceUser(PromoteProviderServiceUserModel model)
     {
         if (!ModelState.IsValid)
@@ -259,6 +262,7 @@ public class ToolsController : Controller
     }
 
     [RequirePermission(Permission.Tools_GenerateLicenseFile)]
+    [RequirePaymentProcessorPortal]
     public IActionResult GenerateLicense()
     {
         return View();
@@ -267,6 +271,7 @@ public class ToolsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Tools_GenerateLicenseFile)]
+    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> GenerateLicense(LicenseModel model)
     {
         if (!ModelState.IsValid)

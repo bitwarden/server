@@ -26,6 +26,7 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Services;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Context;
@@ -190,6 +191,7 @@ public class OrganizationsController : Controller
 
     [HttpPost("")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     public async Task<OrganizationResponseModel> Post([FromBody] OrganizationCreateRequestModel model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
@@ -206,6 +208,7 @@ public class OrganizationsController : Controller
 
     [HttpPost("create-without-payment")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     public async Task<OrganizationResponseModel> CreateWithoutPaymentAsync([FromBody] OrganizationNoPaymentCreateRequest model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
@@ -244,6 +247,7 @@ public class OrganizationsController : Controller
 
     [HttpPost("{id}/storage")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     public async Task<PaymentResponseModel> PostStorage(string id, [FromBody] StorageRequestModel model)
     {
         var orgIdGuid = new Guid(id);
