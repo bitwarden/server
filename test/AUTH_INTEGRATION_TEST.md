@@ -17,7 +17,7 @@ The repo guide names test classes after scenarios. Auth also organizes folders:
 
 1. Inside a protocol folder, the protocol noun can lead the class name, for example `RefreshTokenGrantLifetimeTests` or `Saml2AcsRequestPathTests`.
 2. Keep class names unique within a project.
-3. Name a test method `{Subject}_{Condition}_{Outcome}`, for example `RefreshToken_AfterSlidingWindow_IsRejected`. This is the [.NET naming standard](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-best-practices#follow-test-naming-standards), with the subject under test (a grant or a flow) in place of the method name. Leave out the condition for the normal success path, for example `UserLogin_LogsLoginEvent`.
+3. Name a test method `{Subject}_{Condition}_{Outcome}`, for example `RefreshToken_AfterSlidingWindow_IsRejected`. This is the [.NET naming standard](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-best-practices#follow-test-naming-standards), with the subject under test (a grant or a flow) in place of the method name. Leave out the condition for the normal success path, for example `Login_LogsLoginEvent`.
 4. Use literal terms with one meaning each, for example "absolute lifetime" and "sliding window" with no synonyms.
 5. A test can check several outcomes of one request, because each integration test pays for its own host and setup. When the outcomes are separate behaviors that can break on their own, consider one test for each, so that the name of a failed test shows which behavior broke.
 

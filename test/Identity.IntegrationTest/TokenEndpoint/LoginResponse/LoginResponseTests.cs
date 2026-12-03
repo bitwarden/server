@@ -4,7 +4,6 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Enums;
-using Bit.Core.Repositories;
 using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.Helpers;
@@ -15,21 +14,20 @@ using static Bit.Identity.IntegrationTest.Helpers.UserTestHelpers;
 
 #nullable enable
 
-namespace Bit.Identity.IntegrationTest.TokenEndpoint.UserLogin;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.LoginResponse;
 
 /// <summary>
-/// Integration tests for what every successful user login does, whatever the grant type: the account data in the
-/// response, and what the login records for the user. Each test runs once for each user login grant type, because
-/// each grant type can stop doing one of these steps on its own.
+/// Integration tests for the account data in the response of a successful user login. Each test runs once for each
+/// user login grant type, because each grant type can stop returning this data on its own.
 /// </summary>
-public class UserLoginSuccessTests
+public class LoginResponseTests
 {
     /// <summary>
     /// A login tells the client when the user must change the master password.
     /// </summary>
     [Theory]
     [InlineData("password")]
-    public async Task UserLogin_ForcePasswordReset_IsReturned(string grantType)
+    public async Task Login_ForcePasswordReset_IsReturned(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
         var grant = new UserLoginGrant(grantType);
@@ -48,7 +46,7 @@ public class UserLoginSuccessTests
     /// </summary>
     [Theory]
     [InlineData("password")]
-    public async Task UserLogin_ReturnsUserKdfSettings(string grantType)
+    public async Task Login_ReturnsUserKdfSettings(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
         var grant = new UserLoginGrant(grantType);
@@ -79,7 +77,7 @@ public class UserLoginSuccessTests
     /// </summary>
     [Theory]
     [InlineData("password")]
-    public async Task UserLogin_ReturnsOrganizationMasterPasswordPolicy(string grantType)
+    public async Task Login_ReturnsOrganizationMasterPasswordPolicy(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
         var grant = new UserLoginGrant(grantType);
@@ -111,7 +109,7 @@ public class UserLoginSuccessTests
     /// </summary>
     [Theory]
     [InlineData("password")]
-    public async Task UserLogin_NoMasterPasswordPolicy_ReturnsPolicyWithoutRequirements(string grantType)
+    public async Task Login_NoMasterPasswordPolicy_ReturnsPolicyWithoutRequirements(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
         var grant = new UserLoginGrant(grantType);
@@ -125,86 +123,5 @@ public class UserLoginSuccessTests
         Assert.Equal("masterPasswordPolicy",
             AssertHelper.AssertJsonProperty(masterPasswordPolicy, "Object", JsonValueKind.String).GetString());
         Assert.Equal(["Object"], masterPasswordPolicy.EnumerateObject().Select(p => p.Name));
-    }
-
-    /// <summary>
-    /// A login logs a login event for the user.
-    /// </summary>
-    [Theory]
-    [InlineData("password")]
-    public async Task UserLogin_LogsLoginEvent(string grantType)
-    {
-        using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
-        var user = await grant.RegisterUserAsync(factory);
-        Assert.Equal(0, await CountUserEventsAsync(factory, user.Id, EventType.User_LoggedIn));
-
-        var context = await grant.PostLoginAsync(factory, user);
-
-        using var body = await AssertDefaultTokenBodyAsync(context);
-        Assert.Equal(1, await CountUserEventsAsync(factory, user.Id, EventType.User_LoggedIn));
-    }
-
-    /// <summary>
-    /// A login resets the failed login count of the user to 0.
-    /// </summary>
-    [Theory]
-    [InlineData("password")]
-    public async Task UserLogin_ResetsFailedLoginCount(string grantType)
-    {
-        using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
-        var user = await grant.RegisterUserAsync(factory);
-        await UpdateUserAsync(factory, user.Id, u => u.FailedLoginCount = 2);
-
-        var context = await grant.PostLoginAsync(factory, user);
-
-        using var body = await AssertDefaultTokenBodyAsync(context);
-        var userAfter = await factory.Services.GetRequiredService<IUserRepository>().GetByIdAsync(user.Id);
-        Assert.Equal(0, userAfter!.FailedLoginCount);
-    }
-
-    /// <summary>
-    /// A login from a device that the user has not used before saves the device to the user.
-    /// </summary>
-    [Theory]
-    [InlineData("password")]
-    public async Task UserLogin_NewDevice_IsSavedToUser(string grantType)
-    {
-        using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
-        var user = await grant.RegisterUserAsync(factory);
-        var deviceRepository = factory.Services.GetRequiredService<IDeviceRepository>();
-        Assert.Empty(await deviceRepository.GetManyByUserIdAsync(user.Id));
-
-        var context = await grant.PostLoginAsync(factory, user,
-            deviceIdentifier: "new-device-identifier", deviceType: DeviceType.Android, deviceName: "android");
-
-        using var body = await AssertDefaultTokenBodyAsync(context);
-        var device = Assert.Single(await deviceRepository.GetManyByUserIdAsync(user.Id));
-        Assert.Equal("new-device-identifier", device.Identifier);
-        Assert.Equal(DeviceType.Android, device.Type);
-        Assert.Equal("android", device.Name);
-    }
-
-    /// <summary>
-    /// A login from a device that the user has used before does not save the device again.
-    /// </summary>
-    [Theory]
-    [InlineData("password")]
-    public async Task UserLogin_KnownDevice_IsNotSavedAgain(string grantType)
-    {
-        using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
-        var user = await grant.RegisterUserAsync(factory);
-        var deviceRepository = factory.Services.GetRequiredService<IDeviceRepository>();
-        var firstContext = await grant.PostLoginAsync(factory, user);
-        using var firstBody = await AssertDefaultTokenBodyAsync(firstContext);
-        var device = Assert.Single(await deviceRepository.GetManyByUserIdAsync(user.Id));
-
-        var secondContext = await grant.PostLoginAsync(factory, user);
-
-        using var secondBody = await AssertDefaultTokenBodyAsync(secondContext);
-        Assert.Equal(device.Id, Assert.Single(await deviceRepository.GetManyByUserIdAsync(user.Id)).Id);
     }
 }
