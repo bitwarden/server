@@ -5,6 +5,7 @@ using Bit.IntegrationTestCommon.Factories;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -28,7 +29,7 @@ internal static class SceneTestClientExtensions
         this HttpClient client, string playId, string template, object arguments)
     {
         var response = await client.PostSceneRequestAsync(playId, template, arguments);
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var model = await response.Content.ReadFromJsonAsync<SceneResponseModel>();
         Assert.NotNull(model);
