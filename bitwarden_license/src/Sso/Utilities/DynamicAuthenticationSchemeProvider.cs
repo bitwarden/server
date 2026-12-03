@@ -8,6 +8,7 @@ using Bit.Core.Auth.IdentityServer;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Settings;
+using Bit.Core.Sso;
 using Bit.Core.Utilities;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
@@ -33,6 +34,11 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
     /// dynamically built OpenID Connect scheme. Registered by <c>AddSsoServices</c>.
     /// </summary>
     public const string OidcBackchannelHttpClientName = "SsoOidcBackchannel";
+
+    /// <summary>
+    /// A URI that names no signing algorithm. Sustainsys.Saml2 fails to sign with it.
+    /// </summary>
+    private const string UnsupportedSigningAlgorithm = "urn:bitwarden:sso:unsupported-signing-algorithm";
 
     private readonly IPostConfigureOptions<OpenIdConnectOptions> _oidcPostConfigureOptions;
     private readonly IExtendedOptionsMonitorCache<OpenIdConnectOptions> _extendedOidcOptionsMonitorCache;
@@ -394,7 +400,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
         if (!string.IsNullOrWhiteSpace(config.SpOutboundSigningAlgorithm))
         {
-            spOptions.OutboundSigningAlgorithm = config.SpOutboundSigningAlgorithm;
+            spOptions.OutboundSigningAlgorithm = GetOutboundSigningAlgorithm(
+                name, nameof(config.SpOutboundSigningAlgorithm), config.SpOutboundSigningAlgorithm);
         }
         if (_samlEnvironment.SpSigningCertificate != null)
         {
@@ -419,7 +426,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
         if (!string.IsNullOrWhiteSpace(config.IdpOutboundSigningAlgorithm))
         {
-            idp.OutboundSigningAlgorithm = config.IdpOutboundSigningAlgorithm;
+            idp.OutboundSigningAlgorithm = GetOutboundSigningAlgorithm(
+                name, nameof(config.IdpOutboundSigningAlgorithm), config.IdpOutboundSigningAlgorithm);
         }
         if (!string.IsNullOrWhiteSpace(config.IdpX509PublicCert))
         {
@@ -442,6 +450,25 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         options.Notifications.MetadataCreated += OnMetadataCreated;
 
         return new DynamicAuthenticationScheme(name, name, typeof(Saml2Handler), options, SsoType.Saml2);
+    }
+
+    /// <summary>
+    /// Returns the configured outbound signing algorithm if it is a known algorithm URI. Any other value is
+    /// not passed to Sustainsys.Saml2: <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing
+    /// fails the same way as for an unsupported algorithm. No other algorithm is substituted, so an
+    /// unsupported value can never lower the signing algorithm.
+    /// </summary>
+    private string GetOutboundSigningAlgorithm(string schemeName, string settingName, string value)
+    {
+        if (SamlSigningAlgorithms.IsKnown(value))
+        {
+            return value;
+        }
+
+        _logger.LogWarning(
+            "SSO configuration for scheme {SchemeName} has an unsupported {SettingName}. Signing with it will fail.",
+            schemeName, settingName);
+        return UnsupportedSigningAlgorithm;
     }
 
     private NameIdFormat GetNameIdFormat(Saml2NameIdFormat format)

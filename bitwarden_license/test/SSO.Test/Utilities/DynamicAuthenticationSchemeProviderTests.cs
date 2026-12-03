@@ -6,6 +6,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Business.Sso;
+using Bit.Core.Sso;
 using Bit.Core.Utilities;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
@@ -257,6 +258,154 @@ public class DynamicAuthenticationSchemeProviderTests
             .Returns(ssoConfig);
 
         return handler;
+    }
+
+    [Theory]
+    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")]
+    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384")]
+    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512")]
+    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha1")]
+    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha384")]
+    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha512")]
+    [BitAutoData("HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256")]
+    public async Task GetSchemeAsync_Saml2ConfigWithKnownOutboundSigningAlgorithm_UsesItAsStored(
+        string algorithm,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = algorithm;
+            data.IdpOutboundSigningAlgorithm = algorithm;
+        });
+
+        Assert.Equal(algorithm, options.SPOptions.OutboundSigningAlgorithm);
+        Assert.Equal(algorithm, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+    }
+
+    [Theory]
+    [BitAutoData("Example.Payload.Marker, Example.Payload", true)]
+    [BitAutoData("Example.Payload.Marker, Example.Payload", false)]
+    [BitAutoData("not-an-algorithm", true)]
+    [BitAutoData("not-an-algorithm", false)]
+    [BitAutoData(" http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", true)]
+    [BitAutoData(" http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", false)]
+    public async Task GetSchemeAsync_Saml2ConfigWithUnsupportedOutboundSigningAlgorithm_UsesNoStoredOrKnownAlgorithm(
+        string value,
+        bool setOnIdp,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha256;
+            if (setOnIdp)
+            {
+                data.IdpOutboundSigningAlgorithm = value;
+            }
+            else
+            {
+                data.SpOutboundSigningAlgorithm = value;
+                data.IdpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha256;
+            }
+        });
+
+        var used = setOnIdp
+            ? options.IdentityProviders.Default.OutboundSigningAlgorithm
+            : options.SPOptions.OutboundSigningAlgorithm;
+        Assert.NotEqual(value, used);
+        Assert.False(SamlSigningAlgorithms.IsKnown(used));
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSchemeAsync_Saml2ConfigWithoutIdpOutboundSigningAlgorithm_IdpUsesSpAlgorithm(
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        const string sha384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384";
+
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = sha384;
+            data.IdpOutboundSigningAlgorithm = null;
+        });
+
+        Assert.Equal(sha384, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSchemeAsync_Saml2ConfigWithUnsupportedSpAlgorithmAndNoIdpAlgorithm_IdpUsesNoStoredOrKnownAlgorithm(
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        const string value = "Example.Payload.Marker, Example.Payload";
+
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = value;
+            data.IdpOutboundSigningAlgorithm = null;
+        });
+
+        var used = options.IdentityProviders.Default.OutboundSigningAlgorithm;
+        Assert.NotEqual(value, used);
+        Assert.False(SamlSigningAlgorithms.IsKnown(used));
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSchemeAsync_Saml2ConfigWithoutOutboundSigningAlgorithms_UsesSha256(
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = null;
+            data.IdpOutboundSigningAlgorithm = null;
+        });
+
+        Assert.Equal(SamlSigningAlgorithms.Sha256, options.SPOptions.OutboundSigningAlgorithm);
+        Assert.Equal(SamlSigningAlgorithms.Sha256, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+    }
+
+    /// <summary>
+    /// Builds the SAML 2.0 scheme for an organization through the provider, and returns its options.
+    /// </summary>
+    private static async Task<Saml2Options> GetSaml2OptionsAsync(
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider,
+        Guid organizationId,
+        Action<SsoConfigurationData> configure)
+    {
+        sutProvider.SetDependency<IOptions<AuthenticationOptions>>(
+            Options.Create(new AuthenticationOptions()));
+        sutProvider.SetDependency<IOptionsMonitorCache<Saml2Options>>(
+            Substitute.For<IExtendedOptionsMonitorCache<Saml2Options>>());
+        sutProvider.SetDependency<IOptionsMonitorCache<OpenIdConnectOptions>>(
+            Substitute.For<IExtendedOptionsMonitorCache<OpenIdConnectOptions>>());
+        sutProvider.SetDependency(new SamlEnvironment());
+        sutProvider.Create();
+
+        using var idpSigningKey = RSA.Create(2048);
+        var now = DateTimeOffset.UtcNow;
+        using var idpSigningCertificate = new CertificateRequest(
+            "CN=Test IdP signing certificate", idpSigningKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(now, now.AddDays(365));
+
+        var data = new SsoConfigurationData
+        {
+            ConfigType = SsoType.Saml2,
+            IdpEntityId = "https://idp.example.com",
+            IdpSingleSignOnServiceUrl = "https://idp.example.com/sso",
+            IdpX509PublicCert = CoreHelpers.Base64UrlEncode(idpSigningCertificate.RawData),
+        };
+        configure(data);
+        var ssoConfig = new SsoConfig { OrganizationId = organizationId, Enabled = true };
+        ssoConfig.SetData(data);
+        sutProvider.GetDependency<ISsoConfigRepository>()
+            .GetByOrganizationIdAsync(organizationId)
+            .Returns(ssoConfig);
+
+        var scheme = await sutProvider.Sut.GetSchemeAsync(organizationId.ToString());
+
+        return Assert.IsType<Saml2Options>(Assert.IsType<DynamicAuthenticationScheme>(scheme).Options);
     }
 
     private static EntityDescriptor BuildEntityDescriptor(KeyDescriptor keyDescriptor)
