@@ -40,10 +40,7 @@ public class UnarchiveCiphersCommand : IUnarchiveCiphersCommand
             .Where(c => cipherIdsSet.Contains(c.Id) && c is { ArchivedDate: not null })
             .ToList();
 
-        var unarchiveDate =
-            await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
-        // Adding specifyKind because unarchiveDate is currently coming back as Unspecified from the database
-        unarchiveDate = DateTime.SpecifyKind(unarchiveDate, DateTimeKind.Utc);
+        await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
 
         unarchivingCiphers.ForEach(c =>
         {

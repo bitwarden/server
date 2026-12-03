@@ -1679,15 +1679,23 @@ public class CipherRepositoryTests
         Assert.Equal(originalRevisionDate, cipherForUser2.RevisionDate);
         Assert.True((await userRepository.GetByIdAsync(user1.Id))!.AccountRevisionDate > user1AccountRevisionDate);
 
+        // Act: user2 archives the same shared cipher
+        await cipherRepository.ArchiveAsync(new List<Guid> { cipher.Id }, user2.Id);
+
+        // Assert: each user has their own archive entry
+        Assert.NotNull((await cipherRepository.GetByIdAsync(cipher.Id, user1.Id))!.ArchivedDate);
+        Assert.NotNull((await cipherRepository.GetByIdAsync(cipher.Id, user2.Id))!.ArchivedDate);
+
         // Act: user1 unarchives the shared cipher
         await cipherRepository.UnarchiveAsync(new List<Guid> { cipher.Id }, user1.Id);
 
-        // Assert: the shared revision date is still untouched
+        // Assert: user1's entry is cleared, user2's survives, and the shared revision date is still untouched
         cipherForUser1 = await cipherRepository.GetByIdAsync(cipher.Id, user1.Id);
         cipherForUser2 = await cipherRepository.GetByIdAsync(cipher.Id, user2.Id);
         Assert.Null(cipherForUser1!.ArchivedDate);
+        Assert.NotNull(cipherForUser2!.ArchivedDate);
         Assert.Equal(originalRevisionDate, cipherForUser1.RevisionDate);
-        Assert.Equal(originalRevisionDate, cipherForUser2!.RevisionDate);
+        Assert.Equal(originalRevisionDate, cipherForUser2.RevisionDate);
     }
 
     [DatabaseTheory, DatabaseData]
