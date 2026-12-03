@@ -78,10 +78,10 @@ public class RevokeAccessLeaseCommand : IRevokeAccessLeaseCommand
         };
         auditDecision.SetNewId();
 
-        // Ending by the holder and revocation by an operator are both LeaseRevoked.
+        // Ending by the holder and revocation by an approver are separate kinds, so each has its own audit filter.
         var audit = new AccessAuditEventData
         {
-            Kind = AccessAuditEventKind.LeaseRevoked,
+            Kind = isHolder ? AccessAuditEventKind.LeaseEndedByRequestor : AccessAuditEventKind.LeaseRevoked,
             OccurredDate = now,
             OrganizationId = lease.OrganizationId,
             ActorId = userId,
