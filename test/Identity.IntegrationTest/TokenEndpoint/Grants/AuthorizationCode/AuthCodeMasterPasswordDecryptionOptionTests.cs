@@ -9,12 +9,12 @@ using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 #nullable enable
 
-namespace Bit.Identity.IntegrationTest.TokenEndpoint.DecryptionOptions;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.AuthorizationCode;
 
-public class SsoLoginMasterPasswordDecryptionOptionTests
+public class AuthCodeMasterPasswordDecryptionOptionTests
 {
     [Fact]
-    public async Task Test_MasterPassword_DecryptionType()
+    public async Task AuthCodeGrant_MasterPasswordOrganization_ReturnsMasterPasswordOption()
     {
         // Arrange
         // TODO: Dispose the factory. RunSuccessTestAsync creates a factory but does not return it, so no caller can
