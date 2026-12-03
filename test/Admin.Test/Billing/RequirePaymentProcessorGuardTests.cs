@@ -15,6 +15,12 @@ public class RequirePaymentProcessorGuardTests
     }
 
     [Fact]
+    public void ProviderOrganizationsController_IsGuarded()
+    {
+        Assert.True(typeof(ProviderOrganizationsController).IsDefined(typeof(RequirePaymentProcessorPortalAttribute), inherit: true));
+    }
+
+    [Fact]
     public void ToolsGenerateLicense_IsGuarded()
     {
         AssertActionGuarded(typeof(ToolsController), nameof(ToolsController.GenerateLicense));
@@ -39,6 +45,7 @@ public class RequirePaymentProcessorGuardTests
                 $"{method.DeclaringType!.Name}.{method.Name} still uses [RequirePaymentProcessor]"));
         Assert.False(typeof(SalesAssistedTrialController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
         Assert.False(typeof(ProvidersController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+        Assert.False(typeof(ProviderOrganizationsController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
     }
 
     private static void AssertActionGuarded(Type controller, string actionName)
