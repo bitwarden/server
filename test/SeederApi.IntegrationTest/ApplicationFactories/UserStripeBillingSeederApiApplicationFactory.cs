@@ -39,8 +39,9 @@ public class UserStripeBillingSeederApiApplicationFactory : SeederApiApplication
     }
 
     /// <summary>
-    /// Makes billing succeed: the billed user gets premium until <paramref name="premiumExpirationDate"/>, the
-    /// Stripe gateway ids and <paramref name="maxStorageGb"/>.
+    /// Makes billing give the billed user premium until <paramref name="premiumExpirationDate"/>, the Stripe gateway
+    /// with <paramref name="customerId"/> and <paramref name="subscriptionId"/>, and <paramref name="maxStorageGb"/>
+    /// GB of storage.
     /// </summary>
     internal void SimulateBillingSucceeds(
         string customerId, string subscriptionId, DateTime premiumExpirationDate, short maxStorageGb)
@@ -61,7 +62,8 @@ public class UserStripeBillingSeederApiApplicationFactory : SeederApiApplication
     }
 
     /// <summary>
-    /// Makes billing throw an <see cref="InvalidOperationException"/> with <paramref name="message"/>.
+    /// Makes billing fail with an <see cref="InvalidOperationException"/> that has <paramref name="message"/> and
+    /// <paramref name="innerException"/>.
     /// </summary>
     internal void SimulateBillingFails(string message, Exception innerException)
     {

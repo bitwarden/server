@@ -311,7 +311,9 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
         }
     }
 
-    /// <summary>Blocks on <paramref name="gate"/> so the executor's own task stays observably incomplete.</summary>
+    /// <summary>
+    /// Blocks on <paramref name="gate"/> so the executor's own task stays observably incomplete.
+    /// </summary>
     private sealed class GatedPostCommitStep(string label, List<Observation> log, Task gate) : IAsyncStep, IPostCommitStep
     {
         public async Task ExecuteAsync(SeederContext context)

@@ -37,7 +37,8 @@ public class OrganizationStripeBillingSeederApiApplicationFactory : SeederApiApp
     }
 
     /// <summary>
-    /// Makes billing succeed and set the billed organization's Stripe gateway ids.
+    /// Makes billing set the billed organization's gateway customer id to <paramref name="customerId"/> and its
+    /// subscription id to <paramref name="subscriptionId"/>.
     /// </summary>
     internal void SimulateBillingSucceeds(string customerId, string subscriptionId)
     {
@@ -52,7 +53,8 @@ public class OrganizationStripeBillingSeederApiApplicationFactory : SeederApiApp
     }
 
     /// <summary>
-    /// Makes billing throw an <see cref="InvalidOperationException"/> with <paramref name="message"/>.
+    /// Makes billing fail with an <see cref="InvalidOperationException"/> that has <paramref name="message"/> and
+    /// <paramref name="innerException"/>.
     /// </summary>
     internal void SimulateBillingFails(string message, Exception innerException)
     {
@@ -62,8 +64,8 @@ public class OrganizationStripeBillingSeederApiApplicationFactory : SeederApiApp
     }
 
     /// <summary>
-    /// Fails the test unless the organization was billed exactly once with <paramref name="options"/> since the
-    /// last <see cref="ResetBilling"/>.
+    /// Fails the test unless <paramref name="organizationId"/> was billed exactly once, with
+    /// <paramref name="options"/>, since the last <see cref="ResetBilling"/>.
     /// </summary>
     internal Task AssertBilledOnceAsync(Guid organizationId, StripeBillingOptions options) =>
         _billingService.Received(1).CreateSubscriptionAsync(

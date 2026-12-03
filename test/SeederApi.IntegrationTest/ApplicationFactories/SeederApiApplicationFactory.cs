@@ -21,7 +21,6 @@ using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
 using Bit.Seeder.Queries;
 using Bit.Seeder.Scenes;
-using Bit.Seeder.Services;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
@@ -44,13 +43,42 @@ using Secret = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Secret;
 namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
 
 /// <summary>
-/// Runs the SeederApi host in process over an in-memory SQLite database that this factory owns. Tests reach the
-/// host through the HTTP client accessors and the intent methods. The default variant does not record plays and
-/// has one basic-auth account.
+/// Runs the SeederApi host in process over an in-memory SQLite database that this factory owns.
 /// </summary>
+/// <remarks>
+/// The SeederApi has no endpoints for the rows the read and write intent methods touch, so those methods use the
+/// host's services directly. A host outside the test process would need endpoints for them.
+/// </remarks>
 public class SeederApiApplicationFactory : IAsyncLifetime
 {
+    private const string _identityUserSecretsId = "bitwarden-Identity";
+
     private static readonly (string Username, string Password) _defaultAccount = ("username", "pass");
+
+    /// <summary>
+    /// Settings every variant shares. They apply after the configuration files and user secrets.
+    /// </summary>
+    /// <remarks>
+    /// <c>globalSettings:databaseProvider</c> makes the host register the EF repositories. The factory replaces the
+    /// host's DbContext options with its in-memory SQLite connection, so the PostgreSQL connection string is never used.
+    /// </remarks>
+    private static readonly Dictionary<string, string?> _sharedSettings = new()
+    {
+        { "globalSettings:databaseProvider", "postgres" },
+        { "globalSettings:postgreSql:connectionString", "Host=localhost;Username=test;Password=test;Database=test" },
+        { "globalSettings:distributedCache:redis:connectionString", "" },
+        { "globalSettings:attachment:connectionString", null },
+        { "globalSettings:events:connectionString", null },
+        { "globalSettings:send:connectionString", null },
+        { "globalSettings:notifications:connectionString", null },
+        { "globalSettings:storage:connectionString", null },
+        { "globalSettings:developmentDirectory", null },
+        { "globalSettings:enableEmailVerification", "true" },
+        { "globalSettings:disableUserRegistration", "false" },
+        { "globalSettings:disableEmailNewDevice", "false" },
+        { "globalSettings:webPush:vapidPublicKey", "BGBtAM0bU3b5jsB14IjBYarvJZ6rWHilASLudTTYDDBi7a-3kebo24Yus_xYeOMZ863flAXhFAbkL6GVSrxgErg" },
+        { "globalSettings:launchDarkly:flagValues:web-push", "true" }
+    };
 
     private readonly SeederApiApplicationFactoryOptions _options;
     private readonly SqliteConnection _connection;
@@ -58,7 +86,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     private readonly Lazy<HttpClient> _seedClient;
 
     /// <summary>
-    /// Builds the default host and creates its database schema.
+    /// Builds a host that records no plays and has one basic-auth account, and creates its database schema.
     /// </summary>
     public SeederApiApplicationFactory()
         : this(DefaultOptions)
@@ -103,6 +131,9 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     /// <summary>
     /// Creates a client that signs every request with this host's first basic-auth account.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The host has no basic-auth accounts.
+    /// </exception>
     internal HttpClient CreateAuthenticatedClient()
     {
         if (_options.Accounts.Count == 0)
@@ -145,52 +176,19 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
     private void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // Tests never change the configuration files, so the host does not watch them. On macOS, a test run that
-        // builds more than 256 hosts with these watches hangs. The host reads this before it adds the files.
         builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
 
         builder.ConfigureAppConfiguration(config =>
         {
-            // Turn OpenTelemetry off. As the first source, any later source such as an environment variable can
-            // turn it back on.
-            config.Sources.Insert(0, new MemoryConfigurationSource
-            {
-                InitialData = new Dictionary<string, string?>
-                {
-                    { "OpenTelemetry:Enabled", "false" },
-                    { "OTEL_SDK_DISABLED", "true" }
-                }
-            });
+            DisableOpenTelemetryUnlessOverridden(config);
 
             config.SetBasePath(AppContext.BaseDirectory)
                 .AddJsonFile("appsettings.json")
                 .AddJsonFile("appsettings.Development.json");
 
-            // The legacy test base loaded the Identity project's user secrets, and this host still does.
-            config.AddUserSecrets("bitwarden-Identity");
+            config.AddUserSecrets(_identityUserSecretsId);
 
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                // AddDatabaseRepositories registers the EF repositories for this provider. The connection string
-                // is never used, because the DbContext options are replaced below.
-                { "globalSettings:databaseProvider", "postgres" },
-                { "globalSettings:postgreSql:connectionString", "Host=localhost;Username=test;Password=test;Database=test" },
-                // An empty Redis connection string selects the in-memory distributed cache.
-                { "globalSettings:distributedCache:redis:connectionString", "" },
-                { "globalSettings:attachment:connectionString", null },
-                { "globalSettings:events:connectionString", null },
-                { "globalSettings:send:connectionString", null },
-                { "globalSettings:notifications:connectionString", null },
-                { "globalSettings:storage:connectionString", null },
-                // With no development directory, IdentityServer uses an ephemeral signing key.
-                { "globalSettings:developmentDirectory", null },
-                { "globalSettings:enableEmailVerification", "true" },
-                { "globalSettings:disableUserRegistration", "false" },
-                { "globalSettings:disableEmailNewDevice", "false" },
-                { "globalSettings:webPush:vapidPublicKey", "BGBtAM0bU3b5jsB14IjBYarvJZ6rWHilASLudTTYDDBi7a-3kebo24Yus_xYeOMZ863flAXhFAbkL6GVSrxgErg" },
-                { "globalSettings:launchDarkly:flagValues:web-push", "true" }
-            });
-
+            config.AddInMemoryCollection(_sharedSettings);
             config.AddInMemoryCollection(VariantSettings());
         });
 
@@ -198,8 +196,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         {
             services.Remove(services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>)));
 
-            // Keep data protection keys in memory. Register this before the database: the EF model keeps the data
-            // protector of the first provider that builds it, and every host in the process shares that model.
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
 
             services.AddScoped(sp => new DbContextOptionsBuilder<DatabaseContext>()
@@ -207,18 +203,13 @@ public class SeederApiApplicationFactory : IAsyncLifetime
                 .UseApplicationServiceProvider(sp)
                 .Options);
 
-            services.TryAddSingleton<IManglerService, NoOpManglerService>();
-
             Replace<ILicensingService, NoopLicensingService>(services);
             Replace<IPushRegistrationService, NoopPushRegistrationService>(services);
-            // Events are written to the test database instead of Azure storage.
             Replace<IEventWriteService, RepositoryEventWriteService>(services);
             Replace<IEventRepository, EventRepository>(services);
             Replace<IMailDeliveryService, NoopMailDeliveryService>(services);
             Replace<IInstallationDeviceRepository, NoopRepos.InstallationDeviceRepository>(services);
 
-            // Requests come from the whitelisted address that the startup filter sets, so the rate limiter
-            // doesn't fail tests.
             services.Configure<IpRateLimitOptions>(options =>
             {
                 options.IpWhitelist = [FakeRemoteIpStartupFilter.WhitelistedIp];
@@ -241,12 +232,23 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
             _options.ConfigureServices?.Invoke(services);
 
-            // The scheduled jobs are not under test, and running them in parallel hosts causes errors.
-            var jobsHostedService = services.First(sd =>
-                sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(Jobs.JobsHostedService));
-            services.Remove(jobsHostedService);
+            RemoveScheduledJobs(services);
         });
     }
+
+    private static void DisableOpenTelemetryUnlessOverridden(IConfigurationBuilder config) =>
+        config.Sources.Insert(0, new MemoryConfigurationSource
+        {
+            InitialData = new Dictionary<string, string?>
+            {
+                { "OpenTelemetry:Enabled", "false" },
+                { "OTEL_SDK_DISABLED", "true" }
+            }
+        });
+
+    private static void RemoveScheduledJobs(IServiceCollection services) =>
+        services.Remove(services.First(sd =>
+            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(Jobs.JobsHostedService)));
 
     private Dictionary<string, string?> VariantSettings()
     {
@@ -260,16 +262,13 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         if (_options.SelfHosted)
         {
             settings["globalSettings:selfHosted"] = "true";
-            // AddPush rejects self-hosted startup without an installation id.
             settings["globalSettings:installation:id"] = "10000000-0000-0000-0000-000000000000";
-            // Self-hosted keeps data protection keys under /etc/bitwarden by default, which CI can't write to.
             settings["globalSettings:dataProtection:directory"] =
                 Path.Join(Path.GetTempPath(), $"seeder-dp-{Guid.NewGuid()}");
         }
 
         if (_options.NullLicenseCertificate)
         {
-            // A developer's user secrets must not change how license signing behaves.
             settings["globalSettings:licenseCertificatePath"] = null;
             settings["globalSettings:licenseCertificatePassword"] = null;
         }
@@ -299,8 +298,8 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     }
 
     /// <summary>
-    /// Posts a scene to POST /seed under <paramref name="playId"/> with the authenticated client and returns the
-    /// raw response.
+    /// Posts the <paramref name="template"/> scene to POST /seed under <paramref name="playId"/> and returns the
+    /// response without checking it.
     /// </summary>
     internal Task<HttpResponseMessage> PostSceneRequestAsync(string playId, string template, object arguments) =>
         _seedClient.Value.PostAsJsonAsync("/seed", new SeedRequestModel
@@ -310,7 +309,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         }, playId);
 
     /// <summary>
-    /// Posts a scene, fails the test unless it succeeds, and returns the scene's result.
+    /// Posts the <paramref name="template"/> scene, fails the test unless it succeeds, and returns the scene's result.
     /// </summary>
     internal async Task<JsonElement> PostSceneAsync(string playId, string template, object arguments)
     {
@@ -374,9 +373,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
         return result.GetProperty("folderId").GetGuid();
     }
-
-    // The SeederApi exposes no read or write for the rows below, so these methods reach the host's database and
-    // repositories through DI. A host running outside the test process would need the API to expose them.
 
     internal Task<User> GetUserAsync(Guid userId) =>
         QueryAsync(db => db.Users.SingleAsync(u => u.Id == userId));
@@ -475,13 +471,13 @@ public class SeederApiApplicationFactory : IAsyncLifetime
             e.OrganizationId == organizationId && e.ActingUserId == actingUserId));
 
     /// <summary>
-    /// Saves <paramref name="policy"/> through the policy repository, which sets its id.
+    /// Saves <paramref name="policy"/> and sets its id.
     /// </summary>
     internal Task AddPolicyAsync(CorePolicy policy) =>
         WithServicesAsync(services => services.GetRequiredService<IPolicyRepository>().CreateAsync(policy));
 
     /// <summary>
-    /// Sets the organization's status to <see cref="OrganizationStatusType.Managed"/>, as a provider-managed client.
+    /// Sets the status of <paramref name="organizationId"/> to <see cref="OrganizationStatusType.Managed"/>.
     /// </summary>
     internal Task MarkOrganizationProviderManagedAsync(Guid organizationId) =>
         WithServicesAsync(async services =>
