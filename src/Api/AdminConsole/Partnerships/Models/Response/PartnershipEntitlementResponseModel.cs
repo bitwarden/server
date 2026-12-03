@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.HttpExtensions;
 
@@ -58,6 +59,7 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     /// <summary>
     /// One of <c>provisioned</c>, <c>active</c>, <c>suspended</c>, or <c>canceled</c>.
     /// </summary>
+    [PartnershipEnumValues(typeof(PartnershipEntitlementState))]
     public string State { get; }
     /// <summary>
     /// The sponsored plan, e.g. <c>premium</c>.

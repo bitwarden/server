@@ -52,7 +52,9 @@ public class EntitlementsController(
 
     /// <summary>
     /// Lists the partnership's entitlements by when they were last updated, oldest first, so a partner can sync changes
-    /// with <c>revisedAfter</c>. Returns a <c>continuationToken</c> when another page follows.
+    /// with <c>revisedAfter</c>. Returns a <c>continuationToken</c> when another page follows. An unknown
+    /// <c>state</c> returns 400 <c>invalid_state_filter</c>, and an unparseable <c>revisedAfter</c> returns 400
+    /// <c>invalid_revised_after</c>.
     /// </summary>
     [HttpGet("")]
     [ProducesResponseType(StatusCodes.Status200OK)]

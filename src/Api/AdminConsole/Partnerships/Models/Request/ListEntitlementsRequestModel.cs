@@ -14,6 +14,7 @@ public class ListEntitlementsRequestModel
     /// <summary>
     /// Only entitlements in this state: <c>provisioned</c>, <c>active</c>, <c>suspended</c>, or <c>canceled</c>.
     /// </summary>
+    [PartnershipEnumValues(typeof(PartnershipEntitlementState))]
     public string? State { get; set; }
 
     /// <summary>

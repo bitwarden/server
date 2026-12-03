@@ -1,7 +1,9 @@
-﻿using Bit.Api.AdminConsole.Authorization;
+﻿using System.Text.Json;
+using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Partnerships;
 using Bit.Api.Tools.Authorization;
 using Bit.Core.AdminConsole.Enums.Partnerships;
+using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.Core.Enums;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
@@ -90,10 +92,22 @@ public static class ServiceCollectionExtensions
                 }
             });
 
-            // Partner models bind these enums as snake_case strings and reject integers; the property docs list the values.
-            config.MapType<SponsoredPlanType>(() => new OpenApiSchema { Type = JsonSchemaType.String });
-            config.MapType<PartnershipEntitlementReason>(() => new OpenApiSchema { Type = JsonSchemaType.String });
+            // Partner models bind these enums as snake_case strings and reject integers.
+            config.MapType<SponsoredPlanType>(() => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Enum = PartnershipEnumValuesAttribute.ToNodes(new PartnershipEnumValuesAttribute(typeof(SponsoredPlanType)).Values),
+            });
+            config.MapType<PartnershipEntitlementReason>(() => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Enum = PartnershipEnumValuesAttribute.ToNodes(Enum.GetValues<PartnershipEntitlementReason>()
+                    .Where(TransitionPartnershipEntitlementCommand.PartnerReasons.Contains)
+                    .Select(reason => JsonNamingPolicy.SnakeCaseLower.ConvertName(reason.ToString()))),
+            });
             config.OperationFilter<PartnershipHeadersOperationFilter>();
+            config.SchemaFilter<PartnershipEnumValuesSchemaFilter>();
+            config.ParameterFilter<PartnershipEnumValuesParameterFilter>();
 
             config.DescribeAllParametersInCamelCase();
             // config.UseReferencedDefinitionsForEnums();

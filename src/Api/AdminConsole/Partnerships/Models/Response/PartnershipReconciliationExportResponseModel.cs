@@ -39,6 +39,7 @@ public class PartnershipReconciliationExportResponseModel : ResponseModel
     /// <summary>
     /// One of <c>pending</c>, <c>running</c>, <c>completed</c>, or <c>failed</c>.
     /// </summary>
+    [PartnershipEnumValues(typeof(PartnershipReconciliationExportStatus))]
     public string Status { get; }
     /// <summary>
     /// The number of entitlements in the file. Present once the export has completed.

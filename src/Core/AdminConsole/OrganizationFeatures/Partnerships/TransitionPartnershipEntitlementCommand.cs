@@ -18,15 +18,19 @@ public class TransitionPartnershipEntitlementCommand(
     GlobalSettings globalSettings)
     : ITransitionPartnershipEntitlementCommand
 {
-    private static readonly HashSet<PartnershipEntitlementReason> _partnerReasons =
-    [
-        PartnershipEntitlementReason.BillingLapse,
-        PartnershipEntitlementReason.CustomerRequest,
-        PartnershipEntitlementReason.SubscriptionEnded,
-        PartnershipEntitlementReason.FraudHold,
-        PartnershipEntitlementReason.PlanChange,
-        PartnershipEntitlementReason.Administrative,
-    ];
+    /// <summary>
+    /// The reasons a partner may give for a suspend, resume, or cancel.
+    /// </summary>
+    public static readonly IReadOnlySet<PartnershipEntitlementReason> PartnerReasons =
+        new HashSet<PartnershipEntitlementReason>
+        {
+            PartnershipEntitlementReason.BillingLapse,
+            PartnershipEntitlementReason.CustomerRequest,
+            PartnershipEntitlementReason.SubscriptionEnded,
+            PartnershipEntitlementReason.FraudHold,
+            PartnershipEntitlementReason.PlanChange,
+            PartnershipEntitlementReason.Administrative,
+        };
 
     public async Task<CommandResult<PartnershipEntitlementTransitionResult>> TransitionAsync(
         TransitionPartnershipEntitlementRequest request)
@@ -147,7 +151,7 @@ public class TransitionPartnershipEntitlementCommand(
         {
             PartnershipEntitlementAction.Activate => false,
             PartnershipEntitlementAction.UserExit => reason == PartnershipEntitlementReason.UserExit,
-            _ => _partnerReasons.Contains(reason),
+            _ => PartnerReasons.Contains(reason),
         };
 
     private static Error? Activate(OrganizationPartnershipEntitlement entitlement, Guid userId, DateTime effectiveAt, DateTime now)
