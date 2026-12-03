@@ -256,7 +256,7 @@ public class ChangeKdfCommandTests
             MasterKeyWrappedUserKey = "new-wrapped-key",
             Salt = user.GetMasterPasswordSalt()
         };
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        await Assert.ThrowsAsync<UnprocessableEntityException>(async () =>
             await sutProvider.Sut.ChangeKdfAsync(user, "masterPassword", authenticationData, unlockData));
         await sutProvider.GetDependency<IMasterPasswordService>()
             .Received(0)
@@ -283,7 +283,7 @@ public class ChangeKdfCommandTests
             MasterKeyWrappedUserKey = "new-wrapped-key",
             Salt = "different-salt"
         };
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        await Assert.ThrowsAsync<UnprocessableEntityException>(async () =>
             await sutProvider.Sut.ChangeKdfAsync(user, "masterPassword", authenticationData, unlockData));
         await sutProvider.GetDependency<IMasterPasswordService>()
             .Received(0)
