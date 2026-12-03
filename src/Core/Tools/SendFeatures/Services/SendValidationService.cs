@@ -92,7 +92,9 @@ public class SendValidationService : ISendValidationService
         var disableSendRequirement = disableSendTask.Result;
         var sendOptionsRequirement = sendOptionsTask.Result;
 
-        if (disableSendRequirement.DisableSend)
+        // An empty AllowedSendTypes means the user's organizations allow no overlapping Send types,
+        // so Send is effectively disabled.
+        if (disableSendRequirement.DisableSend || sendControlsRequirement.AllowedSendTypes is { Length: 0 })
         {
             throw new BadRequestException("Due to an Enterprise policy, you are only able to delete an existing Send.");
         }
@@ -118,7 +120,13 @@ public class SendValidationService : ISendValidationService
 
         if (sendControlsRequirement.AllowedSendTypes != null && !sendControlsRequirement.AllowedSendTypes.Contains(send.Type))
         {
-            throw new BadRequestException($"Due to an Enterprise policy your Sends must be of the following types: {string.Join(", ", sendControlsRequirement.AllowedSendTypes.Select(st => st == SendType.Text ? "Text" : st == SendType.File ? "File" : "Unknown"))}");
+            throw new BadRequestException($"Due to an Enterprise policy your Sends must be of the following types: {string.Join(", ", sendControlsRequirement.AllowedSendTypes.Select(st => st switch
+            {
+                SendType.Text => "Text",
+                SendType.File => "File",
+                SendType.Item => "Item",
+                _ => "Unknown",
+            }))}");
         }
 
         // We allow for up to a minute of skew in the difference between the deletion date and the creation date
