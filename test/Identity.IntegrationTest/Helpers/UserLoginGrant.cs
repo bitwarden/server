@@ -2,9 +2,11 @@
 using Bit.Core.Enums;
 using Bit.IntegrationTestCommon;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Fakes;
 using Xunit;
 using static Bit.Identity.IntegrationTest.Helpers.AuthorizationCodeGrantTestHelpers;
 using static Bit.Identity.IntegrationTest.Helpers.PasswordGrantTestHelpers;
+using static Bit.Identity.IntegrationTest.Helpers.WebAuthnGrantTestHelpers;
 
 #nullable enable
 
@@ -12,17 +14,18 @@ namespace Bit.Identity.IntegrationTest.Helpers;
 
 /// <summary>
 /// Logs in the default user with one user login grant type. A test of a login rule that every user login grant type
-/// shares reads its cases from <see cref="All"/>, so that the test runs once for each grant type. Create one instance
-/// for each test.
+/// shares reads its cases from <see cref="All"/>, so that the test runs once for each grant type. Create and dispose
+/// one instance for each test.
 /// </summary>
-public sealed class UserLoginGrant(string grantType)
+public sealed class UserLoginGrant(string grantType) : IDisposable
 {
     private Guid _ssoOrganizationId;
+    private FakeWebAuthnAuthenticator? _authenticator;
 
     /// <summary>
     /// The grant types that run the user login pipeline and that this class can log in with.
     /// </summary>
-    public static readonly string[] GrantTypes = ["password", "authorization_code"];
+    public static readonly string[] GrantTypes = ["password", "authorization_code", "webauthn"];
 
     /// <summary>
     /// The grant types that run the user login pipeline but that this class cannot log in with yet, each with the
@@ -30,7 +33,6 @@ public sealed class UserLoginGrant(string grantType)
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Pending = new Dictionary<string, string>
     {
-        ["webauthn"] = "The passkey login setup is not in this class yet.",
         ["client_credentials"] = "The user API key login setup is not in this class yet.",
     };
 
@@ -79,6 +81,7 @@ public sealed class UserLoginGrant(string grantType)
         {
             "password" => await PasswordGrantTestHelpers.RegisterUserAsync(factory),
             "authorization_code" => await RegisterUserForSsoLoginAsync(factory),
+            "webauthn" => await RegisterUserWithPasskeyAsync(factory, _authenticator = new FakeWebAuthnAuthenticator()),
             _ => throw UnknownGrantType(),
         };
     }
@@ -90,8 +93,8 @@ public sealed class UserLoginGrant(string grantType)
     }
 
     /// <summary>
-    /// Sends a login request of the grant type for the user. For a grant type that redeems a stored credential, such as
-    /// an authorization code, each call stores a new credential.
+    /// Sends a login request of the grant type for the user. Each call creates a new single-use credential, such as an
+    /// authorization code or a signed passkey assertion, when the grant type needs one.
     /// </summary>
     public async Task<HttpContext> PostLoginAsync(
         IdentityApplicationFactory factory,
@@ -108,8 +111,19 @@ public sealed class UserLoginGrant(string grantType)
                 await factory.StoreSsoAuthorizationCodeAsync(user.Id, user.Email, _ssoOrganizationId,
                     DefaultCodeVerifier),
                 deviceIdentifier: deviceIdentifier, deviceType: deviceType, deviceName: deviceName),
+            "webauthn" => await PostPasskeyLoginAsync(factory, user, deviceIdentifier, deviceType, deviceName),
             _ => throw UnknownGrantType(),
         };
+    }
+
+    public void Dispose() => _authenticator?.Dispose();
+
+    private async Task<HttpContext> PostPasskeyLoginAsync(IdentityApplicationFactory factory, User user,
+        string deviceIdentifier, DeviceType deviceType, string deviceName)
+    {
+        var (token, deviceResponse) = await SignLoginAsync(factory, _authenticator!, user.Id);
+        return await PostWebAuthnAsync(factory, token, deviceResponse,
+            deviceIdentifier: deviceIdentifier, deviceType: deviceType, deviceName: deviceName);
     }
 
     private ArgumentOutOfRangeException UnknownGrantType() =>

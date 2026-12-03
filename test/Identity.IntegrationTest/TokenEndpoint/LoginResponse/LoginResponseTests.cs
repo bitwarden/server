@@ -30,7 +30,7 @@ public class LoginResponseTests
     public async Task Login_ForcePasswordReset_IsReturned(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         Assert.False(user.ForcePasswordReset);
         await UpdateUserAsync(factory, user.Id, u => u.ForcePasswordReset = true);
@@ -49,7 +49,7 @@ public class LoginResponseTests
     public async Task Login_ReturnsUserKdfSettings(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         Assert.Equal(KdfType.PBKDF2_SHA256, user.Kdf);
         await UpdateUserAsync(factory, user.Id, u =>
@@ -80,7 +80,7 @@ public class LoginResponseTests
     public async Task Login_ReturnsOrganizationMasterPasswordPolicy(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         var membership = await CreateOrganizationWithConfirmedMemberAsync(factory, user.Id, OrganizationUserType.User);
         var policy = new Policy
@@ -112,7 +112,7 @@ public class LoginResponseTests
     public async Task Login_NoMasterPasswordPolicy_ReturnsPolicyWithoutRequirements(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
 
         var context = await grant.PostLoginAsync(factory, user);
