@@ -35,14 +35,10 @@ internal static class SshKeyDataGenerator
     private const int _poolSize = 500;
 
     /// <summary>
-    /// One slot per pool key. Each slot generates its key on first use, exactly once. A caller waits for at most
-    /// one RSA key generation, and parallel callers can fill different slots at the same time.
+    /// One slot per pool key. Each slot generates its key the first time a caller asks for it, so a caller waits for
+    /// at most one key, and parallel callers can fill different slots at the same time.
     /// </summary>
-    private static readonly Lazy<(string Private, string Public, string Fingerprint)>[] _keyPool =
-        Enumerable.Range(0, _poolSize)
-            .Select(_ => new Lazy<(string Private, string Public, string Fingerprint)>(
-                GenerateKey, LazyThreadSafetyMode.ExecutionAndPublication))
-            .ToArray();
+    private static readonly Lazy<SshKeyViewDto>[] _keyPool = CreateKeyPool();
 
     /// <summary>
     /// Returns the SSH key in the pool slot for <paramref name="index"/>. The same index returns the same key for
@@ -50,20 +46,35 @@ internal static class SshKeyDataGenerator
     /// </summary>
     internal static SshKeyViewDto GenerateByIndex(int index)
     {
-        var poolIndex = ((index % _poolSize) + _poolSize) % _poolSize;
-        var (Private, Public, Fingerprint) = _keyPool[poolIndex].Value;
-        return new SshKeyViewDto
+        var slot = index % _poolSize;
+        if (slot < 0)
         {
-            PrivateKey = Private,
-            PublicKey = Public,
-            Fingerprint = Fingerprint
-        };
+            slot += _poolSize;
+        }
+
+        return _keyPool[slot].Value;
     }
 
-    private static (string Private, string Public, string Fingerprint) GenerateKey()
+    private static Lazy<SshKeyViewDto>[] CreateKeyPool()
+    {
+        var pool = new Lazy<SshKeyViewDto>[_poolSize];
+        for (var i = 0; i < pool.Length; i++)
+        {
+            pool[i] = new Lazy<SshKeyViewDto>(GenerateKey);
+        }
+
+        return pool;
+    }
+
+    private static SshKeyViewDto GenerateKey()
     {
         using var rsa = RSA.Create(2048);
-        return (ExportPrivateKey(rsa), ExportPublicKey(rsa), ComputeFingerprint(rsa));
+        return new SshKeyViewDto
+        {
+            PrivateKey = ExportPrivateKey(rsa),
+            PublicKey = ExportPublicKey(rsa),
+            Fingerprint = ComputeFingerprint(rsa),
+        };
     }
 
     private static string ExportPrivateKey(RSA rsa)
