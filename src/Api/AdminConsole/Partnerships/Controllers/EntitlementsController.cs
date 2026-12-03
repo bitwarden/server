@@ -77,6 +77,7 @@ public class EntitlementsController(
     /// </summary>
     [HttpGet("{externalId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PartnershipEntitlementResponseModel>> GetAsync(string externalId)
     {
         var result = await getPartnershipEntitlementByExternalIdQuery.GetAsync(

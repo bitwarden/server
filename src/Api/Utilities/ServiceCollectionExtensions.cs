@@ -1,4 +1,5 @@
 ﻿using Bit.Api.AdminConsole.Authorization;
+using Bit.Api.AdminConsole.Partnerships;
 using Bit.Api.Tools.Authorization;
 using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.Enums;
@@ -92,6 +93,7 @@ public static class ServiceCollectionExtensions
             // Partner models bind these enums as snake_case strings and reject integers; the property docs list the values.
             config.MapType<SponsoredPlanType>(() => new OpenApiSchema { Type = JsonSchemaType.String });
             config.MapType<PartnershipEntitlementReason>(() => new OpenApiSchema { Type = JsonSchemaType.String });
+            config.OperationFilter<PartnershipHeadersOperationFilter>();
 
             config.DescribeAllParametersInCamelCase();
             // config.UseReferencedDefinitionsForEnums();
