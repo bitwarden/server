@@ -29,12 +29,10 @@ public static class AuthorizationCodeGrantTestHelpers
 
     /// <summary>
     /// Registers the default user as a confirmed member of an organization that uses SSO with master password
-    /// decryption, and stores an authorization code for an SSO login of that user through that organization.
+    /// decryption.
     /// </summary>
-    /// <param name="changeCode">Changes the authorization code before the store saves it.</param>
-    /// <returns>The user, and the authorization code to redeem with <see cref="DefaultCodeVerifier"/>.</returns>
-    public static async Task<(User User, string Code)> RegisterSsoUserWithAuthorizationCodeAsync(
-        IdentityApplicationFactory factory, Action<AuthorizationCode>? changeCode = null)
+    /// <returns>The user, and the ID of the SSO organization.</returns>
+    public static async Task<(User User, Guid OrganizationId)> RegisterSsoUserAsync(IdentityApplicationFactory factory)
     {
         var user = await RegisterUserAsync(factory);
         var membership = await CreateOrganizationWithConfirmedMemberAsync(factory, user.Id, OrganizationUserType.User);
@@ -46,9 +44,21 @@ public static class AuthorizationCodeGrantTestHelpers
                 new SsoConfigurationData { MemberDecryptionType = MemberDecryptionType.MasterPassword },
                 JsonHelpers.CamelCase),
         });
+        return (user, membership.OrganizationId);
+    }
 
+    /// <summary>
+    /// Registers the default user as a confirmed member of an organization that uses SSO with master password
+    /// decryption, and stores an authorization code for an SSO login of that user through that organization.
+    /// </summary>
+    /// <param name="changeCode">Changes the authorization code before the store saves it.</param>
+    /// <returns>The user, and the authorization code to redeem with <see cref="DefaultCodeVerifier"/>.</returns>
+    public static async Task<(User User, string Code)> RegisterSsoUserWithAuthorizationCodeAsync(
+        IdentityApplicationFactory factory, Action<AuthorizationCode>? changeCode = null)
+    {
+        var (user, organizationId) = await RegisterSsoUserAsync(factory);
         var code = await factory.StoreSsoAuthorizationCodeAsync(
-            user.Id, user.Email, membership.OrganizationId, DefaultCodeVerifier, changeCode);
+            user.Id, user.Email, organizationId, DefaultCodeVerifier, changeCode);
         return (user, code);
     }
 
