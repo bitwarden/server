@@ -268,36 +268,7 @@ public class OidcController : Controller
             return null;
         }
 
-        foreach (var allowed in partner.AgentRedirectUris)
-        {
-            if (Uri.TryCreate(allowed, UriKind.Absolute, out var allowedUri) &&
-                IsAllowedAgentRedirect(allowedUri, requestedUri))
-            {
-                return requested;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// A requested agent redirect matches a registered one when scheme, host, and path match. For loopback
-    /// hosts the port is ignored (RFC 8252 — native apps use ephemeral loopback ports); otherwise the port
-    /// must match exactly.
-    /// </summary>
-    private static bool IsAllowedAgentRedirect(Uri allowed, Uri requested)
-    {
-        var schemeHostPathMatch =
-            string.Equals(allowed.Scheme, requested.Scheme, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(allowed.Host, requested.Host, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(allowed.AbsolutePath, requested.AbsolutePath, StringComparison.Ordinal);
-
-        if (!schemeHostPathMatch)
-        {
-            return false;
-        }
-
-        return allowed.IsLoopback || allowed.Port == requested.Port;
+        return partner.IsAgentRedirectAllowed(requestedUri) ? requested : null;
     }
 
     private static IEnumerable<string> GetRequestedScopes(AuthorizationRequest context)

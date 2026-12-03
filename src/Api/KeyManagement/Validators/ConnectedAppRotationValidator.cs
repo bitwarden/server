@@ -35,10 +35,11 @@ public class ConnectedAppRotationValidator
             return result;
         }
 
+        // Id is [Required], so model validation has already rejected any null before we get here.
+        var submitted = connectedApps.ToDictionary(c => c.Id!.Value);
         foreach (var existing in existingConnectedApps)
         {
-            var connectedApp = connectedApps.FirstOrDefault(c => c.Id == existing.Id);
-            if (connectedApp == null)
+            if (!submitted.TryGetValue(existing.Id, out var connectedApp))
             {
                 throw new BadRequestException("All existing connected apps must be included in the rotation.");
             }
