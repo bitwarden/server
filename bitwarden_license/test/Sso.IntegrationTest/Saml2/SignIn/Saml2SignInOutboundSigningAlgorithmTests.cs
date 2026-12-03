@@ -25,6 +25,10 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     private const string Sha512 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512";
     private const string Sha1 = "http://www.w3.org/2000/09/xmldsig#rsa-sha1";
 
+    /// <summary>
+    /// With the HTTP-Redirect binding, the handler signs the AuthnRequest with the stored identity provider
+    /// outbound signing algorithm, so the identity provider gets the algorithm that the organization configured.
+    /// </summary>
     [Theory]
     [InlineData(Sha256)]
     [InlineData(Sha384)]
@@ -45,6 +49,10 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         Assert.Contains("&Signature=", location);
     }
 
+    /// <summary>
+    /// The identity provider outbound signing algorithm is optional. Without it, the handler signs with the
+    /// service provider outbound signing algorithm, which applies to every identity provider of the organization.
+    /// </summary>
     [Fact]
     public async Task SignIn_RedirectBindingWithoutIdpAlgorithm_SignsWithTheSpAlgorithm()
     {
@@ -63,6 +71,11 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         Assert.Contains("SigAlg=" + Uri.EscapeDataString(Sha384), response.Headers.Location!.OriginalString);
     }
 
+    /// <summary>
+    /// With the HTTP-POST binding, the handler returns a form that holds the AuthnRequest, signed with the stored
+    /// identity provider outbound signing algorithm. A supported stored algorithm is used as stored, so existing
+    /// SSO logins keep working.
+    /// </summary>
     [Theory]
     [InlineData(Sha256)]
     [InlineData(Sha1)]
@@ -86,6 +99,11 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         Assert.Contains($"SignatureMethod Algorithm=\"{algorithm}\"", request);
     }
 
+    /// <summary>
+    /// Sign-in fails when the stored outbound signing algorithm is not a supported algorithm. The handler does
+    /// not sign with another algorithm in its place, because that algorithm could be weaker than the one the
+    /// organization configured.
+    /// </summary>
     [Fact]
     public async Task SignIn_RedirectBindingWithUnsupportedAlgorithm_ReturnsServerError()
     {
@@ -120,6 +138,10 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         Assert.DoesNotContain("Signature=", response.Headers.Location!.OriginalString);
     }
 
+    /// <summary>
+    /// The handler does not use an unsupported value in either outbound signing algorithm setting, with either
+    /// binding. The setting holds an algorithm name, so the handler uses only the names that it recognizes.
+    /// </summary>
     [Theory]
     [InlineData(Saml2BindingType.HttpRedirect, true)]
     [InlineData(Saml2BindingType.HttpRedirect, false)]
@@ -151,6 +173,10 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         Assert.Equal(instancesBefore, UnsupportedAlgorithmMarker.Instances);
     }
 
+    /// <summary>
+    /// The metadata page is signed with the service provider outbound signing algorithm, so the identity
+    /// provider can verify the metadata that it imports.
+    /// </summary>
     [Fact]
     public async Task Metadata_WithSha256_ReturnsSignedMetadata()
     {
