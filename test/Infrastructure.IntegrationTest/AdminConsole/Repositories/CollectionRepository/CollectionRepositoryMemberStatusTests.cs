@@ -129,7 +129,7 @@ public class CollectionRepositoryMemberStatusTests
     {
         Assert.False(actual.Assigned);
         Assert.False(actual.Manage);
-        Assert.True(actual.ReadOnly);
-        Assert.True(actual.HidePasswords);
+        Assert.False(actual.ReadOnly);
+        Assert.False(actual.HidePasswords);
     }
 }
