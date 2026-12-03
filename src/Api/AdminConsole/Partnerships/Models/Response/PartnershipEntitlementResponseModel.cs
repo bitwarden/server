@@ -71,7 +71,7 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? CanceledAt { get; }
     /// <summary>
-    /// For a canceled entitlement, when its held binding is released and it can no longer be resumed or re-activated.
+    /// For a canceled entitlement, when its held binding is released and the partner can no longer resume it.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? ResumeWindowExpiresAt { get; }
