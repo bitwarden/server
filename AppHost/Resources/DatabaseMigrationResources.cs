@@ -21,8 +21,10 @@ internal static class DatabaseMigrationResources
         /// </summary>
         /// <param name="databases">The containers a migration waits for before it runs.</param>
         /// <param name="secretsSetup">The secrets setup every migration waits to finish.</param>
+        /// <param name="migrationGroup">The dashboard group every migration nests under.</param>
         internal void ConfigureDatabaseMigrations(
-            DatabaseContainers databases, IResourceBuilder<ExecutableResource> secretsSetup)
+            DatabaseContainers databases, IResourceBuilder<ExecutableResource> secretsSetup,
+            IResourceBuilder<ResourceGroup> migrationGroup)
         {
             var settings = builder.Settings;
             var lineup = settings.Databases;
@@ -63,6 +65,7 @@ internal static class DatabaseMigrationResources
                 var migration = builder
                     .AddExecutable(name, "pwsh", settings.WorkingDirectory, args)
                     .WaitForCompletion(secretsSetup)
+                    .WithParentRelationship(migrationGroup)
                     .ExcludeFromManifest();
 
                 if (container is not null)
