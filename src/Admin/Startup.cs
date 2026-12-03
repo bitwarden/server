@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Razor;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Bit.Admin.Controllers;
 using Bit.Admin.Services;
+using Bit.Admin.Utilities;
 using Bit.Core.Billing.Extensions;
 
 #if !OSS
@@ -156,9 +157,14 @@ public class Startup
             app.UsePathBase("/admin");
             app.UseForwardedHeaders(globalSettings);
         }
-        else if (!env.IsDevelopment())
+        else
         {
-            app.UseCookiePolicy(new CookiePolicyOptions { Secure = CookieSecurePolicy.Always });
+            if (!env.IsDevelopment())
+            {
+                app.UseCookiePolicy(new CookiePolicyOptions { Secure = CookieSecurePolicy.Always });
+            }
+
+            app.UseMiddleware<AdminSecurityHeadersMiddleware>();
         }
 
         if (env.IsDevelopment())
