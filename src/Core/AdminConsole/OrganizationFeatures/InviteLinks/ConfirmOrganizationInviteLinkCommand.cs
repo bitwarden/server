@@ -65,6 +65,11 @@ public class ConfirmOrganizationInviteLinkCommand(
         var organization = validationResult.AsSuccess.Organization;
         var existingOrganizationUser = validationResult.AsSuccess.ExistingOrganizationUser;
 
+        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled)
+        {
+            ResetPasswordKeyContainedKeyIdVerifier.Verify(user, request.ResetPasswordKeyContainedKeyId);
+        }
+
         var membershipResult = await AddUserToOrganizationAsync(request, existingOrganizationUser, user, organization);
         if (membershipResult.IsError)
         {
@@ -91,7 +96,7 @@ public class ConfirmOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         // The membership now carries the organization key, so notify the user's other devices to sync it.

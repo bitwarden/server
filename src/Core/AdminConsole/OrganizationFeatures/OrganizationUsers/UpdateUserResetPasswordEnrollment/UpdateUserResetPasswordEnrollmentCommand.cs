@@ -5,6 +5,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
@@ -17,21 +18,24 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IPolicyQuery _policyQuery;
     private readonly IEventService _eventService;
+    private readonly IUserRepository _userRepository;
 
     public UpdateUserResetPasswordEnrollmentCommand(
         IOrganizationUserRepository organizationUserRepository,
         IOrganizationRepository organizationRepository,
         IPolicyQuery policyQuery,
-        IEventService eventService)
+        IEventService eventService,
+        IUserRepository userRepository)
     {
         _organizationUserRepository = organizationUserRepository;
         _organizationRepository = organizationRepository;
         _policyQuery = policyQuery;
         _eventService = eventService;
+        _userRepository = userRepository;
     }
 
     public async Task UpdateUserResetPasswordEnrollmentAsync(Guid organizationId, Guid userId, string? resetPasswordKey,
-        Guid? callingUserId)
+        KeyId? resetPasswordKeyContainedKeyId, Guid? callingUserId)
     {
         // Org User must be the same as the calling user and the organization ID associated with the user must match passed org ID
         var orgUser = await _organizationUserRepository.GetByOrganizationAsync(organizationId, userId);
@@ -76,14 +80,28 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
             throw new BadRequestException(new InvalidResetPasswordKeyError().Message);
         }
 
+        var containedKeyId = isWithdrawal
+            ? null
+            : await GetVerifiedContainedKeyIdAsync(userId, resetPasswordKeyContainedKeyId);
+
         // Store null, not a blank string, to match how the key is read
         orgUser.ResetPasswordKey = isWithdrawal ? null : resetPasswordKey;
-        // The client does not send the id of the user key it wrapped, so the stored id no longer describes the key
-        orgUser.ResetPasswordKeyContainedKeyId = null;
+        orgUser.ResetPasswordKeyContainedKeyId = containedKeyId?.ToString();
         await _organizationUserRepository.ReplaceAsync(orgUser);
         await _eventService.LogOrganizationUserEventAsync(orgUser,
             isWithdrawal
                 ? EventType.OrganizationUser_ResetPassword_Withdraw
                 : EventType.OrganizationUser_ResetPassword_Enroll);
+    }
+
+    private async Task<KeyId?> GetVerifiedContainedKeyIdAsync(Guid userId, KeyId? containedKeyId)
+    {
+        if (containedKeyId is null)
+        {
+            return null;
+        }
+
+        var user = await _userRepository.GetByIdAsync(userId);
+        return ResetPasswordKeyContainedKeyIdVerifier.Verify(user, containedKeyId);
     }
 }

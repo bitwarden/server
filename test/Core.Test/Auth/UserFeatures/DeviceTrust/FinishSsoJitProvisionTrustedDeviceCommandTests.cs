@@ -150,7 +150,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
             .SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
                 Arg.Any<IEnumerable<UpdateUserData>?>());
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default);
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
             .AcceptOrgUserByOrgIdAsync(default, default!, default!);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
@@ -175,7 +175,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
                 .SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
                     Arg.Any<IEnumerable<UpdateUserData>?>());
             sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
-                .UpdateUserResetPasswordEnrollmentAsync(orgUser.OrganizationId, user.Id, _resetPasswordKey, user.Id);
+                .UpdateUserResetPasswordEnrollmentAsync(orgUser.OrganizationId, user.Id, _resetPasswordKey, data.UserKeyId, user.Id);
             sutProvider.GetDependency<IAcceptOrgUserCommand>()
                 .AcceptOrgUserByOrgIdAsync(orgUser.OrganizationId, user, sutProvider.GetDependency<IUserService>());
         });
@@ -188,13 +188,14 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
     {
         ClearKeypair(user);
         orgUser.Status = OrganizationUserStatusType.Accepted;
-        var data = CreateData(orgUser.OrganizationId);
+        // The account recovery key wraps the new user key, so its id is the contained key id
+        var data = CreateData(orgUser.OrganizationId, userKeyId: KeyId.FromHexEncodedString(_userKeyId));
         ArrangeValidPreconditions(sutProvider, user, orgUser, device: null);
 
         await sutProvider.Sut.FinishProvisionAsync(user, data, acceptOrganizationInvite: true);
 
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(1)
-            .UpdateUserResetPasswordEnrollmentAsync(orgUser.OrganizationId, user.Id, _resetPasswordKey, user.Id);
+            .UpdateUserResetPasswordEnrollmentAsync(orgUser.OrganizationId, user.Id, _resetPasswordKey, data.UserKeyId, user.Id);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
             .AcceptOrgUserByOrgIdAsync(default, default!, default!);
     }
@@ -363,7 +364,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         await sutProvider.GetDependency<IDeviceService>().DidNotReceiveWithAnyArgs()
             .SaveAsync(default(Device)!);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default);
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
             .AcceptOrgUserByOrgIdAsync(default, default!, default!);
     }
