@@ -95,7 +95,8 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     public string? AppliedReason { get; }
     /// <summary>
     /// A short-lived link to send the customer to, present when the entitlement can be activated. Treat it as a secret
-    /// until it expires.
+    /// until it expires. A response replayed for a repeated <c>Idempotency-Key</c> carries the original link, which may
+    /// have expired; call <c>POST /partnerships/v1/activation-links</c> for a fresh one.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActivationUrl { get; }

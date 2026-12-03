@@ -14,7 +14,7 @@ public class PartnershipResponseModel(
 {
     public string Name { get; } = partnership.Name;
     /// <summary>
-    /// One of <c>active</c> or <c>inactive</c>.
+    /// Always <c>active</c>: an inactive partnership gets 403 <c>partnership_not_active</c> instead of this response.
     /// </summary>
     public string Status { get; } = SnakeCase(partnership.Status.ToString());
     /// <summary>
