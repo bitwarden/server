@@ -41,6 +41,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -76,6 +77,30 @@ public class OrganizationUsersControllerTests
 
         var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
         Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .Received(1)
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
     }
 
     [Theory]
@@ -524,10 +549,10 @@ public class OrganizationUsersControllerTests
     }
 
     [Theory]
-    [BitAutoData(false, true)]
-    [BitAutoData(true, false)]
-    public async Task GetResetPasswordDetails_FlagEnabled_ReturnsSoleOwnershipOfOtherOrganizations(
-        bool otherOrganizationHasOtherOwners, bool expected,
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task GetResetPasswordDetails_FlagEnabled_ReturnsMembershipOfOtherOrganizations(
+        bool isMemberOfOtherOrganization,
         Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
         SutProvider<OrganizationUsersController> sutProvider)
     {
@@ -539,22 +564,20 @@ public class OrganizationUsersControllerTests
         MockCanRecoverAccount(sutProvider, organizationUser, true);
         EnableMultiOrgCheck(sutProvider);
 
-        var otherMembership = OtherMembership(user.Id, Guid.NewGuid(), OrganizationUserType.Owner);
-        MockMemberships(sutProvider, organizationUser, otherMembership);
-        MockHasConfirmedOwnersExcept(sutProvider, otherMembership, otherOrganizationHasOtherOwners);
+        MockMemberships(sutProvider, isMemberOfOtherOrganization
+            ? [organizationUser, OtherMembership(user.Id, Guid.NewGuid(), OrganizationUserType.User)]
+            : [organizationUser]);
 
         // Act
         var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
 
         // Assert
-        Assert.Equal(expected, response.IsSoleOwnerOfOtherOrganization);
-        await sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>().DidNotReceive()
-            .HasConfirmedOwnersExceptAsync(org.Id, Arg.Any<IEnumerable<Guid>>(), Arg.Any<bool>());
+        Assert.Equal(isMemberOfOtherOrganization, response.IsMemberOfOtherOrganizations);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task GetResetPasswordDetails_FlagDisabled_DoesNotReturnSoleOwnership(
+    public async Task GetResetPasswordDetails_FlagDisabled_DoesNotReturnMembershipOfOtherOrganizations(
         Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
         SutProvider<OrganizationUsersController> sutProvider)
     {
@@ -569,14 +592,14 @@ public class OrganizationUsersControllerTests
         var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
 
         // Assert
-        Assert.False(response.IsSoleOwnerOfOtherOrganization);
+        Assert.False(response.IsMemberOfOtherOrganizations);
         await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceiveWithAnyArgs()
             .GetManyByManyUsersAsync(default);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task GetAccountRecoveryDetails_FlagDisabled_DoesNotReturnSoleOwnership(
+    public async Task GetAccountRecoveryDetails_FlagDisabled_DoesNotReturnMembershipOfOtherOrganizations(
         Guid organizationId,
         OrganizationUserBulkRequestModel bulkRequestModel,
         SutProvider<OrganizationUsersController> sutProvider)
@@ -589,14 +612,14 @@ public class OrganizationUsersControllerTests
 
         // Assert
         Assert.NotEmpty(response.Data);
-        Assert.All(response.Data, r => Assert.False(r.IsSoleOwnerOfOtherOrganization));
+        Assert.All(response.Data, r => Assert.False(r.IsMemberOfOtherOrganizations));
         await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceiveWithAnyArgs()
             .GetManyByManyUsersAsync(default);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task GetAccountRecoveryDetails_FlagEnabled_ReturnsSoleOwnershipPerMember(
+    public async Task GetAccountRecoveryDetails_FlagEnabled_ReturnsMembershipOfOtherOrganizationsPerMember(
         Guid organizationId,
         OrganizationUserBulkRequestModel bulkRequestModel,
         SutProvider<OrganizationUsersController> sutProvider)
@@ -606,91 +629,23 @@ public class OrganizationUsersControllerTests
         var members = MockRecoverableMembers(sutProvider, organizationId, bulkRequestModel);
         EnableMultiOrgCheck(sutProvider);
 
-        var (noOtherOrganizations, memberOfOwnedOrganization, soleOwner) = (members[0], members[1], members[2]);
-        var memberOfOwnedOrganizationMembership =
-            OtherMembership(memberOfOwnedOrganization.UserId!.Value, Guid.NewGuid(), OrganizationUserType.User);
-        var soleOwnerMembership = OtherMembership(soleOwner.UserId!.Value, Guid.NewGuid(), OrganizationUserType.Owner);
-        MockMemberships(sutProvider, [.. members, memberOfOwnedOrganizationMembership, soleOwnerMembership]);
-        MockHasConfirmedOwnersExcept(sutProvider, memberOfOwnedOrganizationMembership, true);
-        MockHasConfirmedOwnersExcept(sutProvider, soleOwnerMembership, false);
+        var (noOtherOrganizations, memberElsewhere, ownerElsewhere) = (members[0], members[1], members[2]);
+        MockMemberships(sutProvider, [
+            .. members,
+            OtherMembership(memberElsewhere.UserId!.Value, Guid.NewGuid(), OrganizationUserType.User),
+            OtherMembership(ownerElsewhere.UserId!.Value, Guid.NewGuid(), OrganizationUserType.Owner),
+        ]);
 
         // Act
         var response = await sutProvider.Sut.GetAccountRecoveryDetails(organizationId, bulkRequestModel);
 
         // Assert
-        var isSoleOwnerByMember = response.Data.ToDictionary(r => r.OrganizationUserId, r => r.IsSoleOwnerOfOtherOrganization);
-        Assert.False(isSoleOwnerByMember[noOtherOrganizations.Id]);
-        Assert.False(isSoleOwnerByMember[memberOfOwnedOrganization.Id]);
-        Assert.True(isSoleOwnerByMember[soleOwner.Id]);
+        var isMemberByOrganizationUser = response.Data.ToDictionary(r => r.OrganizationUserId, r => r.IsMemberOfOtherOrganizations);
+        Assert.False(isMemberByOrganizationUser[noOtherOrganizations.Id]);
+        Assert.True(isMemberByOrganizationUser[memberElsewhere.Id]);
+        Assert.True(isMemberByOrganizationUser[ownerElsewhere.Id]);
         await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
             .GetManyByManyUsersAsync(Arg.Any<IEnumerable<Guid>>());
-        await sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>().DidNotReceive()
-            .HasConfirmedOwnersExceptAsync(organizationId, Arg.Any<IEnumerable<Guid>>(), Arg.Any<bool>());
-    }
-
-    [Theory]
-    [BitAutoData]
-    public async Task GetAccountRecoveryDetails_FlagEnabled_ChecksOtherOrganizationOnceForNonOwners(
-        Guid organizationId,
-        Guid otherOrganizationId,
-        OrganizationUserBulkRequestModel bulkRequestModel,
-        SutProvider<OrganizationUsersController> sutProvider)
-    {
-        // Arrange
-        bulkRequestModel.Ids = [Guid.NewGuid(), Guid.NewGuid()];
-        var members = MockRecoverableMembers(sutProvider, organizationId, bulkRequestModel);
-        EnableMultiOrgCheck(sutProvider);
-
-        var otherMemberships = members
-            .Select(m => OtherMembership(m.UserId!.Value, otherOrganizationId, OrganizationUserType.User))
-            .ToList();
-        MockMemberships(sutProvider, [.. members, .. otherMemberships]);
-        sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
-            .HasConfirmedOwnersExceptAsync(otherOrganizationId, Arg.Any<IEnumerable<Guid>>(), Arg.Any<bool>())
-            .Returns(false);
-
-        // Act
-        var response = await sutProvider.Sut.GetAccountRecoveryDetails(organizationId, bulkRequestModel);
-
-        // Assert
-        Assert.All(response.Data, r => Assert.True(r.IsSoleOwnerOfOtherOrganization));
-        await sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>().Received(1)
-            .HasConfirmedOwnersExceptAsync(otherOrganizationId, Arg.Any<IEnumerable<Guid>>(), Arg.Any<bool>());
-    }
-
-    [Theory]
-    [BitAutoData]
-    public async Task GetAccountRecoveryDetails_FlagEnabled_ChecksEachConfirmedOwnerIndividually(
-        Guid organizationId,
-        Guid otherOrganizationId,
-        OrganizationUserBulkRequestModel bulkRequestModel,
-        SutProvider<OrganizationUsersController> sutProvider)
-    {
-        // Arrange
-        bulkRequestModel.Ids = [Guid.NewGuid(), Guid.NewGuid()];
-        var members = MockRecoverableMembers(sutProvider, organizationId, bulkRequestModel);
-        EnableMultiOrgCheck(sutProvider);
-
-        var otherMemberships = members
-            .Select(m => OtherMembership(m.UserId!.Value, otherOrganizationId, OrganizationUserType.Owner))
-            .ToList();
-        MockMemberships(sutProvider, [.. members, .. otherMemberships]);
-        foreach (var otherMembership in otherMemberships)
-        {
-            MockHasConfirmedOwnersExcept(sutProvider, otherMembership, true);
-        }
-
-        // Act
-        var response = await sutProvider.Sut.GetAccountRecoveryDetails(organizationId, bulkRequestModel);
-
-        // Assert
-        Assert.All(response.Data, r => Assert.False(r.IsSoleOwnerOfOtherOrganization));
-        foreach (var otherMembership in otherMemberships)
-        {
-            await sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>().Received(1)
-                .HasConfirmedOwnersExceptAsync(otherOrganizationId,
-                    Arg.Is<IEnumerable<Guid>>(ids => ids.Single() == otherMembership.Id), Arg.Any<bool>());
-        }
     }
 
     [Theory]
@@ -744,13 +699,6 @@ public class OrganizationUsersControllerTests
         sutProvider.GetDependency<IOrganizationUserRepository>()
             .GetManyByManyUsersAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns(memberships);
-
-    private static void MockHasConfirmedOwnersExcept(SutProvider<OrganizationUsersController> sutProvider,
-        OrganizationUser membership, bool hasOtherOwners) =>
-        sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
-            .HasConfirmedOwnersExceptAsync(membership.OrganizationId,
-                Arg.Is<IEnumerable<Guid>>(ids => ids.Single() == membership.Id), Arg.Any<bool>())
-            .Returns(hasOtherOwners);
 
     private static List<OrganizationUser> MockRecoverableMembers(
         SutProvider<OrganizationUsersController> sutProvider, Guid organizationId,

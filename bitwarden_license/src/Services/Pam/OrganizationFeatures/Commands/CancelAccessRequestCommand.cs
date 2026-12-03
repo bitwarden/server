@@ -66,6 +66,13 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
             throw new ConflictException("This request has already been resolved.");
         }
 
+        // A manager decides a pending request (Decide: required reason, RequestDenied, requester mailed); only an
+        // approval can be retracted here. The requester may still withdraw their own pending request.
+        if (isManager && request.Action == AccessRequestAction.None)
+        {
+            throw new ConflictException("This request is pending; decide it instead.");
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         // Checked before the window guard, since an extension can keep the lease live past the request's window.
@@ -89,7 +96,7 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
             throw new BadRequestException("A reason is required when revoking a request.");
         }
 
-        // Withdrawal by the requester and retraction by a manager are both RequestCancelled.
+        // Withdrawal by the requester and a manager's retraction of an approval are both RequestCancelled.
         var audit = new AccessAuditEventData
         {
             Kind = AccessAuditEventKind.RequestCancelled,
@@ -112,7 +119,7 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
         }
         else
         {
-            // A managing approver retracts the request: Denied, with a human Deny decision naming the approver.
+            // A managing approver retracts an approval: Denied, with a human Deny decision naming the approver.
             var decision = new AccessDecision
             {
                 AccessRequestId = request.Id,
