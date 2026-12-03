@@ -29,6 +29,29 @@ public class AdminSecurityHeadersMiddlewareTests
         Assert.False(context.Response.Headers.ContainsKey("Strict-Transport-Security"));
     }
 
+    [Fact]
+    public async Task Invoke_SetsReportOnlyCspWithRequestNonce()
+    {
+        var context = await InvokeAsync(CreateSut());
+
+        var nonce = Assert.IsType<string>(context.Items[AdminSecurityHeadersMiddleware.CspNonceItemKey]);
+        Assert.False(context.Response.Headers.ContainsKey("Content-Security-Policy"));
+        Assert.Equal(
+            $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; img-src 'self' data:",
+            context.Response.Headers["Content-Security-Policy-Report-Only"]);
+    }
+
+    [Fact]
+    public async Task Invoke_EachRequest_GetsDifferentNonce()
+    {
+        var sut = CreateSut();
+
+        var first = (await InvokeAsync(sut)).Items[AdminSecurityHeadersMiddleware.CspNonceItemKey];
+        var second = (await InvokeAsync(sut)).Items[AdminSecurityHeadersMiddleware.CspNonceItemKey];
+
+        Assert.NotEqual(first, second);
+    }
+
     private static AdminSecurityHeadersMiddleware CreateSut(string environmentName = "Production")
     {
         var environment = Substitute.For<IWebHostEnvironment>();

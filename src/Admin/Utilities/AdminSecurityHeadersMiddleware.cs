@@ -1,9 +1,12 @@
-﻿using Microsoft.Extensions.Primitives;
+﻿using System.Security.Cryptography;
+using Microsoft.Extensions.Primitives;
 
 namespace Bit.Admin.Utilities;
 
 public sealed class AdminSecurityHeadersMiddleware
 {
+    public const string CspNonceItemKey = "Admin.CspNonce";
+
     private readonly RequestDelegate _next;
     private readonly bool _sendHsts;
 
@@ -17,11 +20,18 @@ public sealed class AdminSecurityHeadersMiddleware
 
     public Task Invoke(HttpContext context)
     {
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        context.Items[CspNonceItemKey] = nonce;
+
         // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
         if (_sendHsts)
         {
             context.Response.Headers.Append("strict-transport-security", new StringValues("max-age=31536000; includeSubDomains"));
         }
+
+        // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy-Report-Only
+        context.Response.Headers.Append("content-security-policy-report-only",
+            new StringValues($"default-src 'self'; script-src 'self' 'nonce-{nonce}'; img-src 'self' data:"));
 
         // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cross-Origin-Opener-Policy
         context.Response.Headers.Append("cross-origin-opener-policy", new StringValues("same-origin"));
