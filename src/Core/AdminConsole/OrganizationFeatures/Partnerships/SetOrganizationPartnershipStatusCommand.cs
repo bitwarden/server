@@ -3,11 +3,14 @@ using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
+using Bit.Core.Enums;
+using Bit.Core.Services;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 
 public class SetOrganizationPartnershipStatusCommand(
     IOrganizationPartnershipRepository organizationPartnershipRepository,
+    IEventService eventService,
     TimeProvider timeProvider)
     : ISetOrganizationPartnershipStatusCommand
 {
@@ -24,9 +27,13 @@ public class SetOrganizationPartnershipStatusCommand(
             return partnership;
         }
 
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         partnership.Status = status;
-        partnership.RevisionDate = timeProvider.GetUtcNow().UtcDateTime;
+        partnership.RevisionDate = now;
         await organizationPartnershipRepository.ReplaceAsync(partnership);
+        await eventService.LogOrganizationPartnershipEventAsync(partnership.OrganizationId,
+            status == PartnershipStatus.Active ? EventType.Partnership_Reactivated : EventType.Partnership_Deactivated,
+            now);
 
         return partnership;
     }

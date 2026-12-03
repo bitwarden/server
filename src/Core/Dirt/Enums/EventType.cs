@@ -208,4 +208,6 @@ public enum EventType : int
     PartnershipEntitlement_BindingFailed = 2704,
     PartnershipEntitlement_ResumeWindowExpired = 2705,
     PartnershipEntitlement_PlanChanged = 2706,
+    Partnership_Deactivated = 2707,
+    Partnership_Reactivated = 2708,
 }

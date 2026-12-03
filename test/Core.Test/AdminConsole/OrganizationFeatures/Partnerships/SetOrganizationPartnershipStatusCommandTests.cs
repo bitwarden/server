@@ -2,6 +2,8 @@
 using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Enums;
+using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -39,6 +41,34 @@ public class SetOrganizationPartnershipStatusCommandTests
 
         Assert.Equal(_now, result.AsSuccess.RevisionDate);
         Assert.Equal(_earlier, result.AsSuccess.CreationDate);
+    }
+
+    [Theory]
+    [InlineData(PartnershipStatus.Active, PartnershipStatus.Inactive, EventType.Partnership_Deactivated)]
+    [InlineData(PartnershipStatus.Inactive, PartnershipStatus.Active, EventType.Partnership_Reactivated)]
+    public async Task SetStatusAsync_DifferentStatus_LogsStatusEventForPartnershipOrganization(
+        PartnershipStatus current, PartnershipStatus target, EventType expectedEvent)
+    {
+        var sutProvider = CreateSutProvider();
+        var partnership = ArrangePartnership(sutProvider, current);
+
+        await sutProvider.Sut.SetStatusAsync(partnership.OrganizationId, target);
+
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogOrganizationPartnershipEventAsync(partnership.OrganizationId, expectedEvent, _now);
+    }
+
+    [Theory]
+    [InlineData(PartnershipStatus.Active)]
+    [InlineData(PartnershipStatus.Inactive)]
+    public async Task SetStatusAsync_SameStatus_LogsNoEvent(PartnershipStatus status)
+    {
+        var sutProvider = CreateSutProvider();
+        var partnership = ArrangePartnership(sutProvider, status);
+
+        await sutProvider.Sut.SetStatusAsync(partnership.OrganizationId, status);
+
+        Assert.Empty(sutProvider.GetDependency<IEventService>().ReceivedCalls());
     }
 
     [Theory]

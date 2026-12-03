@@ -44,7 +44,7 @@ public interface IEventService
     Task LogOrganizationEventAsync(OrganizationAbility organization, EventType type, DateTime? date = null);
     Task LogOrganizationEventAsync(Organization organization, EventType type, EventSystemUser systemUser, DateTime? date = null);
     /// <summary>
-    /// Logs a partnership lifecycle event for the organization with no acting user, user, or client IP address,
+    /// Logs a partnership lifecycle or status event for the organization with no acting user, user, or client IP address,
     /// since these events are delivered to partner-configured destinations. Logged for any enabled organization,
     /// whether or not its plan includes events.
     /// </summary>
