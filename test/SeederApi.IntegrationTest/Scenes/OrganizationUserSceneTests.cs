@@ -1,8 +1,7 @@
 ﻿using System.Net;
 using Bit.Core.Enums;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -19,8 +18,7 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
     public OrganizationUserSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -35,10 +33,10 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
     public async Task OrganizationUserScene_Staged_RecordsMemberByEmailWithoutUserOrKey()
     {
         var playId = Guid.NewGuid().ToString();
-        var organization = await _client.SeedOrganizationAsync(playId);
-        var member = await _client.SeedUserAsync(playId);
+        var organization = await _factory.SeedOrganizationAsync(playId);
+        var member = await _factory.SeedUserAsync(playId);
 
-        var result = await _client.PostSceneAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
+        var result = await _factory.PostSceneAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
         {
             UserId = member.UserId,
             OrganizationId = organization.OrganizationId,
@@ -48,10 +46,8 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         var organizationUserId = result.GetProperty("organizationUserId").GetGuid();
-        var memberEmail = await _factory.QueryAsync(db =>
-            db.Users.Where(u => u.Id == member.UserId).Select(u => u.Email).SingleAsync());
-        var organizationUser = await _factory.QueryAsync(db =>
-            db.OrganizationUsers.SingleAsync(ou => ou.Id == organizationUserId));
+        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
+        var organizationUser = await _factory.GetOrganizationUserAsync(organizationUserId);
 
         Assert.Equal(organization.OrganizationId, organizationUser.OrganizationId);
         Assert.Equal(OrganizationUserStatusType.Staged, organizationUser.Status);
@@ -66,12 +62,11 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
     public async Task OrganizationUserScene_StagedWithAccountRecovery_ReturnsBadRequestWithoutWrites()
     {
         var playId = Guid.NewGuid().ToString();
-        var organization = await _client.SeedOrganizationAsync(playId);
-        var member = await _client.SeedUserAsync(playId);
-        var memberEmail = await _factory.QueryAsync(db =>
-            db.Users.Where(u => u.Id == member.UserId).Select(u => u.Email).SingleAsync());
+        var organization = await _factory.SeedOrganizationAsync(playId);
+        var member = await _factory.SeedUserAsync(playId);
+        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
 
-        var response = await _client.PostSceneRequestAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
+        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
         {
             UserId = member.UserId,
             OrganizationId = organization.OrganizationId,
@@ -82,8 +77,7 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(await _factory.QueryAsync(db => db.OrganizationUsers.AnyAsync(ou =>
-            ou.OrganizationId == organization.OrganizationId
-            && (ou.UserId == member.UserId || ou.Email == memberEmail))));
+        Assert.False(await _factory.OrganizationUserExistsForUserOrEmailAsync(
+            organization.OrganizationId, member.UserId, memberEmail));
     }
 }

@@ -1,17 +1,18 @@
 ﻿using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 public class SelfHostedSingleUserSceneLicensingTests : IClassFixture<SelfHostedSeederApiApplicationFactory>, IAsyncLifetime
 {
+    private readonly SelfHostedSeederApiApplicationFactory _factory;
     private readonly HttpClient _client;
 
     public SelfHostedSingleUserSceneLicensingTests(SelfHostedSeederApiApplicationFactory factory)
     {
-        _client = factory.CreateClient();
-        _client.SetBasicAuthentication(factory.Username, factory.Password);
+        _factory = factory;
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -25,7 +26,7 @@ public class SelfHostedSingleUserSceneLicensingTests : IClassFixture<SelfHostedS
     [Fact]
     public async Task SeedEndpoint_SelfHostedPremiumUser_WithoutSigningCert_SkipsLicenseWithWarning()
     {
-        var sceneResult = await _client.PostSceneAsync(Guid.NewGuid().ToString(), nameof(SingleUserScene), new SingleUserScene.Request
+        var sceneResult = await _factory.PostSceneAsync(Guid.NewGuid().ToString(), nameof(SingleUserScene), new SingleUserScene.Request
         {
             Email = $"premium-selfhost-{Guid.NewGuid()}@bitwarden.com",
             Password = "asdfasdfasdf",

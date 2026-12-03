@@ -1,10 +1,10 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Bit.Seeder.Scenes;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
-using Duende.IdentityModel.Client;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Controllers;
@@ -13,16 +13,11 @@ public class SeedControllerTests : IClassFixture<SeederApiApplicationFactory>, I
 {
     private readonly HttpClient _client;
     private readonly SeederApiApplicationFactory _factory;
-    private readonly string Username = "username";
-    private readonly string Password = "pass";
-
 
     public SeedControllerTests(SeederApiApplicationFactory factory)
     {
         _factory = factory;
-        factory.ConfigureAuth(Username, Password);
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(Username, Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync()

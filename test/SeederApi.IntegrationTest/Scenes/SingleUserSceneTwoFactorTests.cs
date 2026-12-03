@@ -1,9 +1,8 @@
 ﻿using System.Text.Json;
 using Bit.Core.Auth.Enums;
 using Bit.Seeder.Scenes;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.Test.Common.Helpers;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
 using OtpNet;
 using Xunit;
 
@@ -18,8 +17,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
     public SingleUserSceneTwoFactorTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -34,7 +32,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
     [Fact]
     public async Task SeedAsync_AuthenticatorAndYubiKeyWithoutPremium_PersistsBothProvidersAndReturnsSecrets()
     {
-        var result = await _client.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
         {
             Email = $"2fa-{Guid.NewGuid():N}@example.com",
             Password = "asdfasdfasdf",
@@ -54,7 +52,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
         Assert.Matches("^[cbdefghijklnrtuv]{12}$", yubiKeyId);
         Assert.False(string.IsNullOrEmpty(recoveryCode));
 
-        var user = await _factory.QueryAsync(db => db.Users.SingleAsync(u => u.Id == userId));
+        var user = await _factory.GetUserAsync(userId);
         Assert.False(user.Premium);
         Assert.Equal(recoveryCode, user.TwoFactorRecoveryCode);
 
@@ -74,7 +72,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
     [Fact]
     public async Task SeedAsync_NoTwoFactorFlags_PersistsNoProvidersAndReturnsNoSecrets()
     {
-        var result = await _client.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
         {
             Email = $"no2fa-{Guid.NewGuid():N}@example.com",
             Password = "asdfasdfasdf",
@@ -85,7 +83,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
         Assert.Equal(JsonValueKind.Null, result.GetProperty("authenticatorKey").ValueKind);
         Assert.Equal(JsonValueKind.Null, result.GetProperty("yubiKeyId").ValueKind);
 
-        var user = await _factory.QueryAsync(db => db.Users.SingleAsync(u => u.Id == userId));
+        var user = await _factory.GetUserAsync(userId);
         Assert.Null(user.TwoFactorProviders);
         Assert.Null(user.TwoFactorRecoveryCode);
     }

@@ -1,7 +1,7 @@
 ﻿using System.Net;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.SeederApi.Models.Request;
 using Bit.Test.Common.Helpers;
-using Duende.IdentityModel.Client;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Controllers;
@@ -10,15 +10,11 @@ public class QueryControllerTests : IClassFixture<SeederApiApplicationFactory>, 
 {
     private readonly HttpClient _client;
     private readonly SeederApiApplicationFactory _factory;
-    private readonly string Username = "username";
-    private readonly string Password = "pass";
 
     public QueryControllerTests(SeederApiApplicationFactory factory)
     {
         _factory = factory;
-        factory.ConfigureAuth(Username, Password);
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(Username, Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync()

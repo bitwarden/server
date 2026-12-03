@@ -2,9 +2,8 @@
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Seeder.Scenes;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.Test.Common.Helpers;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -18,8 +17,7 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     public UserAuthRequestSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -36,7 +34,7 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     {
         var unknownUserId = Guid.NewGuid();
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = unknownUserId,
             Type = AuthRequestType.AuthenticateAndUnlock
@@ -49,9 +47,9 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     [Fact]
     public async Task SeedAsync_AdminApprovalWithoutOrganizationId_ReturnsBadRequestAndWritesNoRequest()
     {
-        var user = await _client.SeedUserAsync(_playId);
+        var user = await _factory.SeedUserAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = user.UserId,
             Type = AuthRequestType.AdminApproval
@@ -64,10 +62,10 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     [Fact]
     public async Task SeedAsync_OrganizationIdOnNonAdminApprovalType_ReturnsBadRequestAndWritesNoRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
         var owner = organization.Owner;
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = owner.UserId,
             Type = AuthRequestType.AuthenticateAndUnlock,
@@ -81,10 +79,10 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     [Fact]
     public async Task SeedAsync_AdminApprovalForNonMember_ReturnsBadRequestAndWritesNoRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
-        var user = await _client.SeedUserAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
+        var user = await _factory.SeedUserAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = user.UserId,
             Type = AuthRequestType.AdminApproval,
@@ -98,16 +96,16 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     [Fact]
     public async Task SeedAsync_AuthenticateAndUnlock_StoresPendingRequest()
     {
-        var user = await _client.SeedUserAsync(_playId);
+        var user = await _factory.SeedUserAsync(_playId);
 
-        var result = await _client.PostSceneAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = user.UserId,
             Type = AuthRequestType.AuthenticateAndUnlock
         });
 
         var authRequestId = result.GetProperty("authRequestId").GetGuid();
-        var stored = await _factory.QueryAsync(db => db.AuthRequests.SingleAsync(ar => ar.Id == authRequestId));
+        var stored = await _factory.GetAuthRequestAsync(authRequestId);
         Assert.Equal(user.UserId, stored.UserId);
         Assert.Equal(AuthRequestType.AuthenticateAndUnlock, stored.Type);
         Assert.Null(stored.OrganizationId);
@@ -117,10 +115,10 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     [Fact]
     public async Task SeedAsync_AdminApprovalForConfirmedMember_StoresPendingRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
         var owner = organization.Owner;
 
-        var result = await _client.PostSceneAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(UserAuthRequestScene), new UserAuthRequestScene.Request
         {
             UserId = owner.UserId,
             Type = AuthRequestType.AdminApproval,
@@ -128,7 +126,7 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
         });
 
         var authRequestId = result.GetProperty("authRequestId").GetGuid();
-        var stored = await _factory.QueryAsync(db => db.AuthRequests.SingleAsync(ar => ar.Id == authRequestId));
+        var stored = await _factory.GetAuthRequestAsync(authRequestId);
         Assert.Equal(owner.UserId, stored.UserId);
         Assert.Equal(AuthRequestType.AdminApproval, stored.Type);
         Assert.Equal(organization.OrganizationId, stored.OrganizationId);
@@ -144,5 +142,5 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     }
 
     private Task<bool> AnyAuthRequestForUserAsync(Guid userId) =>
-        _factory.QueryAsync(db => db.AuthRequests.AnyAsync(ar => ar.UserId == userId));
+        _factory.AuthRequestExistsForUserAsync(userId);
 }

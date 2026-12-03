@@ -1,31 +1,26 @@
 ﻿using System.Net;
 using System.Text;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.SeederApi.Models.Request;
 using Duende.IdentityModel.Client;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Utilities;
 
-public class BasicAuthenticationHandlerTests : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
+public class BasicAuthenticationHandlerTests : IClassFixture<MultiAccountSeederApiApplicationFactory>, IAsyncLifetime
 {
-    private const string User1 = "user1";
-    private const string Pass1 = "pass1";
-    private const string User2 = "user2";
-    private const string Pass2 = "pass2";
-    private const string BlankPwUser = "blank-pw-user";
-    private const string OrphanPassword = "orphan-password";
-    private const string DupePass = "different-pass";
+    private const string User1 = MultiAccountSeederApiApplicationFactory.User1;
+    private const string Pass1 = MultiAccountSeederApiApplicationFactory.Pass1;
+    private const string User2 = MultiAccountSeederApiApplicationFactory.User2;
+    private const string Pass2 = MultiAccountSeederApiApplicationFactory.Pass2;
+    private const string BlankPwUser = MultiAccountSeederApiApplicationFactory.BlankPwUser;
+    private const string OrphanPassword = MultiAccountSeederApiApplicationFactory.OrphanPassword;
+    private const string DupePass = MultiAccountSeederApiApplicationFactory.DupePass;
 
     private readonly HttpClient _client;
 
-    public BasicAuthenticationHandlerTests(SeederApiApplicationFactory factory)
+    public BasicAuthenticationHandlerTests(MultiAccountSeederApiApplicationFactory factory)
     {
-        factory.ConfigureAccounts(
-            (User1, Pass1),
-            (User2, Pass2),
-            (BlankPwUser, ""),
-            ("", OrphanPassword),
-            (User1, DupePass));
         _client = factory.CreateClient();
     }
 
@@ -227,14 +222,12 @@ public class BasicAuthenticationHandlerTests : IClassFixture<SeederApiApplicatio
 }
 
 public class BasicAuthenticationHandlerUnconfiguredTests
-    : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
+    : IClassFixture<NoAccountSeederApiApplicationFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client;
 
-    public BasicAuthenticationHandlerUnconfiguredTests(SeederApiApplicationFactory factory)
+    public BasicAuthenticationHandlerUnconfiguredTests(NoAccountSeederApiApplicationFactory factory)
     {
-        // Deliberately do NOT call ConfigureAccounts — the handler should reject every
-        // protected request when no accounts are wired up.
         _client = factory.CreateClient();
     }
 
