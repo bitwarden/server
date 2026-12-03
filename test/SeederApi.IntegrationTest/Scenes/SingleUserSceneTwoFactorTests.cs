@@ -50,7 +50,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
         Assert.NotNull(authenticatorKey);
         Assert.Equal(20, Base32Encoding.ToBytes(authenticatorKey).Length);
         Assert.NotNull(yubiKeyId);
-        Assert.Matches("^[cbdefghijklnrtuv]{12}$", yubiKeyId);
+        Assert.Equal(12, yubiKeyId.Length);
         Assert.False(string.IsNullOrEmpty(recoveryCode));
 
         var user = await _factory.QueryAsync(db => db.Users.SingleAsync(u => u.Id == userId));

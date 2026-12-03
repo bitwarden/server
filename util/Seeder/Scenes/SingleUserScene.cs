@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Security.Cryptography;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
@@ -32,9 +31,6 @@ public struct SingleUserSceneResult
     public bool PremiumLicenseWritten { get; init; }
     public string? PremiumLicenseWarning { get; init; }
     public string? TwoFactorRecoveryCode { get; init; }
-    /// <summary>
-    /// Base32 TOTP secret for the authenticator app provider, so tests can generate login codes.
-    /// </summary>
     public string? AuthenticatorKey { get; init; }
     public string? YubiKeyId { get; init; }
 }
@@ -88,7 +84,6 @@ public class SingleUserScene(
     }
 
     private const int MinKdfIterations = 5_000;
-    private const string YubiKeyModhexAlphabet = "cbdefghijklnrtuv";
 
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
@@ -165,7 +160,6 @@ public class SingleUserScene(
             mangleMap: manglerService.GetMangleMap());
     }
 
-    // Metadata shapes mirror the Api TwoFactor*UpdateRequestModel.ToUser methods.
     private static Dictionary<TwoFactorProviderType, TwoFactorProvider> BuildTwoFactorProviders(
         Request request, string email)
     {
@@ -182,12 +176,11 @@ public class SingleUserScene(
 
         if (request.EnrollInAuthenticator2Fa)
         {
-            // 20 bytes encodes to the 32-char Base32 key the clients generate.
             providers[TwoFactorProviderType.Authenticator] = new TwoFactorProvider
             {
                 MetaData = new Dictionary<string, object>
                 {
-                    ["Key"] = Base32Encoding.ToString(RandomNumberGenerator.GetBytes(20))
+                    ["Key"] = Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20))
                 },
                 Enabled = true
             };
@@ -199,7 +192,7 @@ public class SingleUserScene(
             {
                 MetaData = new Dictionary<string, object?>
                 {
-                    ["Key1"] = new string(RandomNumberGenerator.GetItems<char>(YubiKeyModhexAlphabet, 12)),
+                    ["Key1"] = CoreHelpers.SecureRandomString(12, upper: false, numeric: false),
                     ["Key2"] = null,
                     ["Key3"] = null,
                     ["Key4"] = null,
