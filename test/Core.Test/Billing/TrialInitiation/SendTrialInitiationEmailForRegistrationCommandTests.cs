@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Models.Business.Tokenables;
+﻿using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.TrialInitiation.Registration.Implementations;
 using Bit.Core.Entities;
@@ -8,6 +9,7 @@ using Bit.Core.Services;
 using Bit.Core.Tokens;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using NSubstitute;
 using Xunit;
 
@@ -27,6 +29,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         var products = new[] { ProductType.PasswordManager, ProductType.PrivilegedControls };
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -43,6 +47,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         var products = new[] { ProductType.PrivilegedControls };
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -59,6 +65,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         var products = new[] { ProductType.PasswordManager, ProductType.SecretsManager, ProductType.PrivilegedControls };
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -75,6 +83,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         await AssertSendsEmail(sutProvider, email, name, [ProductType.PasswordManager]);
     }
 
@@ -85,6 +95,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         await AssertSendsEmail(sutProvider, email, name, [ProductType.PasswordManager, ProductType.SecretsManager]);
     }
 
@@ -95,6 +107,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         var products = new[] { ProductType.PrivilegedControls };
 
         await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -109,6 +123,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         await Assert.ThrowsAsync<ArgumentException>(() =>
             sutProvider.Sut.Handle("", name, false, ProductTierType.Enterprise, [ProductType.PasswordManager], 7));
     }
@@ -120,6 +136,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().EnableEmailVerification = true;
         sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns((User?)null);
 
@@ -137,6 +155,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().EnableEmailVerification = true;
         sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns(new User { Email = email });
         sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
@@ -158,6 +178,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().EnableEmailVerification = false;
         sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns((User?)null);
         sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
@@ -180,6 +202,8 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
         string name,
         SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().EnableEmailVerification = false;
         sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns(new User { Email = email });
 
@@ -217,5 +241,24 @@ public class SendTrialInitiationEmailForRegistrationCommandTests
     {
         await sutProvider.GetDependency<IMailService>().DidNotReceiveWithAnyArgs().SendTrialInitiationSignupEmailAsync(
             default, default!, default!, default, default!, default, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Handle_RecordsPaidPlanTrialAsRegistrationSource(
+        string email,
+        string name,
+        SutProvider<SendTrialInitiationEmailForRegistrationCommand> sutProvider)
+    {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
+        sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().EnableEmailVerification = true;
+        sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns((User?)null);
+
+        await sutProvider.Sut.Handle(email, name, false, ProductTierType.Teams, [ProductType.PasswordManager], 7);
+
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .Received(1).Protect(Arg.Is<RegistrationEmailVerificationTokenable>(t =>
+                t.RegistrationSource == RegistrationSource.PaidPlanTrial && t.Email == email));
     }
 }

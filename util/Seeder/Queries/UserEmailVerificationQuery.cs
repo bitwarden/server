@@ -1,5 +1,7 @@
 ﻿using System.Globalization;
 using System.Net;
+using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Repositories;
 using Bit.Core.Tokens;
@@ -7,7 +9,8 @@ using Bit.Core.Tokens;
 namespace Bit.Seeder.Queries;
 
 public class UserEmailVerificationQuery(IUserRepository userRepository,
-    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> dataProtectorTokenizer) : IQuery<UserEmailVerificationQuery.Request, UserEmailVerificationQuery.Response>
+    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> dataProtectorTokenizer,
+    IRegistrationEmailVerificationTokenableFactory tokenableFactory) : IQuery<UserEmailVerificationQuery.Request, UserEmailVerificationQuery.Response>
 {
     public class Request
     {
@@ -27,7 +30,7 @@ public class UserEmailVerificationQuery(IUserRepository userRepository,
     {
         var user = await userRepository.GetByEmailAsync(request.Email);
 
-        var token = generateToken(request.Email, request.Name, request.ReceiveMarketingEmails);
+        var token = generateToken(request.Email, request.Name, request.ReceiveMarketingEmails, request.FromMarketing);
 
         return new()
         {
@@ -44,11 +47,15 @@ public class UserEmailVerificationQuery(IUserRepository userRepository,
             !string.IsNullOrEmpty(fromMarketing) ? $"&fromMarketing={fromMarketing}" : string.Empty);
     }
 
-    private string generateToken(string email, string? name, bool receiveMarketingEmails)
+    private string generateToken(string email, string? name, bool receiveMarketingEmails, string? fromMarketing)
     {
+        // Mirrors SendVerificationEmailForRegistrationCommand so seeded tokens match real ones.
+        var registrationSource = fromMarketing == MarketingInitiativeConstants.Premium
+            ? RegistrationSource.PremiumIntent
+            : RegistrationSource.Standard;
 
         return dataProtectorTokenizer.Protect(
-            new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails, emailSent: true)
+            tokenableFactory.CreateToken(email, name, receiveMarketingEmails, emailSent: true, registrationSource)
         );
     }
 }

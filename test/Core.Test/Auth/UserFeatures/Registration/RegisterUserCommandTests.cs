@@ -26,6 +26,7 @@ using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -688,7 +689,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials, emailSent: true);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials, emailSent: true);
                 return true;
             });
 
@@ -736,7 +737,9 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name) { EmailSent = emailSent };
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
                 return true;
             });
 
@@ -770,7 +773,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -828,7 +831,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -880,7 +883,9 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name) { EmailSent = emailSent };
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
                 return true;
             });
 
@@ -980,7 +985,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1028,7 +1033,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1072,7 +1077,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1110,7 +1115,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1175,7 +1180,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1234,7 +1239,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1297,7 +1302,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1384,7 +1389,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1467,7 +1472,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2206,7 +2211,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2343,7 +2348,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
