@@ -4,6 +4,7 @@ using Bit.Core.Billing.Filters;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
 using AdminConsoleOrganizationsController = Bit.Api.AdminConsole.Controllers.OrganizationsController;
+using PublicOrganizationController = Bit.Api.Billing.Public.Controllers.OrganizationController;
 
 namespace Bit.Api.Test.Billing;
 
@@ -72,6 +73,21 @@ public class RequirePaymentProcessorGuardTests
     public void ProviderOrganizationsController_IsGuarded()
     {
         Assert.True(typeof(ProviderOrganizationsController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+    }
+
+    [Fact]
+    public void PublicApiSubscriptionUpdate_IsGuarded()
+    {
+        AssertActionGuarded(typeof(PublicOrganizationController), nameof(PublicOrganizationController.PostSubscriptionAsync));
+    }
+
+    [Fact]
+    public void PublicApiSubscriptionRead_IsNotGuarded()
+    {
+        var method = typeof(PublicOrganizationController).GetMethod(nameof(PublicOrganizationController.GetSubscriptionAsync));
+
+        Assert.False(method!.IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+        Assert.False(typeof(PublicOrganizationController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
     }
 
     private static void AssertActionGuarded(Type controller, string actionName)
