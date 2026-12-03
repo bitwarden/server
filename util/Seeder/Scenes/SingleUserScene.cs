@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
@@ -14,6 +15,7 @@ using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
+using OtpNet;
 
 namespace Bit.Seeder.Scenes;
 
@@ -30,6 +32,11 @@ public struct SingleUserSceneResult
     public bool PremiumLicenseWritten { get; init; }
     public string? PremiumLicenseWarning { get; init; }
     public string? TwoFactorRecoveryCode { get; init; }
+    /// <summary>
+    /// Base32 TOTP secret for the authenticator app provider, so tests can generate login codes.
+    /// </summary>
+    public string? AuthenticatorKey { get; init; }
+    public string? YubiKeyId { get; init; }
 }
 
 /// <summary>
@@ -65,12 +72,23 @@ public class SingleUserScene(
         /// </summary>
         public bool EnrollInEmail2Fa { get; set; } = false;
         /// <summary>
+        /// Enrolls the user in authenticator app (TOTP) two-factor authentication, a free provider.
+        /// </summary>
+        public bool EnrollInAuthenticator2Fa { get; set; } = false;
+        /// <summary>
+        /// Enrolls the user in YubiKey OTP two-factor authentication, a premium provider. With
+        /// <see cref="Premium"/> false this models a user whose premium has lapsed: the provider stays
+        /// stored and listed but is not usable to log in.
+        /// </summary>
+        public bool EnrollInYubiKey2Fa { get; set; } = false;
+        /// <summary>
         /// Stores an undecryptable private key, the state the web Data Recovery tool detects and replaces.
         /// </summary>
         public bool CorruptPrivateKey { get; set; } = false;
     }
 
     private const int MinKdfIterations = 5_000;
+    private const string YubiKeyModhexAlphabet = "cbdefghijklnrtuv";
 
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
@@ -104,16 +122,10 @@ public class SingleUserScene(
             passwordHasher,
             manglerService);
 
-        if (request.EnrollInEmail2Fa)
+        var twoFactorProviders = BuildTwoFactorProviders(request, user.Email);
+        if (twoFactorProviders.Count > 0)
         {
-            user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
-            {
-                [TwoFactorProviderType.Email] = new TwoFactorProvider
-                {
-                    MetaData = new Dictionary<string, object> { ["Email"] = user.Email.ToLowerInvariant() },
-                    Enabled = true
-                }
-            });
+            user.SetTwoFactorProviders(twoFactorProviders);
             // UserService.SetTwoFactorProvider generates a recovery code on enrollment; mirror it.
             user.TwoFactorRecoveryCode = CoreHelpers.SecureRandomString(32, upper: false, special: false);
         }
@@ -140,6 +152,8 @@ public class SingleUserScene(
                 PremiumLicenseWarning = licenseOutcome.Warning,
                 UserId = user.Id,
                 TwoFactorRecoveryCode = user.TwoFactorRecoveryCode,
+                AuthenticatorKey = GetMetaData(twoFactorProviders, TwoFactorProviderType.Authenticator, "Key"),
+                YubiKeyId = GetMetaData(twoFactorProviders, TwoFactorProviderType.YubiKey, "Key1"),
                 Kdf = user.Kdf.ToString(),
                 KdfIterations = user.KdfIterations,
                 Key = user.Key!,
@@ -151,4 +165,55 @@ public class SingleUserScene(
             mangleMap: manglerService.GetMangleMap());
     }
 
+    // Metadata shapes mirror the Api TwoFactor*UpdateRequestModel.ToUser methods.
+    private static Dictionary<TwoFactorProviderType, TwoFactorProvider> BuildTwoFactorProviders(
+        Request request, string email)
+    {
+        var providers = new Dictionary<TwoFactorProviderType, TwoFactorProvider>();
+
+        if (request.EnrollInEmail2Fa)
+        {
+            providers[TwoFactorProviderType.Email] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object> { ["Email"] = email.ToLowerInvariant() },
+                Enabled = true
+            };
+        }
+
+        if (request.EnrollInAuthenticator2Fa)
+        {
+            // 20 bytes encodes to the 32-char Base32 key the clients generate.
+            providers[TwoFactorProviderType.Authenticator] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object>
+                {
+                    ["Key"] = Base32Encoding.ToString(RandomNumberGenerator.GetBytes(20))
+                },
+                Enabled = true
+            };
+        }
+
+        if (request.EnrollInYubiKey2Fa)
+        {
+            providers[TwoFactorProviderType.YubiKey] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object?>
+                {
+                    ["Key1"] = new string(RandomNumberGenerator.GetItems<char>(YubiKeyModhexAlphabet, 12)),
+                    ["Key2"] = null,
+                    ["Key3"] = null,
+                    ["Key4"] = null,
+                    ["Key5"] = null,
+                    ["Nfc"] = false
+                }!,
+                Enabled = true
+            };
+        }
+
+        return providers;
+    }
+
+    private static string? GetMetaData(
+        Dictionary<TwoFactorProviderType, TwoFactorProvider> providers, TwoFactorProviderType type, string key) =>
+        providers.TryGetValue(type, out var provider) ? provider.MetaData[key] as string : null;
 }
