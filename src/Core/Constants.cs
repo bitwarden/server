@@ -208,6 +208,7 @@ public static partial class FeatureFlagKeys
     /// separately.
     /// </remarks>
     public const string PM35254_ReversePremiumTrial = "pm-35254-reverse-premium-trial";
+    public const string PM35254_ReversePremiumTrialPercentage = "pm-35254-reverse-premium-trial-percentage";
     public const string PM35215_BusinessPlanPriceMigration = "pm-35215-business-plan-price-migration";
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
     public const string PM38728_SendInvoicePriceMigration = "pm-38728-send-invoice-price-migration";

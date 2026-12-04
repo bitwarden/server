@@ -13,6 +13,7 @@ using Bit.Core.Billing.Payment;
 using Bit.Core.Billing.Portal.Commands;
 using Bit.Core.Billing.Premium.Commands;
 using Bit.Core.Billing.Premium.Queries;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
@@ -93,5 +94,7 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IHasPremiumAccessQuery, HasPremiumAccessQuery>();
+        services.TryAddSingleton<ReversePremiumTrialEnrollmentMetrics>();
+        services.TryAddScoped<IReversePremiumTrialEnrollment, ReversePremiumTrialEnrollment>();
     }
 }
