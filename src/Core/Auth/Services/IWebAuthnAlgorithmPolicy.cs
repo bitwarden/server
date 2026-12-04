@@ -35,6 +35,15 @@ public interface IWebAuthnAlgorithmPolicy
     bool IsCredentialPublicKeyAllowed(byte[]? credentialPublicKey);
 
     /// <summary>
+    /// Checks a stored COSE-encoded credential public key before the server offers it in the allowCredentials list
+    /// of a two-factor challenge. This check applies the same rules as <see cref="IsCredentialPublicKeyAllowed"/>,
+    /// but it logs a skipped key at Information level, because the server did not receive an assertion.
+    /// </summary>
+    /// <returns><c>true</c> when the allowlist permits the key; <c>false</c> when it does not, or when the key is
+    /// malformed.</returns>
+    bool IsCredentialPublicKeyAllowedForChallenge(byte[]? credentialPublicKey);
+
+    /// <summary>
     /// Checks the authenticator data of an assertion before it is verified. fido2-net-lib parses the attested
     /// credential data of an assertion and imports its public key before it verifies the signature. Authenticators
     /// do not send attested credential data in an assertion, so the policy rejects an assertion that contains it.

@@ -77,6 +77,30 @@ public class WebAuthnAlgorithmPolicyTests
     }
 
     [Fact]
+    public void Constructor_NotConfigured_LogsThatAllAlgorithmsAreAllowed()
+    {
+        var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
+
+        CreatePolicy(null, logger);
+
+        logger.Received(1).Log(LogLevel.Information, Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString()!.Contains("is not set")),
+            null, Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public void Constructor_Configured_LogsTheAllowedAlgorithms()
+    {
+        var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
+
+        CreatePolicy(_fedRampAllowlist, logger);
+
+        logger.Received(1).Log(LogLevel.Information, Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString()!.Contains("ES256, RS256")),
+            null, Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
     public void NotConfigured_PubKeyCredParams_AreTheFido2Defaults()
     {
         var policy = CreatePolicy(null);
@@ -166,6 +190,59 @@ public class WebAuthnAlgorithmPolicyTests
         CoseKey(keyType: 2, algorithm: null),
         CoseKey(keyType: null, algorithm: -7),
     };
+
+    [Fact]
+    public void IsCredentialPublicKeyAllowedForChallenge_NotConfigured_ReturnsTrue()
+    {
+        var policy = CreatePolicy(null);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        Assert.True(policy.IsCredentialPublicKeyAllowedForChallenge(authenticator.GetCosePublicKey()));
+        Assert.True(policy.IsCredentialPublicKeyAllowedForChallenge(null));
+    }
+
+    [Fact]
+    public void IsCredentialPublicKeyAllowedForChallenge_AllowedAlgorithm_ReturnsTrue()
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        Assert.True(policy.IsCredentialPublicKeyAllowedForChallenge(authenticator.GetCosePublicKey()));
+    }
+
+    [Fact]
+    public void IsCredentialPublicKeyAllowedForChallenge_DisallowedAlgorithm_ReturnsFalseAndLogsInformationOnly()
+    {
+        var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
+        var policy = CreatePolicy(_fedRampAllowlist, logger);
+        logger.ClearReceivedCalls();
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        Assert.False(policy.IsCredentialPublicKeyAllowedForChallenge(authenticator.GetCosePublicKey()));
+        logger.Received(1).Log(LogLevel.Information, Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString()!.Contains("two-factor challenge") &&
+                                    state.ToString()!.Contains("EdDSA")),
+            null, Arg.Any<Func<object, Exception?, string>>());
+        logger.DidNotReceive().Log(LogLevel.Warning, Arg.Any<EventId>(), Arg.Any<object>(),
+            Arg.Any<Exception?>(), Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public void IsCredentialPublicKeyAllowedForChallenge_AllowedAlgorithmWithOkpKeyType_ReturnsFalse()
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+
+        Assert.False(policy.IsCredentialPublicKeyAllowedForChallenge(CoseKey(keyType: 1, algorithm: -7)));
+    }
+
+    [Theory]
+    [MemberData(nameof(MalformedCoseKeys))]
+    public void IsCredentialPublicKeyAllowedForChallenge_MalformedKey_ReturnsFalse(byte[]? coseKey)
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+
+        Assert.False(policy.IsCredentialPublicKeyAllowedForChallenge(coseKey));
+    }
 
     [Fact]
     public void IsAssertionAllowed_NoAttestedCredentialData_ReturnsTrue()
@@ -349,7 +426,10 @@ public class WebAuthnAlgorithmPolicyTests
     {
         var globalSettings = new GlobalSettings
         {
-            Fido2 = new GlobalSettings.Fido2Settings { AllowedAlgorithms = allowedAlgorithms?.ToList() },
+            Fido2 = new GlobalSettings.Fido2Settings
+            {
+                AllowedAlgorithms = allowedAlgorithms is null ? null : new CommaSeparatedStringList(allowedAlgorithms),
+            },
         };
         return new WebAuthnAlgorithmPolicy(globalSettings, logger ?? Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>());
     }

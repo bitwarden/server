@@ -31,7 +31,7 @@ internal static class WebAuthnAlgorithmPolicyTestHelpers
         {
             Fido2 = new GlobalSettings.Fido2Settings
             {
-                AllowedAlgorithms = allowedAlgorithms?.Split(',').ToList(),
+                AllowedAlgorithms = allowedAlgorithms is null ? null : CommaSeparatedStringList.Parse(allowedAlgorithms),
             },
         };
         return new WebAuthnAlgorithmPolicy(globalSettings, Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>());

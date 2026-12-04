@@ -66,12 +66,19 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
         if (_allowedAlgorithms is null)
         {
             PubKeyCredParams = PubKeyCredParam.Defaults;
+            _logger.LogInformation(
+                "globalSettings:fido2:allowedAlgorithms is not set. WebAuthn credentials can use all supported " +
+                "algorithms.");
             return;
         }
 
         _allowedKeyTypes = _allowedAlgorithms.Select(alg => _keyTypeByAlgorithm[alg]).ToHashSet();
         // Keep the fido2-net-lib preference order.
         PubKeyCredParams = PubKeyCredParam.Defaults.Where(p => _allowedAlgorithms.Contains(p.Alg)).ToList();
+        _logger.LogInformation(
+            "globalSettings:fido2:allowedAlgorithms is set. WebAuthn credentials can use only these algorithms: " +
+            "{AllowedAlgorithms}.",
+            string.Join(", ", PubKeyCredParams.Select(p => p.Alg)));
     }
 
     public IReadOnlyList<PubKeyCredParam> PubKeyCredParams { get; }
@@ -150,6 +157,34 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
         return IsCoseKeyAllowed(decoded, "assertion");
     }
 
+    public bool IsCredentialPublicKeyAllowedForChallenge(byte[]? credentialPublicKey)
+    {
+        if (_allowedAlgorithms is null)
+        {
+            return true;
+        }
+
+        if (credentialPublicKey is null || credentialPublicKey.Length == 0 ||
+            !TryDecode(credentialPublicKey, out var decoded) ||
+            !TryGetCoseKeyParameters(decoded, out var coseAlgorithm, out var coseKeyType))
+        {
+            _logger.LogInformation(
+                "Left a WebAuthn credential out of a two-factor challenge because its stored public key is malformed.");
+            return false;
+        }
+
+        if (!IsAlgorithmAndKeyTypeAllowed(coseAlgorithm, coseKeyType))
+        {
+            _logger.LogInformation(
+                "Left a WebAuthn credential out of a two-factor challenge because it uses algorithm {Algorithm} " +
+                "with key type {KeyType}, which globalSettings:fido2:allowedAlgorithms does not allow.",
+                coseAlgorithm, coseKeyType);
+            return false;
+        }
+
+        return true;
+    }
+
     public bool IsAssertionAllowed(AuthenticatorAssertionRawResponse assertionResponse)
     {
         if (_allowedAlgorithms is null)
@@ -181,20 +216,14 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
     /// </summary>
     private bool IsCoseKeyAllowed(CborObject? coseKey, string ceremony)
     {
-        if (coseKey is not CborMap coseKeyMap ||
-            !TryGetInteger(GetIntegerValue(coseKeyMap, (long)COSE.KeyCommonParameter.KeyType), out var keyType) ||
-            !TryGetInteger(GetIntegerValue(coseKeyMap, (long)COSE.KeyCommonParameter.Alg), out var algorithm))
+        if (!TryGetCoseKeyParameters(coseKey, out var coseAlgorithm, out var coseKeyType))
         {
             _logger.LogWarning("Rejected a WebAuthn {Ceremony} because the credential public key is malformed.",
                 ceremony);
             return false;
         }
 
-        // Use the same narrowing conversion as fido2-net-lib.
-        var coseAlgorithm = (COSE.Algorithm)(int)algorithm;
-        var coseKeyType = (COSE.KeyType)(int)keyType;
-
-        if (!_allowedAlgorithms!.Contains(coseAlgorithm) || _keyTypeByAlgorithm[coseAlgorithm] != coseKeyType)
+        if (!IsAlgorithmAndKeyTypeAllowed(coseAlgorithm, coseKeyType))
         {
             _logger.LogWarning(
                 "Rejected a WebAuthn {Ceremony} because the credential uses algorithm {Algorithm} with key type " +
@@ -203,6 +232,31 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
             return false;
         }
 
+        return true;
+    }
+
+    private bool IsAlgorithmAndKeyTypeAllowed(COSE.Algorithm coseAlgorithm, COSE.KeyType coseKeyType) =>
+        _allowedAlgorithms!.Contains(coseAlgorithm) && _keyTypeByAlgorithm[coseAlgorithm] == coseKeyType;
+
+    /// <summary>
+    /// Reads the COSE key type and algorithm of a credential public key.
+    /// </summary>
+    /// <returns><c>false</c> when the key is not a CBOR map with integer "kty" and "alg" values.</returns>
+    private static bool TryGetCoseKeyParameters(CborObject? coseKey, out COSE.Algorithm coseAlgorithm,
+        out COSE.KeyType coseKeyType)
+    {
+        coseAlgorithm = default;
+        coseKeyType = default;
+        if (coseKey is not CborMap coseKeyMap ||
+            !TryGetInteger(GetIntegerValue(coseKeyMap, (long)COSE.KeyCommonParameter.KeyType), out var keyType) ||
+            !TryGetInteger(GetIntegerValue(coseKeyMap, (long)COSE.KeyCommonParameter.Alg), out var algorithm))
+        {
+            return false;
+        }
+
+        // Use the same narrowing conversion as fido2-net-lib.
+        coseAlgorithm = (COSE.Algorithm)(int)algorithm;
+        coseKeyType = (COSE.KeyType)(int)keyType;
         return true;
     }
 

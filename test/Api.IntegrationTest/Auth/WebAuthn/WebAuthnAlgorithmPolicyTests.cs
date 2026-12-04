@@ -115,6 +115,26 @@ public class WebAuthnAlgorithmPolicyTests :
         Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
     }
 
+    /// <summary>
+    /// The allowlist set as one comma-separated value, the same way as the environment variable
+    /// <c>globalSettings__fido2__allowedAlgorithms=ES256,RS256</c>, applies the same as the indexed form.
+    /// </summary>
+    [Fact]
+    public async Task PasskeyRegistrationOptions_WithCommaSeparatedAllowlist_AdvertiseOnlyAllowedAlgorithms()
+    {
+        using var factory = new ApiApplicationFactory();
+        factory.UpdateConfiguration("globalSettings:fido2:allowedAlgorithms", "ES256,RS256");
+        factory.SubstituteService<IPushNotificationService>(_ => { });
+        using var client = factory.CreateClient();
+        var email = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
+        await factory.LoginWithNewAccount(email, MasterPasswordHash);
+        await new LoginHelper(factory, client).LoginAsync(email);
+
+        var options = await PostPasskeyAttestationOptionsAsync(client);
+
+        Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
+    }
+
     [Fact]
     public async Task PasskeyRegistrationOptions_WithoutAllowlist_AdvertiseAllFido2Algorithms()
     {
