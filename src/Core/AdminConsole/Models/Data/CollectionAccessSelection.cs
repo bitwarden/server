@@ -1,4 +1,6 @@
-﻿namespace Bit.Core.Models.Data;
+﻿using Bit.Core.Entities;
+
+namespace Bit.Core.Models.Data;
 
 /// <summary>
 /// Represents a user's or group's access to a collection, including their permission level.
@@ -29,4 +31,22 @@ public class CollectionAccessSelection
     /// Manage is mutually exclusive with ReadOnly and HidePasswords.
     /// </summary>
     public bool Valid() => !(Manage && (ReadOnly || HidePasswords));
+
+    public CollectionAccessSelection() { }
+
+    public CollectionAccessSelection(CollectionGroup collectionGroup)
+    {
+        Id = collectionGroup.GroupId;
+        HidePasswords = collectionGroup.HidePasswords;
+        ReadOnly = collectionGroup.ReadOnly;
+        Manage = collectionGroup.Manage;
+    }
+
+    public CollectionAccessSelection(CollectionUser collectionUser)
+    {
+        Id = collectionUser.OrganizationUserId;
+        HidePasswords = collectionUser.HidePasswords;
+        ReadOnly = collectionUser.ReadOnly;
+        Manage = collectionUser.Manage;
+    }
 }

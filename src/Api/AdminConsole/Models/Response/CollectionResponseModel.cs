@@ -80,22 +80,6 @@ public class CollectionAccessDetailsResponseModel : CollectionResponseModel
     { }
 
     /// <summary>
-    /// Create a response model for when the requesting user is assumed not assigned to the collection. Includes
-    /// the other groups and user relationships for the collection.
-    /// No user permissions are included.
-    /// </summary>
-    /// <param name="collection"></param>
-    /// <param name="groups"></param>
-    /// <param name="users"></param>
-    [Obsolete("Use the CollectionAdminDetails constructor instead.")]
-    public CollectionAccessDetailsResponseModel(Collection collection, IEnumerable<CollectionAccessSelection> groups, IEnumerable<CollectionAccessSelection> users)
-        : base(collection, "collectionAccessDetails")
-    {
-        Groups = groups.Select(g => new SelectionReadOnlyResponseModel(g));
-        Users = users.Select(g => new SelectionReadOnlyResponseModel(g));
-    }
-
-    /// <summary>
     /// Create a response model for when the requesting user's assignment is available via CollectionAdminDetails.
     /// </summary>
     /// <param name="collection"></param>
