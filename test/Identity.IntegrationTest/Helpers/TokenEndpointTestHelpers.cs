@@ -66,6 +66,7 @@ public static class TokenEndpointTestHelpers
     public static void ReinitializeDbForTests(IdentityApplicationFactory factory)
     {
         var databaseContext = factory.GetDatabaseContext();
+        databaseContext.ApiKeys.RemoveRange(databaseContext.ApiKeys);
         databaseContext.Policies.RemoveRange(databaseContext.Policies);
         databaseContext.OrganizationUsers.RemoveRange(databaseContext.OrganizationUsers);
         databaseContext.Organizations.RemoveRange(databaseContext.Organizations);
