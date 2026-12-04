@@ -117,6 +117,26 @@ public class RuleMemberSyncNotifierTests
             .PushAsync(Arg.Any<PushNotification<UserPushNotification>>());
     }
 
+    // A collection deleted since the rule change has no members left to tell, and no access to read.
+    [Theory, BitAutoData]
+    public async Task NotifyCollectionMembersAsync_SkipsACollectionThatNoLongerExists(
+        SutProvider<RuleMemberSyncNotifier> sutProvider, Guid missingCollectionId, Guid existingCollectionId,
+        Guid userId)
+    {
+        var member = Member(userId);
+        sutProvider.GetDependency<ICollectionRepository>().GetByIdWithAccessAsync(missingCollectionId)
+            .Returns(Tuple.Create<Collection?, CollectionAccessDetails>(null, null!));
+        SetupCollection(sutProvider, existingCollectionId, users: [member]);
+        SetupOrganizationUsers(sutProvider, member);
+
+        await sutProvider.Sut.NotifyCollectionMembersAsync(
+            _organizationId, [missingCollectionId, existingCollectionId]);
+
+        await AssertPushed(sutProvider, userId);
+        await sutProvider.GetDependency<IPushNotificationService>().Received(1)
+            .PushAsync(Arg.Any<PushNotification<UserPushNotification>>());
+    }
+
     [Theory, BitAutoData]
     public async Task NotifyCollectionMembersAsync_IgnoresAnOrganizationUserOfAnotherOrganization(
         SutProvider<RuleMemberSyncNotifier> sutProvider, Guid collectionId, Guid userId)
