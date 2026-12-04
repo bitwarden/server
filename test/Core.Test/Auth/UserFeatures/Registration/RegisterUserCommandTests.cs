@@ -1656,6 +1656,14 @@ public class RegisterUserCommandTests
 
         // The reverse Premium trial outcome is decided once, for this registration path.
         sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmergencyAccessInvite);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmergencyAccessInvite);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
     }
 
     [Theory]

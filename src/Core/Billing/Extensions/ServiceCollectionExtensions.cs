@@ -93,6 +93,7 @@ public static class ServiceCollectionExtensions
     private static void AddPremiumQueries(this IServiceCollection services)
     {
         services.AddScoped<IHasPremiumAccessQuery, HasPremiumAccessQuery>();
+        services.TryAddSingleton<ReversePremiumTrialEnrollmentMetrics>();
         services.TryAddScoped<IReversePremiumTrialEnrollment, ReversePremiumTrialEnrollment>();
     }
 }

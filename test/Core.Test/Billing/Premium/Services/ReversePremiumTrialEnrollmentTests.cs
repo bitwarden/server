@@ -1,16 +1,19 @@
-﻿using Bit.Core.Auth.Enums;
+﻿using System.Diagnostics.Metrics;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Settings;
 using Bitwarden.Server.Sdk.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
 namespace Bit.Core.Test.Billing.Premium.Services;
 
-public class ReversePremiumTrialEnrollmentTests
+public class ReversePremiumTrialEnrollmentTests : IDisposable
 {
     private static readonly DateTime _creationDate = new(2027, 1, 1, 8, 30, 0, DateTimeKind.Utc);
 
@@ -20,8 +23,9 @@ public class ReversePremiumTrialEnrollmentTests
     private class FixedDrawEnrollment(
         IGlobalSettings globalSettings,
         IFeatureService featureService,
+        ReversePremiumTrialEnrollmentMetrics metrics,
         ILogger<ReversePremiumTrialEnrollment> logger,
-        int draw) : ReversePremiumTrialEnrollment(globalSettings, featureService, logger)
+        int draw) : ReversePremiumTrialEnrollment(globalSettings, featureService, metrics, logger)
     {
         protected override int DrawPercentile() => draw;
     }
@@ -35,7 +39,26 @@ public class ReversePremiumTrialEnrollmentTests
             Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
-    private static (ReversePremiumTrialEnrollment Sut, CapturingLogger Logger) CreateSut(
+    private readonly ServiceProvider _serviceProvider;
+    private readonly MetricCollector<long> _enrollments;
+    private readonly ReversePremiumTrialEnrollmentMetrics _metrics;
+
+    public ReversePremiumTrialEnrollmentTests()
+    {
+        _serviceProvider = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        var meterFactory = _serviceProvider.GetRequiredService<IMeterFactory>();
+        _enrollments = new MetricCollector<long>(meterFactory, ReversePremiumTrialEnrollmentMetrics.MeterName,
+            ReversePremiumTrialEnrollmentMetrics.EnrollmentsCounterName);
+        _metrics = new ReversePremiumTrialEnrollmentMetrics(meterFactory);
+    }
+
+    public void Dispose()
+    {
+        _enrollments.Dispose();
+        _serviceProvider.Dispose();
+    }
+
+    private (ReversePremiumTrialEnrollment Sut, CapturingLogger Logger) CreateSut(
         bool flagEnabled = true, bool selfHosted = false, int? percentage = null, int? draw = 0)
     {
         var globalSettings = Substitute.For<IGlobalSettings>();
@@ -49,8 +72,8 @@ public class ReversePremiumTrialEnrollmentTests
 
         var logger = new CapturingLogger();
         ReversePremiumTrialEnrollment sut = draw.HasValue
-            ? new FixedDrawEnrollment(globalSettings, featureService, logger, draw.Value)
-            : new ReversePremiumTrialEnrollment(globalSettings, featureService, logger);
+            ? new FixedDrawEnrollment(globalSettings, featureService, _metrics, logger, draw.Value)
+            : new ReversePremiumTrialEnrollment(globalSettings, featureService, _metrics, logger);
         return (sut, logger);
     }
 
@@ -281,5 +304,54 @@ public class ReversePremiumTrialEnrollmentTests
             ReversePremiumTrialGroup.Ineligible, "premium-intent", RegistrationPath.EmailVerification));
 
         Assert.Contains("premium-intent", Assert.Single(logger.Messages));
+    }
+
+    [Theory]
+    [InlineData(0, ReversePremiumTrialGroup.Trial)]
+    [InlineData(99, ReversePremiumTrialGroup.Control)]
+    public void RecordEnrollment_EligibleAssignment_CountsItByResultReasonAndPath(
+        int draw, ReversePremiumTrialGroup expectedGroup)
+    {
+        var (sut, _) = CreateSut(percentage: 50, draw: draw);
+        var user = NewUser();
+
+        var assignment = sut.Assign(user, RegistrationPath.EmergencyAccessInvite);
+
+        // Nothing is counted until the caller confirms the account was created.
+        Assert.Empty(_enrollments.GetMeasurementSnapshot());
+
+        sut.RecordEnrollment(assignment);
+
+        var measurement = Assert.Single(_enrollments.GetMeasurementSnapshot());
+        Assert.Equal(1, measurement.Value);
+        Assert.Equal(3, measurement.Tags.Count);
+        Assert.Equal(expectedGroup.ToString(), measurement.Tags[ReversePremiumTrialEnrollmentMetrics.ResultTagName]);
+        Assert.Equal("eligible", measurement.Tags[ReversePremiumTrialEnrollmentMetrics.ReasonTagName]);
+        Assert.Equal(nameof(RegistrationPath.EmergencyAccessInvite),
+            measurement.Tags[ReversePremiumTrialEnrollmentMetrics.RegistrationPathTagName]);
+    }
+
+    [Fact]
+    public void RecordEnrollment_IneligibleAssignment_CountsTheReason()
+    {
+        var (sut, _) = CreateSut();
+
+        sut.RecordEnrollment(new ReversePremiumTrialAssignment(
+            ReversePremiumTrialGroup.Ineligible, "premium-intent", RegistrationPath.EmailVerification));
+
+        var measurement = Assert.Single(_enrollments.GetMeasurementSnapshot());
+        Assert.Equal(nameof(ReversePremiumTrialGroup.Ineligible),
+            measurement.Tags[ReversePremiumTrialEnrollmentMetrics.ResultTagName]);
+        Assert.Equal("premium-intent", measurement.Tags[ReversePremiumTrialEnrollmentMetrics.ReasonTagName]);
+    }
+
+    [Fact]
+    public void RecordEnrollment_NotEvaluated_CountsNothing()
+    {
+        var (sut, _) = CreateSut(flagEnabled: false);
+
+        sut.RecordEnrollment(sut.Assign(NewUser(), RegistrationPath.EmailVerification, RegistrationSource.Standard));
+
+        Assert.Empty(_enrollments.GetMeasurementSnapshot());
     }
 }

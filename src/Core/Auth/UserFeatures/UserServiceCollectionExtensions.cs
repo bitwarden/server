@@ -100,6 +100,7 @@ public static class UserServiceCollectionExtensions
         services.AddScoped<ISendVerificationEmailForRegistrationCommand, SendVerificationEmailForRegistrationCommand>();
         services.AddScoped<IRegisterUserCommand, RegisterUserCommand>();
         // RegisterUserCommand depends on it, so it is registered wherever the command is.
+        services.TryAddSingleton<ReversePremiumTrialEnrollmentMetrics>();
         services.TryAddScoped<IReversePremiumTrialEnrollment, ReversePremiumTrialEnrollment>();
     }
 

@@ -18,15 +18,18 @@ public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
 
     private readonly IGlobalSettings _globalSettings;
     private readonly IFeatureService _featureService;
+    private readonly ReversePremiumTrialEnrollmentMetrics _metrics;
     private readonly ILogger<ReversePremiumTrialEnrollment> _logger;
 
     public ReversePremiumTrialEnrollment(
         IGlobalSettings globalSettings,
         IFeatureService featureService,
+        ReversePremiumTrialEnrollmentMetrics metrics,
         ILogger<ReversePremiumTrialEnrollment> logger)
     {
         _globalSettings = globalSettings;
         _featureService = featureService;
+        _metrics = metrics;
         _logger = logger;
     }
 
@@ -71,7 +74,9 @@ public class ReversePremiumTrialEnrollment : IReversePremiumTrialEnrollment
             return;
         }
 
-        // Counted in aggregate only. Never add the user's id or email here.
+        // Counted in aggregate only. Never add the user's id or email here. The counter is what
+        // production observes: its console logging drops entries below Warning.
+        _metrics.Record(assignment);
         _logger.LogInformation(
             "Reverse Premium trial enrollment: {Result}, reason {Reason}, path {RegistrationPath}",
             assignment.Group, assignment.Reason, assignment.RegistrationPath);
