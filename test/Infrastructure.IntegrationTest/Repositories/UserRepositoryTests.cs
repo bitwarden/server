@@ -302,6 +302,49 @@ public class UserRepositoryTests
     }
 
     [Theory, DatabaseData]
+    public async Task GetPremiumAccessAsync_WithReversePremiumTrial_ReturnsEndDateWithoutPremium(
+        IUserRepository userRepository)
+    {
+        var endDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Trial User",
+            Email = $"trial+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = endDate,
+        });
+
+        var result = await userRepository.GetPremiumAccessAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Equal(endDate, result.ReversePremiumTrialEndDate);
+        Assert.False(result.PersonalPremium);
+        Assert.False(result.OrganizationPremium);
+        Assert.False(result.HasPremiumAccess);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetPremiumAccessAsync_WithoutReversePremiumTrial_ReturnsNullEndDate(
+        IUserRepository userRepository)
+    {
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Control User",
+            Email = $"control+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control,
+        });
+
+        var result = await userRepository.GetPremiumAccessAsync(user.Id);
+
+        Assert.NotNull(result);
+        Assert.Null(result.ReversePremiumTrialEndDate);
+    }
+
+    [Theory, DatabaseData]
     public async Task GetPremiumAccessAsync_WithPersonalPremium_ReturnsCorrectAccess(
         IUserRepository userRepository)
     {
@@ -352,6 +395,75 @@ public class UserRepositoryTests
         Assert.False(result.PersonalPremium);
         Assert.True(result.OrganizationPremium);
         Assert.True(result.HasPremiumAccess);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetPremiumAccessAsync_ExpiredReverseTrialUserLeavesOrganization_LosesOrganizationPremium(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // A user whose reverse Premium trial has ended, and who gets premium only from an organization.
+        var trialEnd = new DateTime(2020, 1, 31, 0, 0, 0, DateTimeKind.Utc);
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Former Trial User",
+            Email = $"former-trial+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = trialEnd,
+        });
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        var whileMember = await userRepository.GetPremiumAccessAsync(user.Id);
+        Assert.NotNull(whileMember);
+        Assert.True(whileMember.OrganizationPremium);
+
+        await organizationUserRepository.DeleteAsync(organizationUser);
+
+        // Leaving removes the only remaining source. The trial end date is unchanged and in the past,
+        // so nothing brings premium back.
+        var afterLeaving = await userRepository.GetPremiumAccessAsync(user.Id);
+        Assert.NotNull(afterLeaving);
+        Assert.False(afterLeaving.OrganizationPremium);
+        Assert.False(afterLeaving.PersonalPremium);
+        Assert.False(afterLeaving.HasPremiumAccess);
+        Assert.Equal(trialEnd, afterLeaving.ReversePremiumTrialEndDate);
+    }
+
+    [Theory, DatabaseData]
+    public async Task GetPremiumAccessAsync_ExpiredReverseTrialUserOrganizationDisabled_LosesOrganizationPremium(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        var trialEnd = new DateTime(2020, 1, 31, 0, 0, 0, DateTimeKind.Utc);
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Former Trial User",
+            Email = $"former-trial+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = trialEnd,
+        });
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+
+        var whileEnabled = await userRepository.GetPremiumAccessAsync(user.Id);
+        Assert.NotNull(whileEnabled);
+        Assert.True(whileEnabled.OrganizationPremium);
+
+        organization.Enabled = false;
+        await organizationRepository.ReplaceAsync(organization);
+
+        var afterDisabled = await userRepository.GetPremiumAccessAsync(user.Id);
+        Assert.NotNull(afterDisabled);
+        Assert.False(afterDisabled.OrganizationPremium);
+        Assert.False(afterDisabled.HasPremiumAccess);
+        Assert.Equal(trialEnd, afterDisabled.ReversePremiumTrialEndDate);
     }
 
     [Theory, DatabaseData]
@@ -529,13 +641,16 @@ public class UserRepositoryTests
             Premium = true
         });
 
+        var trialEndDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
         var noPremiumUser = await userRepository.CreateAsync(new User
         {
             Name = "No Premium",
             Email = $"{Guid.NewGuid()}@example.com",
             ApiKey = "TEST",
             SecurityStamp = "stamp",
-            Premium = false
+            Premium = false,
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = trialEndDate,
         });
 
         var multiOrgUser = await userRepository.CreateAsync(new User
@@ -601,6 +716,12 @@ public class UserRepositoryTests
         var noneResult = resultsList.First(r => r.Id == noPremiumUser.Id);
         Assert.False(noneResult.PersonalPremium);
         Assert.False(noneResult.OrganizationPremium);
+
+        // The end date belongs to its own row only: no other user in the same read carries it.
+        Assert.Equal(trialEndDate, noneResult.ReversePremiumTrialEndDate);
+        Assert.All(
+            resultsList.Where(r => r.Id != noPremiumUser.Id),
+            r => Assert.Null(r.ReversePremiumTrialEndDate));
 
         var multiResult = resultsList.First(r => r.Id == multiOrgUser.Id);
         Assert.False(multiResult.PersonalPremium);

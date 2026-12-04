@@ -91,6 +91,7 @@ public static class ServiceCollectionExtensions
 
     private static void AddPremiumQueries(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IHasPremiumAccessQuery, HasPremiumAccessQuery>();
     }
 }

@@ -196,6 +196,17 @@ public static partial class FeatureFlagKeys
     public const string PM32581_UseUpdateOrganizationSubscriptionCommand = "pm-32581-use-update-organization-subscription-command";
     public const string PM34515_BrowserDesktopCheckout = "pm-34515-browser-desktop-checkout";
     public const string DebugDisableSelfHostPremiumCheck = "debug-disable-self-host-premium-check";
+    /// <summary>
+    /// Gates the reverse Premium trial: enrollment at registration, the premium access check and the
+    /// profile's trial end date.
+    /// </summary>
+    /// <remarks>
+    /// Turn this on or off for everyone. Do not target it at individual users, organizations or a
+    /// percentage. The premium check reads it in the caller's context, which is not always the user
+    /// being checked (the bulk check covers many users in one call), so a targeted rollout would give
+    /// different answers for the same user. The share of new accounts that get a trial is set
+    /// separately.
+    /// </remarks>
     public const string PM35254_ReversePremiumTrial = "pm-35254-reverse-premium-trial";
     public const string PM35215_BusinessPlanPriceMigration = "pm-35215-business-plan-price-migration";
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
