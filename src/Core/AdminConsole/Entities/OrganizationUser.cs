@@ -201,8 +201,9 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// Performs no validation (e.g. policies, seats); callers are responsible for that.
     /// </summary>
     public static OrganizationUser CreateConfirmed(Guid organizationId, Guid userId, string key,
-        OrganizationUserType type, string? externalId = null)
-        => Create(organizationId, OrganizationUserStatusType.Confirmed, type, externalId, userId: userId, key: key);
+        OrganizationUserType type, string? externalId = null, DateTimeOffset? creationDate = null)
+        => Create(organizationId, OrganizationUserStatusType.Confirmed, type, externalId, userId: userId, key: key,
+            creationDate: creationDate);
 
     /// <summary>
     /// Creates a Staged member with <see cref="Email"/>/<see cref="ExternalId"/> set and
@@ -273,7 +274,7 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="key"/> is null or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The member is not Accepted.</exception>
-    public void Confirm(string key)
+    public void Confirm(string key, DateTimeOffset? revisionDate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         EnsureStatus(OrganizationUserStatusType.Accepted);
@@ -281,6 +282,7 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
         Status = OrganizationUserStatusType.Confirmed;
         Key = key;
         Email = null;
+        RevisionDate = revisionDate?.UtcDateTime ?? DateTime.UtcNow;
     }
 
     /// <summary>
