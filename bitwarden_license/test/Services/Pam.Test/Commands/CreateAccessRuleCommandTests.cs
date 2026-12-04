@@ -2,6 +2,8 @@
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Pam.Entities;
+using Bit.Pam.Enums;
+using Bit.Pam.Models;
 using Bit.Pam.Repositories;
 using Bit.Services.Pam.OrganizationFeatures.Commands;
 using Bit.Services.Pam.Services;
@@ -15,8 +17,8 @@ using Xunit;
 namespace Bit.Services.Pam.Test.Commands;
 
 /// <summary>
-/// The validation these commands share lives in <see cref="AccessRuleWriteValidator"/> and is covered by
-/// AccessRuleWriteValidatorTests; these tests cover persistence, timestamps, and collection association wiring.
+/// Validation lives in <see cref="AccessRuleWriteValidator"/> and its tests; these cover persistence, timestamps and
+/// collection links.
 /// </summary>
 [SutProviderCustomize]
 public class CreateAccessRuleCommandTests
@@ -106,6 +108,116 @@ public class CreateAccessRuleCommandTests
         await sutProvider.GetDependency<IAccessRuleRepository>().DidNotReceiveWithAnyArgs().CreateAsync(default!);
         await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs()
             .SetAccessRuleAssociationsAsync(default, default, default!, default!);
+    }
+
+    // Only the outcome carries the rule id.
+    [Theory, BitAutoData]
+    public async Task CreateAsync_EmitsAttemptThenOutcome_WithTheRuleNameAndEditorAsActor(AccessRule rule, Guid editorId)
+    {
+        var sutProvider = SetupSutProvider();
+        rule.Name = "Production database";
+        rule.LastEditedBy = editorId;
+        SetupValidator(sutProvider, rule.OrganizationId, []);
+        sutProvider.GetDependency<IAccessRuleRepository>().CreateAsync(rule).Returns(rule);
+
+        await sutProvider.Sut.CreateAsync(rule, []);
+
+        var emitter = sutProvider.GetDependency<IAccessAuditEventEmitter>();
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.RuleCreated && e.Phase == AccessAuditEventPhase.Attempt
+            && e.OrganizationId == rule.OrganizationId && e.ActorId == editorId
+            && e.RuleName == "Production database" && e.AccessRuleId == null
+            && e.OccurredDate == _now));
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.RuleCreated && e.Phase == AccessAuditEventPhase.Outcome
+            && e.AccessRuleId == rule.Id && e.RuleName == "Production database"));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateAsync_CollectionLinkWriteFails_EmitsAttemptButNoOutcome(AccessRule rule)
+    {
+        var sutProvider = SetupSutProvider();
+        SetupValidator(sutProvider, rule.OrganizationId, []);
+        sutProvider.GetDependency<IAccessRuleRepository>().CreateAsync(rule).Returns(rule);
+        sutProvider.GetDependency<ICollectionRepository>()
+            .SetAccessRuleAssociationsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(),
+                Arg.Any<IEnumerable<Guid>>())
+            .ThrowsAsync(new InvalidOperationException("boom"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sutProvider.Sut.CreateAsync(rule, []));
+
+        var emitter = sutProvider.GetDependency<IAccessAuditEventEmitter>();
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Phase == AccessAuditEventPhase.Attempt));
+        await emitter.DidNotReceive().EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Phase == AccessAuditEventPhase.Outcome));
+    }
+
+    // A new enabled rule gates the collections it is attached to, so their members' clients must resync.
+    [Theory, BitAutoData]
+    public async Task CreateAsync_EnabledRuleWithCollections_NotifiesTheirMembers(
+        AccessRule rule, Guid collectionA, Guid collectionB)
+    {
+        var sutProvider = SetupSutProvider();
+        rule.Enabled = true;
+        Guid[] collectionIds = [collectionA, collectionB];
+        SetupValidator(sutProvider, rule.OrganizationId, [.. collectionIds]);
+        sutProvider.GetDependency<IAccessRuleRepository>().CreateAsync(rule).Returns(rule);
+
+        await sutProvider.Sut.CreateAsync(rule, collectionIds);
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().Received(1).NotifyCollectionMembersAsync(
+            rule.OrganizationId,
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.OrderBy(i => i).SequenceEqual(collectionIds.OrderBy(i => i))));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateAsync_DisabledRule_DoesNotNotify(AccessRule rule, Guid collectionA)
+    {
+        var sutProvider = SetupSutProvider();
+        rule.Enabled = false;
+        SetupValidator(sutProvider, rule.OrganizationId, [collectionA]);
+        sutProvider.GetDependency<IAccessRuleRepository>().CreateAsync(rule).Returns(rule);
+
+        await sutProvider.Sut.CreateAsync(rule, [collectionA]);
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionMembersAsync(default, default!);
+    }
+
+    // The members resync from the committed state, so the push must follow the collection links.
+    [Theory, BitAutoData]
+    public async Task CreateAsync_EnabledRule_NotifiesOnlyAfterTheLinksAreWritten(AccessRule rule, Guid collectionA)
+    {
+        var sutProvider = SetupSutProvider();
+        rule.Enabled = true;
+        SetupValidator(sutProvider, rule.OrganizationId, [collectionA]);
+        sutProvider.GetDependency<IAccessRuleRepository>().CreateAsync(rule).Returns(rule);
+
+        await sutProvider.Sut.CreateAsync(rule, [collectionA]);
+
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<ICollectionRepository>().SetAccessRuleAssociationsAsync(
+                rule.OrganizationId, rule.Id, Arg.Any<IEnumerable<Guid>>(), Arg.Any<IEnumerable<Guid>>());
+            sutProvider.GetDependency<IRuleMemberSyncNotifier>().NotifyCollectionMembersAsync(
+                rule.OrganizationId, Arg.Any<IReadOnlyCollection<Guid>>());
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateAsync_ValidationFails_DoesNotNotify(AccessRule rule)
+    {
+        var sutProvider = SetupSutProvider();
+        rule.Enabled = true;
+        sutProvider.GetDependency<IAccessRuleWriteValidator>()
+            .ValidateAsync(Arg.Any<Guid>(), Arg.Any<AccessRule>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<Guid?>())
+            .ThrowsAsync(new BadRequestException("invalid"));
+
+        await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.CreateAsync(rule, []));
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionMembersAsync(default, default!);
     }
 
     private static void SetupValidator(SutProvider<CreateAccessRuleCommand> sutProvider, Guid organizationId,

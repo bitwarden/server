@@ -19,23 +19,19 @@ using Xunit;
 namespace Bit.Services.Pam.Test.Api.Endpoints;
 
 /// <summary>
-/// Locks the access-rule wire contract that the generated OpenAPI spec — and the client bindings built from it —
-/// depend on. The endpoint bodies are scaffold stubs; the contract (routes, names, methods, return types) is the
-/// thing under test. Endpoints are materialized by mapping them onto a minimal host and reading its
-/// <see cref="EndpointDataSource"/> — the same metadata the offline OpenAPI generator inspects.
+/// Locks the access-rule wire contract (routes, names, methods, return types) the OpenAPI spec depends on.
 /// </summary>
 public class AccessRuleEndpointsTests
 {
     private static List<RouteEndpoint> MaterializeEndpoints()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        // The handlers must be known services so Minimal API binding treats the handler parameter as injected
-        // (not an inferred request body) — the same registration AddPamServices performs in the app.
-        // MapPamEndpoints maps every PAM group, so each group's handler has to be resolvable here.
+        // Unregistered handlers would bind as a request body.
         builder.Services.AddScoped<LeaseEndpointsHandler>();
         builder.Services.AddScoped<AccessRequestEndpointsHandler>();
         builder.Services.AddScoped<AccessRuleEndpointsHandler>();
         builder.Services.AddScoped<CipherLeaseEndpointsHandler>();
+        builder.Services.AddScoped<AuditEndpointsHandler>();
         builder.Services.AddScoped<AccessConnectorEndpointsHandler>();
         builder.Services.AddScoped<TargetSystemEndpointsHandler>();
         builder.Services.AddScoped<RotationConfigEndpointsHandler>();
@@ -45,8 +41,7 @@ public class AccessRuleEndpointsTests
         var app = builder.Build();
         app.MapPamEndpoints();
 
-        // Enumerating the data sources builds the endpoints — applying the route group's prefix, metadata, and
-        // conventions — without starting the request pipeline, the same set the OpenAPI generator discovers.
+        // Builds the endpoints without starting the request pipeline.
         return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(dataSource => dataSource.Endpoints)
             .OfType<RouteEndpoint>()
@@ -78,8 +73,7 @@ public class AccessRuleEndpointsTests
         var endpoint = Assert.Single(
             endpoints,
             e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
-        // Trim slashes: the raw pattern carries routing's leading/trailing slashes (e.g. "/.../access-rules/")
-        // that the generated spec path does not.
+        // The raw pattern carries leading and trailing slashes.
         Assert.Equal(route, endpoint.RoutePattern.RawText?.Trim('/'));
         Assert.Contains(method, endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
     }
@@ -95,12 +89,7 @@ public class AccessRuleEndpointsTests
         Assert.Contains(produces, p => p.StatusCode == StatusCodes.Status404NotFound && p.Type == typeof(ErrorResponseModel));
     }
 
-    /// <summary>
-    /// Collects the authorization requirements an endpoint carries. They arrive as two shapes of metadata:
-    /// <c>AuthorizeAttribute&lt;T&gt;</c> contributes <see cref="IAuthorizationRequirementData"/>, while a policy
-    /// built inline contributes an <see cref="AuthorizationPolicy"/>. AuthorizationMiddleware combines both, so a
-    /// test asking "what must this endpoint satisfy" has to read both.
-    /// </summary>
+    /// <summary>AuthorizationMiddleware combines both metadata shapes, so both are read.</summary>
     private static List<IAuthorizationRequirement> RequirementsFor(Endpoint endpoint) =>
     [
         .. endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(policy => policy.Requirements),
@@ -108,64 +97,35 @@ public class AccessRuleEndpointsTests
     ];
 
     [Theory]
-    [InlineData("Pam_AccessRules_GetAll", typeof(MemberRequirement))]
-    [InlineData("Pam_AccessRules_Get", typeof(MemberRequirement))]
-    [InlineData("Pam_AccessRules_Post", typeof(ManageAccessRulesRequirement))]
-    [InlineData("Pam_AccessRules_Put", typeof(ManageAccessRulesRequirement))]
-    [InlineData("Pam_AccessRules_Delete", typeof(ManageAccessRulesRequirement))]
-    public void MapPamEndpoints_AuthorizesRouteWithRequirement(string name, Type requirementType)
+    [InlineData("Pam_AccessRules_GetAll")]
+    [InlineData("Pam_AccessRules_Get")]
+    [InlineData("Pam_AccessRules_Post")]
+    [InlineData("Pam_AccessRules_Put")]
+    [InlineData("Pam_AccessRules_Delete")]
+    public void MapPamEndpoints_AuthorizesRouteWithManageAccessRules(string name)
     {
-        // Reads require membership; writes require authority over rule authorship. The requirements are carried as
-        // endpoint metadata, which AuthorizationMiddleware combines with the group's Policies.Application.
         var endpoint = Assert.Single(
             MaterializeEndpoints(),
             e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
 
-        Assert.Contains(RequirementsFor(endpoint), r => r.GetType() == requirementType);
+        Assert.Contains(RequirementsFor(endpoint), r => r is ManageAccessRulesRequirement);
 
-        // The per-route requirement adds to the group's policy rather than replacing it.
+        // The group requirement adds to the application policy rather than replacing it.
         Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
             data => data.Policy == Policies.Application);
     }
 
     [Fact]
-    public void MapPamEndpoints_AccessRuleWritesRequireMembershipBesidesThePermission()
-    {
-        // A write must satisfy the group's MemberRequirement *in addition to* the permission: the endpoint policy
-        // adds to the group policy rather than replacing it, so a write is never reachable on weaker terms than a
-        // read. ManageAccessRulesRequirement independently excludes providers — see
-        // ManageAccessRulesRequirementTests.
-        var writeRoutes = new[] { "Pam_AccessRules_Post", "Pam_AccessRules_Put", "Pam_AccessRules_Delete" };
-
-        var endpoints = MaterializeEndpoints()
-            .Where(e => writeRoutes.Contains(e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName))
-            .ToList();
-
-        Assert.Equal(writeRoutes.Length, endpoints.Count);
-        Assert.All(endpoints, endpoint =>
-        {
-            var requirements = RequirementsFor(endpoint);
-            Assert.Contains(requirements, r => r is MemberRequirement);
-            Assert.Contains(requirements, r => r is ManageAccessRulesRequirement);
-        });
-    }
-
-    [Fact]
     public void MapPamEndpoints_AccessRulesNeverAuthorizeProvidersByMembership()
     {
-        // Access rules gate who can lease credentials out of an organization, which is not a provider's to read or
-        // change. MemberOrProviderRequirement would let them in, so no access-rule route may carry it.
+        // Access rules gate who can lease credentials, which is not a provider's to read or change.
         var endpoints = MaterializeEndpoints()
             .Where(e => e.Metadata.GetMetadata<ITagsMetadata>()!.Tags.Contains("AccessRules"))
             .ToList();
 
         Assert.Equal(5, endpoints.Count);
         Assert.All(endpoints, endpoint =>
-        {
-            var requirements = RequirementsFor(endpoint);
-            Assert.Contains(requirements, r => r is MemberRequirement);
-            Assert.DoesNotContain(requirements, r => r is MemberOrProviderRequirement);
-        });
+            Assert.DoesNotContain(RequirementsFor(endpoint), r => r is MemberOrProviderRequirement));
     }
 
     [Theory]

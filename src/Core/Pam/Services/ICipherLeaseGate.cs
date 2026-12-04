@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Entities;
+using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
 using Bit.Core.Vault.Authorization;
 using Bit.Core.Vault.Entities;
@@ -6,28 +7,17 @@ using Bit.Core.Vault.Entities;
 namespace Bit.Core.Pam.Services;
 
 /// <summary>
-/// The read decision point for PAM credential leasing in Vault code. A cipher reachable only through
-/// leasing-enabled collections is "leasing-gated": its secrets are withheld (partial data) unless the
-/// caller holds a valid active lease. Every method is "unrestricted" when the <c>Pam</c> feature flag is
-/// off, so flag-off behaviour is unchanged.
+/// The decision point for PAM credential leasing. A leasing-gated cipher withholds secrets without a
+/// valid active lease.
 /// </summary>
 /// <remarks>
-/// Callers reach a cipher in one of two stances, and the gate has a method family for each. A
-/// <em>member</em> reaches it through their own collection assignments, which decide what they see. An
-/// <em>administrator</em> reaches it through organization-wide permission: the endpoint returns the
-/// organization's ciphers whatever the caller is assigned to, so their assignments decide nothing. They
-/// may hold one for the collection in question or none at all. The stance decides where leasing status
-/// is resolved from, not whether leasing applies: an owner or admin is subject to leasing like anyone
-/// else.
+/// Members resolve leasing from their own collections; administrators resolve it from the organization's.
+/// The "/admin" decisions need no lease from an Owner or Admin when the organization lets admins access all
+/// collection items.
 ///
-/// Every method is called with whatever mix of ciphers the caller holds — organization-owned and
-/// user-owned alike — so an implementation must decide for both. Only a cipher reached through a
-/// leasing-enabled collection can be gated, which means a user-owned cipher never is; an implementation
-/// authorizes it rather than treating an absent organization as a reason to withhold.
-///
-/// Implementations decide; they never shape a response. The caller turns a decision into a response
-/// shape (see <see cref="FullCipherAccess"/>), which is what keeps the authorization decision in the
-/// controller and out of the response models.
+/// Neither a lease nor that exemption releases a gated cipher to a client that cannot hold the partial shape
+/// (see <see cref="PartialCipherSupport"/>): such a client keeps whatever it is sent, so every decision treats
+/// it as holding no lease and no exemption.
 /// </remarks>
 public interface ICipherLeaseGate
 {
@@ -40,19 +30,16 @@ public interface ICipherLeaseGate
     Task<FullCipherAccess?> AuthorizeReadAsync(Guid userId, Cipher cipher);
 
     /// <summary>
-    /// Bulk counterpart of <see cref="AuthorizeReadAsync"/>. Returns a single witness authorizing full
-    /// data for the non-gated subset of <paramref name="ciphers"/>, computed in-memory from the supplied
-    /// collections and mappings (no per-cipher queries). Bulk reads strip <em>every</em> gated cipher
-    /// regardless of lease state — secrets are only ever released one cipher at a time.
+    /// Bulk counterpart of <see cref="AuthorizeReadAsync"/>; authorizes only the non-gated subset,
+    /// computed in-memory. Gated ciphers are always stripped, since secrets release one at a time.
     /// </summary>
     /// <param name="collections">
-    /// The caller's collections. <c>null</c> means "not loaded, because the caller has no organizations"
-    /// and is equivalent to empty: with no collection to reach a cipher through, nothing is gated.
+    /// The caller's collections, loaded so <see cref="CollectionDetails.HasEnabledAccessRule"/> is
+    /// populated. <c>null</c> is equivalent to empty (the caller has no organizations).
     /// </param>
     /// <param name="collectionCiphersByCipher">
-    /// The caller's cipher-to-collection mappings, keyed by cipher id. <c>null</c> carries the same
-    /// meaning as for <paramref name="collections"/>; a cipher simply absent from a supplied dictionary
-    /// is reachable through no collection and so is not gated.
+    /// The caller's cipher-to-collection mappings. A cipher absent from the dictionary is reachable
+    /// through no collection and so is not gated.
     /// </param>
     Task<FullCipherAccess> AuthorizeReadManyAsync(
         Guid userId,
@@ -62,18 +49,32 @@ public interface ICipherLeaseGate
 
     /// <summary>
     /// Self-loading variant of the bulk member decision, for callers that have not already loaded the
-    /// caller's collections and mappings. Loads them once — but only when the flag is on, so the flag-off
-    /// path stays query-free.
+    /// caller's collections and mappings. Loads them once, and only when the flag is on and one of
+    /// <paramref name="ciphers"/> belongs to an organization in which an access rule can gate.
     /// </summary>
     Task<FullCipherAccess> AuthorizeReadManyAsync(Guid userId, IEnumerable<Cipher> ciphers);
 
     /// <summary>
-    /// Read decision for a <em>write-return</em>: the response echoing back a cipher the caller has just
-    /// mutated. Returns a witness authorizing full data only when <paramref name="cipher"/> is not gated; a
-    /// gated cipher yields <c>null</c> whatever lease the caller holds.
+    /// Variant of the self-loading bulk member decision for callers that have already loaded the caller's
+    /// cipher-to-collection mappings, so only the caller's collections are loaded, and under the same
+    /// conditions.
+    /// </summary>
+    /// <param name="collectionCiphersByCipher">
+    /// The caller's cipher-to-collection mappings, or <c>null</c> when the caller has not loaded them, in which
+    /// case the gate loads them itself, under the same conditions.
+    /// </param>
+    Task<FullCipherAccess> AuthorizeReadManyAsync(
+        Guid userId,
+        IEnumerable<Cipher> ciphers,
+        IDictionary<Guid, IGrouping<Guid, CollectionCipher>>? collectionCiphersByCipher);
+
+    /// <summary>
+    /// Per-cipher decision that ignores leases. Returns a witness authorizing full data only when
+    /// <paramref name="cipher"/> is not gated; a gated cipher yields <c>null</c> whatever lease the caller holds.
     /// </summary>
     /// <remarks>
-    /// Stricter than <see cref="AuthorizeReadAsync"/>, for the same reason the bulk read is strict: a client
+    /// The read decision for a <em>write-return</em>: the response echoing back a cipher the caller has just
+    /// mutated. Stricter than <see cref="AuthorizeReadAsync"/>, for the same reason the bulk read is strict: a client
     /// persists a write-return into its local store, so the copy outlives the lease that justified it. The
     /// caller submitted the mutation and therefore already holds what it sent, which makes the echo a
     /// round-trip saving rather than something correctness rests on. Full secrets for a gated cipher are
@@ -84,26 +85,39 @@ public interface ICipherLeaseGate
     /// entirely rather than reduced, which for a write-return means reporting not-found for a mutation that
     /// was applied (see <see cref="Vault.Authorization.PartialCipherSupport"/>).
     /// </remarks>
-    Task<FullCipherAccess?> AuthorizeWriteReturnAsync(Guid userId, Cipher cipher);
+    Task<FullCipherAccess?> AuthorizeIgnoringLeaseAsync(Guid userId, Cipher cipher);
 
     /// <summary>
-    /// Administrative counterpart of <see cref="AuthorizeWriteReturnAsync"/>, resolving leasing status from
-    /// the organization's collections rather than the caller's, as the other "/admin" decisions do.
+    /// Administrative counterpart of <see cref="AuthorizeIgnoringLeaseAsync"/>, resolving leasing status from
+    /// the organization's collections rather than the caller's, as the other "/admin" decisions do. The
+    /// Owner/Admin exemption is not a lease, so it still applies to a client that can hold the partial shape.
     /// </summary>
-    Task<FullCipherAccess?> AuthorizeAdminWriteReturnAsync(Guid userId, Guid organizationId, Cipher cipher);
+    Task<FullCipherAccess?> AuthorizeAdminIgnoringLeaseAsync(Guid userId, Guid organizationId, Cipher cipher);
 
     /// <summary>
-    /// Per-cipher read for a caller reaching the cipher through organization-wide permission rather than
-    /// a collection assignment — the "/admin" endpoints.
+    /// Per-cipher write decision; throws <see cref="NotFoundException"/> when mutation is refused
+    /// (gated, no valid lease).
     /// </summary>
     /// <remarks>
-    /// Leasing status is resolved from the organization's collections, not the caller's, so a cipher the
-    /// caller is not assigned to reach is still correctly identified as gated. Resolving it from the
-    /// caller's collections instead would fail open for exactly those ciphers: the member decision reads
-    /// an absent mapping as "reachable through no collection, therefore not gated".
-    ///
-    /// A lease can only exist for a collection the caller has access to, so a gated cipher the caller is
-    /// not assigned to always yields the partial shape.
+    /// <see cref="NotFoundException"/>, not forbidden, deliberately: a member who cannot reach a
+    /// credential should not learn from a write attempt that it exists.
+    /// </remarks>
+    Task<FullCipherAccess> EnsureCanMutateAsync(Guid userId, Cipher cipher);
+
+    /// <summary>
+    /// Bulk write decision covering all ciphers; refuses the batch if any is gated with no valid lease.
+    /// </summary>
+    /// <remarks>
+    /// A held lease widens this beyond the strict bulk read, since a write copies no secret anywhere.
+    /// What a write <em>returns</em> stays strict — see <see cref="AuthorizeIgnoringLeaseAsync"/>.
+    /// </remarks>
+    Task<FullCipherAccess> EnsureCanMutateManyAsync(Guid userId, IEnumerable<Cipher> ciphers);
+
+    /// <summary>
+    /// Per-cipher read via organization-wide permission rather than collection assignments — the "/admin" endpoints.
+    /// </summary>
+    /// <remarks>
+    /// Leasing status is resolved from the organization's collections, not the caller's.
     /// </remarks>
     Task<FullCipherAccess?> AuthorizeAdminReadAsync(Guid userId, Guid organizationId, Cipher cipher);
 
@@ -118,11 +132,45 @@ public interface ICipherLeaseGate
         IEnumerable<Cipher> ciphers);
 
     /// <summary>
-    /// Mints an unrestricted witness for whole-vault organization export — the only context in which
-    /// leasing is waived, and so the only sanctioned way to obtain full data without a decision. A
-    /// whole-vault exporter already holds an organization-wide read grant scoped to export, and a
-    /// partially stripped export is not a usable backup. The caller establishes that the requester may
-    /// export the whole vault; this only mints.
+    /// Per-cipher write via an "/admin" endpoint: the <see cref="AuthorizeAdminReadAsync"/> decision, throwing
+    /// <see cref="NotFoundException"/> where that returns <c>null</c>.
+    /// </summary>
+    Task<FullCipherAccess> EnsureCanMutateAsAdminAsync(Guid userId, Cipher cipher);
+
+    /// <summary>
+    /// Bulk counterpart of <see cref="EnsureCanMutateAsAdminAsync"/>; refuses the batch if any cipher is gated
+    /// with no valid lease.
+    /// </summary>
+    Task<FullCipherAccess> EnsureCanMutateManyAsAdminAsync(
+        Guid userId,
+        Guid organizationId,
+        IEnumerable<Cipher> ciphers);
+
+    /// <summary>
+    /// Mints the witness for the cipher an access connector reads to rotate its credential. The caller must have
+    /// verified the executing attempt's capability for this cipher; that capability, not a lease, is the authorization.
+    /// </summary>
+    FullCipherAccess AuthorizeAccessConnectorRotationRead(Cipher cipher);
+
+    /// <summary>
+    /// Mints an unrestricted witness for whole-vault organization export — the only sanctioned way to
+    /// obtain full data without a decision. A whole-vault exporter already holds an organization-wide
+    /// read grant scoped to export, and a partially stripped export is not a usable backup. The caller
+    /// establishes that the requester may export the whole vault; this only mints.
     /// </summary>
     FullCipherAccess UnrestrictedForWholeVaultExport();
+
+    /// <summary>
+    /// The subset of <paramref name="cipherIds"/> reachable only through collections an enabled access rule governs,
+    /// whoever asks and whatever leases exist. Empty while the flag is off or the organization cannot gate. For
+    /// auditing, not for authorization.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetOrganizationGatedCipherIdsAsync(Guid organizationId, IEnumerable<Guid> cipherIds);
+
+    /// <summary>
+    /// Every gated cipher in the organization, by the same rule as
+    /// <see cref="GetOrganizationGatedCipherIdsAsync(Guid, IEnumerable{Guid})"/>. A whole-vault export asks about
+    /// every cipher, and one read of the organization's links costs less than sending every cipher id.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetOrganizationGatedCipherIdsForExportAsync(Guid organizationId);
 }

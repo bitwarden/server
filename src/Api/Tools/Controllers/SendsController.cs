@@ -21,6 +21,7 @@ using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Utilities;
 using Bit.HttpExtensions;
+using Bit.SharedWeb.Swagger;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -184,18 +185,20 @@ public class SendsController : Controller
             await _pushNotificationService.PushSyncSendUpdateAsync(send);
         }
 
-        if (send.UserId.HasValue
-            && send.Type == SendType.Text)
+        if (send.UserId.HasValue && (send.Type == SendType.Text || send.Type == SendType.Item))
         {
             var orgContext = await _sendEventClassifier.BuildAccessContextAsync(
                 send.UserId.Value,
                 User.GetSendAccessEmail());
 
-            await _eventService.LogSendEventAsync(
-                send.UserId.Value,
-                send.Id,
-                EventType.Send_Accessed_Text,
-                orgContext);
+            if (send.Type == SendType.Text)
+            {
+                await _eventService.LogSendEventAsync(send.UserId.Value, send.Id, EventType.Send_Accessed_Text, orgContext);
+            }
+            else if (send.Type == SendType.Item)
+            {
+                await _eventService.LogSendEventAsync(send.UserId.Value, send.Id, EventType.Send_Accessed_Item, orgContext);
+            }
         }
 
         return new ObjectResult(sendResponse);
@@ -335,6 +338,7 @@ public class SendsController : Controller
     [SelfHosted(SelfHostedOnly = true)]
     [RequestSizeLimit(Constants.FileSize501mb)]
     [DisableFormValueModelBinding]
+    [MultipartFileUpload]
     public async Task PostFileForExistingSend(string id, [FromRoute] string fileId)
     {
         var userId = _userService.GetProperUserId(User) ?? throw new InvalidOperationException("User ID not found");

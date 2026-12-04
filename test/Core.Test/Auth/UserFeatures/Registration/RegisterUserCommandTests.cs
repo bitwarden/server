@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Models.Business.Tokenables;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
@@ -12,7 +13,9 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.UserFeatures.Registration.Implementations;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Interfaces;
@@ -24,6 +27,7 @@ using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -69,6 +73,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.Other);
     }
 
     [Theory]
@@ -124,7 +131,7 @@ public class RegisterUserCommandTests
             .CreateUserAsync(user)
             .Returns(IdentityResult.Success);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -136,6 +143,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SsoProvisioned);
     }
 
     [Theory, BitAutoData]
@@ -190,7 +200,7 @@ public class RegisterUserCommandTests
             .CreateUserAsync(user)
             .Returns(IdentityResult.Success);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -224,7 +234,7 @@ public class RegisterUserCommandTests
             .CreateUserAsync(user)
             .Returns(IdentityResult.Success);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(false);
 
@@ -294,6 +304,7 @@ public class RegisterUserCommandTests
 
         orgUser.Email = user.Email;
         orgUser.Id = orgUserId;
+        orgUser.Status = OrganizationUserStatusType.Invited;
 
         var orgInviteTokenable = new OrgUserInviteTokenable(orgUser);
 
@@ -379,6 +390,9 @@ public class RegisterUserCommandTests
 
         Assert.True(result.Succeeded);
 
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.OrganizationInvite);
     }
 
     [Theory]
@@ -491,6 +505,7 @@ public class RegisterUserCommandTests
         user.Email = "user@blocked-domain.com";
         orgUser.Email = user.Email;
         orgUser.Id = orgUserId;
+        orgUser.Status = OrganizationUserStatusType.Invited;
         var blockingOrganizationId = Guid.NewGuid(); // Different org that has the domain blocked
         orgUser.OrganizationId = Guid.NewGuid(); // The org they're trying to join
 
@@ -534,6 +549,7 @@ public class RegisterUserCommandTests
         user.ReferenceData = null;
         orgUser.Email = user.Email;
         orgUser.Id = orgUserId;
+        orgUser.Status = OrganizationUserStatusType.Invited;
         // The organization owns the domain and is trying to invite the user
         orgUser.OrganizationId = Guid.NewGuid();
 
@@ -619,6 +635,51 @@ public class RegisterUserCommandTests
             .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Staged)]
+    public async Task RegisterUserViaOrganizationInviteToken_OrgUserNotInvited_ThrowsBadRequestException(
+        OrganizationUserStatusType status,
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData, OrganizationUser orgUser,
+        string orgInviteToken, Guid orgUserId,
+        [Policy(PolicyType.TwoFactorAuthentication, false)] PolicyStatus policy)
+    {
+        // Arrange
+        user.Email = "user@example.com";
+        orgUser.Email = user.Email;
+        orgUser.Id = orgUserId;
+        orgUser.Status = status;
+
+        var orgInviteTokenable = new OrgUserInviteTokenable(orgUser);
+
+        sutProvider.GetDependency<IDataProtectorTokenFactory<OrgUserInviteTokenable>>()
+            .TryUnprotect(orgInviteToken, out Arg.Any<OrgUserInviteTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = orgInviteTokenable;
+                return true;
+            });
+
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByIdAsync(orgUserId)
+            .Returns(orgUser);
+
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(orgUser.OrganizationId, PolicyType.TwoFactorAuthentication)
+            .Returns(policy);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.RegisterUserViaOrganizationInviteToken(user, registerFinishData, orgInviteToken, orgUserId));
+        Assert.Equal("Invalid organization user invitation.", exception.Message);
+
+        await sutProvider.GetDependency<IUserService>()
+            .DidNotReceive()
+            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+    }
+
     // -----------------------------------------------------------------------------------------------
     // RegisterUserViaEmailVerificationToken tests
     // -----------------------------------------------------------------------------------------------
@@ -638,7 +699,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials, emailSent: true);
                 return true;
             });
 
@@ -659,6 +720,55 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
+    }
+
+    [Theory]
+    [BitAutoData(true, false, true)]
+    [BitAutoData(false, true, false)]
+    // TODO: PM-45479 - Delete the two null-EmailSent rows.
+    [BitAutoData(new object?[] { null, true, true })]
+    [BitAutoData(new object?[] { null, false, false })]
+    public async Task RegisterUserViaEmailVerificationToken_SetsEmailVerifiedFromTokenEmailSent(
+        bool? emailSent, bool enableEmailVerification, bool expectedEmailVerified,
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken)
+    {
+        // Arrange
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+
+        sutProvider.GetDependency<IGlobalSettings>()
+            .EnableEmailVerification = enableEmailVerification;
+
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
+            .Returns(false);
+
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
+                return true;
+            });
+
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        // Act
+        var result = await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // Assert
+        Assert.True(result.Succeeded);
+
+        await sutProvider.GetDependency<IUserService>()
+            .Received(1)
+            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
     }
 
     [Theory]
@@ -676,7 +786,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -734,7 +844,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -753,6 +863,63 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IOrganizationDomainRepository>()
             .Received(1)
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), organizationId);
+    }
+
+    [Theory]
+    [BitAutoData(true, false, true)]
+    [BitAutoData(false, true, false)]
+    // TODO: PM-45479 - Delete the two null-EmailSent rows.
+    [BitAutoData(new object?[] { null, true, true })]
+    [BitAutoData(new object?[] { null, false, false })]
+    public async Task RegisterUserViaEmailVerificationTokenAndOpenOrgInvite_SetsEmailVerifiedFromTokenEmailSent(
+        bool? emailSent, bool enableEmailVerification, bool expectedEmailVerified,
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken, Guid organizationId, Guid code,
+        [Policy(PolicyType.TwoFactorAuthentication, false)] PolicyStatus policy)
+    {
+        // Arrange
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        var openOrgInvite = new OpenOrgInviteRequestModel { OrganizationId = organizationId, Code = code };
+
+        sutProvider.GetDependency<IGlobalSettings>()
+            .EnableEmailVerification = enableEmailVerification;
+
+        sutProvider.GetDependency<IValidateOrganizationInviteLinkQuery>()
+            .ValidateAsync(organizationId, code, Arg.Any<string>())
+            .Returns(new CommandResult(new None()));
+
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
+            .Returns(false);
+
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
+                return true;
+            });
+
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
+            .Returns(policy);
+
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        // Act
+        var result = await sutProvider.Sut.RegisterUserViaEmailVerificationTokenAndOpenOrgInvite(
+            user, registerFinishData, emailVerificationToken, openOrgInvite);
+
+        // Assert
+        Assert.True(result.Succeeded);
+
+        await sutProvider.GetDependency<IUserService>()
+            .Received(1)
+            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
     }
 
     [Theory]
@@ -831,7 +998,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -879,7 +1046,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -923,7 +1090,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -961,7 +1128,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1026,7 +1193,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1085,7 +1252,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1101,7 +1268,7 @@ public class RegisterUserCommandTests
             .GetByIdAsync(organization.Id)
             .Returns(organization);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -1119,6 +1286,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendOrganizationUserWelcomeEmailAsync(user, organization.Name);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
     }
 
     [Theory]
@@ -1148,7 +1318,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1164,7 +1334,7 @@ public class RegisterUserCommandTests
             .GetByIdAsync(organization.Id)
             .Returns(organization);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -1235,7 +1405,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1252,7 +1422,7 @@ public class RegisterUserCommandTests
             .GetByIdAsync(organization.Id)
             .Returns(organization);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -1318,7 +1488,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1390,6 +1560,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SponsoredFamilies);
     }
 
     [Theory]
@@ -1480,6 +1653,17 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmergencyAccessInvite);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmergencyAccessInvite);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
     }
 
     [Theory]
@@ -1564,7 +1748,7 @@ public class RegisterUserCommandTests
             .Returns(mockDataProtector);
 
         sutProvider.GetDependency<IGlobalSettings>()
-            .OrganizationInviteExpirationHours.Returns(120); // 5 days
+            .ProviderInviteExpirationHours.Returns(120); // 5 days
 
         sutProvider.GetDependency<IOrganizationDomainRepository>()
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
@@ -1591,6 +1775,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.ProviderInvite);
     }
 
     [Theory]
@@ -1621,7 +1808,7 @@ public class RegisterUserCommandTests
             .Returns(mockDataProtector);
 
         sutProvider.GetDependency<IGlobalSettings>()
-            .OrganizationInviteExpirationHours.Returns(120); // 5 days
+            .ProviderInviteExpirationHours.Returns(120); // 5 days
 
         sutProvider.GetDependency<IOrganizationDomainRepository>()
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
@@ -1634,6 +1821,42 @@ public class RegisterUserCommandTests
         // Act & Assert
         var result = await Assert.ThrowsAsync<BadRequestException>(() =>
             sutProvider.Sut.RegisterUserViaProviderInviteToken(user, registerFinishData, base64EncodedProviderInvToken, Guid.NewGuid()));
+        Assert.Equal("Invalid provider invite token.", result.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task RegisterUserViaProviderInviteToken_TokenExpiredForProviderLifetime_ThrowsBadRequestException(SutProvider<RegisterUserCommand> sutProvider,
+        User user, RegisterFinishData registerFinishData, Guid providerUserId)
+    {
+        // Arrange
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+
+        // Token is 2 hours old: past the provider lifetime, but within the organization invite lifetime
+        var createdMillis = CoreHelpers.ToEpocMilliseconds(DateTime.UtcNow.AddHours(-2));
+        var decryptedProviderInviteToken = $"ProviderUserInvite {providerUserId} {user.Email} {createdMillis}";
+        var decryptedProviderInviteTokenByteArray = Encoding.UTF8.GetBytes(decryptedProviderInviteToken);
+        var base64EncodedProviderInvToken = WebEncoders.Base64UrlEncode(decryptedProviderInviteTokenByteArray);
+
+        var mockDataProtector = Substitute.For<IDataProtector>();
+        mockDataProtector.Unprotect(Arg.Any<byte[]>()).Returns(decryptedProviderInviteTokenByteArray);
+
+        sutProvider.GetDependency<IDataProtectionProvider>()
+            .CreateProtector("ProviderServiceDataProtector")
+            .Returns(mockDataProtector);
+
+        sutProvider.GetDependency<IGlobalSettings>().ProviderInviteExpirationHours.Returns(1);
+        sutProvider.GetDependency<IGlobalSettings>().OrganizationInviteExpirationHours.Returns(168);
+
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
+            .Returns(false);
+
+        sutProvider.Create();
+
+        // Act & Assert
+        var result = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.RegisterUserViaProviderInviteToken(user, registerFinishData, base64EncodedProviderInvToken, providerUserId));
         Assert.Equal("Invalid provider invite token.", result.Message);
     }
 
@@ -1726,6 +1949,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(Arg.Is<User>(u => u.Name == name && u.EmailVerified && u.ApiKey != null), registerFinishData);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SalesAssisted);
     }
 
     // Keystone regression test: this path MUST bypass the open-registration check. When
@@ -1987,7 +2213,7 @@ public class RegisterUserCommandTests
             .CreateUserAsync(user)
             .Returns(IdentityResult.Success);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -2021,7 +2247,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2111,7 +2337,7 @@ public class RegisterUserCommandTests
             .Returns(mockDataProtector);
 
         sutProvider.GetDependency<IGlobalSettings>()
-            .OrganizationInviteExpirationHours.Returns(120); // 5 days
+            .ProviderInviteExpirationHours.Returns(120); // 5 days
 
         sutProvider.GetDependency<IOrganizationDomainRepository>()
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync("blocked-domain.com")
@@ -2158,7 +2384,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2182,6 +2408,7 @@ public class RegisterUserCommandTests
         user.Email = $"test+{Guid.NewGuid()}@example.com";
         user.ReferenceData = null;
         orgUser.Email = user.Email;
+        orgUser.Status = OrganizationUserStatusType.Invited;
 
         sutProvider.GetDependency<IOrganizationDomainRepository>()
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
@@ -2203,7 +2430,7 @@ public class RegisterUserCommandTests
             .GetByIdAsync(orgUser.OrganizationId)
             .Returns((Organization)null);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -2247,7 +2474,7 @@ public class RegisterUserCommandTests
             .CreateUserAsync(user)
             .Returns(IdentityResult.Success);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -2279,6 +2506,7 @@ public class RegisterUserCommandTests
         user.Email = $"test+{Guid.NewGuid()}@example.com";
         user.ReferenceData = null;
         orgUser.Email = user.Email;
+        orgUser.Status = OrganizationUserStatusType.Invited;
         organization.PlanType = PlanType.EnterpriseAnnually;
 
         sutProvider.GetDependency<IOrganizationDomainRepository>()
@@ -2301,7 +2529,7 @@ public class RegisterUserCommandTests
             .GetByIdAsync(orgUser.OrganizationId)
             .Returns(organization);
 
-        sutProvider.GetDependency<IFeatureService>()
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.MjmlWelcomeEmailTemplates)
             .Returns(true);
 
@@ -2402,5 +2630,96 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+    }
+
+    [Theory]
+    [BitAutoData(RegistrationSource.Standard)]
+    [BitAutoData(RegistrationSource.PremiumIntent)]
+    [BitAutoData(RegistrationSource.PaidPlanTrial)]
+    public async Task RegisterUserViaEmailVerificationToken_PassesTokenRegistrationSourceToEnrollmentBeforeCreatingUser(
+        RegistrationSource registrationSource, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(
+                    user.Email, user.Name, emailSent: true, registrationSource: registrationSource);
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmailVerification, registrationSource);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task RegisterUserViaEmailVerificationToken_TokenWithoutRegistrationSource_PassesNullToEnrollment(
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                // The shape of a token minted before the source was recorded.
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                tokenable.RegistrationSource = null;
+                callInfo[1] = tokenable;
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // Null must reach the enrollment service as null. Defaulting it to Standard would enroll the account.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(1).Assign(user, RegistrationPath.EmailVerification, null);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task RegisterUserViaEmailVerificationToken_RecordsEnrollmentOnlyWhenUserIsCreated(
+        bool created, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                return true;
+            });
+        var assignment = new ReversePremiumTrialAssignment(
+            ReversePremiumTrialGroup.Trial, "eligible", RegistrationPath.EmailVerification);
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard)
+            .Returns(assignment);
+        // Creation can fail after the outcome is assigned, for example on password validation.
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(created ? IdentityResult.Success : IdentityResult.Failed());
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // A signup that fails must not be counted as an enrollment.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(created ? 1 : 0).RecordEnrollment(assignment);
     }
 }

@@ -1,4 +1,6 @@
-﻿using Bit.Core.Billing.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -41,6 +43,21 @@ public class OrganizationSeederTests
         Assert.Equal("Enterprise (Annually)", enterprise.Plan);
         Assert.Equal(PlanType.EnterpriseAnnually, enterprise.PlanType);
         Assert.True(enterprise.UseGroups);
+    }
+
+    [Fact]
+    public void Create_FamiliesAndEnterprise_AreSelfHostable()
+    {
+        var families = OrganizationSeeder.Create(
+            Seed() with { PlanType = PlanType.FamiliesAnnually }, new NoOpManglerService());
+        var teams = OrganizationSeeder.Create(
+            Seed() with { PlanType = PlanType.TeamsAnnually }, new NoOpManglerService());
+        var enterprise = OrganizationSeeder.Create(
+            Seed() with { PlanType = PlanType.EnterpriseAnnually }, new NoOpManglerService());
+
+        Assert.True(families.SelfHost);
+        Assert.False(teams.SelfHost);
+        Assert.True(enterprise.SelfHost);
     }
 
     [Fact]
@@ -88,6 +105,83 @@ public class OrganizationSeederTests
             },
             new NoOpManglerService());
         Assert.True(gateWins.UseSecretsManager);
+    }
+
+    [Fact]
+    public void Create_UsePamOverride_EnablesPamAndMemberAccess()
+    {
+        // No plan includes PAM, so the override is the only way a seeded org gets it.
+        var withoutPam = OrganizationSeeder.Create(
+            Seed() with { PlanType = PlanType.EnterpriseAnnually }, new NoOpManglerService());
+        Assert.False(withoutPam.UsePam);
+
+        var withPam = OrganizationSeeder.Create(
+            Seed() with
+            {
+                PlanType = PlanType.EnterpriseAnnually,
+                Overrides = new OrganizationOverrides { UsePam = true }
+            },
+            new NoOpManglerService());
+        Assert.True(withPam.UsePam);
+
+        // Members seed licensed for PAM, which is what the access guards check.
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+        var member = withPam.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Confirmed, "orgKey");
+        Assert.True(member.AccessPam);
+
+        var unlicensedMember = withoutPam.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Confirmed, "orgKey");
+        Assert.False(unlicensedMember.AccessPam);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserStatusType.Invited, false, false, false)]
+    [InlineData(OrganizationUserStatusType.Staged, false, false, true)]
+    [InlineData(OrganizationUserStatusType.Accepted, true, false, false)]
+    [InlineData(OrganizationUserStatusType.Confirmed, true, true, false)]
+    [InlineData(OrganizationUserStatusType.Revoked, true, true, false)]
+    public void CreateOrganizationUserWithKey_ShapesRowByStatus(
+        OrganizationUserStatusType status, bool linksUserId, bool includesKey, bool includesExternalId)
+    {
+        var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        var member = organization.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, status, "orgKey");
+
+        Assert.Equal(status, member.Status);
+        Assert.Equal(OrganizationUserType.User, member.Type);
+        Assert.Equal(organization.Id, member.OrganizationId);
+        Assert.Equal(linksUserId ? user.Id : null, member.UserId);
+        Assert.Equal(linksUserId ? null : user.Email, member.Email);
+        Assert.Equal(includesKey ? "orgKey" : null, member.Key);
+        Assert.Equal(includesExternalId ? user.Id.ToString() : null, member.ExternalId);
+    }
+
+    [Fact]
+    public void CreateOrganizationUserWithKey_Revoked_RevokesConfirmedMemberManually()
+    {
+        var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        var member = organization.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Revoked, "orgKey");
+
+        Assert.Equal(OrganizationUserStatusTypeNew.Confirmed, member.StatusNew);
+        Assert.Equal(RevocationReason.Manual, member.RevocationReason);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
+    public void CreateOrganizationUserWithKey_KeyedStatusWithoutKey_Throws(OrganizationUserStatusType status)
+    {
+        var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        Assert.Throws<ArgumentNullException>(() =>
+            organization.CreateOrganizationUserWithKey(user, OrganizationUserType.User, status, null));
     }
 
     [Fact]

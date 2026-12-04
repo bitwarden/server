@@ -8,16 +8,20 @@ using Bit.Api.Vault.Controllers;
 using Bit.Api.Vault.Models;
 using Bit.Api.Vault.Models.Request;
 using Bit.Api.Vault.Models.Response;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.OrganizationFeatures.Shared.Authorization;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Pam.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Vault.Authorization;
+using Bit.Core.Vault.Authorization.Ciphers;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Queries;
@@ -25,8 +29,10 @@ using Bit.Core.Vault.Repositories;
 using Bit.Core.Vault.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Routing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
@@ -134,20 +140,20 @@ public class CiphersControllerTests
     }
 
     [Theory, BitAutoData]
-    public async Task PutCollections_vNextShouldThrowExceptionWhenCipherIsNullOrNoOrgValue(Guid id, CipherCollectionsRequestModel model, User user,
+    public async Task PutSharedFolders_vNextShouldThrowExceptionWhenCipherIsNullOrNoOrgValue(Guid id, CipherSharedFoldersRequestModel model, User user,
         SutProvider<CiphersController> sutProvider)
     {
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
         sutProvider.GetDependency<ICurrentContext>().OrganizationUser(Guid.NewGuid()).Returns(false);
         sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(id, user.Id).ReturnsNull();
 
-        var requestAction = async () => await sutProvider.Sut.PutCollections_vNext(id, model);
+        var requestAction = async () => await sutProvider.Sut.PutSharedFolders_vNext(id, model);
 
         await Assert.ThrowsAsync<NotFoundException>(requestAction);
     }
 
     [Theory, BitAutoData]
-    public async Task PutCollections_vNextShouldSaveUpdatedCipher(Guid id, CipherCollectionsRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
+    public async Task PutSharedFolders_vNextShouldSaveUpdatedCipher(Guid id, CipherSharedFoldersRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
     {
         SetupUserAndOrgMocks(id, userId, sutProvider);
         var cipherDetails = CreateCipherDetailsMock(id, userId);
@@ -157,13 +163,13 @@ public class CiphersControllerTests
         sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(cipherDetails.OrganizationId.Value).Returns(new OrganizationAbility { Id = cipherDetails.OrganizationId.Value });
         var cipherService = sutProvider.GetDependency<ICipherService>();
 
-        await sutProvider.Sut.PutCollections_vNext(id, model);
+        await sutProvider.Sut.PutSharedFolders_vNext(id, model);
 
         await cipherService.ReceivedWithAnyArgs().SaveCollectionsAsync(default, default, default, default);
     }
 
     [Theory, BitAutoData]
-    public async Task PutCollections_vNextReturnOptionalDetailsCipherUnavailableFalse(Guid id, CipherCollectionsRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
+    public async Task PutSharedFolders_vNextReturnOptionalDetailsCipherUnavailableFalse(Guid id, CipherSharedFoldersRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
     {
         SetupUserAndOrgMocks(id, userId, sutProvider);
         var cipherDetails = CreateCipherDetailsMock(id, userId);
@@ -172,14 +178,14 @@ public class CiphersControllerTests
         sutProvider.GetDependency<ICollectionCipherRepository>().GetManyByUserIdCipherIdAsync(userId, id).Returns((ICollection<CollectionCipher>)new List<CollectionCipher>());
         sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(cipherDetails.OrganizationId.Value).Returns(new OrganizationAbility { Id = cipherDetails.OrganizationId.Value });
 
-        var result = await sutProvider.Sut.PutCollections_vNext(id, model);
+        var result = await sutProvider.Sut.PutSharedFolders_vNext(id, model);
 
         Assert.IsType<OptionalCipherDetailsResponseModel>(result);
         Assert.False(result.Unavailable);
     }
 
     [Theory, BitAutoData]
-    public async Task PutCollections_vNextReturnOptionalDetailsCipherUnavailableTrue(Guid id, CipherCollectionsRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
+    public async Task PutSharedFolders_vNextReturnOptionalDetailsCipherUnavailableTrue(Guid id, CipherSharedFoldersRequestModel model, Guid userId, SutProvider<CiphersController> sutProvider)
     {
         SetupUserAndOrgMocks(id, userId, sutProvider);
         var cipherDetails = CreateCipherDetailsMock(id, userId);
@@ -187,10 +193,108 @@ public class CiphersControllerTests
 
         sutProvider.GetDependency<ICollectionCipherRepository>().GetManyByUserIdCipherIdAsync(userId, id).Returns((ICollection<CollectionCipher>)new List<CollectionCipher>());
 
-        var result = await sutProvider.Sut.PutCollections_vNext(id, model);
+        var result = await sutProvider.Sut.PutSharedFolders_vNext(id, model);
 
         Assert.IsType<OptionalCipherDetailsResponseModel>(result);
         Assert.True(result.Unavailable);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutSharedFolders_vNext_ResponseUsesSharedFolderTerms(Guid id, Guid sharedFolderId, Guid userId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        var response = await InvokeVNextAsync(id, userId, sharedFolderId, sutProvider,
+            (sut, model) => sut.PutSharedFolders_vNext(id, new CipherSharedFoldersRequestModel { SharedFolderIds = model }));
+
+        Assert.NotNull(response.Cipher);
+        Assert.Null(response.Cipher.CollectionIds);
+        Assert.Equal([sharedFolderId], response.Cipher.SharedFolderIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutCollections_vNext_ForwardsRequestAndResponseUsesCollectionTerms(Guid id, Guid collectionId, Guid userId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        var response = await InvokeVNextAsync(id, userId, collectionId, sutProvider,
+            (sut, model) => sut.PutCollections_vNext(id, new CipherCollectionsRequestModel { CollectionIds = model }));
+
+        Assert.NotNull(response.Cipher);
+        Assert.Null(response.Cipher.SharedFolderIds);
+        Assert.Equal([collectionId], response.Cipher.CollectionIds);
+        await sutProvider.GetDependency<ICipherService>().Received(1).SaveCollectionsAsync(
+            Arg.Any<Cipher>(), Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { collectionId })), userId, false);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostBulkCollections_ForwardsRenamedFieldsToSharedFolders(CipherBulkUpdateCollectionsRequestModel model,
+        Guid userId, SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(default).ReturnsNullForAnyArgs();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostBulkCollections(model));
+
+        await sutProvider.GetDependency<ICipherService>().Received(1).ValidateBulkCollectionAssignmentAsync(
+            model.CollectionIds, model.CipherIds, userId, model.RemoveCollections);
+    }
+
+    private async Task<OptionalCipherDetailsResponseModel> InvokeVNextAsync(Guid id, Guid userId, Guid folderId,
+        SutProvider<CiphersController> sutProvider,
+        Func<CiphersController, IEnumerable<string>, Task<OptionalCipherDetailsResponseModel>> act)
+    {
+        SetupUserAndOrgMocks(id, userId, sutProvider);
+        var cipherDetails = CreateCipherDetailsMock(id, userId);
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(id, userId).Returns(cipherDetails);
+        sutProvider.GetDependency<ICollectionCipherRepository>().GetManyByUserIdCipherIdAsync(userId, id)
+            .Returns((ICollection<CollectionCipher>)new List<CollectionCipher>
+            {
+                new() { CipherId = id, CollectionId = folderId }
+            });
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilityAsync(cipherDetails.OrganizationId.Value)
+            .Returns(new OrganizationAbility { Id = cipherDetails.OrganizationId.Value });
+
+        return await act(sutProvider.Sut, [folderId.ToString()]);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutSharedFolders_ThrowsNotFoundWhenCipherIsNull(Guid id, CipherSharedFoldersRequestModel model, User user,
+        SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(id, user.Id).ReturnsNull();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutSharedFolders(id, model));
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostBulkSharedFolders_ThrowsNotFoundWhenUserCannotModify(CipherBulkUpdateSharedFoldersRequestModel model,
+        Guid userId, SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(default).ReturnsNullForAnyArgs();
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostBulkSharedFolders(model));
+    }
+
+    [Theory]
+    [InlineData(nameof(CiphersController.PutCollections), nameof(CiphersController.PutSharedFolders), "{id}/shared-folders")]
+    [InlineData(nameof(CiphersController.PutCollections_vNext), nameof(CiphersController.PutSharedFolders_vNext), "{id}/shared-folders_v2")]
+    [InlineData(nameof(CiphersController.PutCollectionsAdmin), nameof(CiphersController.PutSharedFoldersAdmin), "{id}/shared-folders-admin")]
+    [InlineData(nameof(CiphersController.PostBulkCollections), nameof(CiphersController.PostBulkSharedFolders), "bulk-shared-folders")]
+    public void SharedFolderAliasRoutes_AreRoutedAndLegacyRoutesAreObsolete(string legacyName, string aliasName, string expectedTemplate)
+    {
+        var legacy = typeof(CiphersController).GetMethod(legacyName)!;
+        var alias = typeof(CiphersController).GetMethod(aliasName)!;
+
+        var obsolete = Assert.Single(legacy.GetCustomAttributes(typeof(ObsoleteAttribute), false).Cast<ObsoleteAttribute>());
+        Assert.Equal($"Replaced by /{expectedTemplate.Replace("{id}/", "")} route; retained for backwards compatibility", obsolete.Message);
+        Assert.Empty(alias.GetCustomAttributes(typeof(ObsoleteAttribute), false));
+
+        var legacyVerb = legacy.GetCustomAttributes(typeof(HttpMethodAttribute), false).Cast<HttpMethodAttribute>().Single();
+        var aliasVerb = alias.GetCustomAttributes(typeof(HttpMethodAttribute), false).Cast<HttpMethodAttribute>().Single();
+        Assert.Equal(legacyVerb.HttpMethods, aliasVerb.HttpMethods);
+        Assert.Equal(expectedTemplate, aliasVerb.Template);
     }
 
     private void SetupUserAndOrgMocks(Guid id, Guid userId, SutProvider<CiphersController> sutProvider)
@@ -1953,12 +2057,17 @@ public class CiphersControllerTests
             .DeleteByUserIdAsync(user.Id);
     }
 
-    [Theory, BitAutoData]
-    public async Task PostPurge_OrganizationPurge_WithEditAnyCollectionPermission_Successful(
+    /// <summary>
+    /// Sets up a verified user for an organization purge and places the caller in the organization
+    /// with the given role/permissions. Pass a null <paramref name="organization"/> for a caller
+    /// with no membership in the organization.
+    /// </summary>
+    private static void SetupOrganizationPurge(
+        SutProvider<CiphersController> sutProvider,
         User user,
         SecretVerificationRequestModel model,
         Guid organizationId,
-        SutProvider<CiphersController> sutProvider)
+        CurrentContextOrganization organization)
     {
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
@@ -1966,12 +2075,20 @@ public class CiphersControllerTests
         sutProvider.GetDependency<IUserService>()
             .VerifySecretAsync(user, model.Secret)
             .Returns(true);
-        sutProvider.GetDependency<IUserService>()
-            .IsClaimedByAnyOrganizationAsync(user.Id)
-            .Returns(true);
         sutProvider.GetDependency<ICurrentContext>()
-            .EditAnyCollection(organizationId)
-            .Returns(true);
+            .GetOrganization(organizationId)
+            .Returns(organization);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostPurge_OrganizationPurge_WithOwner_Successful(
+        User user,
+        SecretVerificationRequestModel model,
+        Guid organizationId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        SetupOrganizationPurge(sutProvider, user, model, organizationId,
+            new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.Owner });
 
         await sutProvider.Sut.PostPurge(model, organizationId);
 
@@ -1981,26 +2098,112 @@ public class CiphersControllerTests
     }
 
     [Theory, BitAutoData]
-    public async Task PostPurge_OrganizationPurge_WithInsufficientPermissions_ThrowsNotFoundException(
+    public async Task PostPurge_OrganizationPurge_WithProviderUser_Successful(
+        User user,
+        SecretVerificationRequestModel model,
+        Guid organizationId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        SetupOrganizationPurge(sutProvider, user, model, organizationId, null);
+        sutProvider.GetDependency<ICurrentContext>()
+            .ProviderUserForOrgAsync(organizationId)
+            .Returns(true);
+
+        await sutProvider.Sut.PostPurge(model, organizationId);
+
+        await sutProvider.GetDependency<ICipherService>()
+            .Received(1)
+            .PurgeAsync(organizationId);
+    }
+
+    /// <summary>
+    /// An Admin must not be able to purge an organization vault regardless of the organization's
+    /// "admins can manage all collections and items" setting. Purge is documented as owner-only.
+    /// </summary>
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task PostPurge_OrganizationPurge_WithAdmin_ThrowsNotFoundException(
+        bool allowAdminAccessToAllCollectionItems,
+        User user,
+        SecretVerificationRequestModel model,
+        Guid organizationId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        SetupOrganizationPurge(sutProvider, user, model, organizationId,
+            new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.Admin });
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilityAsync(organizationId)
+            .Returns(new OrganizationAbility
+            {
+                Id = organizationId,
+                AllowAdminAccessToAllCollectionItems = allowAdminAccessToAllCollectionItems
+            });
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostPurge(model, organizationId));
+
+        await sutProvider.GetDependency<ICipherService>()
+            .DidNotReceiveWithAnyArgs()
+            .PurgeAsync(default);
+    }
+
+    /// <summary>
+    /// A Custom user with Edit any collection can reach the Admin Console but is not offered purge
+    /// there, so the API must refuse it too.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task PostPurge_OrganizationPurge_WithEditAnyCollectionPermission_ThrowsNotFoundException(
+        User user,
+        SecretVerificationRequestModel model,
+        Guid organizationId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        SetupOrganizationPurge(sutProvider, user, model, organizationId,
+            new CurrentContextOrganization
+            {
+                Id = organizationId,
+                Type = OrganizationUserType.Custom,
+                Permissions = new Permissions { EditAnyCollection = true }
+            });
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostPurge(model, organizationId));
+
+        await sutProvider.GetDependency<ICipherService>()
+            .DidNotReceiveWithAnyArgs()
+            .PurgeAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostPurge_OrganizationPurge_WithUser_ThrowsNotFoundException(
+        User user,
+        SecretVerificationRequestModel model,
+        Guid organizationId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        SetupOrganizationPurge(sutProvider, user, model, organizationId,
+            new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.User });
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostPurge(model, organizationId));
+
+        await sutProvider.GetDependency<ICipherService>()
+            .DidNotReceiveWithAnyArgs()
+            .PurgeAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostPurge_OrganizationPurge_WithNonMember_ThrowsNotFoundException(
         User user,
         Guid organizationId,
         SecretVerificationRequestModel model,
         SutProvider<CiphersController> sutProvider)
     {
-        sutProvider.GetDependency<IUserService>()
-            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
-            .Returns(user);
-        sutProvider.GetDependency<IUserService>()
-            .VerifySecretAsync(user, model.Secret)
-            .Returns(true);
-        sutProvider.GetDependency<IUserService>()
-            .IsClaimedByAnyOrganizationAsync(user.Id)
-            .Returns(false);
-        sutProvider.GetDependency<ICurrentContext>()
-            .EditAnyCollection(organizationId)
-            .Returns(false);
+        SetupOrganizationPurge(sutProvider, user, model, organizationId, null);
 
         await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostPurge(model, organizationId));
+
+        await sutProvider.GetDependency<ICipherService>()
+            .DidNotReceiveWithAnyArgs()
+            .PurgeAsync(default);
     }
 
     [Theory, BitAutoData]
@@ -2430,12 +2633,80 @@ public class CiphersControllerTests
             .AuthorizeReadAsync(userId, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.Get(cipherId);
 
         Assert.Null(result.Data);
         Assert.NotNull(result.PartialData);
         Assert.DoesNotContain("2.password|encrypted", result.PartialData);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task Get_LeasingGatedCipher_BrowserExtension_FollowsFlag(
+        bool flagOn, Guid cipherId, Guid userId, User user,
+        SutProvider<CiphersController> sutProvider)
+    {
+        user.Id = userId;
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        var cipherDetails = new CipherDetails
+        {
+            Id = cipherId,
+            UserId = userId,
+            Type = CipherType.Login,
+            Data = """{"Name":"2.name|encrypted","Password":"2.password|encrypted"}""",
+        };
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userId)
+            .Returns(Task.FromResult(cipherDetails));
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .AuthorizeReadAsync(userId, Arg.Any<Cipher>())
+            .Returns((FullCipherAccess)null);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeExtension);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers).Returns(flagOn);
+
+        if (!flagOn)
+        {
+            await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.Get(cipherId));
+            return;
+        }
+
+        var result = await sutProvider.Sut.Get(cipherId);
+
+        Assert.Null(result.Data);
+        Assert.NotNull(result.PartialData);
+        Assert.DoesNotContain("2.password|encrypted", result.PartialData);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Get_LeasingGatedCipher_BrowserExtensionBelowMinimumVersion_ThrowsNotFound(
+        Guid cipherId, Guid userId, User user, SutProvider<CiphersController> sutProvider)
+    {
+        user.Id = userId;
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        var cipherDetails = new CipherDetails
+        {
+            Id = cipherId,
+            UserId = userId,
+            Type = CipherType.Login,
+            Data = """{"Name":"2.name|encrypted","Password":"2.password|encrypted"}""",
+        };
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userId)
+            .Returns(Task.FromResult(cipherDetails));
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .AuthorizeReadAsync(userId, Arg.Any<Cipher>())
+            .Returns((FullCipherAccess)null);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeExtension);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion.Returns(new Version("2026.11.0"));
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers).Returns(true);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.Get(cipherId));
     }
 
     [Theory, BitAutoData]
@@ -2455,7 +2726,8 @@ public class CiphersControllerTests
 
         // Authorize only the non-gated cipher.
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>())
+            .AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>(),
+                Arg.Any<IDictionary<Guid, IGrouping<Guid, CollectionCipher>>>())
             .Returns(FullCipherAccess.ForCipher(visible.Id));
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.Android);
 
@@ -2483,9 +2755,12 @@ public class CiphersControllerTests
             .Returns(Task.FromResult<ICollection<CipherDetails>>([visible, gated]));
 
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>())
+            .AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>(),
+                Arg.Any<IDictionary<Guid, IGrouping<Guid, CollectionCipher>>>())
             .Returns(FullCipherAccess.ForCipher(visible.Id));
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.GetAll();
 
@@ -2494,15 +2769,54 @@ public class CiphersControllerTests
         Assert.NotNull(result.Data.Single(c => c.Id == visible.Id).Data);
     }
 
-    /// <summary>
-    /// Authorizes the caller for <c>GetAdmin</c>, which still guards on the deprecated
-    /// <c>ICurrentContext.ViewAllCollections</c>.
-    /// </summary>
-    private static void CanViewAllCollections(SutProvider<CiphersController> sutProvider, Guid organizationId)
+    [Theory, BitAutoData]
+    public async Task GetAll_PassesLoadedMappingsToTheGate(
+        Guid userId, User user, Guid organizationId, SutProvider<CiphersController> sutProvider)
     {
-#pragma warning disable CS0618 // GetAdmin authorizes through this deprecated check, so the test must stub it.
-        sutProvider.GetDependency<ICurrentContext>().ViewAllCollections(organizationId).Returns(true);
-#pragma warning restore CS0618
+        user.Id = userId;
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        var cipher = new CipherDetails
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Type = CipherType.Login,
+            Data = "{}",
+        };
+        sutProvider.GetDependency<ICurrentContext>().Organizations
+            .Returns([new CurrentContextOrganization { Id = organizationId }]);
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyByUserIdAsync(userId, Arg.Any<bool>())
+            .Returns(Task.FromResult<ICollection<CipherDetails>>([cipher]));
+        var collectionId = Guid.NewGuid();
+        sutProvider.GetDependency<ICollectionCipherRepository>().GetManyByUserIdAsync(userId)
+            .Returns([new CollectionCipher { CipherId = cipher.Id, CollectionId = collectionId }]);
+        var gate = sutProvider.GetDependency<ICipherLeaseGate>();
+        gate.AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>(),
+                Arg.Any<IDictionary<Guid, IGrouping<Guid, CollectionCipher>>>())
+            .Returns(FullCipherAccess.ForCipher(cipher.Id));
+
+        await sutProvider.Sut.GetAll();
+
+        await gate.Received(1).AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>(),
+            Arg.Is<IDictionary<Guid, IGrouping<Guid, CollectionCipher>>>(d =>
+                d.Count == 1 && d[cipher.Id].Single().CollectionId == collectionId));
+        await gate.DidNotReceive().AuthorizeReadManyAsync(userId, Arg.Any<IEnumerable<Cipher>>());
+        await sutProvider.GetDependency<ICollectionCipherRepository>().Received(1).GetManyByUserIdAsync(userId);
+    }
+
+    /// <summary>
+    /// Sets the outcome of <c>GetAdmin</c>'s <see cref="CipherOrganizationOperations.ReadAnyAsAdmin"/> check.
+    /// </summary>
+    private static void AuthorizeGetAdmin(
+        SutProvider<CiphersController> sutProvider, Guid organizationId, bool authorized = true)
+    {
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(
+                Arg.Any<ClaimsPrincipal>(),
+                new OrganizationScope(organizationId),
+                Arg.Is<IEnumerable<IAuthorizationRequirement>>(reqs =>
+                    reqs.Single() == CipherOrganizationOperations.ReadAnyAsAdmin))
+            .Returns(authorized ? AuthorizationResult.Success() : AuthorizationResult.Failed());
     }
 
     private static CipherOrganizationDetailsWithCollections OrganizationCipher(Guid organizationId, string data) =>
@@ -2517,6 +2831,25 @@ public class CiphersControllerTests
             new Dictionary<Guid, IGrouping<Guid, CollectionCipher>>());
 
     [Theory, BitAutoData]
+    public async Task GetAdmin_Unauthorized_ThrowsNotFoundException(
+        Guid userId, Guid organizationId, SutProvider<CiphersController> sutProvider)
+    {
+        var cipher = new CipherOrganizationDetails
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Type = CipherType.Login,
+            Data = """{"Name":"2.name|encrypted","Password":"2.password|encrypted"}""",
+        };
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        AuthorizeGetAdmin(sutProvider, organizationId, authorized: false);
+        sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(cipher.Id).Returns(cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.GetAdmin(cipher.Id.ToString()));
+    }
+
+    [Theory, BitAutoData]
     public async Task GetAdmin_LeasingGatedCipher_WebVault_ReturnsPartialShape(
         Guid userId, CurrentContextOrganization organization, SutProvider<CiphersController> sutProvider)
     {
@@ -2529,7 +2862,7 @@ public class CiphersControllerTests
         };
 
         sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
-        CanViewAllCollections(sutProvider, organization.Id);
+        AuthorizeGetAdmin(sutProvider, organization.Id);
         sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(cipher.Id).Returns(cipher);
         sutProvider.GetDependency<ICollectionCipherRepository>()
             .GetManyByOrganizationIdAsync(organization.Id)
@@ -2538,6 +2871,8 @@ public class CiphersControllerTests
             .AuthorizeAdminReadAsync(userId, organization.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.GetAdmin(cipher.Id.ToString());
 
@@ -2560,7 +2895,7 @@ public class CiphersControllerTests
         };
 
         sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
-        CanViewAllCollections(sutProvider, organization.Id);
+        AuthorizeGetAdmin(sutProvider, organization.Id);
         sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(cipher.Id).Returns(cipher);
         sutProvider.GetDependency<ICollectionCipherRepository>()
             .GetManyByOrganizationIdAsync(organization.Id)
@@ -2596,6 +2931,8 @@ public class CiphersControllerTests
             .AuthorizeAdminReadManyAsync(userId, organization.Id, Arg.Any<IEnumerable<Cipher>>())
             .Returns(FullCipherAccess.ForCipher(visible.Id));
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.GetOrganizationCiphers(organization.Id);
 
@@ -2624,8 +2961,86 @@ public class CiphersControllerTests
             .GetAllOrganizationCiphersExcludingDefaultUserCollections(organization.Id)
             .Returns([cipher]);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         await sutProvider.Sut.GetOrganizationCiphers(organization.Id);
+
+        await sutProvider.GetDependency<ICipherLeaseGate>()
+            .Received(1)
+            .AuthorizeAdminReadManyAsync(userId, organization.Id, Arg.Any<IEnumerable<Cipher>>());
+        await sutProvider.GetDependency<ICipherLeaseGate>()
+            .DidNotReceiveWithAnyArgs()
+            .AuthorizeReadManyAsync(default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetOrganizationLoginCiphers_Unauthorized_ThrowsNotFound(
+        Guid organizationId, SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organizationId).Returns((CurrentContextOrganization)null);
+        sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organizationId).Returns(false);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.GetOrganizationLoginCiphers(organizationId));
+    }
+
+    /// <remarks>
+    /// The administrative bulk read strips every gated cipher, so an admin holding a valid lease still
+    /// gets the partial shape in the list — full data is only ever released one cipher at a time.
+    /// </remarks>
+    [Theory, BitAutoData]
+    public async Task GetOrganizationLoginCiphers_StripsGatedCiphers(
+        Guid userId, CurrentContextOrganization organization, SutProvider<CiphersController> sutProvider)
+    {
+        organization.Type = OrganizationUserType.Admin;
+
+        var visible = OrganizationCipher(organization.Id, """{"Name":"2.visible|encrypted"}""");
+        var gated = OrganizationCipher(organization.Id,
+            """{"Name":"2.name|encrypted","Password":"2.password|encrypted"}""");
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationCiphersQuery>()
+            .GetOrganizationLoginCiphers(organization.Id)
+            .Returns([visible, gated]);
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .AuthorizeAdminReadManyAsync(userId, organization.Id, Arg.Any<IEnumerable<Cipher>>())
+            .Returns(FullCipherAccess.ForCipher(visible.Id));
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
+
+        var result = await sutProvider.Sut.GetOrganizationLoginCiphers(organization.Id);
+
+        Assert.Equal(2, result.Data.Count());
+        Assert.NotNull(result.Data.Single(c => c.Id == visible.Id).Data);
+        Assert.Null(result.Data.Single(c => c.Id == gated.Id).Data);
+        Assert.DoesNotContain("2.password|encrypted", result.Data.Single(c => c.Id == gated.Id).PartialData);
+    }
+
+    /// <remarks>
+    /// This endpoint returns the organization's Login ciphers regardless of caller collection assignments,
+    /// so resolving leasing from the caller's own collections would fail open for every cipher outside them.
+    /// </remarks>
+    [Theory, BitAutoData]
+    public async Task GetOrganizationLoginCiphers_DoesNotConsultTheMemberDecision(
+        Guid userId, CurrentContextOrganization organization, SutProvider<CiphersController> sutProvider)
+    {
+        organization.Type = OrganizationUserType.Admin;
+
+        var cipher = OrganizationCipher(organization.Id, "{}");
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationCiphersQuery>()
+            .GetOrganizationLoginCiphers(organization.Id)
+            .Returns([cipher]);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
+
+        await sutProvider.Sut.GetOrganizationLoginCiphers(organization.Id);
 
         await sutProvider.GetDependency<ICipherLeaseGate>()
             .Received(1)
@@ -2661,9 +3076,11 @@ public class CiphersControllerTests
                 AllowAdminAccessToAllCollectionItems = true
             });
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeAdminWriteReturnAsync(userId, organization.Id, Arg.Any<Cipher>())
+            .AuthorizeAdminIgnoringLeaseAsync(userId, organization.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.PostAdmin(model);
 
@@ -3147,6 +3564,13 @@ public class CiphersControllerTests
         sutProvider.GetDependency<ICurrentContext>()
             .OrganizationUser(organizationId)
             .Returns(true);
+        // Admin-with-full-access short-circuits CanEditItemsInCollections without needing per-collection grants.
+        sutProvider.GetDependency<ICurrentContext>()
+            .GetOrganization(organizationId)
+            .Returns(new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.Owner });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByOrganizationIdAsync(organizationId)
+            .Returns(new List<Collection>());
         // PostCreate re-reads the saved cipher to build its response.
         sutProvider.GetDependency<ICipherRepository>()
             .GetByIdAsync(Arg.Any<Guid>(), user.Id)
@@ -3158,7 +3582,7 @@ public class CiphersControllerTests
             });
         sutProvider.GetDependency<IOrganizationAbilityCacheService>()
             .GetOrganizationAbilityAsync(organizationId)
-            .Returns(new OrganizationAbility { Id = organizationId });
+            .Returns(new OrganizationAbility { Id = organizationId, AllowAdminAccessToAllCollectionItems = true });
 
         var cipherModel = SecureNoteRequestModel(MismatchedKeyId);
         cipherModel.OrganizationId = organizationId.ToString();
@@ -3172,6 +3596,44 @@ public class CiphersControllerTests
 
         await sutProvider.GetDependency<ICipherService>().Received(1)
             .SaveDetailsAsync(Arg.Any<CipherDetails>(), user.Id, Arg.Any<DateTime?>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<bool>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostCreate_OrganizationCipher_UserCannotEditRequestedCollection_ThrowsNotFoundException(
+        User user,
+        Guid organizationId,
+        Guid restrictedCollectionId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+        sutProvider.GetDependency<IUserService>()
+            .GetProperUserId(Arg.Any<ClaimsPrincipal>())
+            .Returns(user.Id);
+        sutProvider.GetDependency<ICurrentContext>()
+            .OrganizationUser(organizationId)
+            .Returns(true);
+        // A regular (non-admin) member relationship, with no access to restrictedCollectionId.
+        sutProvider.GetDependency<ICurrentContext>()
+            .GetOrganization(organizationId)
+            .Returns(new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.User });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(user.Id)
+            .Returns(new List<CollectionDetails>());
+
+        var cipherModel = SecureNoteRequestModel(null);
+        cipherModel.OrganizationId = organizationId.ToString();
+        var model = new CipherCreateRequestModel
+        {
+            Cipher = cipherModel,
+            CollectionIds = [restrictedCollectionId]
+        };
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostCreate(model));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .SaveDetailsAsync(default, default, default, default, default);
     }
 
     [Theory, BitAutoData]
@@ -3253,9 +3715,11 @@ public class CiphersControllerTests
             .AuthorizeReadAsync(user.Id, Arg.Any<Cipher>())
             .Returns(FullCipherAccess.ForCipher(cipherId));
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeWriteReturnAsync(user.Id, Arg.Any<Cipher>())
+            .AuthorizeIgnoringLeaseAsync(user.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.PutPartial(
             cipherId, new CipherPartialRequestModel { Favorite = true, FolderId = folderId.ToString() });
@@ -3287,7 +3751,7 @@ public class CiphersControllerTests
             .GetByIdAsync(cipherId, user.Id)
             .Returns(Task.FromResult(cipherDetails));
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeWriteReturnAsync(user.Id, Arg.Any<Cipher>())
+            .AuthorizeIgnoringLeaseAsync(user.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.Android);
 
@@ -3323,9 +3787,11 @@ public class CiphersControllerTests
             .AuthorizeReadAsync(user.Id, Arg.Any<Cipher>())
             .Returns(FullCipherAccess.ForCipher(cipherId));
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeWriteReturnAsync(user.Id, Arg.Any<Cipher>())
+            .AuthorizeIgnoringLeaseAsync(user.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var model = SecureNoteRequestModel(MismatchedKeyId);
         model.OrganizationId = organizationId.ToString();
@@ -3355,9 +3821,11 @@ public class CiphersControllerTests
             .AuthorizeReadAsync(user.Id, Arg.Any<Cipher>())
             .Returns(FullCipherAccess.ForCipher(cipherId));
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeWriteReturnAsync(user.Id, Arg.Any<Cipher>())
+            .AuthorizeIgnoringLeaseAsync(user.Id, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.PutRestore(cipherId);
 
@@ -3399,9 +3867,11 @@ public class CiphersControllerTests
             .AuthorizeReadAsync(userId, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeWriteReturnAsync(userId, Arg.Any<Cipher>())
+            .AuthorizeIgnoringLeaseAsync(userId, Arg.Any<Cipher>())
             .Returns((FullCipherAccess)null);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var model = new CipherShareRequestModel
         {
@@ -3420,5 +3890,196 @@ public class CiphersControllerTests
         Assert.Equal(cipherId, result.Id);
         Assert.Null(result.Data);
         Assert.NotNull(result.PartialData);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task DeleteAttachmentAdmin_PreservesArchives(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipherOrgDetails,
+        string attachmentId, SutProvider<CiphersController> sutProvider)
+    {
+        cipherOrgDetails.OrganizationId = organization.Id;
+        cipherOrgDetails.Type = CipherType.Login;
+        cipherOrgDetails.Data = "{}";
+        cipherOrgDetails.Archives = "{\"archived\":true}";
+        organization.Type = OrganizationUserType.Owner;
+
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(cipherOrgDetails.Id)
+            .Returns(cipherOrgDetails);
+        sutProvider.GetDependency<ICipherRepository>().GetManyByOrganizationIdAsync(organization.Id)
+            .Returns(new List<Cipher> { cipherOrgDetails });
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(organization.Id)
+            .Returns(new OrganizationAbility
+            {
+                Id = organization.Id,
+                AllowAdminAccessToAllCollectionItems = true
+            });
+        sutProvider.GetDependency<ICipherService>()
+            .DeleteAttachmentAsync(Arg.Any<CipherDetails>(), attachmentId, userId, true)
+            .Returns(new DeleteAttachmentResponseData(cipherOrgDetails));
+
+        await sutProvider.Sut.DeleteAttachmentAdmin(cipherOrgDetails.Id, attachmentId);
+
+        // Cipher_Update writes [Archives] = @Archives, and the CipherDetails copy constructor does not
+        // copy Archives, so the controller must carry it across or the column is nulled.
+        await sutProvider.GetDependency<ICipherService>()
+            .Received(1)
+            .DeleteAttachmentAsync(
+                Arg.Is<CipherDetails>(c => c.Archives == cipherOrgDetails.Archives),
+                attachmentId, userId, true);
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserType.Owner)]
+    [BitAutoData(OrganizationUserType.Admin)]
+    public async Task DeleteAttachmentAdmin_WithLimitItemDeletion_WithoutManagePermission_ThrowsNotFoundException(
+        OrganizationUserType organizationUserType, CipherDetails cipherDetails, Guid userId, string attachmentId,
+        CurrentContextOrganization organization, SutProvider<CiphersController> sutProvider)
+    {
+        cipherDetails.UserId = null;
+        cipherDetails.OrganizationId = organization.Id;
+        cipherDetails.Edit = true;
+        cipherDetails.Manage = false;
+
+        organization.Type = organizationUserType;
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(new User { Id = userId });
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organization.Id).Returns(organization);
+        sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(cipherDetails.Id)
+            .Returns(cipherDetails);
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyByUserIdAsync(userId)
+            .Returns(new List<CipherDetails>
+            {
+                cipherDetails
+            });
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilityAsync(organization.Id)
+            .Returns(new OrganizationAbility
+            {
+                Id = organization.Id,
+                LimitItemDeletion = true
+            });
+
+        // The admin route skips the service permission check, so this gate is the whole control:
+        // it must reject for the same reason the sibling item-delete admin routes do.
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.DeleteAttachmentAdmin(cipherDetails.Id, attachmentId));
+
+        await sutProvider.GetDependency<ICipherService>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutPartial_UpdatesWithoutTheLeaseGate(
+        User user, Guid folderId, Guid cipherId, SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+        var cipherDetails = new CipherDetails
+        {
+            Id = cipherId,
+            UserId = user.Id,
+            Type = Core.Vault.Enums.CipherType.SecureNote,
+            Data = "{}",
+        };
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetByIdAsync(cipherId, user.Id)
+            .Returns(Task.FromResult(cipherDetails));
+
+        // Folder and favorite are per user and leave Data unchanged, so they need no lease.
+        await sutProvider.Sut.PutPartial(
+            cipherId, new CipherPartialRequestModel { Favorite = true, FolderId = folderId.ToString() });
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .Received(1).UpdatePartialAsync(cipherId, user.Id, folderId, true);
+        await sutProvider.GetDependency<ICipherLeaseGate>()
+            .DidNotReceiveWithAnyArgs().EnsureCanMutateAsync(default, default!);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public async Task PostBulkCollections_LeasingGatedCipher_ThrowsAndDoesNotWrite(
+        bool removeCollections, Guid userId, Guid organizationId, Guid cipherId, Guid collectionId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>()
+            .GetOrganization(organizationId)
+            .Returns(new CurrentContextOrganization { Id = organizationId, Type = OrganizationUserType.User });
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyByUserIdAsync(userId)
+            .Returns(new List<CipherDetails>
+            {
+                new() { Id = cipherId, OrganizationId = organizationId, Edit = true, ViewPassword = true },
+            });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(userId)
+            .Returns(new List<CollectionDetails>
+            {
+                new() { Id = collectionId, OrganizationId = organizationId, ReadOnly = false },
+            });
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateManyAsync(userId, Arg.Is<IEnumerable<Cipher>>(c =>
+                c.Single().Id == cipherId && c.Single().OrganizationId == organizationId))
+            .ThrowsAsync(new NotFoundException());
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostBulkCollections(
+            new CipherBulkUpdateCollectionsRequestModel
+            {
+                OrganizationId = organizationId,
+                CipherIds = [cipherId],
+                CollectionIds = [collectionId],
+                RemoveCollections = removeCollections,
+            }));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs().AddCollectionsForManyCiphersAsync(default, default, default);
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs().RemoveCollectionsForManyCiphersAsync(default, default, default);
+    }
+
+    /// <remarks>
+    /// Edit any collection reaches unassigned ciphers, which the member decision reads as not gated.
+    /// </remarks>
+    [Theory, BitAutoData]
+    public async Task PostBulkCollections_CallerCanEditAllCiphers_TakesTheAdminDecision(
+        Guid userId, Guid organizationId, Guid cipherId, Guid collectionId,
+        CurrentContextOrganization organization, SutProvider<CiphersController> sutProvider)
+    {
+        organization.Id = organizationId;
+        organization.Type = OrganizationUserType.Custom;
+        organization.Permissions.EditAnyCollection = true;
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organizationId).Returns(organization);
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyByOrganizationIdAsync(organizationId)
+            .Returns(new List<Cipher> { new() { Id = cipherId, OrganizationId = organizationId } });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByOrganizationIdAsync(organizationId)
+            .Returns(new List<Collection> { new() { Id = collectionId, OrganizationId = organizationId } });
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateManyAsAdminAsync(userId, organizationId,
+                Arg.Is<IEnumerable<Cipher>>(c => c.Single().Id == cipherId))
+            .ThrowsAsync(new NotFoundException());
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostBulkCollections(
+            new CipherBulkUpdateCollectionsRequestModel
+            {
+                OrganizationId = organizationId,
+                CipherIds = [cipherId],
+                CollectionIds = [collectionId],
+            }));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs().AddCollectionsForManyCiphersAsync(default, default, default);
+        await sutProvider.GetDependency<ICipherLeaseGate>()
+            .DidNotReceiveWithAnyArgs().EnsureCanMutateManyAsync(default, default!);
     }
 }

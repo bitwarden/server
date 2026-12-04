@@ -13,6 +13,8 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Services;
+using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Billing;
 using Bit.Core.Billing.Licenses;
@@ -67,11 +69,13 @@ public class UserService : UserManager<User>, IUserService
     private readonly IStripeSyncService _stripeSyncService;
     private readonly IRevokeNonCompliantOrganizationUserCommand _revokeNonCompliantOrganizationUserCommand;
     private readonly ITwoFactorIsEnabledQuery _twoFactorIsEnabledQuery;
+    private readonly IRevokeTwoFactorRememberTokensCommand _revokeTwoFactorRememberTokensCommand;
     private readonly IDistributedCache _distributedCache;
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
     private readonly IHasPremiumAccessQuery _hasPremiumAccessQuery;
     private readonly ISubscriberService _subscriberService;
     private readonly ISendFileStorageService _sendFileStorageService;
+    private readonly IUserVerificationOtpStore _userVerificationOtpStore;
 
     public UserService(
         IUserRepository userRepository,
@@ -100,11 +104,13 @@ public class UserService : UserManager<User>, IUserService
         IStripeSyncService stripeSyncService,
         IRevokeNonCompliantOrganizationUserCommand revokeNonCompliantOrganizationUserCommand,
         ITwoFactorIsEnabledQuery twoFactorIsEnabledQuery,
+        IRevokeTwoFactorRememberTokensCommand revokeTwoFactorRememberTokensCommand,
         IDistributedCache distributedCache,
         IPolicyRequirementQuery policyRequirementQuery,
         IHasPremiumAccessQuery hasPremiumAccessQuery,
         ISubscriberService subscriberService,
-        ISendFileStorageService sendFileStorageService)
+        ISendFileStorageService sendFileStorageService,
+        IUserVerificationOtpStore userVerificationOtpStore)
         : base(
               store,
               optionsAccessor,
@@ -137,11 +143,13 @@ public class UserService : UserManager<User>, IUserService
         _stripeSyncService = stripeSyncService;
         _revokeNonCompliantOrganizationUserCommand = revokeNonCompliantOrganizationUserCommand;
         _twoFactorIsEnabledQuery = twoFactorIsEnabledQuery;
+        _revokeTwoFactorRememberTokensCommand = revokeTwoFactorRememberTokensCommand;
         _distributedCache = distributedCache;
         _policyRequirementQuery = policyRequirementQuery;
         _hasPremiumAccessQuery = hasPremiumAccessQuery;
         _subscriberService = subscriberService;
         _sendFileStorageService = sendFileStorageService;
+        _userVerificationOtpStore = userVerificationOtpStore;
     }
 
     public Guid? GetProperUserId(ClaimsPrincipal principal)
@@ -541,13 +549,20 @@ public class UserService : UserManager<User>, IUserService
     }
 
     // TODO removed with https://bitwarden.atlassian.net/browse/PM-27328
-    public async Task<IdentityResult> SetKeyConnectorKeyAsync(User user, string key, string orgIdentifier)
+    public async Task<IdentityResult> SetKeyConnectorKeyAsync(User user, string key, string orgIdentifier,
+        bool acceptOrganizationInvite = true)
     {
         var identityResult = CheckCanUseKeyConnector(user);
         if (identityResult != null)
         {
             return identityResult;
         }
+
+        // Make sure the user belongs to the organization specified by orgIdentifier before setting keys.
+        var org = await _organizationRepository.GetByIdentifierAsync(orgIdentifier)
+            ?? throw new BadRequestException(new OrganizationNotFoundError().Message);
+        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
+            ?? throw new BadRequestException(new UserNotFoundInOrganizationError().Message);
 
         user.RevisionDate = user.AccountRevisionDate = DateTime.UtcNow;
         user.Key = key;
@@ -556,7 +571,10 @@ public class UserService : UserManager<User>, IUserService
         await _userRepository.ReplaceAsync(user);
         await _eventService.LogUserEventAsync(user.Id, EventType.User_MigratedKeyToKeyConnector);
 
-        await _acceptOrgUserCommand.AcceptOrgUserByOrgSsoIdAsync(orgIdentifier, user, this);
+        if (acceptOrganizationInvite)
+        {
+            await _acceptOrgUserCommand.AcceptOrgUserAsync(orgUser, user, this);
+        }
 
         return IdentityResult.Success;
     }
@@ -731,11 +749,24 @@ public class UserService : UserManager<User>, IUserService
 
         providers.Remove(type);
         user.SetTwoFactorProviders(providers);
+
+        // Check if two factor authentication in general is now disabled for the user.
+        // Evaluated before the save, against the in-memory user that no longer has the provider.
+        // Revoking before the save means a failed revoke leaves the provider in place, so the user can
+        // simply retry. If evaluated after the save, the early return at the top would block any retry.
+        var twoFactorAuthNoLongerEnabled = !await _twoFactorIsEnabledQuery.TwoFactorIsEnabledAsync(user);
+
+        if (twoFactorAuthNoLongerEnabled)
+        {
+            await _revokeTwoFactorRememberTokensCommand.RevokeAllForUserAsync(user.Id);
+        }
+
         await SaveUserAsync(user);
         await _eventService.LogUserEventAsync(user.Id, EventType.User_Disabled2fa);
 
-        if (!await _twoFactorIsEnabledQuery.TwoFactorIsEnabledAsync(user))
+        if (twoFactorAuthNoLongerEnabled)
         {
+            // Revokes the user from organizations that require 2FA.
             await CheckPoliciesOnTwoFactorRemovalAsync(user);
         }
     }
@@ -748,6 +779,11 @@ public class UserService : UserManager<User>, IUserService
         {
             return false;
         }
+
+        // Sits after the recovery-code comparison so an unverified request cannot rotate stamps.
+        // Sits before SaveUserAsync, which consumes the recovery code: a failure here leaves the
+        // code usable, so a retry re-runs both steps.
+        await _revokeTwoFactorRememberTokensCommand.RevokeAllForUserAsync(user.Id);
 
         user.TwoFactorProviders = null;
         user.TwoFactorRecoveryCode = CoreHelpers.SecureRandomString(32, upper: false, special: false);
@@ -911,7 +947,9 @@ public class UserService : UserManager<User>, IUserService
             return false;
         }
 
-        return user.Premium || await _hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(userId.Value);
+        // A paid personal subscription needs no lookup. Otherwise one read covers both
+        // organization-granted Premium and an active reverse Premium trial.
+        return user.Premium || await _hasPremiumAccessQuery.HasPremiumAccessAsync(userId.Value);
     }
 
     public async Task<bool> HasPremiumFromOrganization(User user)
@@ -1079,24 +1117,9 @@ public class UserService : UserManager<User>, IUserService
         await _userRepository.ReplaceAsync(user);
     }
 
-    public async Task SendOTPAsync(User user)
-    {
-        if (string.IsNullOrEmpty(user.Email))
-        {
-            throw new BadRequestException("No user email.");
-        }
-
-        var token = await base.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider,
-            "otp:" + user.Email);
-        await _mailService.SendOTPEmailAsync(user.Email, token);
-    }
-
-    public async Task<bool> VerifyOTPAsync(User user, string token)
-    {
-        return await base.VerifyUserTokenAsync(user, TokenOptions.DefaultEmailProvider,
-            "otp:" + user.Email, token);
-    }
-
+    // TODO: PM-45962 - Take the secret's type from the request and check only that type.
+    // The request models already carry separate master password hash and OTP fields. Checking one string as
+    // both lets a wrong master password hash count as a failed OTP attempt.
     public async Task<bool> VerifySecretAsync(User user, string secret)
     {
         if (user.HasMasterPassword())
@@ -1105,11 +1128,12 @@ public class UserService : UserManager<User>, IUserService
             // of their password, but in certain scenarios, like when the user has logged into their
             // device without a password (trusted device encryption) but the account
             // does still have a password we will allow the use of OTP.
-            return await CheckPasswordAsync(user, secret) || await VerifyOTPAsync(user, secret);
+            return await CheckPasswordAsync(user, secret)
+                || await _userVerificationOtpStore.ValidateAndConsumeAsync(user, secret);
         }
 
         // If they don't have a password at all they can only do OTP
-        return await VerifyOTPAsync(user, secret);
+        return await _userVerificationOtpStore.ValidateAndConsumeAsync(user, secret);
     }
 
     public async Task<bool> ActiveNewDeviceVerificationException(Guid userId)

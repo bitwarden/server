@@ -95,25 +95,11 @@ public class EmergencyAccessController : Controller
         await _emergencyAccessService.SaveAsync(model.ToEmergencyAccess(emergencyAccess), user);
     }
 
-    [HttpPost("{id}")]
-    [Obsolete("This endpoint is deprecated. Use PUT /{id} instead.")]
-    public async Task Post(Guid id, [FromBody] EmergencyAccessUpdateRequestModel model)
-    {
-        await Put(id, model);
-    }
-
     [HttpDelete("{id}")]
     public async Task Delete(Guid id)
     {
         var userId = _userService.GetProperUserId(User);
         await _emergencyAccessService.DeleteAsync(id, userId.Value);
-    }
-
-    [HttpPost("{id}/delete")]
-    [Obsolete("This endpoint is deprecated. Use DELETE /{id} instead.")]
-    public async Task PostDelete(Guid id)
-    {
-        await Delete(id);
     }
 
     [HttpPost("invite")]
@@ -131,7 +117,7 @@ public class EmergencyAccessController : Controller
     }
 
     [HttpPost("{id}/accept")]
-    public async Task Accept(Guid id, [FromBody] OrganizationUserAcceptRequestModel model)
+    public async Task Accept(Guid id, [FromBody] EmergencyAccessAcceptRequestModel model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
         await _emergencyAccessService.AcceptUserAsync(id, user, model.Token, _userService);

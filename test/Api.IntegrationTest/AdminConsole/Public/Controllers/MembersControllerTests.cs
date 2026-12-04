@@ -13,8 +13,8 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
-using Bit.Core.Services;
 using Bit.Test.Common.Helpers;
+using Bitwarden.Server.Sdk.Features;
 using Xunit;
 
 namespace Bit.Api.IntegrationTest.AdminConsole.Public.Controllers;
@@ -524,6 +524,31 @@ public class MembersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
     }
 
     [Fact]
+    public async Task Reinvite_InvitedMember_LogsReinvitedEventForPublicApi()
+    {
+        var orgUser = new OrganizationUser
+        {
+            OrganizationId = _organization.Id,
+            Email = $"integration-test{Guid.NewGuid()}@bitwarden.com",
+            Type = OrganizationUserType.User,
+            Status = OrganizationUserStatusType.Invited
+        };
+        await _factory.GetService<IOrganizationUserRepository>().CreateAsync(orgUser);
+
+        var response = await _client.PostAsync($"/public/members/{orgUser.Id}/reinvite", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var events = await _factory.GetService<IEventRepository>().GetManyByOrganizationAsync(
+            _organization.Id, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1),
+            new PageOptions { PageSize = 100 });
+        Assert.Contains(events.Data, e =>
+            e.Type == EventType.OrganizationUser_Reinvited &&
+            e.OrganizationUserId == orgUser.Id &&
+            e.SystemUser == EventSystemUser.PublicApi);
+    }
+
+    [Fact]
     public async Task Revoke_Member_Success()
     {
         var (_, orgUser) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
@@ -760,6 +785,39 @@ public class MembersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
         Assert.Equal(OrganizationUserType.User, orgUser.Type);
         Assert.Equal(OrganizationUserStatusType.Invited, orgUser.Status);
         Assert.Equal(_organization.Id, orgUser.OrganizationId);
+    }
+
+    [Fact]
+    public async Task Post_CollectionFromAnotherOrganization_ReturnsBadRequestAndWritesNothing()
+    {
+        // Create a different organization that owns a collection
+        var ownerEmail = $"integration-test{Guid.NewGuid()}@bitwarden.com";
+        await _factory.LoginWithNewAccount(ownerEmail);
+        var (otherOrganization, _) = await OrganizationTestHelpers.SignUpAsync(_factory, plan: PlanType.EnterpriseAnnually,
+            ownerEmail: ownerEmail, passwordManagerSeats: 10, paymentMethod: PaymentMethodType.Card);
+        var otherCollection = await OrganizationTestHelpers.CreateCollectionAsync(_factory, otherOrganization.Id, "other org collection");
+
+        // Re-authenticate with the original organization
+        await _loginHelper.LoginWithOrganizationApiKeyAsync(_organization.Id);
+
+        var email = $"integration-test{Guid.NewGuid()}@bitwarden.com";
+        var request = new MemberCreateRequestModel
+        {
+            Email = email,
+            Type = OrganizationUserType.User,
+            Collections = [new AssociationWithPermissionsRequestModel { Id = otherCollection.Id, Manage = true }],
+            Groups = []
+        };
+
+        var response = await _client.PostAsync("/public/members", JsonContent.Create(request));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var collectionUsers = await _factory.GetService<ICollectionRepository>().GetManyUsersByIdAsync(otherCollection.Id);
+        Assert.Empty(collectionUsers);
+
+        var organizationUsers = await _factory.GetService<IOrganizationUserRepository>().GetManyByOrganizationAsync(_organization.Id, null);
+        Assert.DoesNotContain(organizationUsers, ou => ou.Email == email);
     }
 
     private async Task<Group> CreateGroupAsync() =>

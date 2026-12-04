@@ -14,22 +14,64 @@ CREATE PROCEDURE [dbo].[AccessRequest_CreateAutoApproved]
 AS
 BEGIN
     SET NOCOUNT ON
-    -- XACT_ABORT rolls the transaction back as a unit if either write fails. Without it a constraint violation aborts
-    -- only the offending statement, execution falls through to the COMMIT, and the request would be persisted without
-    -- the decision that approved it.
+    -- XACT_ABORT rolls both writes back together on any failure.
     SET XACT_ABORT ON
 
-    -- Atomically record an auto-approved request and its automatic verdict. No lease is minted here: the requester
-    -- activates the approved request later via [AccessLease_CreateFromApprovedRequest], exactly like the human path
-    -- after approval. The per-cipher single-active-lease guard therefore lives entirely on that activation path.
+    -- Records an auto-approved request and verdict; no lease minted here, activation happens later.
     BEGIN TRANSACTION AccessRequest_CreateAutoApproved
 
-    -- The request is created already resolved (Approved). ExtensionOfLeaseId stays NULL: it is reserved for extension
-    -- requests; provenance for an original lease flows the other way, via AccessLease.AccessRequestId.
+    -- Serializes submits and activations per requester and item; the lock is released at commit or rollback.
+    DECLARE @Resource NVARCHAR(255) = CONCAT(N'PamAccess:', @RequesterId, N':', @CipherId)
+    DECLARE @Lock INT
+    EXEC @Lock = sp_getapplock @Resource = @Resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000
+    IF @Lock < 0
+    BEGIN
+        ROLLBACK TRANSACTION;
+        THROW 50000, 'Could not acquire the access submission lock.', 1
+    END
+
+    -- @CreationDate is the submit time. Same predicates as AccessLease_ReadActiveByRequesterIdCipherId.
+    IF EXISTS (
+        SELECT 1 FROM [dbo].[AccessLease]
+        WHERE [RequesterId] = @RequesterId AND [CipherId] = @CipherId
+            AND [Action] = 0 AND [NotBefore] <= @CreationDate AND [NotAfter] > @CreationDate
+    )
+    BEGIN
+        ROLLBACK TRANSACTION
+        SELECT -1 -- ActiveLeaseExists
+        RETURN
+    END
+
+    -- Same predicates as the pending read.
+    IF EXISTS (
+        SELECT 1 FROM [dbo].[AccessRequest] AR
+        WHERE AR.[RequesterId] = @RequesterId AND AR.[CipherId] = @CipherId AND AR.[NotAfter] > @CreationDate
+            AND AR.[Action] = 0
+    )
+    BEGIN
+        ROLLBACK TRANSACTION
+        SELECT 0 -- PendingRequestExists
+        RETURN
+    END
+
+    -- Same predicates as the approved-unactivated read.
+    IF EXISTS (
+        SELECT 1 FROM [dbo].[AccessRequest] AR
+        WHERE AR.[RequesterId] = @RequesterId AND AR.[CipherId] = @CipherId AND AR.[NotAfter] > @CreationDate
+            AND AR.[Action] = 1 AND AR.[ExtensionOfLeaseId] IS NULL
+            AND NOT EXISTS (SELECT 1 FROM [dbo].[AccessLease] AL WHERE AL.[AccessRequestId] = AR.[Id])
+    )
+    BEGIN
+        ROLLBACK TRANSACTION
+        SELECT -2 -- ApprovedRequestExists
+        RETURN
+    END
+
+    -- ExtensionOfLeaseId stays NULL; provenance instead flows via AccessLease.AccessRequestId.
     INSERT INTO [dbo].[AccessRequest]
     (
         [Id], [ExtensionOfLeaseId], [OrganizationId], [CollectionId], [CipherId], [RequesterId],
-        [NotBefore], [NotAfter], [Reason], [Status], [CreationDate], [ResolvedDate], [RuleId]
+        [NotBefore], [NotAfter], [Reason], [Action], [CreationDate], [ActionDate], [RuleId]
     )
     VALUES
     (
@@ -49,4 +91,6 @@ BEGIN
     )
 
     COMMIT TRANSACTION AccessRequest_CreateAutoApproved
+
+    SELECT 1 -- Created
 END

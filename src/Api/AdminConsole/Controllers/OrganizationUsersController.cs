@@ -18,6 +18,8 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -52,6 +54,7 @@ using Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Requests;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using V1_RevokeOrganizationUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v1.IRevokeOrganizationUserCommand;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_RevokeOrganizationUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
@@ -83,6 +86,9 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IResendOrganizationInviteCommand _resendOrganizationInviteCommand;
     private readonly IBulkResendOrganizationInvitesCommand _bulkResendOrganizationInvitesCommand;
     private readonly IBulkAutomaticallyConfirmOrganizationUsersCommand _bulkAutomaticallyConfirmOrganizationUsersCommand;
+    private readonly IBulkEnablePamCommand _bulkEnablePamCommand;
+    private readonly V2_BulkEnablePamCommand.IBulkEnablePamCommand _bulkEnablePamCommandVNext;
+    private readonly IBulkEnableSecretsManagerCommand _bulkEnableSecretsManagerCommand;
     private readonly V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand _revokeOrganizationUserCommandVNext;
     private readonly IConfirmOrganizationUserCommand _confirmOrganizationUserCommand;
     private readonly IRestoreOrganizationUserCommand _restoreOrganizationUserCommand;
@@ -93,11 +99,12 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IUpdateUserResetPasswordEnrollmentCommand _updateUserResetPasswordEnrollmentCommand;
     private readonly IAcceptOrganizationInviteLinkCommand _acceptOrganizationInviteLinkCommand;
     private readonly IConfirmOrganizationInviteLinkCommand _confirmOrganizationInviteLinkCommand;
-    private readonly IGetOrganizationInviteCommand _getOrganizationInviteCommand;
+    private readonly IGetOrganizationInviteQuery _getOrganizationInviteQuery;
     private readonly V2_UpdateUserCommand.IUpdateOrganizationUserCommand _updateOrganizationUserCommandVNext;
     private readonly IGetActingUserForOrganizationQuery _getActingUserForOrganizationQuery;
     private readonly IGlobalSettings _globalSettings;
     private readonly IInviteStagedOrganizationUsersCommand _inviteStagedOrganizationUsersCommand;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
 
     public OrganizationUsersController(IOrganizationRepository organizationRepository,
         IOrganizationUserRepository organizationUserRepository,
@@ -125,17 +132,21 @@ public class OrganizationUsersController : BaseAdminConsoleController
         IBulkResendOrganizationInvitesCommand bulkResendOrganizationInvitesCommand,
         IAdminRecoverAccountCommand adminRecoverAccountCommand,
         IBulkAutomaticallyConfirmOrganizationUsersCommand bulkAutomaticallyConfirmOrganizationUsersCommand,
+        IBulkEnablePamCommand bulkEnablePamCommand,
+        V2_BulkEnablePamCommand.IBulkEnablePamCommand bulkEnablePamCommandVNext,
+        IBulkEnableSecretsManagerCommand bulkEnableSecretsManagerCommand,
         V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand revokeOrganizationUserCommandVNext,
         ISelfRevokeOrganizationUserCommand selfRevokeOrganizationUserCommand,
         IUpdateUserResetPasswordEnrollmentCommand updateUserResetPasswordEnrollmentCommand,
         IGetPendingAutoConfirmUsersQuery getPendingAutoConfirmUsersQuery,
         IAcceptOrganizationInviteLinkCommand acceptOrganizationInviteLinkCommand,
         IConfirmOrganizationInviteLinkCommand confirmOrganizationInviteLinkCommand,
-        IGetOrganizationInviteCommand getOrganizationInviteCommand,
+        IGetOrganizationInviteQuery getOrganizationInviteQuery,
         V2_UpdateUserCommand.IUpdateOrganizationUserCommand updateOrganizationUserCommandVNext,
         IGetActingUserForOrganizationQuery getActingUserForOrganizationQuery,
         IGlobalSettings globalSettings,
-        IInviteStagedOrganizationUsersCommand inviteStagedOrganizationUsersCommand)
+        IInviteStagedOrganizationUsersCommand inviteStagedOrganizationUsersCommand,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -159,6 +170,9 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _resendOrganizationInviteCommand = resendOrganizationInviteCommand;
         _bulkResendOrganizationInvitesCommand = bulkResendOrganizationInvitesCommand;
         _bulkAutomaticallyConfirmOrganizationUsersCommand = bulkAutomaticallyConfirmOrganizationUsersCommand;
+        _bulkEnablePamCommand = bulkEnablePamCommand;
+        _bulkEnablePamCommandVNext = bulkEnablePamCommandVNext;
+        _bulkEnableSecretsManagerCommand = bulkEnableSecretsManagerCommand;
         _revokeOrganizationUserCommandVNext = revokeOrganizationUserCommandVNext;
         _confirmOrganizationUserCommand = confirmOrganizationUserCommand;
         _restoreOrganizationUserCommand = restoreOrganizationUserCommand;
@@ -169,11 +183,12 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _updateUserResetPasswordEnrollmentCommand = updateUserResetPasswordEnrollmentCommand;
         _acceptOrganizationInviteLinkCommand = acceptOrganizationInviteLinkCommand;
         _confirmOrganizationInviteLinkCommand = confirmOrganizationInviteLinkCommand;
-        _getOrganizationInviteCommand = getOrganizationInviteCommand;
+        _getOrganizationInviteQuery = getOrganizationInviteQuery;
         _updateOrganizationUserCommandVNext = updateOrganizationUserCommandVNext;
         _getActingUserForOrganizationQuery = getActingUserForOrganizationQuery;
         _globalSettings = globalSettings;
         _inviteStagedOrganizationUsersCommand = inviteStagedOrganizationUsersCommand;
+        _featureService = featureService;
     }
 
     [HttpGet("{id}")]
@@ -216,6 +231,30 @@ public class OrganizationUsersController : BaseAdminConsoleController
         var organizationUserUserDetails = await _organizationUserRepository.GetManyDetailsByOrganizationAsync(orgId);
         return new ListResponseModel<OrganizationUserUserMiniDetailsResponseModel>(
             organizationUserUserDetails.Select(ou => new OrganizationUserUserMiniDetailsResponseModel(ou)));
+    }
+
+    /// <summary>
+    /// Returns the member details that organization reports need, such as the Member Access Report and Access
+    /// Intelligence. This is available to users who can access reports, including Custom users with the Access
+    /// Reports permission who cannot manage users. It is separate from <see cref="GetAll"/> so that reports do not
+    /// depend on the Members page rules, and it returns only the fields the reports read.
+    /// </summary>
+    /// <param name="orgId">Organization identifier</param>
+    /// <returns>List of users for the organization, with their group IDs.</returns>
+    [HttpGet("report-details")]
+    [Authorize<AccessReportsRequirement>]
+    public async Task<Bit.HttpExtensions.ListResponseModel<OrganizationUserReportDetailsResponseModel>> GetReportDetails([FromRoute] Guid orgId)
+    {
+        var request = new OrganizationUserUserDetailsQueryRequest
+        {
+            OrganizationId = orgId,
+            IncludeGroups = true,
+            IncludeCollections = false
+        };
+
+        var results = await _organizationUserUserDetailsQuery.Get(request);
+        return new Bit.HttpExtensions.ListResponseModel<OrganizationUserReportDetailsResponseModel>(
+            results.Select(result => new OrganizationUserReportDetailsResponseModel(result)));
     }
 
     [HttpGet("")]
@@ -273,7 +312,15 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new NotFoundException();
         }
 
-        return new OrganizationUserResetPasswordDetailsResponseModel(new OrganizationUserResetPasswordDetails(organizationUser, user, organization));
+        var memberUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
+            ? await GetMembersOfOtherOrganizationsAsync(organization.Id, [user.Id])
+            : [];
+
+        return new OrganizationUserResetPasswordDetailsResponseModel(
+            new OrganizationUserResetPasswordDetails(organizationUser, user, organization))
+        {
+            IsMemberOfOtherOrganizations = memberUserIds.Contains(user.Id),
+        };
     }
 
     [HttpPost("account-recovery-details")]
@@ -295,8 +342,38 @@ public class OrganizationUsersController : BaseAdminConsoleController
             return new ListResponseModel<OrganizationUserResetPasswordDetailsResponseModel>([]);
         }
 
-        var responses = await _organizationUserRepository.GetManyAccountRecoveryDetailsByOrganizationUserAsync(orgId, authorizedIds);
-        return new ListResponseModel<OrganizationUserResetPasswordDetailsResponseModel>(responses.Select(r => new OrganizationUserResetPasswordDetailsResponseModel(r)));
+        var details = await _organizationUserRepository.GetManyAccountRecoveryDetailsByOrganizationUserAsync(orgId, authorizedIds);
+        var userIdsByOrganizationUserId = organizationUsers
+            .Where(ou => ou.UserId.HasValue && authorizedIds.Contains(ou.Id))
+            .ToDictionary(ou => ou.Id, ou => ou.UserId!.Value);
+        var memberUserIds = _featureService.IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck)
+            ? await GetMembersOfOtherOrganizationsAsync(orgId, userIdsByOrganizationUserId.Values)
+            : [];
+
+        return new ListResponseModel<OrganizationUserResetPasswordDetailsResponseModel>(details.Select(memberDetails =>
+            new OrganizationUserResetPasswordDetailsResponseModel(memberDetails)
+            {
+                IsMemberOfOtherOrganizations =
+                    userIdsByOrganizationUserId.TryGetValue(memberDetails.OrganizationUserId, out var userId) &&
+                    memberUserIds.Contains(userId),
+            }));
+    }
+
+    /// <summary>
+    /// Return user IDs for users who are members of organizations other than <paramref name="recoveringOrganizationId"/>.
+    /// </summary>
+    private async Task<HashSet<Guid>> GetMembersOfOtherOrganizationsAsync(
+        Guid recoveringOrganizationId, ICollection<Guid> userIds)
+    {
+        if (userIds.Count == 0)
+        {
+            return [];
+        }
+
+        return (await _organizationUserRepository.GetManyByManyUsersAsync(userIds))
+            .Where(ou => ou.OrganizationId != recoveringOrganizationId)
+            .Select(ou => ou.UserId!.Value)
+            .ToHashSet();
     }
 
     private async Task<bool> CanRecoverAccountAsync(OrganizationUser organizationUser) =>
@@ -521,8 +598,11 @@ public class OrganizationUsersController : BaseAdminConsoleController
         // Authorization check:
         // You must have authorization to ModifyUserAccess for all collections being saved.
         var postedCollections = await _collectionRepository.GetManyByManyIdsAsync(model.Collections.Select(c => c.Id));
-        if (postedCollections.Count != 0 &&
-            !(await _authorizationService.AuthorizeAsync(User, postedCollections, BulkCollectionOperations.ModifyUserAccess)).Succeeded)
+        var collectionsToAuthorize = postedCollections
+            .Where(c => c.Type != CollectionType.DefaultUserCollection)
+            .ToList();
+        if (collectionsToAuthorize.Count != 0 &&
+            !(await _authorizationService.AuthorizeAsync(User, collectionsToAuthorize, BulkCollectionOperations.ModifyUserAccess)).Succeeded)
         {
             throw new NotFoundException();
         }
@@ -773,35 +853,65 @@ public class OrganizationUsersController : BaseAdminConsoleController
     }
 
     /// <summary>
-    /// Grants PAM access to the specified members. A plain field write: PAM has no seats, so there is no
-    /// autoscale or billing step. Members who already have access are skipped.
+    /// Grants Secrets Manager access to the specified members, returning a result per member. See
+    /// <see cref="IBulkEnableSecretsManagerCommand"/>.
+    /// </summary>
+    [HttpPut("enable-secrets-manager/vnext")]
+    [Authorize<ManageUsersRequirement>]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.MembersTableV2)]
+    [ProducesResponseType(typeof(ListResponseModel<OrganizationUserBulkResponseModel>), (int)HttpStatusCode.OK)]
+    public async Task<IResult> BulkEnableSecretsManagerVNextAsync([BindOrganization] Organization organization,
+        [FromBody] OrganizationUserBulkRequestModel model)
+    {
+        var organizationUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
+            .ToDictionary(organizationUser => organizationUser.Id);
+
+        var result = await _bulkEnableSecretsManagerCommand.BulkEnableSecretsManagerAsync(
+            new BulkEnableSecretsManagerRequest(organization,
+                model.Ids.Distinct().ToDictionary(id => id, id => organizationUsers.GetValueOrDefault(id))));
+
+        return Handle(result, results => TypedResults.Ok(
+            new ListResponseModel<OrganizationUserBulkResponseModel>(results.Select(r =>
+                new OrganizationUserBulkResponseModel(r.Id, r.Result.Match(
+                    error => error.Message,
+                    _ => string.Empty))))));
+    }
+
+    /// <summary>
+    /// Grants PAM access to the specified members. See <see cref="IBulkEnablePamCommand"/>.
     /// </summary>
     [HttpPut("enable-pam")]
     [Authorize<ManageUsersRequirement>]
-    public async Task BulkEnablePamAsync([FromRoute] Guid orgId,
+    public async Task<IResult> BulkEnablePamAsync([BindOrganization] Organization organization,
         [FromBody] OrganizationUserBulkRequestModel model)
     {
-        var orgUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
-            .Where(ou => ou.OrganizationId == orgId && !ou.AccessPam).ToList();
-        if (orgUsers.Count == 0)
-        {
-            throw new BadRequestException(new UsersInvalid().Message);
-        }
+        var result = await _bulkEnablePamCommand.BulkEnablePamAsync(organization, model.Ids);
+        return Handle(result);
+    }
 
-        // Granting access on an organization without PAM would be inert: claim emission ANDs AccessPam with the
-        // organization's UsePam.
-        var organization = await _organizationRepository.GetByIdAsync(orgId);
-        if (organization is not { UsePam: true })
-        {
-            throw new BadRequestException(new V2_UpdateUserCommand.PamNotEnabled().Message);
-        }
+    /// <summary>
+    /// Grants PAM access to the specified members, returning a result per member. See
+    /// <see cref="V2_BulkEnablePamCommand.IBulkEnablePamCommand"/>.
+    /// </summary>
+    [HttpPut("enable-pam/vnext")]
+    [Authorize<ManageUsersRequirement>]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.MembersTableV2)]
+    [ProducesResponseType(typeof(ListResponseModel<OrganizationUserBulkResponseModel>), (int)HttpStatusCode.OK)]
+    public async Task<IResult> BulkEnablePamVNextAsync([BindOrganization] Organization organization,
+        [FromBody] OrganizationUserBulkRequestModel model)
+    {
+        var organizationUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
+            .ToDictionary(organizationUser => organizationUser.Id);
 
-        foreach (var orgUser in orgUsers)
-        {
-            orgUser.AccessPam = true;
-        }
+        var result = await _bulkEnablePamCommandVNext.BulkEnablePamAsync(
+            new V2_BulkEnablePamCommand.BulkEnablePamRequest(organization,
+                model.Ids.Distinct().ToDictionary(id => id, id => organizationUsers.GetValueOrDefault(id))));
 
-        await _organizationUserRepository.ReplaceManyAsync(orgUsers);
+        return Handle(result, results => TypedResults.Ok(
+            new ListResponseModel<OrganizationUserBulkResponseModel>(results.Select(r =>
+                new OrganizationUserBulkResponseModel(r.Id, r.Result.Match(
+                    error => error.Message,
+                    _ => string.Empty))))));
     }
 
     [HttpPost("{id}/auto-confirm")]
@@ -913,7 +1023,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
     }
 
     [HttpPost("/organizations/users/invite-link/confirm")]
-    [RequireFeature(FeatureFlagKeys.InviteLinkAutoConfirm)]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.InviteLinkAutoConfirm)]
     public async Task<IResult> ConfirmInviteLink([FromBody] ConfirmOrganizationInviteLinkRequestModel model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
@@ -945,7 +1055,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new UnauthorizedAccessException();
         }
 
-        var result = await _getOrganizationInviteCommand.GetInviteAsync(new GetOrganizationInviteRequest
+        var result = await _getOrganizationInviteQuery.GetInviteAsync(new GetOrganizationInviteRequest
         {
             OrganizationId = model.OrganizationId,
             Code = model.Code,

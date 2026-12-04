@@ -1,8 +1,11 @@
-﻿using Bit.Core.AdminConsole.AbilitiesCache;
+﻿using System.Globalization;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity.TokenProviders;
 using Bit.Core.Auth.Models.Business.Tokenables;
+using Bit.Core.Auth.Services;
+using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Context;
 using Bit.Core.Entities;
@@ -11,6 +14,7 @@ using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Tokens;
+using Bit.Core.Utilities;
 using Bit.Identity.IdentityServer.RequestValidators;
 using Bit.Identity.Test.Wrappers;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -26,6 +30,7 @@ namespace Bit.Identity.Test.IdentityServer;
 
 public class TwoFactorAuthenticationValidatorTests
 {
+    private const string DeviceIdentifier = "test-device-identifier";
     private readonly IUserService _userService;
     private readonly UserManagerTestWrapper<User> _userManager;
     private readonly IOrganizationDuoUniversalTokenProvider _organizationDuoUniversalTokenProvider;
@@ -34,7 +39,9 @@ public class TwoFactorAuthenticationValidatorTests
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IDataProtectorTokenFactory<SsoEmail2faSessionTokenable> _ssoEmail2faSessionTokenable;
     private readonly ITwoFactorIsEnabledQuery _twoFactorEnabledQuery;
+    private readonly IValidateTwoFactorRememberTokenQuery _validateTwoFactorRememberTokenQuery;
     private readonly ICurrentContext _currentContext;
+    private readonly ITwoFactorEmailService _twoFactorEmailService;
     private readonly TwoFactorAuthenticationValidator _sut;
 
     public TwoFactorAuthenticationValidatorTests()
@@ -47,7 +54,9 @@ public class TwoFactorAuthenticationValidatorTests
         _organizationRepository = Substitute.For<IOrganizationRepository>();
         _ssoEmail2faSessionTokenable = Substitute.For<IDataProtectorTokenFactory<SsoEmail2faSessionTokenable>>();
         _twoFactorEnabledQuery = Substitute.For<ITwoFactorIsEnabledQuery>();
+        _validateTwoFactorRememberTokenQuery = Substitute.For<IValidateTwoFactorRememberTokenQuery>();
         _currentContext = Substitute.For<ICurrentContext>();
+        _twoFactorEmailService = Substitute.For<ITwoFactorEmailService>();
 
         _sut = new TwoFactorAuthenticationValidator(
                     _userService,
@@ -58,7 +67,9 @@ public class TwoFactorAuthenticationValidatorTests
                     _organizationRepository,
                     _ssoEmail2faSessionTokenable,
                     _twoFactorEnabledQuery,
-                    _currentContext);
+                    _currentContext,
+                    _twoFactorEmailService,
+                    _validateTwoFactorRememberTokenQuery);
     }
 
     [Theory]
@@ -364,6 +375,31 @@ public class TwoFactorAuthenticationValidatorTests
         Assert.True(providers.ContainsKey(providerTypeInt.ToString()));
     }
 
+    /// <summary>
+    /// Building the challenge issues no email code, because the email code is issued and emailed separately when
+    /// the client asks for it. Providers whose challenge needs a token still generate one.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async void BuildTwoFactorResultAsync_EmailAndWebAuthn_GeneratesTokenOnlyForWebAuthn(User user)
+    {
+        // Arrange
+        user.TwoFactorProviders = GetTwoFactorEmailAndWebAuthnProvidersJson();
+        _userManager.TWO_FACTOR_ENABLED = true;
+        _userManager.SUPPORTS_TWO_FACTOR = true;
+        _userManager.TWO_FACTOR_TOKEN = "{\"Key1\":\"WebauthnToken\"}";
+        _userService.CanAccessPremium(user).Returns(true);
+
+        // Act
+        var result = await _sut.BuildTwoFactorResultAsync(user, null);
+
+        // Assert
+        var providers = (Dictionary<string, Dictionary<string, object>>)result["TwoFactorProviders2"];
+        Assert.True(providers.ContainsKey(((int)TwoFactorProviderType.Email).ToString(CultureInfo.InvariantCulture)));
+        Assert.Equal(
+            [CoreHelpers.CustomProviderName(TwoFactorProviderType.WebAuthn)],
+            _userManager.GENERATED_TWO_FACTOR_TOKEN_PROVIDERS);
+    }
+
     [Theory]
     [BitAutoData]
     public async void VerifyTwoFactorAsync_Individual_TypeNull_ReturnsFalse(
@@ -375,10 +411,10 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, null, TwoFactorProviderType.U2f, token);
+            user, null, TwoFactorProviderType.U2f, token, DeviceIdentifier);
 
         // Assert
-        Assert.False(result);
+        Assert.False(result.Succeeded);
     }
 
     [Theory]
@@ -393,10 +429,11 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, null, TwoFactorProviderType.Email, token);
+            user, null, TwoFactorProviderType.Email, token, DeviceIdentifier);
 
         // Assert
-        Assert.False(result);
+        Assert.False(result.Succeeded);
+        await _twoFactorEmailService.DidNotReceiveWithAnyArgs().VerifyTwoFactorLoginTokenAsync(default, default, default);
     }
 
     [Theory]
@@ -410,18 +447,16 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, null, TwoFactorProviderType.OrganizationDuo, token);
+            user, null, TwoFactorProviderType.OrganizationDuo, token, DeviceIdentifier);
 
         // Assert
-        Assert.False(result);
+        Assert.False(result.Succeeded);
     }
 
     [Theory]
     [BitAutoData(TwoFactorProviderType.Duo)]
     [BitAutoData(TwoFactorProviderType.WebAuthn)]
-    [BitAutoData(TwoFactorProviderType.Email)]
     [BitAutoData(TwoFactorProviderType.YubiKey)]
-    [BitAutoData(TwoFactorProviderType.Remember)]
     public async void VerifyTwoFactorAsync_Individual_ValidToken_ReturnsTrue(
         TwoFactorProviderType providerType,
         User user,
@@ -433,18 +468,144 @@ public class TwoFactorAuthenticationValidatorTests
         user.TwoFactorProviders = GetTwoFactorIndividualProviderJson(providerType);
 
         // Act
-        var result = await _sut.VerifyTwoFactorAsync(user, null, providerType, token);
+        var result = await _sut.VerifyTwoFactorAsync(user, null, providerType, token, DeviceIdentifier);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Succeeded);
+    }
+
+    /// <summary>
+    /// Remember is not a provider a user configures, so it does not go through the provider-enabled
+    /// checks or UserManager. It is validated against its own server-side state instead.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_Remember_DelegatesToRememberTokenQuery(User user, string tokenBody)
+    {
+        // Arrange
+        var token = TwoFactorRememberTokenable.ClearTextPrefix + tokenBody;
+        _validateTwoFactorRememberTokenQuery.ValidateAsync(user, DeviceIdentifier, token).Returns(true);
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, token, DeviceIdentifier);
+
+        // Assert
+        Assert.True(result.Succeeded);
+        await _validateTwoFactorRememberTokenQuery.Received(1).ValidateAsync(user, DeviceIdentifier, token);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Tokens issued before the current format existed. This whole region goes away with the
+    // legacy branch once no such token can still be within its lifetime.
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>A token in the previous format is still honored.</summary>
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_LegacyRemember_ValidToken_ReturnsTrue(User user)
+    {
+        // Arrange
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = true;
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, "legacy-format-token", DeviceIdentifier);
+
+        // Assert
+        Assert.True(result.Succeeded);
+    }
+
+    /// <summary>
+    /// The previous format embeds the user's security stamp and the framework provider compares
+    /// it, so a rotated stamp still rejects these tokens during the transition.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_LegacyRemember_ProviderRejects_ReturnsFalse(User user)
+    {
+        // Arrange
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = false;
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, "legacy-format-token", DeviceIdentifier);
+
+        // Assert
+        Assert.False(result.Succeeded);
+        Assert.False(result.LegacyRememberUpgradeRequired);
+    }
+
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_LegacyRemember_OrgEnforcesTwoFactor_NoPersonalTwoFactor_ReturnsTrueAndSignalsUpgrade(
+        User user, Organization organization)
+    {
+        // Arrange
+        organization.Use2fa = true;
+        organization.TwoFactorProviders = GetTwoFactorOrganizationDuoProviderJson();
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = true;
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, organization, TwoFactorProviderType.Remember, "legacy-format-token", DeviceIdentifier);
+
+        // Assert
+        Assert.True(result.Succeeded);
+        Assert.True(result.LegacyRememberUpgradeRequired);
+    }
+
+    /// <summary>Accepting one signals that a replacement should be issued on this response.</summary>
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_LegacyRemember_Accepted_SignalsUpgrade(User user)
+    {
+        // Arrange
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = true;
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, "legacy-format-token", DeviceIdentifier);
+
+        // Assert
+        Assert.True(result.LegacyRememberUpgradeRequired);
+    }
+
+    /// <summary>
+    /// A current-format token never reaches the legacy branch, which is what makes removing
+    /// that branch a no-op for anyone already migrated.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_CurrentFormat_SkipsLegacyBranchAndSignalsNoUpgrade(User user)
+    {
+        // Arrange
+        var token = TwoFactorRememberTokenable.ClearTextPrefix + "current-format-token";
+        _validateTwoFactorRememberTokenQuery.ValidateAsync(user, DeviceIdentifier, token).Returns(true);
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = false;
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, token, DeviceIdentifier);
+
+        // Assert
+        Assert.True(result.Succeeded);
+        Assert.False(result.LegacyRememberUpgradeRequired);
+    }
+
+    [Theory, BitAutoData]
+    public async void VerifyTwoFactorAsync_Remember_QueryRejects_ReturnsFalse(User user, string tokenBody)
+    {
+        // Arrange
+        var token = TwoFactorRememberTokenable.ClearTextPrefix + tokenBody;
+        _validateTwoFactorRememberTokenQuery.ValidateAsync(user, DeviceIdentifier, token).Returns(false);
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Remember, token, DeviceIdentifier);
+
+        // Assert
+        Assert.False(result.Succeeded);
     }
 
     [Theory]
     [BitAutoData(TwoFactorProviderType.Duo)]
     [BitAutoData(TwoFactorProviderType.WebAuthn)]
-    [BitAutoData(TwoFactorProviderType.Email)]
     [BitAutoData(TwoFactorProviderType.YubiKey)]
-    [BitAutoData(TwoFactorProviderType.Remember)]
     public async void VerifyTwoFactorAsync_Individual_InvalidToken_ReturnsFalse(
         TwoFactorProviderType providerType,
         User user,
@@ -456,10 +617,36 @@ public class TwoFactorAuthenticationValidatorTests
         user.TwoFactorProviders = GetTwoFactorIndividualProviderJson(providerType);
 
         // Act
-        var result = await _sut.VerifyTwoFactorAsync(user, null, providerType, token);
+        var result = await _sut.VerifyTwoFactorAsync(user, null, providerType, token, DeviceIdentifier);
 
         // Assert
-        Assert.False(result);
+        Assert.False(result.Succeeded);
+    }
+
+    /// <summary>
+    /// An email code is verified by the email service against the requesting device, not by UserManager; the
+    /// service's answer is returned even when UserManager would accept the code.
+    /// </summary>
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async void VerifyTwoFactorAsync_Email_ReturnsEmailServiceResultForRequestingDevice(
+        bool emailServiceResult,
+        User user,
+        string token)
+    {
+        // Arrange
+        _userManager.TWO_FACTOR_ENABLED = true;
+        _userManager.TWO_FACTOR_TOKEN_VERIFIED = true;
+        user.TwoFactorProviders = GetTwoFactorIndividualProviderJson(TwoFactorProviderType.Email);
+        _twoFactorEmailService.VerifyTwoFactorLoginTokenAsync(user, DeviceIdentifier, token).Returns(emailServiceResult);
+
+        // Act
+        var result = await _sut.VerifyTwoFactorAsync(
+            user, null, TwoFactorProviderType.Email, token, DeviceIdentifier);
+
+        // Assert
+        Assert.Equal(emailServiceResult, result.Succeeded);
     }
 
     [Theory]
@@ -483,10 +670,10 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, organization, providerType, token);
+            user, organization, providerType, token, DeviceIdentifier);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Succeeded);
     }
 
     [Theory]
@@ -503,10 +690,10 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, organization, providerType, token);
+            user, organization, providerType, token, DeviceIdentifier);
 
         // Assert
-        Assert.True(result);
+        Assert.True(result.Succeeded);
     }
 
     [Theory]
@@ -524,10 +711,10 @@ public class TwoFactorAuthenticationValidatorTests
 
         // Act
         var result = await _sut.VerifyTwoFactorAsync(
-            user, organization, providerType, token);
+            user, organization, providerType, token, DeviceIdentifier);
 
         // Assert
-        Assert.False(result);
+        Assert.False(result.Succeeded);
     }
 
     private static UserManagerTestWrapper<User> SubstituteUserManager()
@@ -567,6 +754,13 @@ public class TwoFactorAuthenticationValidatorTests
             TwoFactorProviderType.OrganizationDuo => "{\"6\":{\"Enabled\":true,\"MetaData\":{\"ClientSecret\":\"secretClientSecret\",\"ClientId\":\"clientId\",\"Host\":\"example.com\"}}}",
             _ => "{}",
         };
+    }
+
+    private static string GetTwoFactorEmailAndWebAuthnProvidersJson()
+    {
+        var email = GetTwoFactorIndividualProviderJson(TwoFactorProviderType.Email);
+        var webAuthn = GetTwoFactorIndividualProviderJson(TwoFactorProviderType.WebAuthn);
+        return email[..^1] + "," + webAuthn[1..];
     }
 
     private static string GetTwoFactorIndividualNotEnabledProviderJson(TwoFactorProviderType providerType)

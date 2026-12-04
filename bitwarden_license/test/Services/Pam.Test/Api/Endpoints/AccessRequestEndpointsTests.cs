@@ -15,23 +15,19 @@ using Xunit;
 namespace Bit.Services.Pam.Test.Api.Endpoints;
 
 /// <summary>
-/// Locks the access-request wire contract that the generated OpenAPI spec — and the client bindings built from it —
-/// depend on. The endpoint bodies are scaffold stubs; the contract (routes, names, methods, return types) is the
-/// thing under test. Endpoints are materialized by mapping them onto a minimal host and reading its
-/// <see cref="EndpointDataSource"/> — the same metadata the offline OpenAPI generator inspects.
+/// Locks the access-request wire contract (routes, names, methods, return types) the OpenAPI spec depends on.
 /// </summary>
 public class AccessRequestEndpointsTests
 {
     private static List<RouteEndpoint> MaterializeEndpoints()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        // The handlers must be known services so Minimal API binding treats the handler parameter as injected
-        // (not an inferred request body) — the same registration AddPamServices performs in the app.
-        // MapPamEndpoints maps every PAM group, so each group's handler has to be resolvable here.
+        // Unregistered handlers would bind as a request body.
         builder.Services.AddScoped<LeaseEndpointsHandler>();
         builder.Services.AddScoped<AccessRequestEndpointsHandler>();
         builder.Services.AddScoped<AccessRuleEndpointsHandler>();
         builder.Services.AddScoped<CipherLeaseEndpointsHandler>();
+        builder.Services.AddScoped<AuditEndpointsHandler>();
         builder.Services.AddScoped<AccessConnectorEndpointsHandler>();
         builder.Services.AddScoped<TargetSystemEndpointsHandler>();
         builder.Services.AddScoped<RotationConfigEndpointsHandler>();
@@ -41,8 +37,7 @@ public class AccessRequestEndpointsTests
         var app = builder.Build();
         app.MapPamEndpoints();
 
-        // Enumerating the data sources builds the endpoints — applying the route group's prefix, metadata, and
-        // conventions — without starting the request pipeline, the same set the OpenAPI generator discovers.
+        // Builds the endpoints without starting the request pipeline.
         return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(dataSource => dataSource.Endpoints)
             .OfType<RouteEndpoint>()
@@ -50,19 +45,20 @@ public class AccessRequestEndpointsTests
     }
 
     [Fact]
-    public void MapPamEndpoints_RegistersTheSevenAccessRequestRoutes_InTheInternalDoc()
+    public void MapPamEndpoints_RegistersTheEightAccessRequestRoutes_InTheInternalDoc()
     {
         var endpoints = MaterializeEndpoints()
             .Where(e => e.Metadata.GetMetadata<ITagsMetadata>()!.Tags.Contains("AccessRequests"))
             .ToList();
 
-        Assert.Equal(7, endpoints.Count);
+        Assert.Equal(8, endpoints.Count);
         Assert.All(endpoints, endpoint =>
             Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName));
     }
 
     [Theory]
     [InlineData("Pam_AccessRequests_GetInbox", "GET", "access-requests/inbox")]
+    [InlineData("Pam_AccessRequests_GetApproved", "GET", "access-requests/approved")]
     [InlineData("Pam_AccessRequests_GetHistory", "GET", "access-requests/history")]
     [InlineData("Pam_AccessRequests_GetMine", "GET", "access-requests/mine")]
     [InlineData("Pam_AccessRequests_GetDetails", "GET", "access-requests/{id:guid}")]
@@ -76,8 +72,7 @@ public class AccessRequestEndpointsTests
         var endpoint = Assert.Single(
             endpoints,
             e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
-        // Trim slashes: the raw pattern carries routing's leading/trailing slashes (e.g. "/access-requests/inbox")
-        // that the generated spec path does not.
+        // The raw pattern carries leading and trailing slashes.
         Assert.Equal(route, endpoint.RoutePattern.RawText?.Trim('/'));
         Assert.Contains(method, endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
     }
@@ -95,7 +90,8 @@ public class AccessRequestEndpointsTests
 
     [Theory]
     [InlineData(nameof(AccessRequestEndpointsHandler.GetInbox), typeof(Task<ListResponseModel<AccessRequestDetailsResponseModel>>))]
-    [InlineData(nameof(AccessRequestEndpointsHandler.GetHistory), typeof(Task<ListResponseModel<AccessRequestDetailsResponseModel>>))]
+    [InlineData(nameof(AccessRequestEndpointsHandler.GetApproved), typeof(Task<ListResponseModel<AccessRequestDetailsResponseModel>>))]
+    [InlineData(nameof(AccessRequestEndpointsHandler.GetHistory), typeof(Task<AccessRequestHistoryPageResponseModel>))]
     [InlineData(nameof(AccessRequestEndpointsHandler.GetMine), typeof(Task<ListResponseModel<AccessRequestDetailsResponseModel>>))]
     [InlineData(nameof(AccessRequestEndpointsHandler.GetDetails), typeof(Task<AccessRequestDetailsResponseModel>))]
     [InlineData(nameof(AccessRequestEndpointsHandler.Decide), typeof(Task<AccessRequestDetailsResponseModel>))]

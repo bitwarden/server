@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Text.Json;
 using Bit.Core.Settings;
 using Bit.Infrastructure.Dapper.Repositories;
 using Bit.Pam.Entities;
@@ -22,10 +23,34 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         : base(connectionString, readOnlyConnectionString)
     { }
 
-    public async Task CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision)
+    public async Task<AccessRequestCreateOutcome> CreateIfNoOpenAsync(AccessRequest request, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
-        await connection.ExecuteAsync(
+        var result = await connection.ExecuteScalarAsync<int>(
+            $"[{Schema}].[AccessRequest_CreateIfNoOpen]",
+            new
+            {
+                request.Id,
+                request.OrganizationId,
+                request.CollectionId,
+                request.CipherId,
+                request.RequesterId,
+                request.NotBefore,
+                request.NotAfter,
+                request.Reason,
+                request.CreationDate,
+                request.RuleId,
+                Now = now,
+            },
+            commandType: CommandType.StoredProcedure);
+
+        return (AccessRequestCreateOutcome)result;
+    }
+
+    public async Task<AccessRequestCreateOutcome> CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        var result = await connection.ExecuteScalarAsync<int>(
             $"[{Schema}].[AccessRequest_CreateAutoApproved]",
             new
             {
@@ -43,14 +68,16 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
                 request.RuleId,
             },
             commandType: CommandType.StoredProcedure);
+
+        return (AccessRequestCreateOutcome)result;
     }
 
-    public async Task<AccessRequest?> GetActivePendingByRequesterIdCipherIdAsync(Guid requesterId, Guid cipherId)
+    public async Task<AccessRequest?> GetActivePendingByRequesterIdCipherIdAsync(Guid requesterId, Guid cipherId, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
         var results = await connection.QueryAsync<AccessRequest>(
             $"[{Schema}].[AccessRequest_ReadActivePendingByRequesterIdCipherId]",
-            new { RequesterId = requesterId, CipherId = cipherId },
+            new { RequesterId = requesterId, CipherId = cipherId, Now = now },
             commandType: CommandType.StoredProcedure);
 
         return results.FirstOrDefault();
@@ -67,7 +94,7 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         return results.FirstOrDefault();
     }
 
-    public async Task<AccessRequestDetails?> GetDetailsByIdAsync(Guid id)
+    public async Task<AccessRequestDetails?> GetDetailsByIdAsync(Guid id, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
         using var results = await connection.QueryMultipleAsync(
@@ -75,21 +102,22 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
             new { Id = id },
             commandType: CommandType.StoredProcedure);
 
-        return (await ReadDetailsWithDecisionsAsync(results)).FirstOrDefault();
+        return (await ReadDetailsWithDecisionsAsync(results, now)).FirstOrDefault();
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyByRequesterIdAsync(Guid requesterId)
+    public async Task<ICollection<AccessRequestDetails>> GetManyByRequesterIdAsync(Guid requesterId, DateTime? since,
+        DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
         using var results = await connection.QueryMultipleAsync(
             $"[{Schema}].[AccessRequest_ReadManyByRequesterId]",
-            new { RequesterId = requesterId },
+            new { RequesterId = requesterId, Since = since, Now = now },
             commandType: CommandType.StoredProcedure);
 
-        return await ReadDetailsWithDecisionsAsync(results);
+        return await ReadDetailsWithDecisionsAsync(results, now);
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyInboxPendingByCollectionIdsAsync(IEnumerable<Guid> collectionIds)
+    public async Task<ICollection<AccessRequestDetails>> GetManyInboxPendingByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime now)
     {
         var ids = collectionIds.ToList();
         if (ids.Count == 0)
@@ -98,15 +126,49 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         }
 
         await using var connection = new SqlConnection(ConnectionString);
-        var results = await connection.QueryAsync<AccessRequestDetails>(
+        var results = await connection.QueryAsync<DetailsRow>(
             $"[{Schema}].[AccessRequest_ReadInboxPendingByCollectionIds]",
-            new { CollectionIds = ids.ToGuidIdArrayTVP() },
+            new { CollectionIds = ids.ToGuidIdArrayTVP(), Now = now },
             commandType: CommandType.StoredProcedure);
 
-        return results.ToList();
+        return results.Select(row => row.Derive(now)).ToList();
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyInboxHistoryByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime since)
+    public async Task<AccessRequestHistoryPage> GetHistoryPageAsync(AccessRequestHistoryFilter filter)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        using var results = await connection.QueryMultipleAsync(
+            $"[{Schema}].[AccessRequest_ReadHistoryPage]",
+            new
+            {
+                ManageableCollectionIds = filter.ManageableCollectionIds.ToGuidIdArrayTVP(),
+                filter.UserId,
+                filter.Since,
+                filter.Now,
+                filter.Skip,
+                filter.Take,
+                Statuses = JsonList(filter.Statuses.Select(status => (byte)status)),
+                CollectionIds = JsonList(filter.CollectionIds),
+                RequesterIds = JsonList(filter.RequesterIds),
+            },
+            commandType: CommandType.StoredProcedure);
+
+        var requesters = (await results.ReadAsync<AccessRequestHistoryRequester>()).ToList();
+        var collectionIds = (await results.ReadAsync<Guid>()).ToList();
+        var total = await results.ReadSingleAsync<int>();
+        var requests = await ReadDetailsWithDecisionsAsync(results, filter.Now);
+
+        return new AccessRequestHistoryPage
+        {
+            Requests = requests,
+            Total = total,
+            Requesters = requesters,
+            CollectionIds = collectionIds,
+        };
+    }
+
+    public async Task<ICollection<AccessRequestDetails>> GetManyInboxApprovedByCollectionIdsAsync(
+        IEnumerable<Guid> collectionIds, DateTime now)
     {
         var ids = collectionIds.ToList();
         if (ids.Count == 0)
@@ -116,22 +178,22 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
 
         await using var connection = new SqlConnection(ConnectionString);
         using var results = await connection.QueryMultipleAsync(
-            $"[{Schema}].[AccessRequest_ReadInboxHistoryByCollectionIds]",
-            new { CollectionIds = ids.ToGuidIdArrayTVP(), Since = since },
+            $"[{Schema}].[AccessRequest_ReadInboxApprovedByCollectionIds]",
+            new { CollectionIds = ids.ToGuidIdArrayTVP(), Now = now },
             commandType: CommandType.StoredProcedure);
 
-        return await ReadDetailsWithDecisionsAsync(results);
+        return await ReadDetailsWithDecisionsAsync(results, now);
     }
 
-    public async Task ResolveWithDecisionAsync(AccessRequest request, AccessDecision decision, AccessRequestStatus status, DateTime now)
+    public async Task<bool> ResolveWithDecisionAsync(AccessRequest request, AccessDecision decision, AccessRequestAction action, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
-        await connection.ExecuteAsync(
-            $"[{Schema}].[AccessRequest_ResolveWithDecision]",
+        return await connection.ExecuteScalarAsync<bool>(
+            $"[{Schema}].[AccessRequest_UpdateResolvedWithDecision]",
             new
             {
                 AccessRequestId = request.Id,
-                Status = status,
+                Action = action,
                 AccessDecisionId = decision.Id,
                 ApproverId = decision.ApproverId,
                 Verdict = decision.Verdict,
@@ -141,20 +203,20 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
             commandType: CommandType.StoredProcedure);
     }
 
-    public async Task CancelAsync(Guid id, DateTime now)
+    public async Task<bool> CancelAsync(Guid id, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
-        await connection.ExecuteAsync(
-            $"[{Schema}].[AccessRequest_Cancel]",
+        return await connection.ExecuteScalarAsync<bool>(
+            $"[{Schema}].[AccessRequest_UpdateCancelled]",
             new { AccessRequestId = id, Now = now },
             commandType: CommandType.StoredProcedure);
     }
 
-    public async Task CancelWithDecisionAsync(AccessRequest request, AccessDecision decision, DateTime now)
+    public async Task<bool> CancelWithDecisionAsync(AccessRequest request, AccessDecision decision, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
-        await connection.ExecuteAsync(
-            $"[{Schema}].[AccessRequest_CancelWithDecision]",
+        return await connection.ExecuteScalarAsync<bool>(
+            $"[{Schema}].[AccessRequest_UpdateCancelledWithDecision]",
             new
             {
                 AccessRequestId = request.Id,
@@ -171,13 +233,13 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
     {
         await using var connection = new SqlConnection(ConnectionString);
         return await connection.ExecuteScalarAsync<int>(
-            $"[{Schema}].[AccessRequest_CountExtensionsByLeaseId]",
+            $"[{Schema}].[AccessRequest_ReadExtensionCountByLeaseId]",
             new { LeaseId = leaseId },
             commandType: CommandType.StoredProcedure);
     }
 
     public async Task<AccessLeaseExtendOutcome> CreateApprovedExtensionAsync(AccessRequest request,
-        AccessDecision decision, DateTime now)
+        AccessDecision decision, DateTime now, string? denialComment)
     {
         await using var connection = new SqlConnection(ConnectionString);
         var result = await connection.ExecuteScalarAsync<int>(
@@ -196,20 +258,27 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
                 request.Reason,
                 Now = now,
                 request.RuleId,
+                DenialComment = denialComment,
+                decision.ConditionKind,
             },
             commandType: CommandType.StoredProcedure);
 
         return (AccessLeaseExtendOutcome)result;
     }
 
-    /// <summary>
-    /// Reads a two-result-set access-request projection: result 1 is the request rows, result 2 is every decision row
-    /// (human or automatic) keyed by AccessRequestId (ordered oldest-first by the procedure). Groups the decisions onto
-    /// each request's <see cref="AccessRequestDetails.Decisions"/>; a pending request keeps its empty list.
-    /// </summary>
-    private static async Task<List<AccessRequestDetails>> ReadDetailsWithDecisionsAsync(SqlMapper.GridReader reader)
+    private static string? JsonList<T>(IEnumerable<T> values)
     {
-        var details = (await reader.ReadAsync<AccessRequestDetails>()).ToList();
+        var selected = values.ToList();
+        return selected.Count == 0 ? null : JsonSerializer.Serialize(selected);
+    }
+
+    /// <summary>
+    /// Reads the request rows, then the decision rows oldest first, deriving each request's statuses against
+    /// <paramref name="now"/>.
+    /// </summary>
+    private static async Task<List<AccessRequestDetails>> ReadDetailsWithDecisionsAsync(SqlMapper.GridReader reader, DateTime now)
+    {
+        var details = (await reader.ReadAsync<DetailsRow>()).Select(row => row.Derive(now)).ToList();
         var decisionsByRequest = (await reader.ReadAsync<DecisionRow>())
             .GroupBy(row => row.AccessRequestId)
             .ToDictionary(group => group.Key, group => group.Select(row => row.ToDecision()).ToList());
@@ -225,7 +294,26 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         return details;
     }
 
-    /// <summary>A decision row from the decision result set, carrying its AccessRequestId for grouping.</summary>
+    /// <summary>
+    /// Inherits the read model so Dapper maps every column by name, and adds the stored actions <see cref="Derive"/>
+    /// turns into statuses. Derived statuses never come from SQL.
+    /// </summary>
+    private sealed class DetailsRow : AccessRequestDetails
+    {
+        public AccessRequestAction Action { get; set; }
+        public AccessLeaseAction? ProducedLeaseAction { get; set; }
+
+        public AccessRequestDetails Derive(DateTime now)
+        {
+            StampDerivedStatuses(Action,
+                ProducedLeaseId is { } leaseId
+                    ? (leaseId, ProducedLeaseAction!.Value, ProducedLeaseNotAfter!.Value)
+                    : null,
+                now);
+            return this;
+        }
+    }
+
     private sealed class DecisionRow
     {
         public Guid AccessRequestId { get; set; }

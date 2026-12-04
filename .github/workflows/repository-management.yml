@@ -79,7 +79,7 @@ jobs:
           git config --local user.name "github-actions[bot]"
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Install xmllint
         run: |
@@ -202,6 +202,7 @@ jobs:
       - bump_version
     runs-on: ubuntu-24.04
     permissions:
+      actions: write
       contents: write
 
     steps:
@@ -228,6 +229,15 @@ jobs:
         run: |
           git switch --quiet --create "$BRANCH_NAME"
           git push --quiet --set-upstream origin "$BRANCH_NAME"
+
+      # Pushes made with github.token don't trigger the push-based build, but workflow_dispatch is allowed
+      - name: Trigger build on ${{ needs.setup.outputs.branch }}
+        env:
+          BRANCH_NAME: ${{ needs.setup.outputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run build.yml --ref "$BRANCH_NAME"
+          echo "Triggered build.yml on $BRANCH_NAME" >> "$GITHUB_STEP_SUMMARY"
 
   move_edd_db_scripts:
     name: Move EDD database scripts

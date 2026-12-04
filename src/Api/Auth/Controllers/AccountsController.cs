@@ -19,6 +19,8 @@ using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Auth.UserFeatures.UserApiKey.Interfaces;
 using Bit.Core.Auth.UserFeatures.UserEmail;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
+using Bit.Core.Auth.UserFeatures.UserVerification;
+using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -51,13 +53,16 @@ public class AccountsController : Controller
     private readonly ITdeOffboardingPasswordCommand _tdeOffboardingPasswordCommand;
     private readonly IReplaceAdminSetTemporaryPasswordCommand _replaceAdminSetTemporaryPasswordCommand;
     private readonly ITwoFactorIsEnabledQuery _twoFactorIsEnabledQuery;
-    private readonly IFeatureService _featureService;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IUserAccountKeysQuery _userAccountKeysQuery;
     private readonly ITwoFactorEmailService _twoFactorEmailService;
     private readonly IChangeKdfCommand _changeKdfCommand;
     private readonly IUserRepository _userRepository;
     private readonly IRotateUserApiKeyCommand _rotateUserApiKeyCommand;
     private readonly ISelfServiceChangeEmailCommand _selfServiceChangeEmailCommand;
+    private readonly IUserVerificationOtpCommand _userVerificationOtpCommand;
+    private readonly ICurrentContext _currentContext;
+    private readonly ILogger<AccountsController> _logger;
 
     public AccountsController(
         IOrganizationService organizationService,
@@ -72,13 +77,16 @@ public class AccountsController : Controller
         ITdeOffboardingPasswordCommand tdeOffboardingPasswordCommand,
         IReplaceAdminSetTemporaryPasswordCommand replaceAdminSetTemporaryPasswordCommand,
         ITwoFactorIsEnabledQuery twoFactorIsEnabledQuery,
-        IFeatureService featureService,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         IUserAccountKeysQuery userAccountKeysQuery,
         ITwoFactorEmailService twoFactorEmailService,
         IChangeKdfCommand changeKdfCommand,
         IUserRepository userRepository,
         IRotateUserApiKeyCommand rotateUserApiKeyCommand,
-        ISelfServiceChangeEmailCommand selfServiceChangeEmailCommand
+        ISelfServiceChangeEmailCommand selfServiceChangeEmailCommand,
+        IUserVerificationOtpCommand userVerificationOtpCommand,
+        ICurrentContext currentContext,
+        ILogger<AccountsController> logger
         )
     {
         _organizationService = organizationService;
@@ -100,6 +108,9 @@ public class AccountsController : Controller
         _userRepository = userRepository;
         _rotateUserApiKeyCommand = rotateUserApiKeyCommand;
         _selfServiceChangeEmailCommand = selfServiceChangeEmailCommand;
+        _userVerificationOtpCommand = userVerificationOtpCommand;
+        _currentContext = currentContext;
+        _logger = logger;
     }
 
 
@@ -283,7 +294,7 @@ public class AccountsController : Controller
         }
 
         // Modern-shape request (MPAD + MPUD set). Try the specialized branches below — TDE
-        // set-password (no keypair) and V2 MP JIT (AccountKeys + flag on). If neither matches,
+        // set-password (no keypair) and V2 MP JIT (AccountKeys). If neither matches,
         // fall through to SetInitialPasswordV1Async, which uses the V1 command to handle modern
         // V1 MP JIT requests and all legacy-shape requests (TDE and MP JIT). See its doc comment
         // for the full list of scenarios.
@@ -304,13 +315,9 @@ public class AccountsController : Controller
                 return;
             }
 
-            // V2 encryption - MP JIT.
-            // We require AccountKeys (the new key shape) here, not legacy Keys — otherwise
-            // a modern V1 MP JIT request (MPAD + MPUD + legacy Keys) would be incorrectly routed here
-            // when the flag is on, and `model.ToData().AccountKeys` would be null, breaking the V2 MP
-            // JIT command (which requires AccountKeys per FinishSsoJitProvisionMasterPasswordCommand).
-            if (model.AccountKeys != null &&
-                _featureService.IsEnabled(FeatureFlagKeys.EnableAccountEncryptionV2JitPasswordRegistration))
+            // V2 encryption - MP JIT. AccountKeys (the new key shape) selects V2; a modern V1 MP JIT
+            // request (MPAD + MPUD + legacy Keys) falls through to V1.
+            if (model.AccountKeys != null)
             {
                 await _finishSsoJitProvisionMasterPasswordCommand.FinishProvisionAsync(user, model.ToData());
                 return;
@@ -334,23 +341,12 @@ public class AccountsController : Controller
     ///    and have aged out according to the Bitwarden release support policy. This covers scenarios
     ///    #1-2 above (legacy TDE and legacy MP JIT).
     /// 
-    /// 2. The EnableAccountEncryptionV2JitPasswordRegistration feature flag has been unwound in
-    ///    https://bitwarden.atlassian.net/browse/PM-27327 and the client-side portion of the flag removal has
+    /// 2. Clients without V2 MP JIT registration (https://bitwarden.atlassian.net/browse/PM-27327) have
     ///    aged out according to the Bitwarden release support policy. This covers scenarios #2-3 above (legacy
     ///    and modern MP JIT).
     /// </remarks>
     private async Task SetInitialPasswordV1Async(User user, SetInitialPasswordRequestModel model)
     {
-        // Defensive: V1 cannot consume AccountKeys (the new key shape). If a request carries
-        // AccountKeys we'd silently drop the keypair, so fail loudly. This can only happen if
-        // the V2 MP JIT flag is off (otherwise the V2 branch above would have handled it) — i.e.,
-        // a client/server flag-state mismatch or a non-Angular caller.
-        if (model.AccountKeys != null)
-        {
-            throw new BadRequestException(
-                "Request includes V2 AccountKeys but V2 encryption is not enabled.");
-        }
-
         try
         {
             // Stage 1 (PM-27044) compatibility: the client MUST send salt == email.lower.trim
@@ -521,13 +517,6 @@ public class AccountsController : Controller
         return response;
     }
 
-    [HttpPost("profile")]
-    [Obsolete("This endpoint is deprecated. Use PUT /profile instead.")]
-    public async Task<ProfileResponseModel> PostProfile([FromBody] UpdateProfileRequestModel model)
-    {
-        return await PutProfile(model);
-    }
-
     [HttpPut("avatar")]
     public async Task<ProfileResponseModel> PutAvatar([FromBody] UpdateAvatarRequestModel model)
     {
@@ -545,13 +534,6 @@ public class AccountsController : Controller
 
         var response = new ProfileResponseModel(user, accountKeys, null, null, null, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationIdsClaimingActiveUser);
         return response;
-    }
-
-    [HttpPost("avatar")]
-    [Obsolete("This endpoint is deprecated. Use PUT /avatar instead.")]
-    public async Task<ProfileResponseModel> PostAvatar([FromBody] UpdateAvatarRequestModel model)
-    {
-        return await PutAvatar(model);
     }
 
     [HttpGet("revision-date")]
@@ -659,13 +641,6 @@ public class AccountsController : Controller
         }
 
         throw new BadRequestException(ModelState);
-    }
-
-    [HttpPost("delete")]
-    [Obsolete("This endpoint is deprecated. Use DELETE / instead.")]
-    public async Task PostDelete([FromBody] SecretVerificationRequestModel model)
-    {
-        await Delete(model);
     }
 
     [AllowAnonymous]
@@ -855,7 +830,7 @@ public class AccountsController : Controller
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
 
-        await _userService.SendOTPAsync(user);
+        await _userVerificationOtpCommand.SendOtpAsync(user);
     }
 
     [HttpPost("verify-otp")]
@@ -863,9 +838,8 @@ public class AccountsController : Controller
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
 
-        if (!await _userService.VerifyOTPAsync(user, model.OTP))
+        if (!await _userVerificationOtpCommand.VerifyOtpAsync(user, model.OTP))
         {
-            await Task.Delay(2000);
             throw new BadRequestException("Token", "Invalid token");
         }
     }
@@ -874,6 +848,16 @@ public class AccountsController : Controller
     [HttpPost("resend-new-device-otp")]
     public async Task ResendNewDeviceOtpAsync([FromBody] UnauthenticatedSecretVerificationRequestModel request)
     {
+        // The code is scoped to a device, so prefer the device making this request.
+        var deviceIdentifier = _currentContext.DeviceIdentifier;
+
+        // Login rejects an over-long identifier, so a code scoped to one would be unusable. The check
+        // precedes the secret check, so a 400 never signals whether the secret was correct.
+        if (deviceIdentifier?.Length > Device.MaxIdentifierLength)
+        {
+            throw new BadRequestException("Device-Identifier", "Invalid device identifier.");
+        }
+
         var user = await _userRepository.GetByEmailAsync(request.Email);
         if (user == null || !await _userService.VerifySecretAsync(user, request.Secret))
         {
@@ -881,7 +865,33 @@ public class AccountsController : Controller
             // a success response, to avoid account enumeration via response shape.
             return;
         }
-        await _twoFactorEmailService.SendNewDeviceVerificationEmailAsync(user);
+
+        // TODO: PM-43465 - Delete this fallback block once every supported client version sends the
+        // Device-Identifier header on this request. It covers clients that do not identify themselves by
+        // reusing the device the pending code was originally issued to (mobile clients don't send it yet).
+        if (string.IsNullOrWhiteSpace(deviceIdentifier))
+        {
+            deviceIdentifier = await _twoFactorEmailService
+                .GetPendingNewDeviceVerificationDeviceIdentifierAsync(user);
+        }
+
+        // No device to scope to means no code can be issued. The secret is already verified here, so a
+        // distinguishable response would confirm a correct secret to an anonymous caller — hence the
+        // unchanged success shape, with the log as the only signal.
+        if (string.IsNullOrWhiteSpace(deviceIdentifier))
+        {
+            _logger.LogWarning(
+                "Could not resend a new device verification code: the request identified no device and no "
+                + "pending device was recorded.");
+            return;
+        }
+
+        // TODO PM-43468: a user can send up a different device identifier than the one they started with, but this is fine
+        // because this basically creates a new new device verification session and the new device will only be saved
+        // to the user's devices table upon successful verification of the OTP + MP login re-submission. 
+        // We should eventually mitigate this by leveraging a similar approach to the SsoEmail2faSessionTokenable
+        // which enshrines the session data (e.g., like device identifier) in the server token itself. 
+        await _twoFactorEmailService.SendNewDeviceVerificationEmailAsync(user, deviceIdentifier);
     }
 
     [HttpPut("verify-devices")]

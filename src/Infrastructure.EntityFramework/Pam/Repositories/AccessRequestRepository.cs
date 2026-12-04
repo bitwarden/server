@@ -21,19 +21,87 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         : base(serviceScopeFactory, mapper, context => context.AccessRequests)
     { }
 
-    public async Task CreateAutoApprovedAsync(CoreEntity request, AccessDecision decision)
+    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    public Task<AccessRequestCreateOutcome> CreateIfNoOpenAsync(CoreEntity request, DateTime now)
+        => SerializableRetry.RunAsync(async () =>
+        {
+            using var scope = ServiceScopeFactory.CreateScope();
+            var dbContext = GetDatabaseContext(scope);
+
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
+            var conflict = await FindSubmitConflictAsync(dbContext, request.RequesterId, request.CipherId, now);
+            if (conflict is not null)
+            {
+                await transaction.RollbackAsync();
+                return conflict.Value;
+            }
+
+            var requestEntity = Mapper.Map<EfModel>(request);
+            requestEntity.ExtensionOfLeaseId = null;
+            requestEntity.Action = AccessRequestAction.None;
+            requestEntity.ActionDate = null;
+            await dbContext.AccessRequests.AddAsync(requestEntity);
+            await dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return AccessRequestCreateOutcome.Created;
+        });
+
+    /// <summary>
+    /// Mirrors the submit checks: a live lease, then a pending request, then an approved one that has not been activated.
+    /// Null when the submit may proceed.
+    /// </summary>
+    private static async Task<AccessRequestCreateOutcome?> FindSubmitConflictAsync(
+        DatabaseContext dbContext, Guid requesterId, Guid cipherId, DateTime now)
+    {
+        if (await dbContext.AccessLeases.AnyAsync(l => l.RequesterId == requesterId && l.CipherId == cipherId
+            && l.Action == AccessLeaseAction.None && l.NotBefore <= now && l.NotAfter > now))
+        {
+            return AccessRequestCreateOutcome.ActiveLeaseExists;
+        }
+
+        if (await dbContext.AccessRequests.AnyAsync(r => r.RequesterId == requesterId && r.CipherId == cipherId
+            && r.NotAfter > now && r.Action == AccessRequestAction.None))
+        {
+            return AccessRequestCreateOutcome.PendingRequestExists;
+        }
+
+        if (await dbContext.AccessRequests.AnyAsync(r => r.RequesterId == requesterId && r.CipherId == cipherId
+            && r.NotAfter > now && r.Action == AccessRequestAction.Approved
+            && r.ExtensionOfLeaseId == null
+            && !dbContext.AccessLeases.Any(l => l.AccessRequestId == r.Id)))
+        {
+            return AccessRequestCreateOutcome.ApprovedRequestExists;
+        }
+
+        return null;
+    }
+
+    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    public Task<AccessRequestCreateOutcome> CreateAutoApprovedAsync(CoreEntity request, AccessDecision decision)
+        => SerializableRetry.RunAsync(() => CreateAutoApprovedCoreAsync(request, decision));
+
+    private async Task<AccessRequestCreateOutcome> CreateAutoApprovedCoreAsync(CoreEntity request, AccessDecision decision)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
-        // The request is created already resolved (Approved). ExtensionOfLeaseId stays NULL: it is reserved for
-        // extension requests; provenance for an original lease flows the other way, via AccessLease.AccessRequestId.
+        // CreationDate is the submit time.
+        var conflict = await FindSubmitConflictAsync(dbContext, request.RequesterId, request.CipherId, request.CreationDate);
+        if (conflict is not null)
+        {
+            await transaction.RollbackAsync();
+            return conflict.Value;
+        }
+
+        // ExtensionOfLeaseId stays null; an original request's lease points back via AccessLease.AccessRequestId.
         var requestEntity = Mapper.Map<EfModel>(request);
         requestEntity.ExtensionOfLeaseId = null;
-        requestEntity.Status = AccessRequestStatus.Approved;
-        requestEntity.ResolvedDate = request.CreationDate;
+        requestEntity.Action = AccessRequestAction.Approved;
+        requestEntity.ActionDate = request.CreationDate;
 
         var decisionEntity = Mapper.Map<EfDecision>(decision);
         decisionEntity.AccessRequestId = request.Id;
@@ -49,16 +117,21 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         await dbContext.SaveChangesAsync();
 
         await transaction.CommitAsync();
+
+        return AccessRequestCreateOutcome.Created;
     }
 
-    public async Task<CoreEntity?> GetActivePendingByRequesterIdCipherIdAsync(Guid requesterId, Guid cipherId)
+    public async Task<CoreEntity?> GetActivePendingByRequesterIdCipherIdAsync(Guid requesterId, Guid cipherId, DateTime now)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
+
+        // A lapsed open request is derived Expired, so it does not block a fresh submission.
         var request = await dbContext.AccessRequests
             .Where(r => r.RequesterId == requesterId
                 && r.CipherId == cipherId
-                && r.Status == AccessRequestStatus.Pending)
+                && r.Action == AccessRequestAction.None
+                && r.NotAfter > now)
             .OrderByDescending(r => r.CreationDate)
             .AsNoTracking()
             .FirstOrDefaultAsync();
@@ -70,13 +143,12 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Future windows are included (the client shows the upcoming window); lapsed windows are excluded so the
-        // client never offers an activation the server would reject. Extension requests are excluded: an approved
-        // extension pushes its parent lease's end out in place and never produces a lease of its own.
+        // Includes future windows for the client to show. Excludes extensions, which never produce a lease of their
+        // own.
         var request = await dbContext.AccessRequests
             .Where(r => r.RequesterId == requesterId
                 && r.CipherId == cipherId
-                && r.Status == AccessRequestStatus.Approved
+                && r.Action == AccessRequestAction.Approved
                 && r.NotAfter > now
                 && r.ExtensionOfLeaseId == null
                 && !dbContext.AccessLeases.Any(l => l.AccessRequestId == r.Id))
@@ -86,7 +158,7 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         return Mapper.Map<CoreEntity>(request);
     }
 
-    public async Task<AccessRequestDetails?> GetDetailsByIdAsync(Guid id)
+    public async Task<AccessRequestDetails?> GetDetailsByIdAsync(Guid id, DateTime now)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
@@ -100,35 +172,26 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
             return null;
         }
 
-        var details = Mapper.Map<AccessRequestDetails>(request);
         var usersById = await GetUsersByIdAsync(dbContext, new[] { request.RequesterId });
-        ApplyRequesterIdentity(details, request, usersById);
-
         var producedLeases = await GetLatestLeaseByRequestIdsAsync(dbContext, new[] { id });
-        if (producedLeases.TryGetValue(id, out var lease))
-        {
-            details.ProducedLeaseId = lease.Id;
-            details.ProducedLeaseStatus = lease.Status;
-        }
-
         var decisionsByRequest = await GetDecisionsByRequestIdsAsync(dbContext, new[] { id });
-        if (decisionsByRequest.TryGetValue(id, out var decisions))
-        {
-            details.Decisions = decisions;
-        }
 
-        return details;
+        return ProjectDetails(request, producedLeases.GetValueOrDefault(id), now, usersById, decisionsByRequest);
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyByRequesterIdAsync(Guid requesterId)
+    public async Task<ICollection<AccessRequestDetails>> GetManyByRequesterIdAsync(Guid requesterId, DateTime? since,
+        DateTime now)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Caller-scoped self-read: the cipher/collection/requester display-name joins are intentionally omitted
-        // (those names come from the caller's local vault, and the requester is the caller).
+        // The caller is the requester, so no requester identity is loaded.
         var requests = await dbContext.AccessRequests
-            .Where(r => r.RequesterId == requesterId)
+            .Where(r => r.RequesterId == requesterId
+                && (since == null
+                    || r.CreationDate >= since
+                    || ((r.Action == AccessRequestAction.None || r.Action == AccessRequestAction.Approved)
+                        && r.NotAfter > now)))
             .OrderByDescending(r => r.CreationDate)
             .Take(250)
             .AsNoTracking()
@@ -143,63 +206,14 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         var producedLeasesByRequest = await GetLatestLeaseByRequestIdsAsync(dbContext, requestIds);
         var decisionsByRequest = await GetDecisionsByRequestIdsAsync(dbContext, requestIds);
 
-        return requests.Select(request =>
-        {
-            var details = Mapper.Map<AccessRequestDetails>(request);
-            if (producedLeasesByRequest.TryGetValue(request.Id, out var lease))
-            {
-                details.ProducedLeaseId = lease.Id;
-                details.ProducedLeaseStatus = lease.Status;
-            }
-            if (decisionsByRequest.TryGetValue(request.Id, out var decisions))
-            {
-                details.Decisions = decisions;
-            }
-            return details;
-        }).ToList();
+        return requests
+            .Select(request => ProjectDetails(
+                request, producedLeasesByRequest.GetValueOrDefault(request.Id), now,
+                decisionsByRequest: decisionsByRequest))
+            .ToList();
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyInboxPendingByCollectionIdsAsync(IEnumerable<Guid> collectionIds)
-    {
-        var ids = collectionIds.ToList();
-        if (ids.Count == 0)
-        {
-            return new List<AccessRequestDetails>();
-        }
-
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        // A pending request has not been decided by anyone yet, so it carries no approvers (the decisions list stays
-        // at its default empty value); only the resolved reads populate a decision list.
-        var requests = await dbContext.AccessRequests
-            .Where(r => ids.Contains(r.CollectionId) && r.Status == AccessRequestStatus.Pending)
-            .AsNoTracking()
-            .ToListAsync();
-
-        if (requests.Count == 0)
-        {
-            return new List<AccessRequestDetails>();
-        }
-
-        var requestIds = requests.Select(r => r.Id).ToList();
-        var usersById = await GetUsersByIdAsync(dbContext, requests.Select(r => r.RequesterId));
-        var producedLeasesByRequest = await GetLatestLeaseByRequestIdsAsync(dbContext, requestIds);
-
-        return requests.Select(request =>
-        {
-            var details = Mapper.Map<AccessRequestDetails>(request);
-            ApplyRequesterIdentity(details, request, usersById);
-            if (producedLeasesByRequest.TryGetValue(request.Id, out var lease))
-            {
-                details.ProducedLeaseId = lease.Id;
-                details.ProducedLeaseStatus = lease.Status;
-            }
-            return details;
-        }).ToList();
-    }
-
-    public async Task<ICollection<AccessRequestDetails>> GetManyInboxHistoryByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime since)
+    public async Task<ICollection<AccessRequestDetails>> GetManyInboxPendingByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime now)
     {
         var ids = collectionIds.ToList();
         if (ids.Count == 0)
@@ -212,11 +226,170 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
 
         var requests = await dbContext.AccessRequests
             .Where(r => ids.Contains(r.CollectionId)
-                && r.Status != AccessRequestStatus.Pending
-                && r.CreationDate >= since)
+                && r.Action == AccessRequestAction.None
+                && r.NotAfter > now)
             .AsNoTracking()
             .ToListAsync();
 
+        if (requests.Count == 0)
+        {
+            return new List<AccessRequestDetails>();
+        }
+
+        var usersById = await GetUsersByIdAsync(dbContext, requests.Select(r => r.RequesterId));
+
+        // An open request has no lease or decisions yet.
+        return requests
+            .Select(request => ProjectDetails(request, lease: null, now, usersById))
+            .ToList();
+    }
+
+    public async Task<AccessRequestHistoryPage> GetHistoryPageAsync(AccessRequestHistoryFilter filter)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+
+        var manageable = filter.ManageableCollectionIds.ToList();
+        var userId = filter.UserId;
+        var since = filter.Since;
+        var now = filter.Now;
+
+        // Mirrors AccessRequest_ReadHistoryPage: how each request ended, from the request and its lease.
+        var ended =
+            from r in dbContext.AccessRequests
+            where (manageable.Contains(r.CollectionId) || r.RequesterId == userId) && r.CreationDate >= since
+            join l in dbContext.AccessLeases on r.Id equals l.AccessRequestId into leases
+            from l in leases.DefaultIfEmpty()
+            let status =
+                r.ExtensionOfLeaseId != null && r.Action != AccessRequestAction.Denied
+                    ? (AccessRequestHistoryStatus?)null
+                : r.Action == AccessRequestAction.Denied ? AccessRequestHistoryStatus.Denied
+                : r.Action == AccessRequestAction.Cancelled ? AccessRequestHistoryStatus.Canceled
+                : r.Action == AccessRequestAction.None && r.NotAfter <= now ? AccessRequestHistoryStatus.Expired
+                : r.Action != AccessRequestAction.Approved ? null
+                : l == null && r.NotAfter <= now ? AccessRequestHistoryStatus.Expired
+                : l == null ? null
+                : l.Action == AccessLeaseAction.Revoked ? AccessRequestHistoryStatus.Revoked
+                : l.Action == AccessLeaseAction.Cancelled || l.NotAfter <= now
+                    ? AccessRequestHistoryStatus.SessionEnded
+                : null
+            where status != null
+            select new
+            {
+                r.Id,
+                r.CollectionId,
+                r.RequesterId,
+                r.CreationDate,
+                Status = status!.Value,
+            };
+
+        // The filter options cover every ended row, so a filter never hides its own options.
+        var requesterIds = await ended.Select(e => e.RequesterId).Distinct().ToListAsync();
+        var usersById = await GetUsersByIdAsync(dbContext, requesterIds);
+        var collectionIds = await ended.Select(e => e.CollectionId).Distinct().ToListAsync();
+
+        var filtered = ended;
+        if (filter.Statuses.Count > 0)
+        {
+            var statuses = filter.Statuses.ToList();
+            filtered = filtered.Where(e => statuses.Contains(e.Status));
+        }
+
+        if (filter.CollectionIds.Count > 0)
+        {
+            var collections = filter.CollectionIds.ToList();
+            filtered = filtered.Where(e => collections.Contains(e.CollectionId));
+        }
+
+        if (filter.RequesterIds.Count > 0)
+        {
+            var requesters = filter.RequesterIds.ToList();
+            filtered = filtered.Where(e => requesters.Contains(e.RequesterId));
+        }
+
+        var total = await filtered.CountAsync();
+        var pageIds = await filtered
+            .OrderByDescending(e => e.CreationDate)
+            .ThenByDescending(e => e.Id)
+            .Skip(filter.Skip)
+            .Take(filter.Take)
+            .Select(e => e.Id)
+            .ToListAsync();
+        var requestsById = await dbContext.AccessRequests
+            .Where(r => pageIds.Contains(r.Id))
+            .AsNoTracking()
+            .ToDictionaryAsync(r => r.Id);
+
+        return new AccessRequestHistoryPage
+        {
+            Requests = (await ProjectInboxDetailsAsync(
+                dbContext, pageIds.Select(id => requestsById[id]).ToList(), now)).ToList(),
+            Total = total,
+            Requesters = requesterIds
+                .Select(id => new AccessRequestHistoryRequester
+                {
+                    Id = id,
+                    Name = usersById.GetValueOrDefault(id).Name,
+                    Email = usersById.GetValueOrDefault(id).Email,
+                })
+                .ToList(),
+            CollectionIds = collectionIds,
+        };
+    }
+
+    public async Task<ICollection<AccessRequestDetails>> GetManyInboxApprovedByCollectionIdsAsync(
+        IEnumerable<Guid> collectionIds, DateTime now)
+    {
+        var ids = collectionIds.ToList();
+        if (ids.Count == 0)
+        {
+            return new List<AccessRequestDetails>();
+        }
+
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+
+        var requests = await dbContext.AccessRequests
+            .Where(r => ids.Contains(r.CollectionId)
+                && r.Action == AccessRequestAction.Approved
+                && r.NotAfter > now)
+            .AsNoTracking()
+            .ToListAsync();
+
+        // A lease ends at its request's NotAfter or, once extended, at its one extension's. So an extended lease that
+        // outlived its request's window is reached through the extension read above.
+        var extendedLeaseIds = requests
+            .Where(r => r.ExtensionOfLeaseId != null)
+            .Select(r => r.ExtensionOfLeaseId!.Value)
+            .ToList();
+        if (extendedLeaseIds.Count > 0)
+        {
+            var readIds = requests.Select(r => r.Id).ToHashSet();
+            var parentIds = (await dbContext.AccessLeases
+                    .Where(l => extendedLeaseIds.Contains(l.Id)
+                        && l.Action == AccessLeaseAction.None
+                        && l.NotAfter > now)
+                    .Select(l => l.AccessRequestId)
+                    .ToListAsync())
+                .Where(parentId => !readIds.Contains(parentId))
+                .Distinct()
+                .ToList();
+            if (parentIds.Count > 0)
+            {
+                requests.AddRange(await dbContext.AccessRequests
+                    .Where(r => parentIds.Contains(r.Id))
+                    .AsNoTracking()
+                    .ToListAsync());
+            }
+        }
+
+        return await ProjectInboxDetailsAsync(dbContext, requests, now);
+    }
+
+    /// <summary>Adds the requester, the produced lease and the decisions to inbox rows, keeping their order.</summary>
+    private async Task<ICollection<AccessRequestDetails>> ProjectInboxDetailsAsync(
+        DatabaseContext dbContext, List<EfModel> requests, DateTime now)
+    {
         if (requests.Count == 0)
         {
             return new List<AccessRequestDetails>();
@@ -227,45 +400,30 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         var producedLeasesByRequest = await GetLatestLeaseByRequestIdsAsync(dbContext, requestIds);
         var decisionsByRequest = await GetDecisionsByRequestIdsAsync(dbContext, requestIds);
 
-        return requests.Select(request =>
-        {
-            var details = Mapper.Map<AccessRequestDetails>(request);
-            ApplyRequesterIdentity(details, request, usersById);
-            if (producedLeasesByRequest.TryGetValue(request.Id, out var lease))
-            {
-                details.ProducedLeaseId = lease.Id;
-                details.ProducedLeaseStatus = lease.Status;
-            }
-            if (decisionsByRequest.TryGetValue(request.Id, out var decisions))
-            {
-                details.Decisions = decisions;
-            }
-            return details;
-        }).ToList();
+        return requests
+            .Select(request => ProjectDetails(
+                request, producedLeasesByRequest.GetValueOrDefault(request.Id), now,
+                usersById, decisionsByRequest))
+            .ToList();
     }
 
-    public async Task ResolveWithDecisionAsync(CoreEntity request, AccessDecision decision, AccessRequestStatus status, DateTime now)
+    public async Task<bool> ResolveWithDecisionAsync(CoreEntity request, AccessDecision decision, AccessRequestAction action, DateTime now)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
-        // The caller has already verified (and the application enforces) that the request is still Pending; the
-        // WHERE guard keeps the write idempotent under a race so a second approver can't move an already-resolved
-        // request. The decision is recorded only when the transition actually happened, so a losing approver's
-        // verdict is never appended to a request they did not resolve.
         var rowsAffected = await dbContext.AccessRequests
-            .Where(r => r.Id == request.Id && r.Status == AccessRequestStatus.Pending)
+            .Where(r => r.Id == request.Id && r.Action == AccessRequestAction.None && r.NotAfter > now)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Status, status)
-                .SetProperty(r => r.ResolvedDate, now));
+                .SetProperty(r => r.Action, action)
+                .SetProperty(r => r.ActionDate, now));
 
         if (rowsAffected > 0)
         {
-            // The verdict belongs to the request being resolved, so its request id is derived from that request
-            // rather than trusted from the caller's copy — matching the stored procedure, which reuses its single
-            // @AccessRequestId for both the guarded UPDATE and the decision insert.
+            // The request id comes from the resolved request, not the caller's decision copy, as the procedure reuses
+            // @AccessRequestId for both writes.
             var decisionEntity = Mapper.Map<EfDecision>(decision);
             decisionEntity.AccessRequestId = request.Id;
             decisionEntity.DeciderKind = AccessDeciderKind.Human;
@@ -278,59 +436,87 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         }
 
         await transaction.CommitAsync();
+
+        return rowsAffected > 0;
     }
 
-    public async Task CancelAsync(Guid id, DateTime now)
+    /// <remarks>
+    /// Runs in a transaction so the claim's row lock holds across both statements.
+    /// </remarks>
+    public async Task<bool> CancelAsync(Guid id, DateTime now)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Refuses a request that has already produced a lease (that access is governed by the lease, which must be
-        // revoked instead). No AccessDecision is written -- a cancellation is the requester acting on their own
-        // request, not an approver verdict.
-        await dbContext.AccessRequests
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        await ClaimRequestRowAsync(dbContext, id);
+
+        // No decision is written, since a cancellation is not an approver verdict.
+        var rowsAffected = await RetractableRequests(dbContext, id, now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Action, AccessRequestAction.Cancelled)
+                .SetProperty(r => r.ActionDate, now));
+
+        await transaction.CommitAsync();
+
+        return rowsAffected > 0;
+    }
+
+    public async Task<bool> CancelWithDecisionAsync(CoreEntity request, AccessDecision decision, DateTime now)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        await ClaimRequestRowAsync(dbContext, request.Id);
+
+        // Inserted only alongside an actual transition, so a no-op never orphans a decision.
+        var rowsAffected = await RetractableRequests(dbContext, request.Id, now)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Action, AccessRequestAction.Denied)
+                .SetProperty(r => r.ActionDate, now));
+
+        if (rowsAffected > 0)
+        {
+            // Bound to the retracted request, not the caller's decision copy, as in ResolveWithDecisionAsync.
+            var decisionEntity = Mapper.Map<EfDecision>(decision);
+            decisionEntity.AccessRequestId = request.Id;
+            decisionEntity.DeciderKind = AccessDeciderKind.Human;
+            decisionEntity.ConditionKind = null;
+            decisionEntity.EvaluationContext = null;
+            decisionEntity.CreationDate = now;
+
+            await dbContext.AccessDecisions.AddAsync(decisionEntity);
+            await dbContext.SaveChangesAsync();
+        }
+
+        await transaction.CommitAsync();
+
+        return rowsAffected > 0;
+    }
+
+    /// <summary>
+    /// Locks the row with a no-op write (EF has no portable UPDLOCK), so a concurrent activation has either committed
+    /// its lease or waits. Call it inside a transaction, or the lock ends with the statement. Keep it separate from
+    /// the guard: a blocked PostgreSQL statement resumes with stale subqueries.
+    /// </summary>
+    private static Task ClaimRequestRowAsync(DatabaseContext dbContext, Guid id)
+        => dbContext.AccessRequests
+            .Where(r => r.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Action, r => r.Action));
+
+    /// <summary>
+    /// Shared by both cancel writes so their guard cannot drift. A request with a produced lease is revoked instead,
+    /// and a lapsed one is already derived Expired.
+    /// </summary>
+    private static IQueryable<EfModel> RetractableRequests(DatabaseContext dbContext, Guid id, DateTime now)
+        => dbContext.AccessRequests
             .Where(r => r.Id == id
-                && (r.Status == AccessRequestStatus.Pending || r.Status == AccessRequestStatus.Approved)
-                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Status, AccessRequestStatus.Cancelled)
-                .SetProperty(r => r.ResolvedDate, now));
-    }
-
-    public async Task CancelWithDecisionAsync(CoreEntity request, AccessDecision decision, DateTime now)
-    {
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
-        // Refuses a request that has produced a lease (governed by the lease -- revoke instead). The decision is
-        // inserted only when the transition actually happened, so a no-op never orphans an AccessDecision.
-        var rowsAffected = await dbContext.AccessRequests
-            .Where(r => r.Id == request.Id
-                && (r.Status == AccessRequestStatus.Pending || r.Status == AccessRequestStatus.Approved)
-                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == request.Id))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.Status, AccessRequestStatus.Denied)
-                .SetProperty(r => r.ResolvedDate, now));
-
-        if (rowsAffected > 0)
-        {
-            // As in ResolveWithDecisionAsync, the retraction's verdict is bound to the request being retracted
-            // rather than to whatever the caller's decision names.
-            var decisionEntity = Mapper.Map<EfDecision>(decision);
-            decisionEntity.AccessRequestId = request.Id;
-            decisionEntity.DeciderKind = AccessDeciderKind.Human;
-            decisionEntity.ConditionKind = null;
-            decisionEntity.EvaluationContext = null;
-            decisionEntity.CreationDate = now;
-
-            await dbContext.AccessDecisions.AddAsync(decisionEntity);
-            await dbContext.SaveChangesAsync();
-        }
-
-        await transaction.CommitAsync();
-    }
+                && (r.Action == AccessRequestAction.None || r.Action == AccessRequestAction.Approved)
+                && r.NotAfter > now
+                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id));
 
     public async Task<int> CountExtensionsByLeaseIdAsync(Guid leaseId)
     {
@@ -339,31 +525,36 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         return await dbContext.AccessRequests.CountAsync(r => r.ExtensionOfLeaseId == leaseId);
     }
 
-    public async Task<AccessLeaseExtendOutcome> CreateApprovedExtensionAsync(CoreEntity request, AccessDecision decision, DateTime now)
+    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    public Task<AccessLeaseExtendOutcome> CreateApprovedExtensionAsync(CoreEntity request, AccessDecision decision, DateTime now, string? denialComment)
+        => SerializableRetry.RunAsync(() => CreateApprovedExtensionCoreAsync(request, decision, now, denialComment));
+
+    private async Task<AccessLeaseExtendOutcome> CreateApprovedExtensionCoreAsync(CoreEntity request, AccessDecision decision, DateTime now, string? denialComment)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // A Serializable transaction is the closest cross-provider approximation of the stored procedure's per-lease
-        // UPDLOCK/HOLDLOCK range lock: it keeps a concurrent extension of the same lease from reading a
-        // pre-extension state and double-committing. Unlike the SQL Server proc (which blocks a concurrent caller
-        // until this transaction commits, then re-evaluates deterministically), a losing concurrent transaction here
-        // may instead fail at commit time with a provider-level serialization error (e.g. Postgres 40001) rather
-        // than cleanly returning AlreadyExtended -- callers should be prepared to treat such an exception as a
-        // conflict.
+        // Serializable replaces the procedure's per-lease UPDLOCK, HOLDLOCK. A losing concurrent extension may fail at
+        // commit (e.g. PostgreSQL 40001); SerializableRetry replays it, and the replay returns AlreadyExtended.
         await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         var extensionOfLeaseId = request.ExtensionOfLeaseId;
         var lease = await dbContext.AccessLeases
             .Where(l => l.Id == extensionOfLeaseId
                 && l.RequesterId == request.RequesterId
-                && l.Status == AccessLeaseStatus.Active
+                && l.Action == AccessLeaseAction.None
                 && l.NotAfter > now)
             .FirstOrDefaultAsync();
 
         if (lease is null)
         {
-            await transaction.RollbackAsync();
+            // Still recorded, as a denied request that counts toward the extension cap; its window never applies.
+            await WriteExtensionAsync(dbContext, request, decision, now,
+                AccessRequestAction.Denied, AccessDecisionVerdict.Deny, denialComment);
+
+            await dbContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+
             return AccessLeaseExtendOutcome.LeaseNotActive;
         }
 
@@ -376,29 +567,10 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
             return AccessLeaseExtendOutcome.AlreadyExtended;
         }
 
-        // The request's window spans the extension ([old lease end] .. [new lease end]); its NotAfter is the
-        // lease's new end. No new lease is minted -- extending reuses the existing lease, preserving the
-        // single-active-lease invariant.
-        var requestEntity = Mapper.Map<EfModel>(request);
-        requestEntity.Status = AccessRequestStatus.Approved;
-        requestEntity.CreationDate = now;
-        requestEntity.ResolvedDate = now;
-
-        // The automatic decision belongs to the extension request being created, so its request id is derived from
-        // that request rather than trusted from the caller's copy — matching the stored procedure, which reuses its
-        // @AccessRequestId for both inserts.
-        var decisionEntity = Mapper.Map<EfDecision>(decision);
-        decisionEntity.AccessRequestId = requestEntity.Id;
-        decisionEntity.DeciderKind = AccessDeciderKind.Automatic;
-        decisionEntity.ApproverId = null;
-        decisionEntity.ConditionKind = null;
-        decisionEntity.Verdict = AccessDecisionVerdict.Approve;
-        decisionEntity.Comment = null;
-        decisionEntity.EvaluationContext = null;
-        decisionEntity.CreationDate = now;
-
-        await dbContext.AccessRequests.AddAsync(requestEntity);
-        await dbContext.AccessDecisions.AddAsync(decisionEntity);
+        // No new lease is minted, which keeps the single-active-lease invariant; the lease's end moves to the
+        // request's NotAfter.
+        await WriteExtensionAsync(dbContext, request, decision, now,
+            AccessRequestAction.Approved, AccessDecisionVerdict.Approve, comment: null);
 
         lease.NotAfter = request.NotAfter;
 
@@ -409,9 +581,33 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
     }
 
     /// <summary>
-    /// Batch-loads the display name/email for a set of user ids (used to denormalize requester/approver identity),
-    /// keyed by user id.
+    /// Stages the extension request and its automatic decision. The action and verdict are decided here, not taken
+    /// from the caller's entities.
     /// </summary>
+    private async Task WriteExtensionAsync(DatabaseContext dbContext, CoreEntity request, AccessDecision decision,
+        DateTime now, AccessRequestAction action, AccessDecisionVerdict verdict, string? comment)
+    {
+        var requestEntity = Mapper.Map<EfModel>(request);
+        requestEntity.Action = action;
+        requestEntity.CreationDate = now;
+        requestEntity.ActionDate = now;
+
+        // The request id comes from the new request, not the caller's decision copy, as the procedure reuses
+        // @AccessRequestId for both inserts.
+        var decisionEntity = Mapper.Map<EfDecision>(decision);
+        decisionEntity.AccessRequestId = requestEntity.Id;
+        decisionEntity.DeciderKind = AccessDeciderKind.Automatic;
+        decisionEntity.ApproverId = null;
+        decisionEntity.ConditionKind = verdict == AccessDecisionVerdict.Approve ? decision.ConditionKind : null;
+        decisionEntity.Verdict = verdict;
+        decisionEntity.Comment = comment;
+        decisionEntity.EvaluationContext = null;
+        decisionEntity.CreationDate = now;
+
+        await dbContext.AccessRequests.AddAsync(requestEntity);
+        await dbContext.AccessDecisions.AddAsync(decisionEntity);
+    }
+
     private static async Task<Dictionary<Guid, (string? Name, string? Email)>> GetUsersByIdAsync(
         DatabaseContext dbContext, IEnumerable<Guid> userIds)
     {
@@ -439,10 +635,30 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         }
     }
 
+    /// <summary>Every read projects through here, so none can skip stamping the derived statuses.</summary>
+    private AccessRequestDetails ProjectDetails(EfModel request, EfLease? lease, DateTime now,
+        Dictionary<Guid, (string? Name, string? Email)>? usersById = null,
+        Dictionary<Guid, List<AccessRequestDecision>>? decisionsByRequest = null)
+    {
+        var details = Mapper.Map<AccessRequestDetails>(request);
+        if (usersById is not null)
+        {
+            ApplyRequesterIdentity(details, request, usersById);
+        }
+        ApplyDerivedStatuses(details, request, lease, now);
+        if (decisionsByRequest is not null && decisionsByRequest.TryGetValue(request.Id, out var decisions))
+        {
+            details.Decisions = decisions;
+        }
+        return details;
+    }
+
+    private static void ApplyDerivedStatuses(AccessRequestDetails details, EfModel request, EfLease? lease, DateTime now)
+        => details.StampDerivedStatuses(
+            request.Action, lease is null ? null : (lease.Id, lease.Action, lease.NotAfter), now);
+
     /// <summary>
-    /// Batch-loads the most recently created lease per request id (a request produces at most one lease, ever;
-    /// picking the latest mirrors the stored procedures' <c>OUTER APPLY ... ORDER BY CreationDate DESC</c> belt-and-braces
-    /// guard), keyed by AccessRequestId.
+    /// Loads each request's produced lease. A request produces at most one, so taking the latest is only a fallback.
     /// </summary>
     private static async Task<Dictionary<Guid, EfLease>> GetLatestLeaseByRequestIdsAsync(
         DatabaseContext dbContext, IEnumerable<Guid> requestIds)
@@ -464,9 +680,8 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
     }
 
     /// <summary>
-    /// Batch-loads every decision (human or automatic) for a set of request ids, ordered oldest-first within each
-    /// request, with a human decision's identity denormalized from the User join -- mirroring the stored
-    /// procedures' second decision result set.
+    /// Loads each request's decisions oldest first, with a human approver's name and email, like the procedures'
+    /// second result set.
     /// </summary>
     private static async Task<Dictionary<Guid, List<AccessRequestDecision>>> GetDecisionsByRequestIdsAsync(
         DatabaseContext dbContext, IEnumerable<Guid> requestIds)

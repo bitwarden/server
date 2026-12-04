@@ -7,6 +7,7 @@ using Bit.Core.Billing.Pricing;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data.Organizations;
+using Bit.Core.Pam.Services;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -42,6 +43,9 @@ public class CipherService : ICipherService
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
     private readonly IOrganizationAbilityCacheService _organizationAbilityCacheService;
     private readonly IPricingClient _pricingClient;
+    private readonly ICipherLeaseGate _cipherLeaseGate;
+    private readonly IPartialCipherWriteGuard _partialCipherWriteGuard;
+    private readonly ILeasingBypassAudit _leasingBypassAudit;
 
     public CipherService(
         ICipherRepository cipherRepository,
@@ -60,7 +64,10 @@ public class CipherService : ICipherService
         IGetCipherPermissionsForUserQuery getCipherPermissionsForUserQuery,
         IPolicyRequirementQuery policyRequirementQuery,
         IOrganizationAbilityCacheService organizationAbilityCacheService,
-        IPricingClient pricingClient)
+        IPricingClient pricingClient,
+        ICipherLeaseGate cipherLeaseGate,
+        IPartialCipherWriteGuard partialCipherWriteGuard,
+        ILeasingBypassAudit leasingBypassAudit)
     {
         _cipherRepository = cipherRepository;
         _folderRepository = folderRepository;
@@ -79,6 +86,9 @@ public class CipherService : ICipherService
         _policyRequirementQuery = policyRequirementQuery;
         _organizationAbilityCacheService = organizationAbilityCacheService;
         _pricingClient = pricingClient;
+        _cipherLeaseGate = cipherLeaseGate;
+        _partialCipherWriteGuard = partialCipherWriteGuard;
+        _leasingBypassAudit = leasingBypassAudit;
     }
 
     public async Task SaveAsync(Cipher cipher, Guid savingUserId, DateTime? lastKnownRevisionDate,
@@ -89,6 +99,15 @@ public class CipherService : ICipherService
             throw new BadRequestException("You do not have permissions to edit this.");
         }
 
+        // Not under skipPermissionCheck: admin saves can hold a partial too.
+        await _partialCipherWriteGuard.EnsureNotPartialShapedAsync(cipher);
+
+        // Editing an existing leasing-gated cipher requires a valid active lease; new ciphers are never gated.
+        if (cipher.Id != default(Guid))
+        {
+            await EnsureLeaseAllowsMutationAsync(savingUserId, cipher, orgAdmin: skipPermissionCheck);
+        }
+
         if (cipher.Id == default(Guid))
         {
             if (cipher.OrganizationId.HasValue && collectionIds != null)
@@ -97,6 +116,11 @@ public class CipherService : ICipherService
                 {
                     // Set user ID to limit scope of collection ids in the create sproc
                     cipher.UserId = savingUserId;
+                }
+                else
+                {
+                    // Without a user scope the create sproc accepts any org collection, including another member's My Items.
+                    await EnsureNoForeignDefaultCollectionsAsync(cipher.OrganizationId.Value, collectionIds, savingUserId);
                 }
                 await _cipherRepository.CreateAsync(cipher, collectionIds);
             }
@@ -127,6 +151,15 @@ public class CipherService : ICipherService
         if (!skipPermissionCheck && !(await UserCanEditAsync(cipher, savingUserId)))
         {
             throw new BadRequestException("You do not have permissions to edit this.");
+        }
+
+        // Not under skipPermissionCheck: admin saves can hold a partial too.
+        await _partialCipherWriteGuard.EnsureNotPartialShapedAsync(cipher);
+
+        // Editing an existing leasing-gated cipher requires a valid active lease; new ciphers are never gated.
+        if (cipher.Id != default(Guid))
+        {
+            await EnsureLeaseAllowsMutationAsync(savingUserId, cipher, orgAdmin: skipPermissionCheck);
         }
 
         cipher.UserId = savingUserId;
@@ -433,6 +466,8 @@ public class CipherService : ICipherService
             throw new BadRequestException("You do not have permissions to delete this.");
         }
 
+        await EnsureLeaseAllowsMutationAsync(deletingUserId, cipherDetails, orgAdmin);
+
         var collectionIds = await GetCollectionIdsForPushAsync(cipherDetails);
 
         await _cipherRepository.DeleteAsync(cipherDetails);
@@ -452,6 +487,7 @@ public class CipherService : ICipherService
         {
             var ciphers = await _cipherRepository.GetManyByOrganizationIdAsync(organizationId.Value);
             deletingCiphers = ciphers.Where(c => cipherIdsSet.Contains(c.Id)).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsAdminAsync(deletingUserId, organizationId.Value, deletingCiphers);
             await _cipherRepository.DeleteByIdsOrganizationIdAsync(deletingCiphers.Select(c => c.Id), organizationId.Value);
         }
         else
@@ -459,6 +495,7 @@ public class CipherService : ICipherService
             var ciphers = await _cipherRepository.GetManyByUserIdAsync(deletingUserId);
             var filteredCiphers = await FilterCiphersByDeletePermission(ciphers, cipherIdsSet, deletingUserId);
             deletingCiphers = filteredCiphers.Select(c => (Cipher)c).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsync(deletingUserId, deletingCiphers);
             await _cipherRepository.DeleteAsync(deletingCiphers.Select(c => c.Id), deletingUserId);
         }
 
@@ -479,20 +516,22 @@ public class CipherService : ICipherService
         await _pushService.PushSyncCiphersAsync(deletingUserId);
     }
 
-    public async Task<DeleteAttachmentResponseData> DeleteAttachmentAsync(Cipher cipher, string attachmentId, Guid deletingUserId,
+    public async Task<DeleteAttachmentResponseData> DeleteAttachmentAsync(CipherDetails cipherDetails, string attachmentId, Guid deletingUserId,
         bool orgAdmin = false)
     {
-        if (!orgAdmin && !(await UserCanEditAsync(cipher, deletingUserId)))
+        if (!orgAdmin && !await UserCanDeleteAsync(cipherDetails, deletingUserId))
         {
             throw new BadRequestException("You do not have permissions to delete this.");
         }
 
-        if (!cipher.ContainsAttachment(attachmentId))
+        await EnsureLeaseAllowsMutationAsync(deletingUserId, cipherDetails, orgAdmin);
+
+        if (!cipherDetails.ContainsAttachment(attachmentId))
         {
             throw new NotFoundException();
         }
 
-        return await DeleteAttachmentAsync(cipher, cipher.GetAttachments()[attachmentId], orgAdmin)
+        return await DeleteAttachmentAsync(cipherDetails, cipherDetails.GetAttachments()[attachmentId], orgAdmin)
             ?? throw new NotFoundException();
     }
 
@@ -505,17 +544,33 @@ public class CipherService : ICipherService
         }
 
 
-        await DeleteAttachmentsForOrganizationAsync(organizationId);
+        await DeleteAttachmentsForOrganizationAsync(organizationId, excludeDefaultUserCollectionCiphers: true);
 
         await _cipherRepository.DeleteByOrganizationIdAsync(organizationId);
 
         await _eventService.LogOrganizationEventAsync(org, EventType.Organization_PurgedVault);
     }
 
-    public async Task DeleteAttachmentsForOrganizationAsync(Guid organizationId)
+    public async Task DeleteAttachmentsForOrganizationAsync(Guid organizationId, bool excludeDefaultUserCollectionCiphers = false)
     {
-        var cipherIdsWithAttachments = (await _cipherRepository.GetManyByOrganizationIdAsync(organizationId))
-            .Where(c => c.GetAttachments()?.Count > 0).Select(c => c.Id);
+        var ciphers = await _cipherRepository.GetManyByOrganizationIdAsync(organizationId);
+
+        if (excludeDefaultUserCollectionCiphers)
+        {
+            var defaultCollectionIds = (await _collectionRepository.GetManyByOrganizationIdAsync(organizationId))
+                .Where(c => c.Type == CollectionType.DefaultUserCollection)
+                .Select(c => c.Id)
+                .ToHashSet();
+
+            var cipherIdsInDefaultCollection = (await _collectionCipherRepository.GetManyByOrganizationIdAsync(organizationId))
+                .Where(cc => defaultCollectionIds.Contains(cc.CollectionId))
+                .Select(cc => cc.CipherId)
+                .ToHashSet();
+
+            ciphers = ciphers.Where(c => !cipherIdsInDefaultCollection.Contains(c.Id)).ToList();
+        }
+
+        var cipherIdsWithAttachments = ciphers.Where(c => c.GetAttachments()?.Count > 0).Select(c => c.Id);
 
         foreach (var cipherId in cipherIdsWithAttachments)
         {
@@ -710,6 +765,18 @@ public class CipherService : ICipherService
         {
             throw new BadRequestException("Cipher must belong to an organization.");
         }
+
+        // Another member's personal cipher may not be shared, even by an admin.
+        var unsharedDefaultCollectionIds = await GetUnsharedDefaultCollectionIdsAsync(cipher);
+        if (unsharedDefaultCollectionIds.Count > 0)
+        {
+            var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(savingUserId);
+            if (unsharedDefaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
+            {
+                throw new NotFoundException();
+            }
+        }
+
         await ValidateChangeInCollectionsAsync(cipher, collectionIds, savingUserId);
 
         cipher.RevisionDate = DateTime.UtcNow;
@@ -718,8 +785,10 @@ public class CipherService : ICipherService
         // proper write permissions.
         if (orgAdmin)
         {
-            await _collectionCipherRepository.UpdateCollectionsForAdminAsync(cipher.Id,
-                cipher.OrganizationId.Value, collectionIds);
+            await _cipherLeaseGate.EnsureCanMutateAsAdminAsync(savingUserId, cipher);
+            await _leasingBypassAudit.AuditCollectionChangeAsync(cipher.OrganizationId.Value, savingUserId,
+                [cipher.Id], () => _collectionCipherRepository.UpdateCollectionsForAdminAsync(cipher.Id,
+                    cipher.OrganizationId.Value, collectionIds));
         }
         else
         {
@@ -727,7 +796,10 @@ public class CipherService : ICipherService
             {
                 throw new BadRequestException("You do not have permissions to edit this.");
             }
-            await _collectionCipherRepository.UpdateCollectionsAsync(cipher.Id, savingUserId, collectionIds);
+            await _cipherLeaseGate.EnsureCanMutateAsync(savingUserId, cipher);
+            await _leasingBypassAudit.AuditCollectionChangeAsync(cipher.OrganizationId.Value, savingUserId,
+                [cipher.Id], () => _collectionCipherRepository.UpdateCollectionsAsync(cipher.Id, savingUserId,
+                    collectionIds));
         }
 
         await _eventService.LogCipherEventAsync(cipher, EventType.Cipher_UpdatedCollections);
@@ -742,6 +814,8 @@ public class CipherService : ICipherService
         {
             throw new BadRequestException("You do not have permissions to soft delete this.");
         }
+
+        await EnsureLeaseAllowsMutationAsync(deletingUserId, cipherDetails, orgAdmin);
 
         if (cipherDetails.DeletedDate.HasValue)
         {
@@ -768,6 +842,7 @@ public class CipherService : ICipherService
         {
             var ciphers = await _cipherRepository.GetManyByOrganizationIdAsync(organizationId.Value);
             deletingCiphers = ciphers.Where(c => cipherIdsSet.Contains(c.Id)).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsAdminAsync(deletingUserId, organizationId.Value, deletingCiphers);
             await _cipherRepository.SoftDeleteByIdsOrganizationIdAsync(deletingCiphers.Select(c => c.Id), organizationId.Value);
         }
         else
@@ -775,6 +850,7 @@ public class CipherService : ICipherService
             var ciphers = await _cipherRepository.GetManyByUserIdAsync(deletingUserId);
             var filteredCiphers = await FilterCiphersByDeletePermission(ciphers, cipherIdsSet, deletingUserId);
             deletingCiphers = filteredCiphers.Select(c => (Cipher)c).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsync(deletingUserId, deletingCiphers);
             await _cipherRepository.SoftDeleteAsync(deletingCiphers.Select(c => c.Id), deletingUserId);
         }
 
@@ -797,6 +873,8 @@ public class CipherService : ICipherService
         {
             throw new BadRequestException("You do not have permissions to delete this.");
         }
+
+        await EnsureLeaseAllowsMutationAsync(restoringUserId, cipherDetails, orgAdmin);
 
         if (!cipherDetails.DeletedDate.HasValue)
         {
@@ -829,6 +907,7 @@ public class CipherService : ICipherService
         {
             var ciphers = await _cipherRepository.GetManyOrganizationDetailsByOrganizationIdAsync(organizationId.Value);
             restoringCiphers = ciphers.Where(c => cipherIdsSet.Contains(c.Id)).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsAdminAsync(restoringUserId, organizationId.Value, restoringCiphers);
             revisionDate = await _cipherRepository.RestoreByIdsOrganizationIdAsync(restoringCiphers.Select(c => c.Id), organizationId.Value);
         }
         else
@@ -836,6 +915,7 @@ public class CipherService : ICipherService
             var ciphers = await _cipherRepository.GetManyByUserIdAsync(restoringUserId);
             var filteredCiphers = await FilterCiphersByDeletePermission(ciphers, cipherIdsSet, restoringUserId);
             restoringCiphers = filteredCiphers.Select(c => (CipherOrganizationDetails)c).ToList();
+            await _cipherLeaseGate.EnsureCanMutateManyAsync(restoringUserId, restoringCiphers);
             revisionDate = await _cipherRepository.RestoreAsync(restoringCiphers.Select(c => c.Id), restoringUserId);
         }
 
@@ -856,8 +936,31 @@ public class CipherService : ICipherService
         return restoringCiphers;
     }
 
-    public async Task ValidateBulkCollectionAssignmentAsync(IEnumerable<Guid> collectionIds, IEnumerable<Guid> cipherIds, Guid userId)
+    public async Task ValidateBulkCollectionAssignmentAsync(IEnumerable<Guid> collectionIds, IEnumerable<Guid> cipherIds, Guid userId, bool removeCollections = false)
     {
+        // A default ("My Items") collection is personal to its owner. Loaded once per request.
+        var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(userId);
+
+        var newCollectionIds = collectionIds.ToList();
+
+        // The target collection set is identical for every cipher, so resolve it once instead of
+        // re-querying it inside the per-cipher validation.
+        var targetDefaultCollectionIds = (await _collectionRepository.GetManyByManyIdsAsync(newCollectionIds))
+            .Where(c => c.Type == CollectionType.DefaultUserCollection)
+            .Select(c => c.Id)
+            .ToList();
+
+        var targetContainsDefault = targetDefaultCollectionIds.Count > 0;
+
+        // Adding or removing only touches the collections named in the request. Block either when it names
+        // another member's default collection. This runs before the caller's authorization check, so it throws
+        // the same NotFound that check does and reveals nothing about the collection.
+        if (targetContainsDefault
+            && targetDefaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
+        {
+            throw new NotFoundException();
+        }
+
         foreach (var cipherId in cipherIds)
         {
             var cipher = await _cipherRepository.GetByIdAsync(cipherId);
@@ -865,9 +968,28 @@ public class CipherService : ICipherService
             {
                 throw new NotFoundException();
             }
-            await ValidateChangeInCollectionsAsync(cipher, collectionIds, userId);
+
+            // Adding collections shares the cipher, which is not allowed for another member's personal cipher.
+            if (!removeCollections && cipher.OrganizationId.HasValue)
+            {
+                var unsharedDefaultCollectionIds = await GetUnsharedDefaultCollectionIdsAsync(cipher);
+                if (unsharedDefaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
+                {
+                    throw new NotFoundException();
+                }
+            }
+
+            await ValidateChangeInCollectionsAsync(cipher, newCollectionIds, userId, targetContainsDefault);
         }
     }
+
+    /// <summary>
+    /// The lease gate's write decision; the "/admin" one when <paramref name="orgAdmin" /> is set.
+    /// </summary>
+    private Task EnsureLeaseAllowsMutationAsync(Guid userId, Cipher cipher, bool orgAdmin) =>
+        orgAdmin
+            ? _cipherLeaseGate.EnsureCanMutateAsAdminAsync(userId, cipher)
+            : _cipherLeaseGate.EnsureCanMutateAsync(userId, cipher);
 
     private async Task<bool> UserCanEditAsync(Cipher cipher, Guid userId)
     {
@@ -928,7 +1050,9 @@ public class CipherService : ICipherService
         cipher.RevisionDate = DateTime.UtcNow;
         if (orgAdmin)
         {
-            await _cipherRepository.ReplaceAsync(cipher);
+            // Cipher_Update accepts only Cipher's own properties, and Dapper builds its parameters
+            // from the runtime type, so clone to a plain Cipher rather than passing a descendant.
+            await _cipherRepository.ReplaceAsync(cipher.Clone());
         }
         else
         {
@@ -948,6 +1072,8 @@ public class CipherService : ICipherService
         {
             throw new BadRequestException("You do not have permissions to edit this.");
         }
+
+        await EnsureLeaseAllowsMutationAsync(savingUserId, cipher, orgAdmin);
 
         if (requestLength < 1)
         {
@@ -1090,10 +1216,60 @@ public class CipherService : ICipherService
         return requirement.IgnoreStorageLimitsOnMigration(organization.Id);
     }
 
-    // Validates that a cipher is not being added to a default collection when it is only currently only in shared collections
-    private async Task ValidateChangeInCollectionsAsync(Cipher updatedCipher, IEnumerable<Guid>? newCollectionIds, Guid userId)
+    private async Task<HashSet<Guid>> GetOwnedDefaultCollectionIdsAsync(Guid userId)
     {
+        return (await _collectionRepository.GetManyByUserIdAsync(userId))
+            .Where(c => c.Type == CollectionType.DefaultUserCollection)
+            .Select(c => c.Id)
+            .ToHashSet();
+    }
 
+    // Throws if any of the collections is another member's default ("My Items") collection in the organization.
+    // The message is the generic permission error so the response reveals nothing about the collection.
+    private async Task EnsureNoForeignDefaultCollectionsAsync(Guid organizationId, IEnumerable<Guid> collectionIds, Guid userId)
+    {
+        var defaultCollectionIds = (await _collectionRepository.GetManyByManyIdsAsync(collectionIds))
+            .Where(c => c.OrganizationId == organizationId && c.Type == CollectionType.DefaultUserCollection)
+            .Select(c => c.Id)
+            .ToList();
+
+        if (defaultCollectionIds.Count == 0)
+        {
+            return;
+        }
+
+        var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(userId);
+        if (defaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
+        {
+            throw new BadRequestException("You do not have permissions to edit this.");
+        }
+    }
+
+    // A cipher that lives only in default ("My Items") collections is personal to their owners. Returns those
+    // default collection ids, or an empty list once the cipher is also in a shared collection (it is then
+    // already shared and may be assigned to other collections).
+    private async Task<List<Guid>> GetUnsharedDefaultCollectionIdsAsync(Cipher cipher)
+    {
+        var cipherCollections = await _collectionRepository.GetManyByManyIdsAsync(
+            await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id));
+
+        if (cipherCollections.Any(c => c.Type != CollectionType.DefaultUserCollection))
+        {
+            return [];
+        }
+
+        return cipherCollections
+            .Where(c => c.Type == CollectionType.DefaultUserCollection)
+            .Select(c => c.Id)
+            .ToList();
+    }
+
+    // Validates collection changes for a cipher:
+    //  - A cipher cannot be added to a default collection when it is only currently in shared collections.
+    // <paramref name="newCollectionsContainDefault"/> lets a bulk caller resolve whether the (shared) target
+    // set contains a default collection once, instead of re-querying it for every cipher.
+    private async Task ValidateChangeInCollectionsAsync(Cipher updatedCipher, IEnumerable<Guid>? newCollectionIds, Guid userId, bool? newCollectionsContainDefault = null)
+    {
         if (updatedCipher.Id == Guid.Empty || !updatedCipher.OrganizationId.HasValue)
         {
             return;
@@ -1123,10 +1299,10 @@ public class CipherService : ICipherService
             return;
         }
 
-        var newCollections = await _collectionRepository.GetManyByManyIdsAsync(newCollectionIds);
-        var newCollectionsContainDefault = newCollections.Any(c => c.Type == CollectionType.DefaultUserCollection);
+        newCollectionsContainDefault ??= (await _collectionRepository.GetManyByManyIdsAsync(newCollectionIds))
+            .Any(c => c.Type == CollectionType.DefaultUserCollection);
 
-        if (newCollectionsContainDefault)
+        if (newCollectionsContainDefault.Value)
         {
             // User is trying to add the default collection when the cipher is only in shared collections
             throw new BadRequestException("The cipher(s) cannot be assigned to a default collection when only assigned to non-default collections.");
