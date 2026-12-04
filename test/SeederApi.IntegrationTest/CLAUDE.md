@@ -2,19 +2,6 @@
 
 Tests for `util/Seeder`, `util/SeederApi` and `util/SeederUtility`. Read `test/INTEGRATION_TEST.md` before adding or changing a test that starts the SeederApi host. `util/Seeder/CLAUDE.md` describes the code under test.
 
-## Commands
-
-```bash
-# Build
-dotnet build test/SeederApi.IntegrationTest/
-
-# Run tests
-dotnet test test/SeederApi.IntegrationTest/
-
-# Run single test
-dotnet test test/SeederApi.IntegrationTest/ --filter "FullyQualifiedName~TestMethodName"
-```
-
 ## Where a test goes
 
 Put each test in the folder named after the top-level source folder of the code it tests (a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`). Only shared test infrastructure belongs at the project root.
