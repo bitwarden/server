@@ -467,14 +467,15 @@ first, then post its `cipherId` here.
 | Argument             | Required                       | Notes                                                                    |
 | -------------------- | ------------------------------ | ------------------------------------------------------------------------ |
 | `cipherId`           | Yes                            | Cipher to attach the files to.                                           |
-| `userKeyB64`         | For a personal cipher          | The owner's `decryptedKeyB64` from `SingleUserScene`.                    |
-| `organizationKeyB64` | For an organization cipher     | The organization key from `SingleOrganizationScene`.                     |
-| `attachments`        | Yes, at least one              | Each item has `file` (a bundled sample) and an optional `fileName`.      |
+| `userKey`            | For a personal cipher          | The owner's `decryptedKeyB64` from `SingleUserScene`.                    |
+| `organizationKey`    | For an organization cipher     | The `organizationKeyB64` from `SingleOrganizationScene`.                 |
+| `attachments`        | Yes, at least one              | Each item has `file` (a bundled sample), optional `fileName` and optional `attachmentVersion`. |
 
 `file` names one of the samples in [`Seeder/Seeds/attachments`](../Seeder/Seeds/attachments), such as
 `mock-seeder-data-recovery-codes-1.txt` or `mock-seeder-data-expense-report-3.pdf`. `fileName` is the name the vault
-shows and defaults to `file`. The attachment scheme follows the cipher: v2 (wrapped by the cipher key) when the cipher
-was seeded with `useCipherKey`, otherwise v1 (wrapped by the vault key).
+shows and defaults to `file`. `attachmentVersion` (`v0`, `v1` or `v2`) defaults to `v2` when the cipher was seeded
+with `useCipherKey`, otherwise `v1`. `v0` and `v1` are only allowed on a cipher without a cipher key, and `v2` only on
+one with.
 
 The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
 same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative
@@ -489,7 +490,7 @@ rejected request stores nothing.
     "template": "CipherAttachmentScene",
     "arguments": {
         "cipherId": "<cipherId from UserLoginCipherScene>",
-        "userKeyB64": "<decryptedKeyB64 from SingleUserScene>",
+        "userKey": "<decryptedKeyB64 from SingleUserScene>",
         "attachments": [
             { "file": "mock-seeder-data-recovery-codes-1.txt", "fileName": "recovery-codes.txt" },
             { "file": "mock-seeder-data-expense-report-3.pdf" }

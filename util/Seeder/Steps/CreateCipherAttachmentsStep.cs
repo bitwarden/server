@@ -1,5 +1,5 @@
-﻿using Bit.Core.Vault.Services;
-using Bit.Seeder.Enums;
+﻿using Bit.Seeder.Enums;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
@@ -48,13 +48,7 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
         var reader = context.SeedReader;
         var storage = context.AttachmentStorageService;
-        if (storage is NoopAttachmentStorageService)
-        {
-            throw new InvalidOperationException(
-                "Attachment fixtures require a configured attachment store, but IAttachmentStorageService " +
-                "resolved to NoopAttachmentStorageService (no attachment:connectionString or attachment:baseDirectory). " +
-                "Attachment metadata would be committed with no blob written. Configure attachment storage before seeding attachments.");
-        }
+        storage.ThrowIfNoAttachmentStore();
         var cipherLookup = context.Ciphers.ToDictionary(c => c.Id);
         var nameToId = context.Registry.FixtureCipherNameToId;
 
@@ -75,36 +69,8 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
             foreach (var attachment in item.Attachments!)
             {
-                var version = ParseVersion(item.Name, attachment.AttachmentVersion);
-
-                // A client unwraps the attachment key with the cipher key when the host cipher has one,
-                // otherwise with the vault key. The scheme version must match, or the attachment is undecryptable.
-                var hasCipherKey = !string.IsNullOrEmpty(cipher.Key);
-                string? wrappedCipherKey = null;
-                switch (version)
-                {
-                    case AttachmentSchemeType.V0 when hasCipherKey:
-                        throw new InvalidOperationException(
-                            $"Cipher '{item.Name}' has a v0 (no attachment key) attachment but uses a cipher key. " +
-                            "A client decrypts attachment fields with the cipher key once the cipher has one, so the " +
-                            "vault-key-encrypted bytes would fail to decrypt. Use attachmentVersion \"v2\" for cipher-key ciphers, " +
-                            "or remove \"cipherEncryption\": \"cipherKey\".");
-
-                    case AttachmentSchemeType.V1 when hasCipherKey:
-                        throw new InvalidOperationException(
-                            $"Cipher '{item.Name}' has a v1 (vault-key-wrapped) attachment but uses a cipher key. " +
-                            "A client would unwrap the attachment key with the cipher key, not the vault key. " +
-                            "Use attachmentVersion \"v2\" for cipher-key ciphers, or remove \"cipherEncryption\": \"cipherKey\".");
-
-                    case AttachmentSchemeType.V2 when !hasCipherKey:
-                        throw new InvalidOperationException(
-                            $"Cipher '{item.Name}' has a v2 (cipher-key-wrapped) attachment but no cipher key. " +
-                            "Set \"cipherEncryption\": \"cipherKey\" on the cipher.");
-
-                    case AttachmentSchemeType.V2:
-                        wrappedCipherKey = cipher.Key;
-                        break;
-                }
+                var version = AttachmentSeeder.ParseVersion(item.Name, attachment.AttachmentVersion);
+                var wrappedCipherKey = AttachmentSeeder.WrappedCipherKeyFor(item.Name, version, cipher.Key);
 
                 var fileBytes = reader.ReadBytes(attachment.File);
                 var displayName = attachment.FileName ?? attachment.File;
@@ -127,13 +93,4 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingAttachments));
     }
-
-    private static AttachmentSchemeType ParseVersion(string cipherName, string value) => value switch
-    {
-        "v0" => AttachmentSchemeType.V0,
-        "v1" => AttachmentSchemeType.V1,
-        "v2" => AttachmentSchemeType.V2,
-        _ => throw new InvalidOperationException(
-            $"Cipher '{cipherName}' declares invalid attachmentVersion '{value}'. Expected \"v0\", \"v1\", or \"v2\".")
-    };
 }
