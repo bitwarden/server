@@ -79,7 +79,7 @@ public class ConnectedAppsController : Controller
     public async Task<ConnectedAppResponseModel> Put(Guid id, [FromBody] ConnectedAppUpdateRequestModel model)
     {
         var userId = _userService.GetProperUserId(User)!.Value;
-        var connection = await _updateConnectedAppCommand.UpdateAsync(userId, id, model.Name);
+        var connection = await _updateConnectedAppCommand.UpdateAsync(userId, id, model.Name, model.Key);
         return new ConnectedAppResponseModel(connection);
     }
 

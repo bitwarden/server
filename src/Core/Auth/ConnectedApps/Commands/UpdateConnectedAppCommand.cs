@@ -21,7 +21,7 @@ public class UpdateConnectedAppCommand : IUpdateConnectedAppCommand
         _pushNotificationService = pushNotificationService;
     }
 
-    public async Task<ConnectedApp> UpdateAsync(Guid userId, Guid connectionId, string name)
+    public async Task<ConnectedApp> UpdateAsync(Guid userId, Guid connectionId, string? name, string? key)
     {
         var connection = await _connectedAppRepository.GetByIdAsync(connectionId);
         if (connection == null || connection.UserId != userId)
@@ -29,7 +29,16 @@ public class UpdateConnectedAppCommand : IUpdateConnectedAppCommand
             throw new NotFoundException();
         }
 
-        connection.Name = name;
+        if (name != null)
+        {
+            connection.Name = name;
+        }
+
+        if (key != null)
+        {
+            connection.Key = key;
+        }
+
         connection.RevisionDate = DateTime.UtcNow;
 
         await _connectedAppRepository.ReplaceAsync(connection);

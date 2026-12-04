@@ -22,11 +22,31 @@ public class UpdateConnectedAppCommandTests
         sutProvider.GetDependency<IConnectedAppRepository>()
             .GetByIdAsync(connection.Id).Returns(connection);
 
-        var result = await sutProvider.Sut.UpdateAsync(connection.UserId, connection.Id, "Renamed");
+        var result = await sutProvider.Sut.UpdateAsync(connection.UserId, connection.Id, "Renamed", null);
 
         Assert.Equal("Renamed", result.Name);
         await sutProvider.GetDependency<IConnectedAppRepository>()
             .Received(1).ReplaceAsync(Arg.Is<ConnectedApp>(c => c.Id == connection.Id && c.Name == "Renamed"));
+        await sutProvider.GetDependency<IPushNotificationService>()
+            .Received(1).PushAsync(Arg.Is<PushNotification<SyncConnectedAppPushNotification>>(
+                p => p.Type == PushType.SyncConnectedAppUpdate && p.TargetId == connection.UserId));
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_Owner_UpdatesKeyAndPushes(
+        SutProvider<UpdateConnectedAppCommand> sutProvider, ConnectedApp connection)
+    {
+        var originalName = connection.Name;
+        sutProvider.GetDependency<IConnectedAppRepository>()
+            .GetByIdAsync(connection.Id).Returns(connection);
+
+        // A null name leaves the name unchanged; the re-sealed data blob is persisted.
+        var result = await sutProvider.Sut.UpdateAsync(connection.UserId, connection.Id, null, "new-sealed-blob");
+
+        Assert.Equal(originalName, result.Name);
+        Assert.Equal("new-sealed-blob", result.Key);
+        await sutProvider.GetDependency<IConnectedAppRepository>()
+            .Received(1).ReplaceAsync(Arg.Is<ConnectedApp>(c => c.Id == connection.Id && c.Key == "new-sealed-blob"));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1).PushAsync(Arg.Is<PushNotification<SyncConnectedAppPushNotification>>(
                 p => p.Type == PushType.SyncConnectedAppUpdate && p.TargetId == connection.UserId));
@@ -40,7 +60,7 @@ public class UpdateConnectedAppCommandTests
             .GetByIdAsync(connection.Id).Returns(connection);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            sutProvider.Sut.UpdateAsync(otherUserId, connection.Id, "x"));
+            sutProvider.Sut.UpdateAsync(otherUserId, connection.Id, "x", null));
 
         await sutProvider.GetDependency<IConnectedAppRepository>()
             .DidNotReceiveWithAnyArgs().ReplaceAsync(default);
@@ -54,6 +74,6 @@ public class UpdateConnectedAppCommandTests
             .GetByIdAsync(connectionId).Returns((ConnectedApp)null);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            sutProvider.Sut.UpdateAsync(userId, connectionId, "x"));
+            sutProvider.Sut.UpdateAsync(userId, connectionId, "x", null));
     }
 }
