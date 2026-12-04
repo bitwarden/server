@@ -763,7 +763,7 @@ namespace Bit.SqliteMigrations.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CredentialId")
-                        .HasMaxLength(256)
+                        .HasMaxLength(1364)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("EncryptedPrivateKey")

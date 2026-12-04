@@ -774,8 +774,8 @@ namespace Bit.MySqlMigrations.Migrations
                         .HasColumnType("datetime(6)");
 
                     b.Property<string>("CredentialId")
-                        .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
+                        .HasMaxLength(1364)
+                        .HasColumnType("varchar(1364)");
 
                     b.Property<string>("EncryptedPrivateKey")
                         .HasMaxLength(2000)

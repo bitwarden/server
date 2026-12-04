@@ -3,7 +3,7 @@
     @UserId UNIQUEIDENTIFIER,
     @Name NVARCHAR(50),
     @PublicKey VARCHAR (256),
-    @CredentialId VARCHAR(256),
+    @CredentialId VARCHAR(1364),
     @Counter INT,
     @Type VARCHAR(20),
     @AaGuid UNIQUEIDENTIFIER,
