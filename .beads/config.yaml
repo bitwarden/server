@@ -70,6 +70,3 @@
 # Secret keys (stored in this file but prefer env vars to avoid git exposure):
 # - linear.api_key  → use LINEAR_API_KEY env var instead
 # - github.token    → use GITHUB_TOKEN env var instead
-
-sync:
-    remote: "git+https://github.com/bitwarden/server.git"
