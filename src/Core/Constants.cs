@@ -144,6 +144,7 @@ public static partial class FeatureFlagKeys
     public const string GroupsTableV2 = "pm-43419-groups-table-v2";
     public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
     public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
+    public const string PartnerSponsorships = "pm-42538-partner-sponsorships";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
