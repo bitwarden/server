@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
 using Bit.Core.Utilities;
 using Fido2NetLib;
@@ -13,17 +14,28 @@ internal class CreateWebAuthnLoginCredentialCommand : ICreateWebAuthnLoginCreden
 
     private readonly IFido2 _fido2;
     private readonly IWebAuthnCredentialRepository _webAuthnCredentialRepository;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
-    public CreateWebAuthnLoginCredentialCommand(IFido2 fido2, IWebAuthnCredentialRepository webAuthnCredentialRepository)
+    public CreateWebAuthnLoginCredentialCommand(
+        IFido2 fido2,
+        IWebAuthnCredentialRepository webAuthnCredentialRepository,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _webAuthnCredentialRepository = webAuthnCredentialRepository;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public async Task<WebAuthnCredential?> CreateWebAuthnLoginCredentialAsync(User user, string name, CredentialCreateOptions options, AuthenticatorAttestationRawResponse attestationResponse, bool supportsPrf, string? encryptedUserKey = null, string? encryptedPublicKey = null, string? encryptedPrivateKey = null)
     {
         var existingCredentials = await _webAuthnCredentialRepository.GetManyByUserIdAsync(user.Id);
         if (existingCredentials.Count >= MaxCredentialsPerUser)
+        {
+            return null;
+        }
+
+        // Check the algorithm before fido2-net-lib parses the attestation and imports the credential public key.
+        if (!_webAuthnAlgorithmPolicy.IsAttestationAllowed(attestationResponse))
         {
             return null;
         }

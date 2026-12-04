@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Settings;
@@ -21,12 +22,18 @@ public class WebAuthnTokenProvider : IUserTwoFactorTokenProvider<User>
     private readonly IServiceProvider _serviceProvider;
     private readonly IFido2 _fido2;
     private readonly GlobalSettings _globalSettings;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
-    public WebAuthnTokenProvider(IServiceProvider serviceProvider, IFido2 fido2, GlobalSettings globalSettings)
+    public WebAuthnTokenProvider(
+        IServiceProvider serviceProvider,
+        IFido2 fido2,
+        GlobalSettings globalSettings,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _serviceProvider = serviceProvider;
         _fido2 = fido2;
         _globalSettings = globalSettings;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public Task<bool> CanGenerateTwoFactorTokenAsync(UserManager<User> manager, User user)
@@ -47,7 +54,11 @@ public class WebAuthnTokenProvider : IUserTwoFactorTokenProvider<User>
 
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         var keys = LoadKeys(provider);
-        var existingCredentials = keys.Select(key => key.Item2.Descriptor).ToList();
+        // Do not ask the browser for a key that ValidateAsync rejects because of its algorithm.
+        var existingCredentials = keys
+            .Where(key => _webAuthnAlgorithmPolicy.IsCredentialPublicKeyAllowed(key.Item2.PublicKey))
+            .Select(key => key.Item2.Descriptor)
+            .ToList();
 
         if (existingCredentials.Count == 0)
         {
@@ -110,6 +121,14 @@ public class WebAuthnTokenProvider : IUserTwoFactorTokenProvider<User>
         var webAuthCred = keys.Find(k => k.Item2.Descriptor.Id.SequenceEqual(clientResponse.RawId));
 
         if (webAuthCred == null)
+        {
+            return false;
+        }
+
+        // Check the algorithm before fido2-net-lib imports the stored public key to verify the signature,
+        // and reject attested credential data, which fido2-net-lib imports while it parses the assertion.
+        if (!_webAuthnAlgorithmPolicy.IsCredentialPublicKeyAllowed(webAuthCred.Item2.PublicKey) ||
+            !_webAuthnAlgorithmPolicy.IsAssertionAllowed(clientResponse))
         {
             return false;
         }

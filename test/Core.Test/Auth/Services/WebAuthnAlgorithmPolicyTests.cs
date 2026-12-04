@@ -94,6 +94,8 @@ public class WebAuthnAlgorithmPolicyTests
         Assert.True(policy.IsAttestationAllowed(CreateAttestationResponse([0xff, 0x00])));
         Assert.True(policy.IsCredentialPublicKeyAllowed(authenticator.GetCosePublicKey()));
         Assert.True(policy.IsCredentialPublicKeyAllowed(null));
+        Assert.True(policy.IsAssertionAllowed(CreateAssertionResponse(AuthenticatorData(authenticator.GetCosePublicKey()))));
+        Assert.True(policy.IsAssertionAllowed(CreateAssertionResponse(null)));
     }
 
     [Fact]
@@ -164,6 +166,66 @@ public class WebAuthnAlgorithmPolicyTests
         CoseKey(keyType: 2, algorithm: null),
         CoseKey(keyType: null, algorithm: -7),
     };
+
+    [Fact]
+    public void IsAssertionAllowed_NoAttestedCredentialData_ReturnsTrue()
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        Assert.True(policy.IsAssertionAllowed(
+            authenticator.MakeAssertion(new byte[16], _rpId, _origin, userHandle: null)));
+    }
+
+    [Fact]
+    public void IsAssertionAllowed_AttestedCredentialDataWithDisallowedKey_ReturnsFalseAndLogsWarning()
+    {
+        // fido2-net-lib imports the key in the attested credential data of an assertion before it verifies the
+        // signature, so an EdDSA key there reaches libsodium even when the stored key is ES256.
+        var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
+        var policy = CreatePolicy(_fedRampAllowlist, logger);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(AuthenticatorData(authenticator.GetCosePublicKey()))));
+        logger.Received(1).Log(LogLevel.Warning, Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString()!.Contains("attested credential data")),
+            null, Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public void IsAssertionAllowed_AttestedCredentialDataWithAllowedKey_ReturnsFalse()
+    {
+        // Authenticators never send attested credential data in an assertion, so the policy rejects it for any key.
+        var policy = CreatePolicy(_fedRampAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(AuthenticatorData(authenticator.GetCosePublicKey()))));
+    }
+
+    [Theory]
+    [MemberData(nameof(MalformedAssertionAuthenticatorData))]
+    public void IsAssertionAllowed_MalformedAuthenticatorData_ReturnsFalse(byte[]? authenticatorData)
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+
+        Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(authenticatorData)));
+    }
+
+    public static TheoryData<byte[]?> MalformedAssertionAuthenticatorData() => new()
+    {
+        null,
+        Array.Empty<byte>(),
+        // Shorter than rpIdHash (32) || flags (1) || signCount (4).
+        new byte[36],
+    };
+
+    [Fact]
+    public void IsAssertionAllowed_NullResponse_ReturnsFalse()
+    {
+        var policy = CreatePolicy(_fedRampAllowlist);
+
+        Assert.False(policy.IsAssertionAllowed(null!));
+    }
 
     [Fact]
     public void IsAttestationAllowed_AllowedAlgorithm_ReturnsTrue()
@@ -303,6 +365,20 @@ public class WebAuthnAlgorithmPolicyTests
             AttestationObject = attestationObject!,
             ClientDataJson = [],
             Transports = [],
+        },
+    };
+
+    private static AuthenticatorAssertionRawResponse CreateAssertionResponse(byte[]? authenticatorData) => new()
+    {
+        Id = "credential",
+        RawId = [1, 2, 3],
+        Type = PublicKeyCredentialType.PublicKey,
+        ClientExtensionResults = new AuthenticationExtensionsClientOutputs(),
+        Response = new AuthenticatorAssertionRawResponse.AssertionResponse
+        {
+            AuthenticatorData = authenticatorData!,
+            Signature = [],
+            ClientDataJson = [],
         },
     };
 

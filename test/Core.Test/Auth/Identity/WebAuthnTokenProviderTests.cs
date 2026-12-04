@@ -1,13 +1,17 @@
-﻿using System.Text.Json;
+﻿using System.Buffers.Binary;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity.TokenProviders;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
 using Bit.Core.Services;
+using Bit.Core.Test.Auth.Services;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Fakes;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.AspNetCore.Identity;
@@ -82,6 +86,7 @@ public class WebAuthnTokenProviderTests
             ["Key1"] = CreateCredential([1, 2, 3])
         });
 
+        AllowAllAlgorithms(sutProvider);
         sutProvider.GetDependency<IFido2>()
             .GetAssertionOptions(Arg.Any<GetAssertionOptionsParams>())
             .Returns(assertionOptions);
@@ -157,6 +162,7 @@ public class WebAuthnTokenProviderTests
             ["login"] = options.ToJson()
         });
 
+        AllowAllAlgorithms(sutProvider);
         sutProvider.GetDependency<IFido2>()
             .MakeAssertionAsync(Arg.Any<MakeAssertionParams>(), Arg.Any<CancellationToken>())
             .Returns(new VerifyAssertionResult { CredentialId = response.RawId, SignCount = 42 });
@@ -187,6 +193,7 @@ public class WebAuthnTokenProviderTests
             ["login"] = options.ToJson()
         });
 
+        AllowAllAlgorithms(sutProvider);
         sutProvider.GetDependency<IFido2>()
             .MakeAssertionAsync(Arg.Any<MakeAssertionParams>(), Arg.Any<CancellationToken>())
             .ThrowsAsync<Fido2VerificationException>();
@@ -195,6 +202,169 @@ public class WebAuthnTokenProviderTests
             SubstituteUserManager(), user);
 
         Assert.False(result);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GenerateAsync_DisallowedAlgorithm_DoesNotOfferCredential(
+        User user, SutProvider<WebAuthnTokenProvider> sutProvider, AssertionOptions assertionOptions)
+    {
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
+            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
+        SetupUserService(sutProvider);
+        using var allowedAuthenticator = new FakeWebAuthnAuthenticator();
+        using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+        SetupProvider(user, enabled: true, metaData: new Dictionary<string, object>
+        {
+            ["Key1"] = CreateCredential(allowedAuthenticator),
+            ["Key2"] = CreateCredential(disallowedAuthenticator)
+        });
+        sutProvider.GetDependency<IFido2>()
+            .GetAssertionOptions(Arg.Any<GetAssertionOptionsParams>())
+            .Returns(assertionOptions);
+
+        await sutProvider.Sut.GenerateAsync("purpose", SubstituteUserManager(), user);
+
+        sutProvider.GetDependency<IFido2>().Received(1).GetAssertionOptions(Arg.Is<GetAssertionOptionsParams>(p =>
+            p.AllowedCredentials.Count == 1 &&
+            p.AllowedCredentials[0].Id.SequenceEqual(allowedAuthenticator.CredentialId)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task GenerateAsync_OnlyDisallowedAlgorithms_ReturnsNull(
+        User user, SutProvider<WebAuthnTokenProvider> sutProvider)
+    {
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
+            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
+        SetupUserService(sutProvider);
+        using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+        SetupProvider(user, enabled: true, metaData: new Dictionary<string, object>
+        {
+            ["Key1"] = CreateCredential(disallowedAuthenticator)
+        });
+
+        var token = await sutProvider.Sut.GenerateAsync("purpose", SubstituteUserManager(), user);
+
+        Assert.Null(token);
+        sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().GetAssertionOptions(default!);
+    }
+
+    /// <summary>
+    /// Uses the real algorithm policy with a real stored key. A disallowed algorithm is rejected before
+    /// fido2-net-lib imports the stored key to verify the signature.
+    /// </summary>
+    [Theory]
+    [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    public async Task ValidateAsync_AlgorithmAllowlist_SendsOnlyAllowedStoredKeyToFido2(string? allowedAlgorithms,
+        COSE.Algorithm algorithm, bool expectAllowed, User user, SutProvider<WebAuthnTokenProvider> sutProvider,
+        AssertionOptions options)
+    {
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(allowedAlgorithms), WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+            .Create();
+        SetupUserService(sutProvider);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        SetupProvider(user, enabled: true, metaData: new Dictionary<string, object>
+        {
+            ["Key1"] = CreateCredential(authenticator),
+            ["login"] = options.ToJson()
+        });
+        sutProvider.GetDependency<IFido2>()
+            .MakeAssertionAsync(Arg.Any<MakeAssertionParams>(), Arg.Any<CancellationToken>())
+            .Returns(new VerifyAssertionResult { CredentialId = authenticator.CredentialId, SignCount = 1 });
+        var assertion = authenticator.MakeAssertion(options.Challenge,
+            WebAuthnAlgorithmPolicyTestHelpers.RpId, WebAuthnAlgorithmPolicyTestHelpers.Origin, userHandle: null);
+
+        var result = await sutProvider.Sut.ValidateAsync("purpose", JsonSerializer.Serialize(assertion),
+            SubstituteUserManager(), user);
+
+        Assert.Equal(expectAllowed, result);
+        if (expectAllowed)
+        {
+            await sutProvider.GetDependency<IFido2>().Received(1)
+                .MakeAssertionAsync(Arg.Any<MakeAssertionParams>(), Arg.Any<CancellationToken>());
+        }
+        else
+        {
+            await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().MakeAssertionAsync(default!, default);
+        }
+    }
+
+    /// <summary>
+    /// Uses the real algorithm policy. fido2-net-lib imports the key in the attested credential data of an
+    /// assertion while it parses the assertion, so an assertion that contains attested credential data is
+    /// rejected before it reaches fido2-net-lib, also when the stored key is allowed.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task ValidateAsync_AlgorithmAllowlist_AssertionWithAttestedCredentialData_ReturnsFalse(
+        User user, SutProvider<WebAuthnTokenProvider> sutProvider, AssertionOptions options)
+    {
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+            .Create();
+        var userService = SetupUserService(sutProvider);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+        using var eddsaAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+        SetupProvider(user, enabled: true, metaData: new Dictionary<string, object>
+        {
+            ["Key1"] = CreateCredential(authenticator),
+            ["login"] = options.ToJson()
+        });
+        var assertion = WithAttestedCredentialData(
+            authenticator.MakeAssertion(options.Challenge, WebAuthnAlgorithmPolicyTestHelpers.RpId,
+                WebAuthnAlgorithmPolicyTestHelpers.Origin, userHandle: null),
+            eddsaAuthenticator.CredentialId, eddsaAuthenticator.GetCosePublicKey());
+
+        var result = await sutProvider.Sut.ValidateAsync("purpose", JsonSerializer.Serialize(assertion),
+            SubstituteUserManager(), user);
+
+        Assert.False(result);
+        await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().MakeAssertionAsync(default!, default);
+        await userService.DidNotReceiveWithAnyArgs()
+            .UpdateTwoFactorProviderAsync(default!, default, default);
+    }
+
+    private static void AllowAllAlgorithms(SutProvider<WebAuthnTokenProvider> sutProvider)
+    {
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>()
+            .IsCredentialPublicKeyAllowed(Arg.Any<byte[]?>())
+            .Returns(true);
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>()
+            .IsAssertionAllowed(Arg.Any<AuthenticatorAssertionRawResponse>())
+            .Returns(true);
+    }
+
+    private static AuthenticatorAssertionRawResponse WithAttestedCredentialData(
+        AuthenticatorAssertionRawResponse response, byte[] credentialId, byte[] coseKey)
+    {
+        // Sets the AT flag and appends AAGUID (16) || credentialIdLength (2) || credentialId || coseKey.
+        var authenticatorData = response.Response.AuthenticatorData.ToArray();
+        authenticatorData[32] |= 0x40;
+        var credentialIdLength = new byte[2];
+        BinaryPrimitives.WriteUInt16BigEndian(credentialIdLength, (ushort)credentialId.Length);
+
+        return new AuthenticatorAssertionRawResponse
+        {
+            Id = response.Id,
+            RawId = response.RawId,
+            Type = response.Type,
+            ClientExtensionResults = response.ClientExtensionResults,
+            Response = new AuthenticatorAssertionRawResponse.AssertionResponse
+            {
+                AuthenticatorData = [.. authenticatorData, .. new byte[16], .. credentialIdLength, .. credentialId, .. coseKey],
+                Signature = response.Response.Signature,
+                ClientDataJson = response.Response.ClientDataJson,
+                UserHandle = response.Response.UserHandle,
+            }
+        };
+    }
+
+    private static TwoFactorProvider.WebAuthnData CreateCredential(FakeWebAuthnAuthenticator authenticator)
+    {
+        var credential = CreateCredential(authenticator.CredentialId);
+        credential.PublicKey = authenticator.GetCosePublicKey();
+        return credential;
     }
 
     private static IUserService SetupUserService(SutProvider<WebAuthnTokenProvider> sutProvider)

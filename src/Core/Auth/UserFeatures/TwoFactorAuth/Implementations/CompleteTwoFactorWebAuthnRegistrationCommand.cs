@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -16,16 +17,19 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
     private readonly IGlobalSettings _globalSettings;
     private readonly IHasPremiumAccessQuery _hasPremiumAccessQuery;
     private readonly IUserService _userService;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
     public CompleteTwoFactorWebAuthnRegistrationCommand(IFido2 fido2,
         IGlobalSettings globalSettings,
         IHasPremiumAccessQuery hasPremiumAccessQuery,
-        IUserService userService)
+        IUserService userService,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _globalSettings = globalSettings;
         _hasPremiumAccessQuery = hasPremiumAccessQuery;
         _userService = userService;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public async Task<bool> CompleteTwoFactorWebAuthnRegistrationAsync(User user, int id, string name,
@@ -48,6 +52,12 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
             maximumAllowedCredentialCount)
         {
             throw new BadRequestException("Maximum allowed WebAuthn credential count exceeded.");
+        }
+
+        // Check the algorithm before fido2-net-lib parses the attestation and imports the credential public key.
+        if (!_webAuthnAlgorithmPolicy.IsAttestationAllowed(attestationResponse))
+        {
+            throw new BadRequestException("WebAuthn credential algorithm is not allowed.");
         }
 
         var options = CredentialCreateOptions.FromJson((string)pendingValue);

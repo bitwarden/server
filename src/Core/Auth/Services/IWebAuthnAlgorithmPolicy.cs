@@ -33,4 +33,13 @@ public interface IWebAuthnAlgorithmPolicy
     /// <returns><c>true</c> when the allowlist permits the key; <c>false</c> when it does not, or when the key is
     /// malformed.</returns>
     bool IsCredentialPublicKeyAllowed(byte[]? credentialPublicKey);
+
+    /// <summary>
+    /// Checks the authenticator data of an assertion before it is verified. fido2-net-lib parses the attested
+    /// credential data of an assertion and imports its public key before it verifies the signature. Authenticators
+    /// do not send attested credential data in an assertion, so the policy rejects an assertion that contains it.
+    /// </summary>
+    /// <returns><c>true</c> when the allowlist permits the assertion; <c>false</c> when the authenticator data
+    /// contains attested credential data, or when it is malformed.</returns>
+    bool IsAssertionAllowed(AuthenticatorAssertionRawResponse assertionResponse);
 }
