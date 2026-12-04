@@ -19,7 +19,14 @@ public class SwaggerDocUtil
     /// Creates an OpenApiDocument and DocumentFilterContext from the specified controller type by setting up
     /// a minimal service collection and using the SwaggerProvider to generate the document.
     /// </summary>
-    public static (OpenApiDocument, DocumentFilterContext) CreateDocFromControllers(params Type[] controllerTypes)
+    public static (OpenApiDocument, DocumentFilterContext) CreateDocFromControllers(params Type[] controllerTypes) =>
+        CreateDocFromControllers(_ => { }, controllerTypes);
+
+    /// <inheritdoc cref="CreateDocFromControllers(Type[])"/>
+    /// <param name="configure">Extra Swagger generation config, such as filters to run against the document.</param>
+    /// <param name="controllerTypes">The controllers to document.</param>
+    public static (OpenApiDocument, DocumentFilterContext) CreateDocFromControllers(Action<SwaggerGenOptions> configure,
+        params Type[] controllerTypes)
     {
         if (controllerTypes.Length == 0)
         {
@@ -49,6 +56,7 @@ public class SwaggerDocUtil
         {
             config.SwaggerDoc("v1", new OpenApiInfo { Title = "Test API", Version = "v1" });
             config.CustomOperationIds(SwaggerGenOptionsExt.BuildOperationId);
+            configure(config);
         });
         var serviceProvider = services.BuildServiceProvider();
 
