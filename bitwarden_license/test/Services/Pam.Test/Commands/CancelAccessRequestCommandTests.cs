@@ -228,6 +228,45 @@ public class CancelAccessRequestCommandTests
         await AssertNoRetractionAsync(sutProvider);
     }
 
+    [Theory, BitAutoData]
+    public async Task CancelAsync_RequesterCancelsADeniedExtension_ReportsAlreadyResolvedRatherThanPointingAtRevoke(
+        AccessRequest request, Guid leaseId)
+    {
+        // An extension is recorded Denied when its lease had already ended; it never extended anything.
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.Denied;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        request.ExtensionOfLeaseId = leaseId;
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(request.RequesterId, request.Id, null));
+        Assert.Contains("already been resolved", ex.Message);
+        Assert.DoesNotContain("revoke the lease instead", ex.Message);
+
+        await AssertNoRetractionAsync(sutProvider);
+    }
+
+    [Theory, BitAutoData]
+    public async Task CancelAsync_ManagerCancelsADeniedExtension_ReportsAlreadyResolvedRatherThanPointingAtRevoke(
+        Guid managerId, AccessRequest request, Guid leaseId)
+    {
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.Denied;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        request.ExtensionOfLeaseId = leaseId;
+        sutProvider.GetDependency<IApproverCollectionAccessQuery>()
+            .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(managerId, request.Id, "no longer needed"));
+        Assert.Contains("already been resolved", ex.Message);
+        Assert.DoesNotContain("revoke the lease instead", ex.Message);
+
+        await AssertNoRetractionAsync(sutProvider);
+    }
+
     [Theory]
     [BitAutoData((string?)null)]
     [BitAutoData("")]

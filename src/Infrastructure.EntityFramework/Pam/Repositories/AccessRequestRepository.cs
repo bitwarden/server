@@ -509,7 +509,7 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
 
     /// <summary>
     /// Shared by both cancel writes so their guard cannot drift. A request with a produced lease is revoked instead,
-    /// and a lapsed one is already derived Expired.
+    /// a lapsed one is already derived Expired, and an applied extension is undone by revoking its parent lease.
     /// </summary>
     private static IQueryable<EfModel> RetractableRequests(DatabaseContext dbContext, Guid id, DateTime now)
         => dbContext.AccessRequests

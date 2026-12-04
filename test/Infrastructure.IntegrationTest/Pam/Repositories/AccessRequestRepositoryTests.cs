@@ -936,11 +936,15 @@ public class AccessRequestRepositoryTests
 
         var extension = await CreateAppliedExtensionAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
 
         Assert.False(await accessRequestRepository.CancelAsync(extension.Id, now.AddMinutes(5)));
 
         var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
         Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
     }
 
     [DatabaseTheory, DatabaseData]
@@ -957,6 +961,7 @@ public class AccessRequestRepositoryTests
 
         var extension = await CreateAppliedExtensionAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
 
         var retractedAt = now.AddMinutes(5);
         Assert.False(await accessRequestRepository.CancelWithDecisionAsync(
@@ -975,6 +980,15 @@ public class AccessRequestRepositoryTests
 
         var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
         Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
+
+        // The refused retraction records no decision; only the automatic approval stays on the log.
+        var details = await accessRequestRepository.GetDetailsByIdAsync(extension.Id, retractedAt);
+        var decision = Assert.Single(details!.Decisions);
+        Assert.Equal(AccessDeciderKind.Automatic, decision.DeciderKind);
+        Assert.Equal(AccessDecisionVerdict.Approve, decision.Verdict);
     }
 
     [DatabaseTheory, DatabaseData]
