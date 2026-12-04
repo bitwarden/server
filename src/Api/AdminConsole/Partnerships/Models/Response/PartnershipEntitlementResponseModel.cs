@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums.Partnerships;
 using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.HttpExtensions;
 
@@ -58,6 +59,7 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     /// <summary>
     /// One of <c>provisioned</c>, <c>active</c>, <c>suspended</c>, or <c>canceled</c>.
     /// </summary>
+    [PartnershipEnumValues(typeof(PartnershipEntitlementState))]
     public string State { get; }
     /// <summary>
     /// The sponsored plan, e.g. <c>premium</c>.
@@ -73,10 +75,19 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     /// The partner-supplied metadata from the last applied provisioning.
     /// </summary>
     public IDictionary<string, string> Metadata { get; }
+    /// <summary>
+    /// When the customer activated the entitlement on their account. Absent until then.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? BoundAt { get; }
+    /// <summary>
+    /// The <c>effectiveAt</c> of the suspension. Cleared when the entitlement is resumed.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? SuspendedAt { get; }
+    /// <summary>
+    /// The <c>effectiveAt</c> of the cancellation. Cleared when the entitlement is resumed or provisioned again.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? CanceledAt { get; }
     /// <summary>
@@ -89,7 +100,13 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     /// but not applied.
     /// </summary>
     public DateTime LastAppliedAt { get; }
+    /// <summary>
+    /// When the entitlement was first provisioned.
+    /// </summary>
     public DateTime CreatedAt { get; }
+    /// <summary>
+    /// When the entitlement last changed. Use with <c>revisedAfter</c> to sync changes.
+    /// </summary>
     public DateTime UpdatedAt { get; }
     /// <summary>
     /// Whether this request changed the entitlement. Only present on write responses.
@@ -110,7 +127,7 @@ public class PartnershipEntitlementResponseModel : ResponseModel
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActivationUrl { get; }
     /// <summary>
-    /// When <see cref="ActivationUrl"/> expires.
+    /// When <c>activationUrl</c> expires.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? ActivationUrlExpiresAt { get; }

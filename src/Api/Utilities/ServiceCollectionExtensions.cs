@@ -1,5 +1,9 @@
-﻿using Bit.Api.AdminConsole.Authorization;
+﻿using System.Text.Json;
+using Bit.Api.AdminConsole.Authorization;
+using Bit.Api.AdminConsole.Partnerships;
 using Bit.Api.Tools.Authorization;
+using Bit.Core.AdminConsole.Enums.Partnerships;
+using Bit.Core.AdminConsole.OrganizationFeatures.Partnerships;
 using Bit.Core.Enums;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
@@ -50,6 +54,16 @@ public static class ServiceCollectionExtensions
 
             config.SwaggerDoc("internal", new OpenApiInfo { Title = "Bitwarden Internal API", Version = "latest" });
 
+            config.SwaggerDoc("partnerships", new OpenApiInfo
+            {
+                Title = "Bitwarden Partnership API",
+                Version = "v1",
+                Description = """
+                              Endpoints for partners to provision and manage entitlements for their customers.
+                              Authenticate with the partner organization's API key using the client credentials flow.
+                              """,
+            });
+
             // Configure Bitwarden cloud servers. These will appear in the swagger.json build artifact
             // used for our help center. These are overwritten with the local server when running in self-hosted
             // or dev mode (see Api Startup.cs).
@@ -77,6 +91,23 @@ public static class ServiceCollectionExtensions
                     { "x-explicit-bearer-token", new JsonNodeExtension(true) }
                 }
             });
+
+            // Partner models bind these enums as snake_case strings and reject integers.
+            config.MapType<SponsoredPlanType>(() => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Enum = PartnershipEnumValuesAttribute.ToNodes(new PartnershipEnumValuesAttribute(typeof(SponsoredPlanType)).Values),
+            });
+            config.MapType<PartnershipEntitlementReason>(() => new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Enum = PartnershipEnumValuesAttribute.ToNodes(Enum.GetValues<PartnershipEntitlementReason>()
+                    .Where(TransitionPartnershipEntitlementCommand.PartnerReasons.Contains)
+                    .Select(reason => JsonNamingPolicy.SnakeCaseLower.ConvertName(reason.ToString()))),
+            });
+            config.OperationFilter<PartnershipHeadersOperationFilter>();
+            config.SchemaFilter<PartnershipEnumValuesSchemaFilter>();
+            config.ParameterFilter<PartnershipEnumValuesParameterFilter>();
 
             config.DescribeAllParametersInCamelCase();
             // config.UseReferencedDefinitionsForEnums();

@@ -31,6 +31,9 @@ public class EntitlementsController(
     [PartnershipIdempotent]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<PartnershipEntitlementResponseModel>> PostAsync(
         [FromBody] ProvisionEntitlementRequestModel model)
     {
@@ -49,9 +52,13 @@ public class EntitlementsController(
 
     /// <summary>
     /// Lists the partnership's entitlements by when they were last updated, oldest first, so a partner can sync changes
-    /// with <c>revisedAfter</c>. Returns a <c>continuationToken</c> when another page follows.
+    /// with <c>revisedAfter</c>. Returns a <c>continuationToken</c> when another page follows. An unknown
+    /// <c>state</c> returns 400 <c>invalid_state_filter</c>, and an unparseable <c>revisedAfter</c> returns 400
+    /// <c>invalid_revised_after</c>.
     /// </summary>
     [HttpGet("")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PartnershipEntitlementListResponseModel>> ListAsync(
         [FromQuery] ListEntitlementsRequestModel model)
     {
@@ -71,6 +78,8 @@ public class EntitlementsController(
     /// Reads an entitlement by the partner's identifier for the customer.
     /// </summary>
     [HttpGet("{externalId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PartnershipEntitlementResponseModel>> GetAsync(string externalId)
     {
         var result = await getPartnershipEntitlementByExternalIdQuery.GetAsync(
@@ -85,6 +94,10 @@ public class EntitlementsController(
     /// </summary>
     [HttpPost("{externalId}/suspend")]
     [PartnershipIdempotent]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status422UnprocessableEntity)]
     public Task<ActionResult<PartnershipEntitlementResponseModel>> SuspendAsync(string externalId,
         [FromBody] TransitionEntitlementRequestModel model) =>
         TransitionAsync(externalId, model, PartnershipEntitlementAction.Suspend);
@@ -95,6 +108,10 @@ public class EntitlementsController(
     /// </summary>
     [HttpPost("{externalId}/resume")]
     [PartnershipIdempotent]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status422UnprocessableEntity)]
     public Task<ActionResult<PartnershipEntitlementResponseModel>> ResumeAsync(string externalId,
         [FromBody] TransitionEntitlementRequestModel model) =>
         TransitionAsync(externalId, model, PartnershipEntitlementAction.Resume);
@@ -105,6 +122,10 @@ public class EntitlementsController(
     /// </summary>
     [HttpPost("{externalId}/cancel")]
     [PartnershipIdempotent]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(PartnershipErrorResponseModel), StatusCodes.Status422UnprocessableEntity)]
     public Task<ActionResult<PartnershipEntitlementResponseModel>> CancelAsync(string externalId,
         [FromBody] TransitionEntitlementRequestModel model) =>
         TransitionAsync(externalId, model, PartnershipEntitlementAction.Cancel);
