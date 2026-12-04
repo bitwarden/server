@@ -27,6 +27,7 @@ public class LoginResponseTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_ForcePasswordReset_IsReturned(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -46,6 +47,7 @@ public class LoginResponseTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_ReturnsUserKdfSettings(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -77,6 +79,7 @@ public class LoginResponseTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_ReturnsOrganizationMasterPasswordPolicy(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -109,6 +112,7 @@ public class LoginResponseTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_NoMasterPasswordPolicy_ReturnsPolicyWithoutRequirements(string grantType)
     {
         using var factory = new IdentityApplicationFactory();

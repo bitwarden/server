@@ -21,6 +21,7 @@ public class LoginActivityTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_LogsLoginEvent(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -39,6 +40,7 @@ public class LoginActivityTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_ResetsFailedLoginCount(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
