@@ -18,6 +18,7 @@ using Bit.Core.Auth.Entities;
 using Bit.SharedWeb.Health;
 using Microsoft.OpenApi;
 using Bit.SharedWeb.Utilities;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Quartz;
@@ -104,6 +105,11 @@ public class Startup
         services.AddScoped<ICurrentContext, CurrentContext>();
         services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();
         services.AddCurrentUser();
+        services.TryAddScoped<PartnershipRequestContext>();
+        services.TryAddScoped<IPartnershipRequestContext>(sp => sp.GetRequiredService<PartnershipRequestContext>());
+        // Replace, not TryAdd: AddAuthorization registers the default handler.
+        services.Replace(ServiceDescriptor
+            .Singleton<IAuthorizationMiddlewareResultHandler, PartnershipAuthorizationResultHandler>());
 
         // Caching
         services.AddMemoryCache();
