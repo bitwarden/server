@@ -1,6 +1,172 @@
--- Delete a user's ConnectedApp rows as part of user deletion. The ConnectedApp -> User foreign key is
--- non-cascading (NoAction), so without this a user who ever enrolled a connected app could not be
--- deleted. Adds an explicit delete to both user-delete procedures, matching the other user-owned tables.
+-- Connected apps ('Login with Bitwarden' agent access). Creates the ConnectedApp table, view,
+-- and stored procedures, and extends the user-delete procs to cascade connected apps. This is the
+-- single, squashed migration for the whole feature (schema iterated pre-merge; no production data).
+
+IF OBJECT_ID('[dbo].[ConnectedApp]') IS NULL
+BEGIN
+CREATE TABLE [dbo].[ConnectedApp] (
+    [Id]              UNIQUEIDENTIFIER NOT NULL,
+    [UserId]          UNIQUEIDENTIFIER NOT NULL,
+    [PartnerClientId] NVARCHAR(200)    NOT NULL,
+    [Name]            NVARCHAR(200)    NOT NULL,
+    [Data]            VARCHAR(MAX)     NOT NULL,
+    [CreationDate]    DATETIME2(7)     NOT NULL,
+    [RevisionDate]    DATETIME2(7)     NOT NULL,
+    [RevokedDate]     DATETIME2(7)     NULL,
+    [Type]            TINYINT          NOT NULL CONSTRAINT [DF_ConnectedApp_Type] DEFAULT (1),
+    CONSTRAINT [PK_ConnectedApp] PRIMARY KEY CLUSTERED ([Id] ASC),
+    CONSTRAINT [FK_ConnectedApp_User] FOREIGN KEY ([UserId]) REFERENCES [dbo].[User] ([Id])
+);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE [name] = 'IX_ConnectedApp_UserId' AND object_id = OBJECT_ID('[dbo].[ConnectedApp]'))
+BEGIN
+CREATE NONCLUSTERED INDEX [IX_ConnectedApp_UserId]
+    ON [dbo].[ConnectedApp]([UserId] ASC);
+END
+GO
+
+CREATE OR ALTER VIEW [dbo].[ConnectedAppView]
+AS
+SELECT
+    *
+FROM
+    [dbo].[ConnectedApp]
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[ConnectedApp_Create]
+    @Id UNIQUEIDENTIFIER OUTPUT,
+    @UserId UNIQUEIDENTIFIER,
+    @PartnerClientId NVARCHAR(200),
+    @Name NVARCHAR(200),
+    @Data VARCHAR(MAX),
+    @CreationDate DATETIME2(7),
+    @RevisionDate DATETIME2(7),
+    @RevokedDate DATETIME2(7) = NULL,
+    @Type TINYINT = 1
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    INSERT INTO [dbo].[ConnectedApp]
+    (
+        [Id],
+        [UserId],
+        [PartnerClientId],
+        [Name],
+        [Data],
+        [CreationDate],
+        [RevisionDate],
+        [RevokedDate],
+        [Type]
+    )
+    VALUES
+    (
+        @Id,
+        @UserId,
+        @PartnerClientId,
+        @Name,
+        @Data,
+        @CreationDate,
+        @RevisionDate,
+        @RevokedDate,
+        @Type
+    )
+
+    EXEC [dbo].[User_BumpAccountRevisionDate] @UserId
+END
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[ConnectedApp_Update]
+    @Id UNIQUEIDENTIFIER,
+    @UserId UNIQUEIDENTIFIER,
+    @PartnerClientId NVARCHAR(200),
+    @Name NVARCHAR(200),
+    @Data VARCHAR(MAX),
+    @CreationDate DATETIME2(7),
+    @RevisionDate DATETIME2(7),
+    @RevokedDate DATETIME2(7) = NULL,
+    @Type TINYINT = 1
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    UPDATE
+        [dbo].[ConnectedApp]
+    SET
+        [UserId] = @UserId,
+        [PartnerClientId] = @PartnerClientId,
+        [Name] = @Name,
+        [Data] = @Data,
+        [CreationDate] = @CreationDate,
+        [RevisionDate] = @RevisionDate,
+        [RevokedDate] = @RevokedDate,
+        [Type] = @Type
+    WHERE
+        [Id] = @Id
+
+    EXEC [dbo].[User_BumpAccountRevisionDate] @UserId
+END
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[ConnectedApp_ReadById]
+    @Id UNIQUEIDENTIFIER
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    SELECT
+        *
+    FROM
+        [dbo].[ConnectedAppView]
+    WHERE
+        [Id] = @Id
+END
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[ConnectedApp_ReadByUserId]
+    @UserId UNIQUEIDENTIFIER
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    SELECT
+        *
+    FROM
+        [dbo].[ConnectedAppView]
+    WHERE
+        [UserId] = @UserId
+END
+GO
+
+CREATE OR ALTER PROCEDURE [dbo].[ConnectedApp_DeleteById]
+    @Id UNIQUEIDENTIFIER
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    DECLARE @UserId UNIQUEIDENTIFIER
+
+    SELECT TOP 1
+        @UserId = [UserId]
+    FROM
+        [dbo].[ConnectedApp]
+    WHERE
+        [Id] = @Id
+
+    DELETE
+    FROM
+        [dbo].[ConnectedApp]
+    WHERE
+        [Id] = @Id
+
+    IF @UserId IS NOT NULL
+    BEGIN
+        EXEC [dbo].[User_BumpAccountRevisionDate] @UserId
+    END
+END
+GO
 
 CREATE OR ALTER PROCEDURE [dbo].[User_DeleteById]
     @Id UNIQUEIDENTIFIER
@@ -46,7 +212,7 @@ BEGIN
     DELETE
     FROM
         [dbo].[AuthRequest]
-    WHERE
+    WHERE 
         [UserId] = @Id
 
     -- Delete devices
@@ -60,7 +226,7 @@ BEGIN
     DECLARE @OrgUserIds [dbo].[GuidIdArray]
     INSERT INTO @OrgUserIds (Id)
     SELECT [Id] FROM [dbo].[OrganizationUser] WHERE [UserId] = @Id
-
+    
     IF EXISTS (SELECT 1 FROM @OrgUserIds)
     BEGIN
         EXEC [dbo].[OrganizationUser_MigrateDefaultCollection] @OrgUserIds
@@ -130,7 +296,7 @@ BEGIN
     DELETE
     FROM
         [dbo].[Send]
-    WHERE
+    WHERE 
         [UserId] = @Id
 
     -- Delete Notification Status
@@ -223,7 +389,7 @@ BEGIN
     DELETE
     FROM
         [dbo].[AuthRequest]
-    WHERE
+    WHERE 
         [UserId] IN (SELECT * FROM @ParsedIds)
 
     -- Delete devices
@@ -237,7 +403,7 @@ BEGIN
     DECLARE @OrgUserIds [dbo].[GuidIdArray]
     INSERT INTO @OrgUserIds (Id)
     SELECT [Id] FROM [dbo].[OrganizationUser] WHERE [UserId] IN (SELECT * FROM @ParsedIds)
-
+    
     IF EXISTS (SELECT 1 FROM @OrgUserIds)
     BEGIN
         EXEC [dbo].[OrganizationUser_MigrateDefaultCollection] @OrgUserIds
@@ -307,7 +473,7 @@ BEGIN
     DELETE
     FROM
         [dbo].[Send]
-    WHERE
+    WHERE 
         [UserId] IN (SELECT * FROM @ParsedIds)
 
     -- Delete Notification Status
