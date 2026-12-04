@@ -1,5 +1,5 @@
-﻿using Bit.Api.AdminConsole.Models.Public.Response;
-using Bit.Api.AdminConsole.Public.Controllers;
+﻿using Bit.Api.AdminConsole.Public.Controllers;
+using Bit.Api.AdminConsole.Public.Models.Response;
 using Bit.Api.Models.Public.Response;
 using Bit.Core.Context;
 using Bit.Core.Entities;
@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Xunit;
 
-namespace Bit.Api.Test.Public.Controllers;
+namespace Bit.Api.Test.AdminConsole.Public.Controllers;
 
 [ControllerCustomize(typeof(CollectionsController))]
 [SutProviderCustomize]

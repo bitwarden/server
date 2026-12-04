@@ -1,8 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
-using Bit.Api.AdminConsole.Models.Public.Request;
-using Bit.Api.AdminConsole.Models.Public.Response;
 using Bit.Api.AdminConsole.Public.Models.Request;
+using Bit.Api.AdminConsole.Public.Models.Response;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Models.Public.Response;

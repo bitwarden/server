@@ -3,7 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Bit.Api.AdminConsole.Models.Public;
+namespace Bit.Api.AdminConsole.Public.Models;
 
 public abstract class CollectionBaseModel
 {
