@@ -138,12 +138,15 @@ public static partial class FeatureFlagKeys
     public const string AutoReinviteUsers = "pm-39473-auto-reinvite-users";
     public const string AutoConfirmDelayAcceptedEmail = "pm-46755-auto-confirm-delay-accepted-email";
     public const string PM43375CollectionsDecryptListFailures = "pm-43375-collections-decrypt-list-failures";
+    public const string SsoJitProvisionValidOrgUser = "pm-34092-invalid-org-users";
     public const string PoliciesInAcceptedState = "pm-34145-policies-in-accepted-state";
     public const string MembersTableV2 = "pm-37463-members-table-v2";
     public const string OrganizationMembershipSdk = "pm-41568-org-memberships-v2";
     public const string GroupsTableV2 = "pm-43419-groups-table-v2";
     public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
+    public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
     public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
+    public const string AuthorizationServices = "pm-35160-authorization-services";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
