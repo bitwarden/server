@@ -6,7 +6,7 @@ Tests for `util/Seeder`, `util/SeederApi` and `util/SeederUtility`. Read `test/I
 
 ```bash
 # Build
-dotnet build util/Seeder/Seeder.csproj
+dotnet build test/SeederApi.IntegrationTest/
 
 # Run tests
 dotnet test test/SeederApi.IntegrationTest/
