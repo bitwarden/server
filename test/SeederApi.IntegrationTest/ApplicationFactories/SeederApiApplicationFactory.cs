@@ -51,8 +51,6 @@ namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
 /// </remarks>
 public class SeederApiApplicationFactory : IAsyncLifetime
 {
-    private const string _identityUserSecretsId = "bitwarden-Identity";
-
     private static readonly (string Username, string Password) _defaultAccount = ("username", "pass");
 
     /// <summary>
@@ -72,12 +70,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         { "globalSettings:send:connectionString", null },
         { "globalSettings:notifications:connectionString", null },
         { "globalSettings:storage:connectionString", null },
-        { "globalSettings:developmentDirectory", null },
-        { "globalSettings:enableEmailVerification", "true" },
-        { "globalSettings:disableUserRegistration", "false" },
-        { "globalSettings:disableEmailNewDevice", "false" },
-        { "globalSettings:webPush:vapidPublicKey", "BGBtAM0bU3b5jsB14IjBYarvJZ6rWHilASLudTTYDDBi7a-3kebo24Yus_xYeOMZ863flAXhFAbkL6GVSrxgErg" },
-        { "globalSettings:launchDarkly:flagValues:web-push", "true" }
+        { "globalSettings:developmentDirectory", null }
     };
 
     private readonly SeederApiApplicationFactoryOptions _options;
@@ -530,22 +523,16 @@ public class SeederApiApplicationFactory : IAsyncLifetime
                 .AddJsonFile("appsettings.json")
                 .AddJsonFile("appsettings.Development.json");
 
-            config.AddUserSecrets(_identityUserSecretsId);
-
             config.AddInMemoryCollection(_sharedSettings);
             config.AddInMemoryCollection(VariantSettings());
         });
 
         builder.ConfigureTestServices(services =>
         {
-            services.Remove(services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>)));
+            services.RemoveAll<DbContextOptions<DatabaseContext>>();
+            services.AddDbContext<DatabaseContext>(options => options.UseSqlite(_connection));
 
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
-
-            services.AddScoped(sp => new DbContextOptionsBuilder<DatabaseContext>()
-                .UseSqlite(_connection)
-                .UseApplicationServiceProvider(sp)
-                .Options);
 
             Replace<ILicensingService, NoopLicensingService>(services);
             Replace<IPushRegistrationService, NoopPushRegistrationService>(services);

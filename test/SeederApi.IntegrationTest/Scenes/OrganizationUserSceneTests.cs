@@ -10,23 +10,13 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 /// Exercises OrganizationUserScene through POST /seed: a Staged member is recorded by email only (no
 /// <c>UserId</c>, <c>Key</c> or <c>ExternalId</c>), so the invite link accept flow can find it by email.
 /// </summary>
-public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
+public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>
 {
-    private readonly HttpClient _client;
     private readonly InPlaySeederApiApplicationFactory _factory;
 
     public OrganizationUserSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateAuthenticatedClient();
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public Task DisposeAsync()
-    {
-        _client.Dispose();
-        return Task.CompletedTask;
     }
 
     [Fact]

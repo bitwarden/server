@@ -4,23 +4,13 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
-public class SelfHostedSingleUserSceneLicensingTests : IClassFixture<SelfHostedSeederApiApplicationFactory>, IAsyncLifetime
+public class SelfHostedSingleUserSceneLicensingTests : IClassFixture<SelfHostedSeederApiApplicationFactory>
 {
     private readonly SelfHostedSeederApiApplicationFactory _factory;
-    private readonly HttpClient _client;
 
     public SelfHostedSingleUserSceneLicensingTests(SelfHostedSeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateAuthenticatedClient();
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public Task DisposeAsync()
-    {
-        _client.Dispose();
-        return Task.CompletedTask;
     }
 
     [Fact]

@@ -4,23 +4,13 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
-public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
+public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApplicationFactory>
 {
-    private readonly HttpClient _client;
     private readonly InPlaySeederApiApplicationFactory _factory;
 
     public OrganizationVaultSceneGuardTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateAuthenticatedClient();
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public Task DisposeAsync()
-    {
-        _client.Dispose();
-        return Task.CompletedTask;
     }
 
     [Fact]

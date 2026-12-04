@@ -11,7 +11,6 @@
 ## Critical Rules
 
 - **NEVER** use code regions: If complexity suggests regions, refactor for better readability
-- **ALWAYS** put the opening and closing tags of an XML doc `<summary>` on their own lines, never on a line with its text
 - **NEVER** compromise zero-knowledge principles: User vault data must remain encrypted and inaccessible to Bitwarden
 - **NEVER** log or expose sensitive data: No PII, passwords, keys, or vault data in logs or error messages
 - **ALWAYS** use secure communication channels: Enforce confidentiality, integrity, and authenticity
@@ -52,11 +51,6 @@
 - CI passes: build, test, lint
 - Feature flags considered for new features
 - CODEOWNERS file respected
-
-### Testing
-
-- Integration tests follow `test/INTEGRATION_TEST.md`.
-- xUnit 2.6.6 disposes a class fixture only through `IAsyncLifetime` or `IDisposable`. A fixture that implements only `IAsyncDisposable` is never disposed.
 
 ### Key Architectural Decisions
 
