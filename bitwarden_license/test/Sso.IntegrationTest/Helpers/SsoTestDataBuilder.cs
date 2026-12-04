@@ -28,7 +28,8 @@ using AuthenticationSchemes = Bit.Core.Auth.IdentityServer.AuthenticationSchemes
 namespace Bit.Sso.IntegrationTest.Helpers;
 
 /// <summary>
-/// Contains the factory and all entities created by <see cref="SsoTestDataBuilder"/> for use in integration tests.
+/// Contains the factory, all entities created by <see cref="SsoTestDataBuilder"/>, and the email and provider user id
+/// claimed by the mocked external login, for use in integration tests.
 /// </summary>
 public record SsoTestData(
     SsoApplicationFactory Factory,
@@ -36,7 +37,9 @@ public record SsoTestData(
     User? User,
     OrganizationUser? OrganizationUser,
     SsoConfig? SsoConfig,
-    SsoUser? SsoUser);
+    SsoUser? SsoUser,
+    string? ClaimedEmail,
+    string ProviderUserId);
 
 /// <summary>
 /// Builder for creating SSO test data with seeded database entities.
@@ -500,7 +503,7 @@ public class SsoTestDataBuilder
 
         if (!_successfulAuth)
         {
-            return new SsoTestData(factory, null!, null!, null!, null!, null!);
+            return new SsoTestData(factory, null!, null!, null!, null!, null!, userEmail, providerUserId);
         }
 
         // 2. Create Organization with defaults (using pre-generated ID)
@@ -611,7 +614,7 @@ public class SsoTestDataBuilder
             ssoUser = await ssoUserRepo.CreateAsync(ssoUser);
         }
 
-        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser);
+        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser, userEmail, providerUserId);
     }
 
     private static OrganizationUser CreateOrganizationUser(Guid organizationId, User user,
