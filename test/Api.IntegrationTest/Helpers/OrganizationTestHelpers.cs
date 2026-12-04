@@ -54,8 +54,8 @@ public static class OrganizationTestHelpers
     }
 
     /// <summary>
-    /// Creates an OrganizationUser in a valid shape for <paramref name="userStatusType"/>. The user account must
-    /// already be created.
+    /// Creates an OrganizationUser in a valid shape for <paramref name="userStatusType"/>. Revoked members are
+    /// revoked from Confirmed. The user account must already be created.
     /// </summary>
     public static async Task<OrganizationUser> CreateUserAsync<T>(
         WebApplicationFactoryBase<T> factory,
@@ -80,10 +80,16 @@ public static class OrganizationTestHelpers
                 OrganizationUser.CreateInvited(organizationId, userEmail, type, externalId),
             OrganizationUserStatusType.Accepted =>
                 OrganizationUser.CreateAccepted(organizationId, user.Id, type, externalId),
-            OrganizationUserStatusType.Confirmed =>
+            OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked =>
                 OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key", type, externalId),
             _ => throw new ArgumentOutOfRangeException(nameof(userStatusType), userStatusType, null),
         };
+
+        if (userStatusType == OrganizationUserStatusType.Revoked)
+        {
+            orgUser.Revoke(RevocationReason.Manual);
+        }
+
         orgUser.AccessSecretsManager = accessSecretsManager;
 
         if (permissions != null)
