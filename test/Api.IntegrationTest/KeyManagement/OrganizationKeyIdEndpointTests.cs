@@ -140,8 +140,10 @@ public class OrganizationKeyIdEndpointTests : IClassFixture<ApiApplicationFactor
     {
         var adminEmail = $"integration-test{Guid.NewGuid()}@bitwarden.com";
         await _factory.LoginWithNewAccount(adminEmail);
-        await OrganizationTestHelpers.CreateUserAsync(_factory, _organization.Id, adminEmail,
+        var admin = await OrganizationTestHelpers.CreateUserAsync(_factory, _organization.Id, adminEmail,
             OrganizationUserType.Admin);
+        admin.Key = null;
+        await _organizationUserRepository.ReplaceAsync(admin);
         await _loginHelper.LoginAsync(adminEmail);
 
         var response = await _client.PostAsJsonAsync(OrganizationKeyIdUri(), RequestFor(_organizationKeyId));
