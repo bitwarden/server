@@ -331,6 +331,9 @@ public class WebAuthnTokenProviderTests
             .IsCredentialPublicKeyAllowed(Arg.Any<byte[]?>())
             .Returns(true);
         sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>()
+            .IsCredentialPublicKeyAllowedForChallenge(Arg.Any<byte[]?>())
+            .Returns(true);
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>()
             .IsAssertionAllowed(Arg.Any<AuthenticatorAssertionRawResponse>())
             .Returns(true);
     }

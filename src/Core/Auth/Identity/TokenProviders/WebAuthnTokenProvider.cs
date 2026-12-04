@@ -56,7 +56,7 @@ public class WebAuthnTokenProvider : IUserTwoFactorTokenProvider<User>
         var keys = LoadKeys(provider);
         // Do not ask the browser for a key that ValidateAsync rejects because of its algorithm.
         var existingCredentials = keys
-            .Where(key => _webAuthnAlgorithmPolicy.IsCredentialPublicKeyAllowed(key.Item2.PublicKey))
+            .Where(key => _webAuthnAlgorithmPolicy.IsCredentialPublicKeyAllowedForChallenge(key.Item2.PublicKey))
             .Select(key => key.Item2.Descriptor)
             .ToList();
 
