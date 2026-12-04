@@ -17,6 +17,7 @@ using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Billing.Subscriptions.Commands;
 using Bit.Core.Billing.Subscriptions.Queries;
 using Bit.Core.Billing.Subscriptions.Schedules;
@@ -27,13 +28,18 @@ using Bit.Core.Services.Implementations;
 
 namespace Bit.Core.Billing.Extensions;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 public static class ServiceCollectionExtensions
 {
-    public static void AddBillingOperations(this IServiceCollection services)
+    public static void AddBillingOperations(this IServiceCollection services, IConfiguration configuration)
     {
+        var capability = BillingCapabilitySettings.FromConfiguration(configuration);
+        services.AddBillingCapability(capability);
+
         services.AddSingleton<ITaxService, TaxService>();
         services.AddTransient<IOrganizationBillingService, OrganizationBillingService>();
         services.AddTransient<IPremiumUserBillingService, PremiumUserBillingService>();
@@ -73,6 +79,13 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IRedeemChurnMitigationOfferCommand, RedeemChurnMitigationOfferCommand>();
         services.AddScoped<ICohortBulkAssignmentCsvParser, CohortBulkAssignmentCsvParser>();
         services.AddScoped<IBulkSyncCohortAssignmentsCommand, BulkSyncCohortAssignmentsCommand>();
+    }
+
+    private static void AddBillingCapability(this IServiceCollection services, BillingCapabilitySettings capability)
+    {
+        services.AddOptions<BillingCapabilitySettings>()
+            .Configure(options => options.HasPaymentProcessor = capability.HasPaymentProcessor);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BillingCapabilityStartupLogger>());
     }
 
     private static void AddOrganizationLicenseCommandsQueries(this IServiceCollection services)
