@@ -256,3 +256,5 @@ AppHost/appsettings.local.json
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+.abacus-runs/
+.claude/worktrees/
