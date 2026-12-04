@@ -22,10 +22,11 @@ public class LoginActivityTests
     [Theory]
     [InlineData("password")]
     [InlineData("authorization_code")]
+    [InlineData("webauthn")]
     public async Task Login_LogsLoginEvent(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         Assert.Equal(0, await CountUserEventsAsync(factory, user.Id, EventType.User_LoggedIn));
 
@@ -41,10 +42,11 @@ public class LoginActivityTests
     [Theory]
     [InlineData("password")]
     [InlineData("authorization_code")]
+    [InlineData("webauthn")]
     public async Task Login_ResetsFailedLoginCount(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         await UpdateUserAsync(factory, user.Id, u => u.FailedLoginCount = 2);
 

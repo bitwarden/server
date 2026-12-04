@@ -21,10 +21,11 @@ public class DeviceRegistrationTests
     [Theory]
     [InlineData("password")]
     [InlineData("authorization_code")]
+    [InlineData("webauthn")]
     public async Task Login_NewDevice_IsSavedToUser(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         var deviceRepository = factory.Services.GetRequiredService<IDeviceRepository>();
         Assert.Empty(await deviceRepository.GetManyByUserIdAsync(user.Id));
@@ -45,10 +46,11 @@ public class DeviceRegistrationTests
     [Theory]
     [InlineData("password")]
     [InlineData("authorization_code")]
+    [InlineData("webauthn")]
     public async Task Login_KnownDevice_IsNotSavedAgain(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
-        var grant = new UserLoginGrant(grantType);
+        using var grant = new UserLoginGrant(grantType);
         var user = await grant.RegisterUserAsync(factory);
         var deviceRepository = factory.Services.GetRequiredService<IDeviceRepository>();
         var firstContext = await grant.PostLoginAsync(factory, user);
