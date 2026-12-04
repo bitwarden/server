@@ -52,8 +52,7 @@ public class DataProtectorTokenFactory<T> : IDataProtectorTokenFactory<T> where 
         }
         catch (Exception ex)
         {
-            _logger.LogInformation(ex, "Failed to unprotect token.");
-            _logger.LogDebug("Failed to unprotect token: {rawToken}", token);
+            _logger.LogInformation(ex, "Failed to unprotect {TokenType} token.", typeof(T).Name);
             data = default;
             return false;
         }
