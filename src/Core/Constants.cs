@@ -143,6 +143,7 @@ public static partial class FeatureFlagKeys
     public const string OrganizationMembershipSdk = "pm-41568-org-memberships-v2";
     public const string GroupsTableV2 = "pm-43419-groups-table-v2";
     public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
+    public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
     public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
 
     /* Architecture */
