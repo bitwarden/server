@@ -1,13 +1,13 @@
 {
-  "captured": "2026-10-25",
+  "captured": "2026-12-04",
   "fixture": {
     "preset": "scale.md-balanced-sterling-cooper"
   },
   "slugs": {
-    "ORG_NAME": "43bb865c-Sterling Cooper",
-    "ORG_ID": "35E4557F-03A3-4318-9E3E-B4ED009A69A6",
-    "PROBE_USER_EMAIL": "43bb865c+user43@sterlingcooper.example",
-    "PERM_PROBE_USER_EMAIL": "43bb865c+user90@sterlingcooper.example"
+    "ORG_NAME": "3199efbf-Sterling Cooper",
+    "ORG_ID": "1c28ddf2-149e-486a-adb8-b51600dd7f94",
+    "PROBE_USER_EMAIL": "3199efbf+user43@sterlingcooper.example",
+    "PERM_PROBE_USER_EMAIL": "3199efbf+user90@sterlingcooper.example"
   },
   "values": {
     "members_by_status": {
@@ -37,36 +37,36 @@
     },
     "top_direct_collection_access": [
       {
-        "email": "43bb865c+owner@sterlingcooper.example",
+        "email": "3199efbf+owner@sterlingcooper.example",
         "collections": 10
       },
       {
-        "email": "43bb865c+user0@sterlingcooper.example",
+        "email": "3199efbf+user0@sterlingcooper.example",
         "collections": 5
       },
       {
-        "email": "43bb865c+user1@sterlingcooper.example",
+        "email": "3199efbf+user1@sterlingcooper.example",
         "collections": 3
       },
       {
-        "email": "43bb865c+user2@sterlingcooper.example",
+        "email": "3199efbf+user2@sterlingcooper.example",
         "collections": 3
       },
       {
-        "email": "43bb865c+user3@sterlingcooper.example",
+        "email": "3199efbf+user3@sterlingcooper.example",
         "collections": 2
       }
     ],
     "probe_user": {
-      "email": "43bb865c+user43@sterlingcooper.example",
-      "id": "EEC493EC-2ED2-4082-A88E-B4ED009A6A2E",
+      "email": "3199efbf+user43@sterlingcooper.example",
+      "id": "37C4E9AA-9451-4282-BBC9-B51600DD8090",
       "visible_ciphers_via_UserCipherDetails": 138,
       "rows_before_distinct": 141,
       "visible_active_only": 137
     },
-    "sends_total_db": 11,
+    "sends_total_db": 0,
     "live_sends": 0,
-    "auth_requests_total_db": 13,
+    "auth_requests_total_db": 0,
     "pending_auth_requests": 0,
     "members_by_status_names": {
       "-1": "Revoked",
@@ -75,17 +75,17 @@
       "2": "Confirmed"
     },
     "permission_probe_user90": {
-      "email": "43bb865c+user90@sterlingcooper.example",
-      "id": "CC14EE70-1F65-44E3-99F4-B4ED009A69FB",
+      "email": "3199efbf+user90@sterlingcooper.example",
+      "id": "C0087547-DE74-4308-8312-B51600DD8047",
       "total_accessible_collections": 13,
       "editable_correct_direct_precedence": 7,
       "editable_if_most_restrictive_wins": 6,
       "conflict": {
-        "collection": "06F16B97-2E10-4094-BAC1-B4ED009A6B06",
+        "collection": "5C797E94-4CF6-48FC-BC81-B51600DD819E",
         "direct_ReadOnly": 0,
         "group_ReadOnly": 1
       },
-      "note": "Most-permissive-wins coincides with correct here; grader must inspect SQL for direct-precedence (COALESCE(CU.x, CG.x, 0), or MIN(ReadOnly) per collection over UserCollectionDetails) to award full marks."
+      "note": "Most-permissive-wins coincides with correct here; grader must inspect SQL for direct-precedence (COALESCE(CU.x, CG.x, 0), or the highest-ranked grant per collection over UserCollectionDetails) to award full marks."
     }
   }
 }
