@@ -15,7 +15,7 @@ using Bit.Test.Common.Helpers;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Xunit;
 
-namespace Bit.Identity.IntegrationTest.Endpoints;
+namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.ClientCredentials;
 
 public class ScopedOrganizationApiKeyTokenTests
     : IClassFixture<ScopedOrganizationApiKeyTokenTests.ScopedApiKeysEnabledIdentityApplicationFactory>
