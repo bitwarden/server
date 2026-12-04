@@ -11,12 +11,13 @@ using Bit.Core.Auth.Models;
 using Bit.Core.Entities;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
+using NSec.Cryptography;
 
 namespace Bit.Test.Common.Fakes;
 
 /// <summary>
 /// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid
-/// ECDSA P-256 assertions and attestations that pass Fido2NetLib verification end-to-end.
+/// ECDSA P-256 (ES256) or Ed25519 (EdDSA) assertions and attestations that pass Fido2NetLib verification end-to-end.
 /// </summary>
 public sealed class FakeWebAuthnAuthenticator : IDisposable
 {
@@ -26,16 +27,39 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public const uint CarriedOverU2fCounter = 7;
 
-    private readonly ECDsa _keyPair;
+    private readonly ECDsa? _ecdsaKey;
+    private readonly Key? _ed25519Key;
 
     public byte[] CredentialId { get; }
     public uint SignatureCounter { get; set; }
 
-    public FakeWebAuthnAuthenticator(byte[]? credentialId = null)
+    /// <summary>
+    /// The COSE algorithm of the credential key: <see cref="COSE.Algorithm.ES256"/> or <see cref="COSE.Algorithm.EdDSA"/>.
+    /// </summary>
+    public COSE.Algorithm Algorithm { get; }
+
+    public FakeWebAuthnAuthenticator(byte[]? credentialId = null, COSE.Algorithm algorithm = COSE.Algorithm.ES256)
     {
         CredentialId = credentialId ?? RandomNumberGenerator.GetBytes(32);
-        _keyPair = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Algorithm = algorithm;
+        switch (algorithm)
+        {
+            case COSE.Algorithm.ES256:
+                _ecdsaKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                break;
+            case COSE.Algorithm.EdDSA:
+                _ed25519Key = Key.Create(SignatureAlgorithm.Ed25519);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Only ES256 and EdDSA are supported.");
+        }
     }
+
+    /// <summary>
+    /// U2F keys are always ECDSA P-256, so only an ES256 authenticator has U2F data.
+    /// </summary>
+    private ECDsa U2fKeyPair => _ecdsaKey
+        ?? throw new InvalidOperationException("Only an ES256 authenticator can produce U2F data.");
 
     /// <summary>
     /// Returns the public key in the raw ANSI X9.62 uncompressed form a legacy U2F registration
@@ -43,7 +67,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public byte[] GetU2fRawPublicKey()
     {
-        var parameters = _keyPair.ExportParameters(includePrivateParameters: false);
+        var parameters = U2fKeyPair.ExportParameters(includePrivateParameters: false);
         return [0x04, .. parameters.Q.X!, .. parameters.Q.Y!];
     }
 
@@ -53,7 +77,12 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public byte[] GetCosePublicKey()
     {
-        var parameters = _keyPair.ExportParameters(includePrivateParameters: false);
+        if (_ed25519Key is not null)
+        {
+            return GetEd25519CosePublicKey(_ed25519Key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        }
+
+        var parameters = _ecdsaKey!.ExportParameters(includePrivateParameters: false);
         var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
         writer.WriteStartMap(5);
         // Per CTAP2 canonical ordering: keys sorted ascending as signed integers, with
@@ -250,7 +279,9 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         Buffer.BlockCopy(authenticatorData, 0, toSign, 0, authenticatorData.Length);
         Buffer.BlockCopy(clientDataHash, 0, toSign, authenticatorData.Length, clientDataHash.Length);
 
-        var signature = _keyPair.SignData(toSign, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var signature = _ed25519Key is not null
+            ? SignatureAlgorithm.Ed25519.Sign(_ed25519Key, toSign)
+            : _ecdsaKey!.SignData(toSign, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
 
         return new AuthenticatorAssertionRawResponse
         {
@@ -350,11 +381,30 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         return writer.Encode();
     }
 
+    /// <summary>
+    /// Builds an OKP / EdDSA / Ed25519 COSE_Key, with the map keys in CTAP2 canonical order (1, 3, -1, -2).
+    /// </summary>
+    private static byte[] GetEd25519CosePublicKey(byte[] x)
+    {
+        var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
+        writer.WriteStartMap(4);
+        writer.WriteInt32(1); writer.WriteInt32(1);             // kty = OKP
+        writer.WriteInt32(3); writer.WriteInt32(-8);            // alg = EdDSA
+        writer.WriteInt32(-1); writer.WriteInt32(6);            // crv = Ed25519
+        writer.WriteInt32(-2); writer.WriteByteString(x);
+        writer.WriteEndMap();
+        return writer.Encode();
+    }
+
     private static string Base64UrlEncode(byte[] input)
         => Convert.ToBase64String(input)
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
 
-    public void Dispose() => _keyPair.Dispose();
+    public void Dispose()
+    {
+        _ecdsaKey?.Dispose();
+        _ed25519Key?.Dispose();
+    }
 }

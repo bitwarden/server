@@ -1,11 +1,13 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Implementations;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Test.Auth.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Fido2NetLib;
@@ -135,5 +137,46 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(async () =>
             await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user));
         Assert.Equal("Maximum allowed WebAuthn credential count exceeded.", exception.Message);
+    }
+
+    [Theory]
+    [BitAutoData((string?)null, new[] {
+        COSE.Algorithm.EdDSA, COSE.Algorithm.ES256, COSE.Algorithm.RS256, COSE.Algorithm.PS256,
+        COSE.Algorithm.ES384, COSE.Algorithm.RS384, COSE.Algorithm.PS384,
+        COSE.Algorithm.ES512, COSE.Algorithm.RS512, COSE.Algorithm.PS512 })]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, new[] { COSE.Algorithm.ES256, COSE.Algorithm.RS256 })]
+    public async Task StartWebAuthnRegistrationAsync_AlgorithmAllowlist_AdvertisesOnlyAllowedAlgorithms(
+        string? allowedAlgorithms, COSE.Algorithm[] expectedAlgorithms,
+        SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(allowedAlgorithms), WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+            .Create();
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            PremiumMaximumAllowedCredentials = 10,
+            NonPremiumMaximumAllowedCredentials = 5
+        };
+        user.Id = Guid.NewGuid();
+        user.Email = "test@example.com";
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(false);
+        SetupWebAuthnProvider(user, credentialCount: 0);
+        sutProvider.GetDependency<IFido2>().RequestNewCredential(Arg.Any<RequestNewCredentialParams>())
+            .Returns(new CredentialCreateOptions
+            {
+                Challenge = [1, 2, 3],
+                Rp = new PublicKeyCredentialRpEntity("example.com", "example.com", ""),
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
+                PubKeyCredParams = []
+            });
+
+        // Act
+        await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user);
+
+        // Assert
+        sutProvider.GetDependency<IFido2>()
+            .Received(1)
+            .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
+                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(expectedAlgorithms)));
     }
 }

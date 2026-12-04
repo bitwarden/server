@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
 using Bit.Core.Utilities;
 using Fido2NetLib;
@@ -10,11 +11,16 @@ internal class GetWebAuthnLoginCredentialCreateOptionsCommand : IGetWebAuthnLogi
 {
     private readonly IFido2 _fido2;
     private readonly IWebAuthnCredentialRepository _webAuthnCredentialRepository;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
-    public GetWebAuthnLoginCredentialCreateOptionsCommand(IFido2 fido2, IWebAuthnCredentialRepository webAuthnCredentialRepository)
+    public GetWebAuthnLoginCredentialCreateOptionsCommand(
+        IFido2 fido2,
+        IWebAuthnCredentialRepository webAuthnCredentialRepository,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _webAuthnCredentialRepository = webAuthnCredentialRepository;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public async Task<CredentialCreateOptions> GetWebAuthnLoginCredentialCreateOptionsAsync(User user)
@@ -47,7 +53,8 @@ internal class GetWebAuthnLoginCredentialCreateOptionsCommand : IGetWebAuthnLogi
             ExcludeCredentials = excludeCredentials,
             AuthenticatorSelection = authenticatorSelection,
             AttestationPreference = AttestationConveyancePreference.None,
-            Extensions = extensions
+            Extensions = extensions,
+            PubKeyCredParams = _webAuthnAlgorithmPolicy.PubKeyCredParams
         });
 
         return options;

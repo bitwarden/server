@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Services;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -16,17 +17,20 @@ internal class AssertWebAuthnLoginCredentialCommand : IAssertWebAuthnLoginCreden
     private readonly IWebAuthnCredentialRepository _webAuthnCredentialRepository;
     private readonly IUserRepository _userRepository;
     private readonly IWebAuthnChallengeCacheProvider _webAuthnChallengeCache;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
     public AssertWebAuthnLoginCredentialCommand(
         IFido2 fido2,
         IWebAuthnCredentialRepository webAuthnCredentialRepository,
         IUserRepository userRepository,
-        IWebAuthnChallengeCacheProvider webAuthnChallengeCache)
+        IWebAuthnChallengeCacheProvider webAuthnChallengeCache,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _webAuthnCredentialRepository = webAuthnCredentialRepository;
         _userRepository = userRepository;
         _webAuthnChallengeCache = webAuthnChallengeCache;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public async Task<(User, WebAuthnCredential)> AssertWebAuthnLoginCredential(AssertionOptions options, AuthenticatorAssertionRawResponse assertionResponse)
@@ -58,6 +62,14 @@ internal class AssertWebAuthnLoginCredentialCommand : IAssertWebAuthnLoginCreden
         // Always return true, since we've already filtered the credentials after user id
         IsUserHandleOwnerOfCredentialIdAsync callback = (args, cancellationToken) => Task.FromResult(true);
         var credentialPublicKey = CoreHelpers.Base64UrlDecode(credential.PublicKey);
+
+        // Check the algorithm before fido2-net-lib imports the stored public key to verify the signature,
+        // and reject attested credential data, which fido2-net-lib imports while it parses the assertion.
+        if (!_webAuthnAlgorithmPolicy.IsCredentialPublicKeyAllowed(credentialPublicKey) ||
+            !_webAuthnAlgorithmPolicy.IsAssertionAllowed(assertionResponse))
+        {
+            throw new BadRequestException("Invalid credential.");
+        }
 
         VerifyAssertionResult assertionVerificationResult;
         try

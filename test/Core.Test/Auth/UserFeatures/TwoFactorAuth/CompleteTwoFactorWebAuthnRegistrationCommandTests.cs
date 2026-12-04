@@ -1,13 +1,16 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Implementations;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Test.Auth.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Fakes;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using NSubstitute;
@@ -90,6 +93,8 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
             credentialCount: hasPremium
                 ? maximumAllowedCredentialsGlobalSetting.PremiumMaximumAllowedCredentials - 1
                 : maximumAllowedCredentialsGlobalSetting.NonPremiumMaximumAllowedCredentials - 1);
+
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>().IsAttestationAllowed(deviceResponse).Returns(true);
 
         var mockFido2 = sutProvider.GetDependency<IFido2>();
         mockFido2.MakeNewCredentialAsync(
@@ -181,6 +186,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
                 ? maximumAllowedCredentialsGlobalSetting.PremiumMaximumAllowedCredentials - 1
                 : maximumAllowedCredentialsGlobalSetting.NonPremiumMaximumAllowedCredentials - 1);
 
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>().IsAttestationAllowed(deviceResponse).Returns(true);
         sutProvider.GetDependency<IFido2>().MakeNewCredentialAsync(
                 Arg.Any<MakeNewCredentialParams>(),
                 Arg.Any<CancellationToken>())
@@ -191,5 +197,65 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
             sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 5, "NewKey", deviceResponse));
 
         Assert.Equal("WebAuthn credential creation failed.", exception.Message);
+    }
+
+    /// <summary>
+    /// Uses the real algorithm policy with a real attestation. A disallowed algorithm is rejected before
+    /// fido2-net-lib parses the attestation.
+    /// </summary>
+    [Theory]
+    [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    public async Task CompleteWebAuthRegistrationAsync_AlgorithmAllowlist_SendsOnlyAllowedAttestationToFido2(
+        string? allowedAlgorithms, COSE.Algorithm algorithm, bool expectAllowed,
+        SutProvider<CompleteTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(allowedAlgorithms), WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+            .Create();
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            PremiumMaximumAllowedCredentials = 10,
+            NonPremiumMaximumAllowedCredentials = 5
+        };
+        user.Id = Guid.NewGuid();
+        user.Email = "test@example.com";
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(false);
+        SetupWebAuthnProviderWithPending(user, credentialCount: 0);
+        sutProvider.GetDependency<IFido2>().MakeNewCredentialAsync(
+                Arg.Any<MakeNewCredentialParams>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new RegisteredPublicKeyCredential
+            {
+                AaGuid = Guid.NewGuid(),
+                SignCount = 0,
+                Id = [1, 2, 3],
+                AttestationFormat = "none",
+                PublicKey = [4, 5, 6],
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = "Test User" }
+            });
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        var attestation = authenticator.MakeAttestation([1, 2, 3],
+            WebAuthnAlgorithmPolicyTestHelpers.RpId, WebAuthnAlgorithmPolicyTestHelpers.Origin);
+
+        // Act
+        var act = () => sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 1, "NewKey", attestation);
+
+        // Assert
+        if (expectAllowed)
+        {
+            Assert.True(await act());
+            await sutProvider.GetDependency<IFido2>().Received(1)
+                .MakeNewCredentialAsync(Arg.Any<MakeNewCredentialParams>(), Arg.Any<CancellationToken>());
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<BadRequestException>(act);
+            Assert.Equal("WebAuthn credential algorithm is not allowed.", exception.Message);
+            await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().MakeNewCredentialAsync(default!, default);
+            await sutProvider.GetDependency<IUserService>().DidNotReceiveWithAnyArgs()
+                .UpdateTwoFactorProviderAsync(default!, default);
+        }
     }
 }
