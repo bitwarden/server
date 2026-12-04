@@ -93,6 +93,47 @@ public class FoldersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
         Assert.Equal(_otherEncryptedName, fetched.RootElement.GetProperty("name").GetString());
     }
 
+
+    [Fact]
+    public async Task FolderIcon_PersistsAcrossRenameAndSyncUntilExplicitlyCleared()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/folders",
+            new { name = _encryptedName, icon = _otherEncryptedName });
+        Assert.Equal(HttpStatusCode.OK, createResponse.StatusCode);
+        using var created = await ReadJsonAsync(createResponse);
+        var folderId = created.RootElement.GetProperty("id").GetGuid();
+        Assert.Equal(_otherEncryptedName, created.RootElement.GetProperty("icon").GetString());
+
+        var renameResponse = await _client.PutAsJsonAsync($"/folders/{folderId}",
+            new { name = _otherEncryptedName });
+        Assert.Equal(HttpStatusCode.OK, renameResponse.StatusCode);
+        using var renamed = await ReadJsonAsync(renameResponse);
+        Assert.Equal(_otherEncryptedName, renamed.RootElement.GetProperty("icon").GetString());
+
+        var syncResponse = await _client.GetAsync("/sync");
+        Assert.Equal(HttpStatusCode.OK, syncResponse.StatusCode);
+        using var sync = await ReadJsonAsync(syncResponse);
+        var syncedFolder = Assert.Single(sync.RootElement.GetProperty("folders").EnumerateArray());
+        Assert.Equal(folderId, syncedFolder.GetProperty("id").GetGuid());
+        Assert.Equal(_otherEncryptedName, syncedFolder.GetProperty("icon").GetString());
+
+        var resetResponse = await _client.PutAsJsonAsync($"/folders/{folderId}",
+            new { name = _otherEncryptedName, icon = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, resetResponse.StatusCode);
+        var getResponse = await _client.GetAsync($"/folders/{folderId}");
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        using var fetched = await ReadJsonAsync(getResponse);
+        Assert.True(!fetched.RootElement.TryGetProperty("icon", out var icon) || icon.ValueKind == JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Post_PlaintextFolderIcon_ReturnsBadRequest()
+    {
+        var response = await _client.PostAsJsonAsync("/folders", new { name = _encryptedName, icon = "briefcase" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task Put_OtherUsersFolder_ReturnsNotFound()
     {

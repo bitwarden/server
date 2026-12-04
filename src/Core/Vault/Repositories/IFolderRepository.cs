@@ -7,6 +7,7 @@ public interface IFolderRepository : IRepository<Folder, Guid>
 {
     Task<Folder?> GetByIdAsync(Guid id, Guid userId);
     Task<ICollection<Folder>> GetManyByUserIdAsync(Guid userId);
+    Task UpdateAsync(Folder folder, bool updateIcon);
 
     /// <summary>
     /// Deletes the given folders and re-assigns any of the user's ciphers that were filed under them to no folder.

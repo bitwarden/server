@@ -44,6 +44,30 @@ public class FolderRepository : Repository<Core.Vault.Entities.Folder, Folder, G
         }
     }
 
+    public async Task UpdateAsync(Core.Vault.Entities.Folder folder, bool updateIcon)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        var entity = await GetDbSet(dbContext).FindAsync(folder.Id);
+        if (entity == null)
+        {
+            return;
+        }
+
+        entity.Name = folder.Name;
+        dbContext.Entry(entity).Property(f => f.RevisionDate).CurrentValue = folder.RevisionDate;
+        if (updateIcon)
+        {
+            entity.Icon = folder.Icon;
+        }
+        else
+        {
+            folder.Icon = entity.Icon;
+        }
+
+        await dbContext.SaveChangesAsync();
+    }
+
     public override async Task DeleteAsync(Core.Vault.Entities.Folder folder)
     {
         await DeleteManyAsync([folder.Id], folder.UserId);
@@ -129,6 +153,8 @@ public class FolderRepository : Repository<Core.Vault.Entities.Folder, Folder, G
             {
                 var updateFolder = newFolders.First(newFolder => newFolder.Id == folder.Id);
                 folder.Name = updateFolder.Name;
+                folder.Icon = updateFolder.Icon;
+                dbContext.Entry(folder).Property(f => f.RevisionDate).CurrentValue = updateFolder.RevisionDate;
             }
 
             await dbContext.SaveChangesAsync();
