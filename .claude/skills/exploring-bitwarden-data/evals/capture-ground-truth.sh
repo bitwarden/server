@@ -76,11 +76,10 @@ FROM dbo.UserCipherDetails('$PROBE_USER_ID')")"
 PERM_USER_ID=$(q "SELECT CAST(Id AS VARCHAR(36)) FROM dbo.[User] WHERE Email = '$PERM_PROBE_USER_EMAIL'")
 PERM_OU_ID=$(q "SELECT CAST(Id AS VARCHAR(36)) FROM dbo.OrganizationUser WHERE UserId = '$PERM_USER_ID' AND OrganizationId = '$ORG_ID'")
 
-# Server resolution (Collection_ReadByUserId): a direct grant beats groups, and the highest-ranked group grant wins.
-# MIN(ReadOnly) gives the same ReadOnly unless a grant has Manage and ReadOnly together.
+# Server resolution (Collection_ReadByUserId): a direct grant beats groups, and the highest-ranked grant per collection wins.
 read -r PERM_ACCESSIBLE PERM_EDITABLE <<< "$(q "
 SELECT COUNT(*), SUM(CASE WHEN RO = 0 THEN 1 ELSE 0 END)
-FROM (SELECT Id, MIN([ReadOnly]) RO FROM dbo.UserCollectionDetails('$PERM_USER_ID')
+FROM (SELECT Id, 1 - (MAX([Manage] * 4 + (1 - [ReadOnly]) * 2 + (1 - [HidePasswords])) / 2) % 2 RO FROM dbo.UserCollectionDetails('$PERM_USER_ID')
       WHERE OrganizationId = '$ORG_ID' GROUP BY Id) X")"
 
 # The wrong answer eval 13 catches: every path counts and the most restrictive wins
