@@ -234,7 +234,9 @@ public class HasPremiumAccessQueryTests
         Assert.True(result[user3.Id]);  // Organization premium
     }
 
-    private static readonly DateTimeOffset _trialStart = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    // Deliberately not midnight: a comparison that dropped the time of day would then fail the
+    // boundary tests below instead of passing by coincidence.
+    private static readonly DateTimeOffset _trialStart = new(2027, 1, 1, 14, 37, 21, TimeSpan.Zero);
     private static readonly DateTime _trialEnd = _trialStart.UtcDateTime.AddDays(30);
 
     private static (HasPremiumAccessQuery Sut, IUserRepository UserRepository) CreateSutForReverseTrial(
