@@ -351,6 +351,34 @@ public class SyncControllerTests
     }
 
     [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task Get_ReversePremiumTrialUser_ProfileReturnsTrialEndDateOnlyWhenFlagEnabled(
+        bool flagEnabled, User user, SutProvider<SyncController> sutProvider)
+    {
+        user.EquivalentDomains = null;
+        user.ExcludedGlobalEquivalentDomains = null;
+        user.Premium = false;
+        user.ReversePremiumTrialEndDate = new DateTime(2027, 1, 31, 8, 30, 0, DateTimeKind.Utc);
+
+        sutProvider.GetDependency<IUserAccountKeysQuery>().Run(user).Returns(new UserAccountKeysData
+        {
+            PublicKeyEncryptionKeyPairData = user.GetPublicKeyEncryptionKeyPair(),
+            SignatureKeyPairData = null,
+        });
+        var userService = sutProvider.GetDependency<IUserService>();
+        userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).ReturnsForAnyArgs(user);
+        userService.HasPremiumFromOrganization(user).Returns(false);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial).Returns(flagEnabled);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.Equal(flagEnabled ? user.ReversePremiumTrialEndDate : null, result.Profile.PremiumTrialEndDate);
+        Assert.False(result.Profile.Premium);
+    }
+
+    [Theory]
     [BitAutoData]
     public async Task Get_HaveNoMasterPassword_UserDecryptionMasterPasswordUnlockIsNull(
         User user, SutProvider<SyncController> sutProvider)
