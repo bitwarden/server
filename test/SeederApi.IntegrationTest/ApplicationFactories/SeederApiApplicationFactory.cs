@@ -529,10 +529,14 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<DbContextOptions<DatabaseContext>>();
-            services.AddDbContext<DatabaseContext>(options => options.UseSqlite(_connection));
+            services.Remove(services.First(sd => sd.ServiceType == typeof(DbContextOptions<DatabaseContext>)));
 
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
+
+            services.AddScoped(sp => new DbContextOptionsBuilder<DatabaseContext>()
+                .UseSqlite(_connection)
+                .UseApplicationServiceProvider(sp)
+                .Options);
 
             Replace<ILicensingService, NoopLicensingService>(services);
             Replace<IPushRegistrationService, NoopPushRegistrationService>(services);
