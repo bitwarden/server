@@ -78,6 +78,22 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
     }
 
     [Theory]
+    [InlineData("people")]
+    [InlineData("service-accounts")]
+    [InlineData("projects")]
+    public async Task GetPotentialGrantees_ServiceAccountClient_NotFound(string granteeType)
+    {
+        var (org, _) = await _organizationHelper.Initialize(true, true, true);
+        var apiKeyDetails = await _organizationHelper.CreateNewServiceAccountApiKeyAsync();
+        await _loginHelper.LoginWithApiKeyAsync(apiKeyDetails);
+
+        var response =
+            await _client.GetAsync(
+                $"/organizations/{org.Id}/access-policies/{granteeType}/potential-grantees");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
     [InlineData(PermissionType.RunAsAdmin)]
     [InlineData(PermissionType.RunAsUserWithPermission)]
     public async Task GetPeoplePotentialGrantees_Success(PermissionType permissionType)
