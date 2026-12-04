@@ -150,6 +150,31 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
         return IsCoseKeyAllowed(decoded, "assertion");
     }
 
+    public bool IsAssertionAllowed(AuthenticatorAssertionRawResponse assertionResponse)
+    {
+        if (_allowedAlgorithms is null)
+        {
+            return true;
+        }
+
+        var authenticatorData = assertionResponse?.Response?.AuthenticatorData;
+        if (authenticatorData is null || authenticatorData.Length < _attestedCredentialDataOffset)
+        {
+            _logger.LogWarning("Rejected a WebAuthn assertion because the authenticator data is malformed.");
+            return false;
+        }
+
+        // fido2-net-lib imports the public key in attested credential data before it verifies the signature.
+        if ((authenticatorData[_flagsOffset] & _attestedCredentialDataFlag) != 0)
+        {
+            _logger.LogWarning(
+                "Rejected a WebAuthn assertion because the authenticator data contains attested credential data.");
+            return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Checks the COSE key type and algorithm. The key type must agree with the algorithm, because fido2-net-lib
     /// imports an "OKP" key through libsodium even when the algorithm claims to be "ES256".

@@ -1,0 +1,295 @@
+﻿using System.Net;
+using Bit.Api.Auth.Models.Request;
+using Bit.Api.Auth.Models.Request.Accounts;
+using Bit.Api.Auth.Models.Request.WebAuthn;
+using Bit.Api.Auth.Models.Response.WebAuthn;
+using Bit.Api.IntegrationTest.Factories;
+using Bit.Api.IntegrationTest.Helpers;
+using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Repositories;
+using Bit.Core.Platform.Push;
+using Bit.Core.Repositories;
+using Bit.Test.Common.Fakes;
+using Fido2NetLib;
+using Fido2NetLib.Objects;
+using Xunit;
+using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorTestHelpers;
+
+namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
+
+/// <summary>
+/// End-to-end coverage of <c>globalSettings:fido2:allowedAlgorithms</c> for passkey registration and two-factor
+/// WebAuthn registration. The allowlisted host uses the FedRAMP value (ES256 and RS256). The default host has no
+/// allowlist and shows that the current behavior does not change. No Fido2NetLib mocking:
+/// <see cref="FakeWebAuthnAuthenticator"/> makes real ES256 and EdDSA attestations.
+/// </summary>
+public class WebAuthnAlgorithmPolicyTests :
+    IClassFixture<WebAuthnAlgorithmPolicyTests.FedRampApiApplicationFactory>,
+    IClassFixture<WebAuthnAlgorithmPolicyTests.DefaultApiApplicationFactory>,
+    IAsyncLifetime
+{
+    private const string _rpId = "localhost";
+    private const string _origin = "https://localhost:8080";
+
+    private static readonly COSE.Algorithm[] _fedRampAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.RS256];
+
+    private readonly FedRampApiApplicationFactory _fedRampFactory;
+    private readonly DefaultApiApplicationFactory _defaultFactory;
+    private readonly HttpClient _fedRampClient;
+    private readonly HttpClient _defaultClient;
+
+    private string _fedRampEmail = null!;
+    private string _defaultEmail = null!;
+
+    /// <summary>
+    /// An API host with the FedRAMP allowlist, set the same way as the environment variables
+    /// <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c> and <c>globalSettings__fido2__allowedAlgorithms__1=RS256</c>.
+    /// </summary>
+    public class FedRampApiApplicationFactory : ApiApplicationFactory
+    {
+        public FedRampApiApplicationFactory()
+        {
+            UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:0", "ES256");
+            UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:1", "RS256");
+            SubstituteService<IPushNotificationService>(_ => { });
+        }
+    }
+
+    /// <summary>
+    /// An API host without an allowlist.
+    /// </summary>
+    public class DefaultApiApplicationFactory : ApiApplicationFactory
+    {
+        public DefaultApiApplicationFactory()
+        {
+            SubstituteService<IPushNotificationService>(_ => { });
+        }
+    }
+
+    public WebAuthnAlgorithmPolicyTests(
+        FedRampApiApplicationFactory fedRampFactory,
+        DefaultApiApplicationFactory defaultFactory)
+    {
+        _fedRampFactory = fedRampFactory;
+        _defaultFactory = defaultFactory;
+        _fedRampClient = fedRampFactory.CreateClient();
+        _defaultClient = defaultFactory.CreateClient();
+    }
+
+    public async Task InitializeAsync()
+    {
+        _fedRampEmail = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
+        await _fedRampFactory.LoginWithNewAccount(_fedRampEmail, MasterPasswordHash);
+        await new LoginHelper(_fedRampFactory, _fedRampClient).LoginAsync(_fedRampEmail);
+
+        _defaultEmail = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
+        await _defaultFactory.LoginWithNewAccount(_defaultEmail, MasterPasswordHash);
+        await new LoginHelper(_defaultFactory, _defaultClient).LoginAsync(_defaultEmail);
+    }
+
+    public Task DisposeAsync()
+    {
+        _fedRampClient.Dispose();
+        _defaultClient.Dispose();
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Startup_UnknownAlgorithmName_Fails()
+    {
+        using var factory = new ApiApplicationFactory();
+        factory.UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:0", "Ed25519");
+
+        var exception = Record.Exception(() => factory.CreateClient());
+
+        Assert.NotNull(exception);
+        Assert.Contains(Flatten(exception), e =>
+            e is InvalidOperationException && e.Message.Contains("globalSettings:fido2:allowedAlgorithms"));
+    }
+
+    [Fact]
+    public async Task PasskeyRegistrationOptions_WithAllowlist_AdvertiseOnlyAllowedAlgorithms()
+    {
+        var options = await PostPasskeyAttestationOptionsAsync(_fedRampClient);
+
+        Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
+    }
+
+    [Fact]
+    public async Task PasskeyRegistrationOptions_WithoutAllowlist_AdvertiseAllFido2Algorithms()
+    {
+        var options = await PostPasskeyAttestationOptionsAsync(_defaultClient);
+
+        Assert.Equal(PubKeyCredParam.Defaults.Select(p => p.Alg), options.Options.PubKeyCredParams.Select(p => p.Alg));
+    }
+
+    [Fact]
+    public async Task PasskeyRegistration_WithAllowlist_AllowedAlgorithm_CreatesCredential()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        var response = await RegisterPasskeyAsync(_fedRampClient, authenticator);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Single(await GetPasskeysAsync(_fedRampFactory, _fedRampEmail));
+    }
+
+    [Fact]
+    public async Task PasskeyRegistration_WithAllowlist_EdDsa_IsRejected()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var response = await RegisterPasskeyAsync(_fedRampClient, authenticator);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await GetPasskeysAsync(_fedRampFactory, _fedRampEmail));
+    }
+
+    /// <summary>
+    /// Control for <see cref="PasskeyRegistration_WithAllowlist_EdDsa_IsRejected"/>: the same EdDSA attestation passes
+    /// on a host without an allowlist, so the allowlist alone causes the rejection.
+    /// </summary>
+    [Fact]
+    public async Task PasskeyRegistration_WithoutAllowlist_EdDsa_CreatesCredential()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var response = await RegisterPasskeyAsync(_defaultClient, authenticator);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Single(await GetPasskeysAsync(_defaultFactory, _defaultEmail));
+    }
+
+    [Fact]
+    public async Task TwoFactorRegistrationOptions_WithAllowlist_AdvertiseOnlyAllowedAlgorithms()
+    {
+        var (_, options) = await StartTwoFactorRegistrationAsync(_fedRampClient);
+
+        Assert.Equal(_fedRampAlgorithms, options.PubKeyCredParams.Select(p => p.Alg));
+    }
+
+    [Fact]
+    public async Task TwoFactorRegistration_WithAllowlist_AllowedAlgorithm_SavesKey()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        var response = await RegisterTwoFactorKeyAsync(_fedRampClient, authenticator);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.True(await HasTwoFactorKeyAsync(_fedRampFactory, _fedRampEmail));
+    }
+
+    [Fact]
+    public async Task TwoFactorRegistration_WithAllowlist_EdDsa_IsRejected()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var response = await RegisterTwoFactorKeyAsync(_fedRampClient, authenticator);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("WebAuthn credential algorithm is not allowed.", await response.Content.ReadAsStringAsync());
+        Assert.False(await HasTwoFactorKeyAsync(_fedRampFactory, _fedRampEmail));
+    }
+
+    /// <summary>
+    /// Control for <see cref="TwoFactorRegistration_WithAllowlist_EdDsa_IsRejected"/>.
+    /// </summary>
+    [Fact]
+    public async Task TwoFactorRegistration_WithoutAllowlist_EdDsa_SavesKey()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var response = await RegisterTwoFactorKeyAsync(_defaultClient, authenticator);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.True(await HasTwoFactorKeyAsync(_defaultFactory, _defaultEmail));
+    }
+
+    private static async Task<WebAuthnCredentialCreateOptionsResponseModel> PostPasskeyAttestationOptionsAsync(
+        HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync("/webauthn/attestation-options",
+            new SecretVerificationRequestModel { MasterPasswordHash = MasterPasswordHash });
+        response.EnsureSuccessStatusCode();
+        var options = await response.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>();
+        Assert.NotNull(options);
+        return options;
+    }
+
+    private static async Task<HttpResponseMessage> RegisterPasskeyAsync(
+        HttpClient client, FakeWebAuthnAuthenticator authenticator)
+    {
+        var options = await PostPasskeyAttestationOptionsAsync(client);
+        var attestation = authenticator.MakeAttestation(options.Options.Challenge, _rpId, _origin);
+        return await client.PostAsJsonAsync("/webauthn", new WebAuthnLoginCredentialCreateRequestModel
+        {
+            DeviceResponse = attestation,
+            Name = "Test Passkey",
+            Token = options.Token,
+            SupportsPrf = false,
+        });
+    }
+
+    private static async Task<(string UserVerificationToken, CredentialCreateOptions Options)>
+        StartTwoFactorRegistrationAsync(HttpClient client)
+    {
+        var getResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn",
+            new { MasterPasswordHash = MasterPasswordHash });
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        var userVerificationToken = (await ReadJsonRootAsync(getResponse))
+            .GetProperty("userVerificationToken").GetString()!;
+
+        var challengeResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn-challenge",
+            new TwoFactorWebAuthnChallengeRequestModel { UserVerificationToken = userVerificationToken });
+        Assert.Equal(HttpStatusCode.OK, challengeResponse.StatusCode);
+        var options = CredentialCreateOptions.FromJson(
+            (await ReadJsonRootAsync(challengeResponse)).GetProperty("options").GetRawText());
+
+        return (userVerificationToken, options);
+    }
+
+    private static async Task<HttpResponseMessage> RegisterTwoFactorKeyAsync(
+        HttpClient client, FakeWebAuthnAuthenticator authenticator)
+    {
+        var (userVerificationToken, options) = await StartTwoFactorRegistrationAsync(client);
+        var attestation = authenticator.MakeAttestation(options.Challenge, _rpId, _origin);
+        return await client.PutAsJsonAsync("/two-factor/webauthn", new TwoFactorWebAuthnUpdateRequestModel
+        {
+            Id = 1,
+            Name = "Test Key",
+            DeviceResponse = attestation,
+            UserVerificationToken = userVerificationToken,
+        });
+    }
+
+    private static async Task<ICollection<Core.Auth.Entities.WebAuthnCredential>> GetPasskeysAsync(
+        ApiApplicationFactory factory, string email)
+    {
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.NotNull(user);
+        return await factory.GetService<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id);
+    }
+
+    private static async Task<bool> HasTwoFactorKeyAsync(ApiApplicationFactory factory, string email)
+    {
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.NotNull(user);
+        var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
+        return provider?.MetaData?.ContainsKey("Key1") == true;
+    }
+
+    private static IEnumerable<Exception> Flatten(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions.SelectMany(Flatten))
+                {
+                    yield return inner;
+                }
+            }
+        }
+    }
+}
