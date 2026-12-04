@@ -54,7 +54,7 @@ jobs:
 
       - name: Set up .NET
         if: inputs.preset == 'all'
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           cache: true
           cache-dependency-path: "**/*.csproj"
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           cache: true
           cache-dependency-path: "**/*.csproj"
@@ -175,7 +175,7 @@ jobs:
           done
 
       - name: Upload attachment blobs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seeded-attachments-${{ matrix.database }}-${{ matrix.preset }}
           path: bundle-out/core/attachments/**

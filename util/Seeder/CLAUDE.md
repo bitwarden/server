@@ -181,7 +181,7 @@ Seeded data spans two orthogonal encryption axes, defined in `Enums/CipherEncryp
 - **Cipher encryption** (`cipherEncryption`): `userKey` (no cipher key; `Cipher.Key` null) or `cipherKey` (per-cipher key wrapped by the vault key).
 - **Attachment scheme version** (`attachmentVersion`): `v0` (no attachment key), `v1` (attachment key wrapped by the vault key), `v2` (attachment key wrapped by the cipher key).
 
-**Invariant:** a cipher and its attachments use the same strategy: `v2` requires a `cipherKey` host. `Steps/CreateCipherAttachmentsStep.cs` and `Seeds/schemas/cipher.schema.json` both enforce this; keep them in sync.
+**Invariant:** a cipher and its attachments use the same strategy: `v2` requires a `cipherKey` host. `AttachmentSeeder.WrappedCipherKeyFor` (used by `CreateCipherAttachmentsStep` and `CipherAttachmentScene`) and `Seeds/schemas/cipher.schema.json` both enforce this; keep them in sync.
 
 **Wire mapping:** `AttachmentSchemeType.{V0,V1,V2}` casts to `u32 {0,1,2}` and is matched verbatim in `util/RustSdk/rust/src/attachment.rs`. The value *is* the version number. Do not reintroduce an offset.
 
