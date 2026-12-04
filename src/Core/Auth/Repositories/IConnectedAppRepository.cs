@@ -15,10 +15,10 @@ public interface IConnectedAppRepository : IRepository<ConnectedApp, Guid>
     Task<ICollection<ConnectedApp>> GetManyByUserIdAsync(Guid userId);
 
     /// <summary>
-    /// Re-wraps the encrypted PSK of a user's agent connections during an account key rotation, within the
-    /// rotation transaction.
+    /// Re-wraps the sealed payload of a user's agent connections during an account key rotation, within
+    /// the rotation transaction.
     /// </summary>
     /// <param name="userId">The user that initiated the key rotation.</param>
-    /// <param name="connections">The connections with their re-encrypted <see cref="ConnectedApp.Key"/>.</param>
+    /// <param name="connections">The connections with their re-wrapped <see cref="ConnectedApp.Data"/>.</param>
     DatabaseTransactionAction UpdateForKeyRotation(Guid userId, IEnumerable<ConnectedApp> connections);
 }

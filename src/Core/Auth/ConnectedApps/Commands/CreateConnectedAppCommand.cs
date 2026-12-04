@@ -27,7 +27,7 @@ public class CreateConnectedAppCommand : ICreateConnectedAppCommand
     }
 
     public async Task<ConnectedApp> CreateAsync(Guid userId, ConnectedAppType type, string partnerClientId,
-        string name, string encryptedKey)
+        string name, string sealedData)
     {
         // Bind to a known, vetted partner — never trust an arbitrary client-supplied id.
         var partner = _partnerStore.GetByClientId(partnerClientId)
@@ -40,7 +40,7 @@ public class CreateConnectedAppCommand : ICreateConnectedAppCommand
             Type = type,
             PartnerClientId = partner.ClientId,
             Name = name,
-            Key = encryptedKey,
+            Data = sealedData,
             CreationDate = now,
             RevisionDate = now,
         };

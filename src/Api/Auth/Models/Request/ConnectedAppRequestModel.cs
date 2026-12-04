@@ -20,13 +20,13 @@ public class ConnectedAppRequestModel
     public ConnectedAppType Type { get; set; } = ConnectedAppType.AgentAccess;
 
     /// <summary>
-    /// The client-generated agent-access data blob, sealed under the user's key as an opaque
+    /// The client-generated agent-access data payload, sealed under the user's key as an opaque
     /// <c>DataEnvelope</c> (the PSK at pairing, the transport state later). Server-opaque ciphertext —
     /// the plaintext never reaches the server, and the server does not interpret the blob's structure.
     /// </summary>
     [Required]
     [StringLength(10000)]
-    public required string Key { get; set; }
+    public required string Data { get; set; }
 }
 
 public class ConnectedAppUpdateRequestModel
@@ -36,9 +36,9 @@ public class ConnectedAppUpdateRequestModel
     public string? Name { get; set; }
 
     /// <summary>
-    /// The re-sealed agent-access data blob (e.g. transport state a client has initialized), to sync
-    /// to the user's other clients. Opaque to the server. Omit to leave the stored data unchanged.
+    /// The re-sealed agent-access data payload (e.g. transport state a client has initialized), to
+    /// sync to the user's other clients. Opaque to the server. Omit to leave the stored data unchanged.
     /// </summary>
     [StringLength(10000)]
-    public string? Key { get; set; }
+    public string? Data { get; set; }
 }

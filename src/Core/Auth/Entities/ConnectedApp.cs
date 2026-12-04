@@ -8,9 +8,9 @@ namespace Bit.Core.Auth.Entities;
 
 /// <summary>
 /// A user's agent-access connection to a pre-registered "Login with Bitwarden" partner. Stores the
-/// agent-access PSK encrypted with the user's key (<see cref="Key"/>) so it can be synced to all of the
-/// user's clients, which sit on the other end of the agent-access pipeline. The server never sees the
-/// plaintext PSK — <see cref="Key"/> is ciphertext the server cannot decrypt.
+/// agent-access data payload sealed with the user's key (<see cref="Data"/>) so it can be synced to all
+/// of the user's clients, which sit on the other end of the agent-access pipeline. The server never sees
+/// the plaintext — <see cref="Data"/> is ciphertext the server cannot decrypt.
 /// </summary>
 public class ConnectedApp : ITableObject<Guid>
 {
@@ -31,8 +31,8 @@ public class ConnectedApp : ITableObject<Guid>
     /// <summary>Display name for the connection, shown in the user's connected-apps list.</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>The agent-access PSK, encrypted with the user's key. Opaque to the server.</summary>
-    public string Key { get; set; } = string.Empty;
+    /// <summary>The agent-access data payload, sealed with the user's key. Opaque to the server.</summary>
+    public string Data { get; set; } = string.Empty;
 
     public DateTime CreationDate { get; set; } = DateTime.UtcNow;
 

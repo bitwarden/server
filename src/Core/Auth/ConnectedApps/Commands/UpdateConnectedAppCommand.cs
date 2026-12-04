@@ -21,7 +21,7 @@ public class UpdateConnectedAppCommand : IUpdateConnectedAppCommand
         _pushNotificationService = pushNotificationService;
     }
 
-    public async Task<ConnectedApp> UpdateAsync(Guid userId, Guid connectionId, string? name, string? key)
+    public async Task<ConnectedApp> UpdateAsync(Guid userId, Guid connectionId, string? name, string? data)
     {
         var connection = await _connectedAppRepository.GetByIdAsync(connectionId);
         if (connection == null || connection.UserId != userId)
@@ -34,9 +34,9 @@ public class UpdateConnectedAppCommand : IUpdateConnectedAppCommand
             connection.Name = name;
         }
 
-        if (key != null)
+        if (data != null)
         {
-            connection.Key = key;
+            connection.Data = data;
         }
 
         connection.RevisionDate = DateTime.UtcNow;

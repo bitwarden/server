@@ -46,7 +46,7 @@ public class ConnectedAppRepository : Repository<ConnectedApp, Guid>, IConnected
                 UPDATE
                     [dbo].[ConnectedApp]
                 SET
-                    [Key] = @Key
+                    [Data] = @Data
                 WHERE
                     [Id] = @Id
                     AND [UserId] = @UserId";
@@ -55,7 +55,7 @@ public class ConnectedAppRepository : Repository<ConnectedApp, Guid>, IConnected
             {
                 await connection.ExecuteAsync(
                     sql,
-                    new { connectedApp.Id, connectedApp.Key, UserId = userId },
+                    new { connectedApp.Id, connectedApp.Data, UserId = userId },
                     transaction: transaction,
                     commandType: CommandType.Text);
             }

@@ -84,7 +84,7 @@ public class ConnectedAppRepository : Repository<Core.Auth.Entities.ConnectedApp
                 .Where(c => newConnections.ContainsKey(c.Id));
             foreach (var connectedApp in validConnections)
             {
-                connectedApp.Key = newConnections[connectedApp.Id].Key;
+                connectedApp.Data = newConnections[connectedApp.Id].Data;
             }
 
             await dbContext.SaveChangesAsync();

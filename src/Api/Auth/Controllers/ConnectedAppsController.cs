@@ -70,7 +70,7 @@ public class ConnectedAppsController : Controller
     {
         var userId = _userService.GetProperUserId(User)!.Value;
         var connection = await _createConnectedAppCommand.CreateAsync(
-            userId, model.Type, model.PartnerClientId, model.Name, model.Key);
+            userId, model.Type, model.PartnerClientId, model.Name, model.Data);
         return new ConnectedAppResponseModel(connection);
     }
 
@@ -79,7 +79,7 @@ public class ConnectedAppsController : Controller
     public async Task<ConnectedAppResponseModel> Put(Guid id, [FromBody] ConnectedAppUpdateRequestModel model)
     {
         var userId = _userService.GetProperUserId(User)!.Value;
-        var connection = await _updateConnectedAppCommand.UpdateAsync(userId, id, model.Name, model.Key);
+        var connection = await _updateConnectedAppCommand.UpdateAsync(userId, id, model.Name, model.Data);
         return new ConnectedAppResponseModel(connection);
     }
 

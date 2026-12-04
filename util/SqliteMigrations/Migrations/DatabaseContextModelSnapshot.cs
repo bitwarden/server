@@ -543,7 +543,7 @@ namespace Bit.SqliteMigrations.Migrations
                     b.Property<DateTime>("CreationDate")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Key")
+                    b.Property<string>("Data")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -560,6 +560,11 @@ namespace Bit.SqliteMigrations.Migrations
 
                     b.Property<DateTime?>("RevokedDate")
                         .HasColumnType("TEXT");
+
+                    b.Property<byte>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue((byte)1);
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");

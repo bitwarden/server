@@ -548,7 +548,7 @@ namespace Bit.MySqlMigrations.Migrations
                     b.Property<DateTime>("CreationDate")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<string>("Key")
+                    b.Property<string>("Data")
                         .IsRequired()
                         .HasColumnType("longtext");
 

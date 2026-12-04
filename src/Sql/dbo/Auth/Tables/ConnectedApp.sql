@@ -3,7 +3,7 @@ CREATE TABLE [dbo].[ConnectedApp] (
     [UserId]          UNIQUEIDENTIFIER NOT NULL,
     [PartnerClientId] NVARCHAR(200)    NOT NULL,
     [Name]            NVARCHAR(200)    NOT NULL,
-    [Key]             VARCHAR(MAX)     NOT NULL,
+    [Data]            VARCHAR(MAX)     NOT NULL,
     [CreationDate]    DATETIME2(7)     NOT NULL,
     [RevisionDate]    DATETIME2(7)     NOT NULL,
     [RevokedDate]     DATETIME2(7)     NULL,

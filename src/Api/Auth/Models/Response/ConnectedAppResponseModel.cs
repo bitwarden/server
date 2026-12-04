@@ -17,7 +17,7 @@ public class ConnectedAppResponseModel : ResponseModel
         Type = connection.Type;
         PartnerClientId = connection.PartnerClientId;
         Name = connection.Name;
-        Key = connection.Key;
+        Data = connection.Data;
         CreationDate = connection.CreationDate;
         RevisionDate = connection.RevisionDate;
         RevokedDate = connection.RevokedDate;
@@ -28,8 +28,8 @@ public class ConnectedAppResponseModel : ResponseModel
     public string PartnerClientId { get; set; }
     public string Name { get; set; }
 
-    /// <summary>The user-key-encrypted PSK, returned for clients to decrypt locally.</summary>
-    public string Key { get; set; }
+    /// <summary>The user-key-sealed agent-access payload, returned for clients to decrypt locally.</summary>
+    public string Data { get; set; }
     public DateTime CreationDate { get; set; }
     public DateTime RevisionDate { get; set; }
     public DateTime? RevokedDate { get; set; }

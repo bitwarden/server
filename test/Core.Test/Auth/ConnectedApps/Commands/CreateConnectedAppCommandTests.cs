@@ -42,11 +42,11 @@ public class CreateConnectedAppCommandTests
         Assert.Equal(ConnectedAppType.AgentAccess, result.Type);
         Assert.Equal("partner.acme", result.PartnerClientId);
         Assert.Equal("My bot", result.Name);
-        Assert.Equal("2.encryptedPsk==", result.Key);
+        Assert.Equal("2.encryptedPsk==", result.Data);
         Assert.NotEqual(Guid.Empty, result.Id);
 
         await sutProvider.GetDependency<IConnectedAppRepository>()
-            .Received(1).CreateAsync(Arg.Is<ConnectedApp>(c => c.UserId == userId && c.Key == "2.encryptedPsk=="));
+            .Received(1).CreateAsync(Arg.Is<ConnectedApp>(c => c.UserId == userId && c.Data == "2.encryptedPsk=="));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1).PushAsync(Arg.Is<PushNotification<SyncConnectedAppPushNotification>>(
                 p => p.Type == PushType.SyncConnectedAppCreate && p.TargetId == userId));

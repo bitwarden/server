@@ -44,9 +44,9 @@ public class UpdateConnectedAppCommandTests
         var result = await sutProvider.Sut.UpdateAsync(connection.UserId, connection.Id, null, "new-sealed-blob");
 
         Assert.Equal(originalName, result.Name);
-        Assert.Equal("new-sealed-blob", result.Key);
+        Assert.Equal("new-sealed-blob", result.Data);
         await sutProvider.GetDependency<IConnectedAppRepository>()
-            .Received(1).ReplaceAsync(Arg.Is<ConnectedApp>(c => c.Id == connection.Id && c.Key == "new-sealed-blob"));
+            .Received(1).ReplaceAsync(Arg.Is<ConnectedApp>(c => c.Id == connection.Id && c.Data == "new-sealed-blob"));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1).PushAsync(Arg.Is<PushNotification<SyncConnectedAppPushNotification>>(
                 p => p.Type == PushType.SyncConnectedAppUpdate && p.TargetId == connection.UserId));
