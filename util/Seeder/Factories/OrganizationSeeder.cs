@@ -44,10 +44,12 @@ internal static class OrganizationSeeder
 internal static class OrganizationExtensions
 {
     /// <summary>
-    /// Creates an OrganizationUser with a dynamically provided encrypted org key.
-    /// The encryptedOrgKey should be generated using sdkService.GenerateUserOrganizationKey().
-    /// Invited and Staged members are recorded by <see cref="OrganizationUser.Email"/> only, with no
-    /// <c>UserId</c>, <c>Key</c> or <c>ExternalId</c>; every other status links the user's ID.
+    /// Creates an OrganizationUser in the requested status through the matching <see cref="OrganizationUser"/>
+    /// factory method. The encryptedOrgKey should be generated using sdkService.GenerateUserOrganizationKey()
+    /// and is required for Confirmed and Revoked members.
+    /// Invited and Staged members are recorded by <see cref="OrganizationUser.Email"/>, with no <c>UserId</c> or
+    /// <c>Key</c>, and a Staged member's <c>ExternalId</c> is the user's ID. A Revoked member is a Confirmed
+    /// member revoked with <see cref="RevocationReason.Manual"/>.
     /// </summary>
     internal static OrganizationUser CreateOrganizationUserWithKey(
         this Organization organization,
@@ -56,19 +58,37 @@ internal static class OrganizationExtensions
         OrganizationUserStatusType status,
         string? encryptedOrgKey)
     {
-        var shouldLinkUserId = status is not (OrganizationUserStatusType.Invited or OrganizationUserStatusType.Staged);
-        var shouldIncludeKey = status is OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked;
-
-        return new OrganizationUser
+        var organizationUser = status switch
         {
-            Id = CombGuid.Generate(),
-            OrganizationId = organization.Id,
-            UserId = shouldLinkUserId ? user.Id : null,
-            Email = shouldLinkUserId ? null : user.Email,
-            Key = shouldIncludeKey ? encryptedOrgKey : null,
-            Type = type,
-            Status = status,
-            AccessPam = organization.UsePam
+            OrganizationUserStatusType.Invited =>
+                OrganizationUser.CreateInvited(organization.Id, user.Email, type),
+            OrganizationUserStatusType.Staged =>
+                OrganizationUser.CreateStaged(organization.Id, user.Email, user.Id.ToString(), type),
+            OrganizationUserStatusType.Accepted =>
+                OrganizationUser.CreateAccepted(organization.Id, user.Id, type),
+            OrganizationUserStatusType.Confirmed =>
+                CreateConfirmed(organization, user, type, encryptedOrgKey),
+            OrganizationUserStatusType.Revoked =>
+                CreateRevoked(organization, user, type, encryptedOrgKey),
+            _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
         };
+
+        organizationUser.AccessPam = organization.UsePam;
+        return organizationUser;
+    }
+
+    private static OrganizationUser CreateConfirmed(
+        Organization organization, User user, OrganizationUserType type, string? encryptedOrgKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(encryptedOrgKey);
+        return OrganizationUser.CreateConfirmed(organization.Id, user.Id, encryptedOrgKey, type);
+    }
+
+    private static OrganizationUser CreateRevoked(
+        Organization organization, User user, OrganizationUserType type, string? encryptedOrgKey)
+    {
+        var organizationUser = CreateConfirmed(organization, user, type, encryptedOrgKey);
+        organizationUser.Revoke(RevocationReason.Manual);
+        return organizationUser;
     }
 }

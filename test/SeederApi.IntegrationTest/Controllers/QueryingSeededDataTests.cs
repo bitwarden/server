@@ -1,23 +1,20 @@
 ﻿using System.Net;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.SeederApi.Models.Request;
-using Duende.IdentityModel.Client;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Controllers;
 
-public class QueryControllerTests : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
+public class QueryingSeededDataTests : IClassFixture<SeederApiApplicationFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client;
     private readonly SeederApiApplicationFactory _factory;
-    private readonly string Username = "username";
-    private readonly string Password = "pass";
 
-    public QueryControllerTests(SeederApiApplicationFactory factory)
+    public QueryingSeededDataTests(SeederApiApplicationFactory factory)
     {
         _factory = factory;
-        factory.ConfigureAuth(Username, Password);
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(Username, Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync()
@@ -42,7 +39,7 @@ public class QueryControllerTests : IClassFixture<SeederApiApplicationFactory>, 
             Arguments = System.Text.Json.JsonSerializer.SerializeToElement(new { email = testEmail })
         });
 
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
         var result = await response.Content.ReadAsStringAsync();
 
         Assert.NotNull(result);

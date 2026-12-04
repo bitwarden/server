@@ -641,13 +641,16 @@ public class UserRepositoryTests
             Premium = true
         });
 
+        var trialEndDate = new DateTime(2027, 1, 15, 12, 30, 0, DateTimeKind.Utc);
         var noPremiumUser = await userRepository.CreateAsync(new User
         {
             Name = "No Premium",
             Email = $"{Guid.NewGuid()}@example.com",
             ApiKey = "TEST",
             SecurityStamp = "stamp",
-            Premium = false
+            Premium = false,
+            ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial,
+            ReversePremiumTrialEndDate = trialEndDate,
         });
 
         var multiOrgUser = await userRepository.CreateAsync(new User
@@ -713,6 +716,12 @@ public class UserRepositoryTests
         var noneResult = resultsList.First(r => r.Id == noPremiumUser.Id);
         Assert.False(noneResult.PersonalPremium);
         Assert.False(noneResult.OrganizationPremium);
+
+        // The end date belongs to its own row only: no other user in the same read carries it.
+        Assert.Equal(trialEndDate, noneResult.ReversePremiumTrialEndDate);
+        Assert.All(
+            resultsList.Where(r => r.Id != noPremiumUser.Id),
+            r => Assert.Null(r.ReversePremiumTrialEndDate));
 
         var multiResult = resultsList.First(r => r.Id == multiOrgUser.Id);
         Assert.False(multiResult.PersonalPremium);
