@@ -379,6 +379,26 @@ public class EventService : IEventService
         await _eventWriteService.CreateAsync(EventMessage);
     }
 
+    public async Task LogOrganizationPartnershipEventAsync(Guid organizationId, EventType type, DateTime? date = null)
+    {
+        // Not gated on the plan's UseEvents: every partnership lifecycle transition must leave an audit record.
+        var orgAbility = await _organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId);
+        if (orgAbility is not { Enabled: true })
+        {
+            return;
+        }
+
+        var e = new EventMessage
+        {
+            OrganizationId = organizationId,
+            ProviderId = await GetProviderIdAsync(organizationId),
+            Type = type,
+            Date = date.GetValueOrDefault(DateTime.UtcNow),
+            DeviceType = DeviceType.Server
+        };
+        await _eventWriteService.CreateAsync(e);
+    }
+
     public async Task LogProviderUserEventAsync(ProviderUser providerUser, EventType type, DateTime? date = null)
     {
         await LogProviderUsersEventAsync(new[] { (providerUser, type, date) });
