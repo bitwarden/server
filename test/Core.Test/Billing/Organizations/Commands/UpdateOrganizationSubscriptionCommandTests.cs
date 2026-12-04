@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.PlanMigration.Entities;
@@ -8,6 +9,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Test.Billing.Mocks;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -29,6 +31,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly ILogger<UpdateOrganizationSubscriptionCommand> _logger =
         Substitute.For<ILogger<UpdateOrganizationSubscriptionCommand>>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly UpdateOrganizationSubscriptionCommand _command;
 
     public UpdateOrganizationSubscriptionCommandTests()
@@ -42,7 +45,51 @@ public class UpdateOrganizationSubscriptionCommandTests
             _assignmentRepository,
             _cohortRepository,
             _pricingClient,
-            _stripeAdapter);
+            _stripeAdapter,
+            _subscriptionChangesBlockedQuery);
+    }
+
+    [Fact]
+    public async Task Run_Blocked_ReturnsBadRequestWithErrorMessage_AndDoesNotUpdate()
+    {
+        var organization = CreateOrganization();
+        var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
+        SetupGetSubscription(organization, subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var changeSet = new OrganizationSubscriptionChangeSet
+        {
+            Changes = [new UpdateItemQuantity("price_seats", 10)]
+        };
+
+        var result = await _command.Run(organization, changeSet);
+
+        Assert.True(result.IsT1);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionAsync(default!, default!);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionScheduleAsync(default!, default!);
+    }
+
+    [Fact]
+    public async Task Run_NotBlocked_UpdatesAsToday()
+    {
+        var organization = CreateOrganization();
+        var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
+        SetupGetSubscription(organization, subscription);
+        SetupUpdateSubscription(subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
+
+        var changeSet = new OrganizationSubscriptionChangeSet
+        {
+            Changes = [new UpdateItemQuantity("price_seats", 10)]
+        };
+
+        var result = await _command.Run(organization, changeSet);
+
+        Assert.True(result.Success);
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync(subscription.Id,
+            Arg.Is<SubscriptionUpdateOptions>(o =>
+                o.Items.Any(i => i.Price == "price_seats" && i.Quantity == 10)));
     }
 
     [Fact]

@@ -3,12 +3,14 @@
 
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
-using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
+using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Business;
@@ -34,6 +36,7 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand;
     private readonly IStripeAdapter _stripeAdapter;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
 
     public UpdateSecretsManagerSubscriptionCommand(
         IOrganizationUserRepository organizationUserRepository,
@@ -45,7 +48,8 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
         IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
-        IStripeAdapter stripeAdapter)
+        IStripeAdapter stripeAdapter,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery)
     {
         _organizationUserRepository = organizationUserRepository;
         _paymentService = paymentService;
@@ -57,93 +61,131 @@ public class UpdateSecretsManagerSubscriptionCommand : IUpdateSecretsManagerSubs
         _updateOrganizationSubscriptionCommand = updateOrganizationSubscriptionCommand;
         _featureService = featureService;
         _stripeAdapter = stripeAdapter;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
     }
 
     public async Task UpdateSubscriptionAsync(SecretsManagerSubscriptionUpdate update)
     {
         await ValidateUpdateAsync(update);
 
-        await FinalizeSubscriptionAdjustmentAsync(update);
+        await UpdateStripeSubscriptionAsync(update);
+
+        await SaveOrganizationAsync(update);
 
         await ValidateAutoScaleLimitsAsync(update);
     }
 
-    private async Task FinalizeSubscriptionAdjustmentAsync(SecretsManagerSubscriptionUpdate update)
+    private async Task UpdateStripeSubscriptionAsync(SecretsManagerSubscriptionUpdate update)
     {
-        if (_featureService.IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand))
+        if (!update.SmSeatsChanged && !update.SmServiceAccountsChanged)
         {
-            if (update.SmSeatsChanged || update.SmServiceAccountsChanged)
-            {
-                Subscription subscription;
-                try
-                {
-                    subscription = await _stripeAdapter.GetSubscriptionAsync(
-                        update.Organization.GatewaySubscriptionId,
-                        new SubscriptionGetOptions { Expand = ["customer", "customer.discount.source.coupon", "test_clock", "schedule"] });
-                }
-                catch (StripeException stripeException) when (stripeException.StripeError?.Code == StripeConstants.ErrorCodes.ResourceMissing)
-                {
-                    _logger.LogError(
-                        "Subscription ({SubscriptionId}) for organization ({OrganizationId}) was not found",
-                        update.Organization.GatewaySubscriptionId, update.Organization.Id);
-                    throw new BadRequestException("We couldn't find your subscription.");
-                }
-
-                update.ServiceAccountGrace = subscription.GetMigrationGraceServiceAccounts();
-
-                var builder = OrganizationSubscriptionChangeSet.Builder(update.Plan);
-
-                if (update.SmSeatsChanged)
-                {
-                    builder.UpdateSecretsManagerSeats(update.SmSeatsExcludingBase);
-                }
-
-                if (update.SmServiceAccountsChanged)
-                {
-                    // The free ceiling is the plan's base allotment plus any migration grace. At or
-                    // below the ceiling there is no additional service-account line item to update, so
-                    // the change is an Add; above the ceiling the line item exists and the change is an
-                    // Update (Update with quantity 0 deletes it).
-                    var serviceAccountCeiling = update.Plan.SecretsManager.BaseServiceAccount + update.ServiceAccountGrace;
-
-                    if (update.Organization.SmServiceAccounts > serviceAccountCeiling)
-                    {
-                        builder.UpdateServiceAccounts(update.SmServiceAccountsExcludingBase);
-                    }
-                    else if (update.SmServiceAccountsExcludingBase > 0)
-                    {
-                        // Guard against AddServiceAccounts(0): adding a zero-quantity line item when
-                        // none exists is invalid. A zero excluding-base quantity means nothing to bill.
-                        builder.AddServiceAccounts(update.SmServiceAccountsExcludingBase);
-                    }
-                }
-
-                var changeSet = builder.Build();
-                if (changeSet.Changes.Any())
-                {
-                    var result = await _updateOrganizationSubscriptionCommand.Run(update.Organization, changeSet, subscription);
-                    result.GetValueOrThrow();
-                }
-            }
-        }
-        else
-        {
-            if (update.SmSeatsChanged)
-            {
-                await _paymentService.AdjustSmSeatsAsync(update.Organization, update.Plan, update.SmSeatsExcludingBase);
-
-                // TODO: call ReferenceEventService - see AC-1481
-            }
-
-            if (update.SmServiceAccountsChanged)
-            {
-                await _paymentService.AdjustServiceAccountsAsync(update.Organization, update.Plan,
-                    update.SmServiceAccountsExcludingBase);
-
-                // TODO: call ReferenceEventService - see AC-1481
-            }
+            await ThrowIfLimitChangeIsBlockedAsync(update);
+            return;
         }
 
+        if (!_featureService.IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand))
+        {
+            await AdjustWithPaymentServiceAsync(update);
+            return;
+        }
+
+        var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
+                               _stripeAdapter, _logger, update.Organization,
+                               ["customer", "customer.discount.source.coupon", "test_clock", "schedule"])
+                           ?? throw new BadRequestException("We couldn't find your subscription.");
+        update.ServiceAccountGrace = subscription.GetMigrationGraceServiceAccounts();
+
+        var changeSet = BuildChangeSet(update);
+        if (!changeSet.Changes.Any())
+        {
+            await ThrowIfLimitChangeIsBlockedAsync(update, subscription);
+            return;
+        }
+
+        var result = await _updateOrganizationSubscriptionCommand.Run(update.Organization, changeSet, subscription);
+        result.GetValueOrThrowHttpException();
+    }
+
+    /// <summary>
+    /// Refuses an autoscale limit change when a hand-made schedule is attached. Limits are saved only to our database,
+    /// so when nothing in the request goes to Stripe, the subscription update never runs its own check. That happens
+    /// when only the limits change, or when the new machine account count is still free (the plan's base plus any
+    /// migration grace).
+    /// </summary>
+    private async Task ThrowIfLimitChangeIsBlockedAsync(
+        SecretsManagerSubscriptionUpdate update, Subscription subscription = null)
+    {
+        if (!update.MaxAutoscaleSmSeatsChanged && !update.MaxAutoscaleSmServiceAccountsChanged)
+        {
+            return;
+        }
+
+        if (await _subscriptionChangesBlockedQuery.Run(update.Organization, subscription))
+        {
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
+        }
+    }
+
+    private static OrganizationSubscriptionChangeSet BuildChangeSet(SecretsManagerSubscriptionUpdate update)
+    {
+        var builder = OrganizationSubscriptionChangeSet.Builder(update.Plan);
+
+        if (update.SmSeatsChanged)
+        {
+            builder.UpdateSecretsManagerSeats(update.SmSeatsExcludingBase);
+        }
+
+        AddServiceAccountChange(builder, update);
+
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// The free allowance is the plan's base plus any migration grace. Above it, the subscription already has a
+    /// machine account line item, so the change updates it (a quantity of 0 deletes it). At or below it there is no
+    /// line item, so the change adds one, unless the new count is still free (adding a zero-quantity item is invalid).
+    /// </summary>
+    private static void AddServiceAccountChange(
+        OrganizationSubscriptionChangeSetBuilder builder, SecretsManagerSubscriptionUpdate update)
+    {
+        if (!update.SmServiceAccountsChanged)
+        {
+            return;
+        }
+
+        var freeAllowance = update.Plan.SecretsManager.BaseServiceAccount + update.ServiceAccountGrace;
+        if (update.Organization.SmServiceAccounts > freeAllowance)
+        {
+            builder.UpdateServiceAccounts(update.SmServiceAccountsExcludingBase);
+            return;
+        }
+
+        if (update.SmServiceAccountsExcludingBase > 0)
+        {
+            builder.AddServiceAccounts(update.SmServiceAccountsExcludingBase);
+        }
+    }
+
+    private async Task AdjustWithPaymentServiceAsync(SecretsManagerSubscriptionUpdate update)
+    {
+        if (update.SmSeatsChanged)
+        {
+            await _paymentService.AdjustSmSeatsAsync(update.Organization, update.Plan, update.SmSeatsExcludingBase);
+
+            // TODO: call ReferenceEventService - see AC-1481
+        }
+
+        if (update.SmServiceAccountsChanged)
+        {
+            await _paymentService.AdjustServiceAccountsAsync(update.Organization, update.Plan,
+                update.SmServiceAccountsExcludingBase);
+
+            // TODO: call ReferenceEventService - see AC-1481
+        }
+    }
+
+    private async Task SaveOrganizationAsync(SecretsManagerSubscriptionUpdate update)
+    {
         var organization = update.Organization;
         organization.SmSeats = update.SmSeats;
         organization.SmServiceAccounts = update.SmServiceAccounts;

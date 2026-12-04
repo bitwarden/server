@@ -3,11 +3,13 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Models.Sales;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Payment.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
@@ -1339,5 +1341,61 @@ public class OrganizationBillingServiceTests
         await sutProvider.GetDependency<IStripeAdapter>()
             .DidNotReceive()
             .UpdateCustomerAsync(Arg.Any<string>(), Arg.Is<CustomerUpdateOptions>(o => o.TaxExempt != null));
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateSubscriptionPlanFrequency_Blocked_ThrowsAndDoesNotUpdate(
+        Organization organization,
+        SutProvider<OrganizationBillingService> sutProvider)
+    {
+        ArrangePlanFrequencyChange(organization, sutProvider, selfServeBlocked: true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.UpdateSubscriptionPlanFrequency(organization, PlanType.TeamsAnnually));
+
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
+        await sutProvider.GetDependency<IStripeAdapter>().DidNotReceiveWithAnyArgs()
+            .UpdateSubscriptionAsync(default!, default!);
+        await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateSubscriptionPlanFrequency_FetchesWithScheduleExpanded(
+        Organization organization,
+        SutProvider<OrganizationBillingService> sutProvider)
+    {
+        ArrangePlanFrequencyChange(organization, sutProvider, selfServeBlocked: false);
+
+        await sutProvider.Sut.UpdateSubscriptionPlanFrequency(organization, PlanType.TeamsAnnually);
+
+        await sutProvider.GetDependency<ISubscriberService>().Received(1)
+            .GetSubscriptionOrThrow(organization, Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+    }
+
+    private static void ArrangePlanFrequencyChange(
+        Organization organization,
+        SutProvider<OrganizationBillingService> sutProvider,
+        bool selfServeBlocked)
+    {
+        organization.PlanType = PlanType.TeamsMonthly;
+
+        var subscription = new Subscription
+        {
+            Id = "sub_test123",
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { Id = "si_test123", Quantity = 5, Price = new Price { Id = "price_test123" } }]
+            }
+        };
+
+        sutProvider.GetDependency<ISubscriberService>()
+            .GetSubscriptionOrThrow(organization, Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(Arg.Any<Organization>(), subscription).Returns(selfServeBlocked);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(PlanType.TeamsMonthly)
+            .Returns(MockPlans.Get(PlanType.TeamsMonthly));
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(PlanType.TeamsAnnually)
+            .Returns(MockPlans.Get(PlanType.TeamsAnnually));
     }
 }

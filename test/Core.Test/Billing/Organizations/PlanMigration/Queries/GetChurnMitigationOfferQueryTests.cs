@@ -5,6 +5,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Queries;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Stripe;
@@ -23,6 +24,7 @@ public class GetChurnMitigationOfferQueryTests
     private readonly IOrganizationPlanMigrationCohortRepository _cohortRepository =
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly GetChurnMitigationOfferQuery _query;
 
     public GetChurnMitigationOfferQueryTests()
@@ -31,6 +33,7 @@ public class GetChurnMitigationOfferQueryTests
         _query = new GetChurnMitigationOfferQuery(
             membershipQuery,
             _stripeAdapter,
+            _subscriptionChangesBlockedQuery,
             Substitute.For<ILogger<GetChurnMitigationOfferQuery>>());
     }
 
@@ -125,9 +128,6 @@ public class GetChurnMitigationOfferQueryTests
         var subscription = CreateSubscription();
         SetupGetSubscription(organization, subscription);
 
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [] });
-
         var result = await _query.Run(organization);
 
         Assert.Null(result);
@@ -194,8 +194,7 @@ public class GetChurnMitigationOfferQueryTests
                 EndDate = phase1End
             }
         };
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, schedule);
 
         SetupGetCoupon(CreatePercentOffCoupon());
 
@@ -216,8 +215,7 @@ public class GetChurnMitigationOfferQueryTests
 
         var schedule = BuildSchedule(subscription.Id, phase1Active: true,
             phase2Discounts: [new SubscriptionSchedulePhaseDiscount { CouponId = ChurnCouponCode }]);
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, schedule);
 
         var result = await _query.Run(organization);
 
@@ -226,11 +224,63 @@ public class GetChurnMitigationOfferQueryTests
     }
 
     [Fact]
+    public async Task Run_MigrationCohort_SubscriptionChangesBlocked_ReturnsNull()
+    {
+        var organization = CreateOrganization();
+        SetupMigrationCohort(organization);
+
+        var subscription = CreateSubscription();
+        SetupGetSubscription(organization, subscription);
+        SetupActiveSchedule(subscription, phase1Active: true);
+        SetupGetCoupon(CreatePercentOffCoupon());
+        _subscriptionChangesBlockedQuery.Run(organization, subscription).Returns(true);
+
+        var result = await _query.Run(organization);
+
+        Assert.Null(result);
+        await _stripeAdapter.Received(1).GetSubscriptionAsync(
+            organization.GatewaySubscriptionId,
+            Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+        await _stripeAdapter.DidNotReceive().ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>());
+    }
+
+    [Fact]
+    public async Task Run_ChurnOnly_SubscriptionChangesBlocked_ReturnsNull()
+    {
+        var organization = CreateOrganization();
+        SetupChurnOnlyCohort(organization);
+        SetupGetCoupon(CreatePercentOffCoupon());
+
+        var subscription = CreateSubscription();
+        SetupGetSubscription(organization, subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var result = await _query.Run(organization);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task Run_ChurnOnly_FetchesWithScheduleExpanded()
+    {
+        var organization = CreateOrganization();
+        SetupChurnOnlyCohort(organization);
+        SetupGetCoupon(CreatePercentOffCoupon());
+        SetupGetSubscription(organization, CreateSubscription());
+
+        await _query.Run(organization);
+
+        await _stripeAdapter.Received(1).GetSubscriptionAsync(
+            organization.GatewaySubscriptionId!,
+            Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+    }
+
+    [Fact]
     public async Task Run_MigrationCohort_CouponsGetThrows_ReturnsNullAndLogsWarning()
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _subscriptionChangesBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -258,7 +308,7 @@ public class GetChurnMitigationOfferQueryTests
     {
         var logger = Substitute.For<ILogger<GetChurnMitigationOfferQuery>>();
         var membershipQuery = new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository);
-        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, logger);
+        var query = new GetChurnMitigationOfferQuery(membershipQuery, _stripeAdapter, _subscriptionChangesBlockedQuery, logger);
 
         var organization = CreateOrganization();
         SetupMigrationCohort(organization);
@@ -492,9 +542,13 @@ public class GetChurnMitigationOfferQueryTests
 
     private void SetupActiveSchedule(Subscription subscription, bool phase1Active)
     {
-        var schedule = BuildSchedule(subscription.Id, phase1Active);
-        _stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
-            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
+        AttachSchedule(subscription, BuildSchedule(subscription.Id, phase1Active));
+    }
+
+    private static void AttachSchedule(Subscription subscription, SubscriptionSchedule schedule)
+    {
+        subscription.ScheduleId = schedule.Id;
+        subscription.Schedule = schedule;
     }
 
     private static SubscriptionSchedule BuildSchedule(
