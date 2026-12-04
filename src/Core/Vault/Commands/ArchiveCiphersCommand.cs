@@ -40,15 +40,14 @@ public class ArchiveCiphersCommand : IArchiveCiphersCommand
             .Where(c => cipherIdsSet.Contains(c.Id) && c is { ArchivedDate: null })
             .ToList();
 
-        var revisionDate = await _cipherRepository.ArchiveAsync(archivingCiphers.Select(c => c.Id), archivingUserId);
+        var archiveDate = await _cipherRepository.ArchiveAsync(archivingCiphers.Select(c => c.Id), archivingUserId);
 
-        // Adding specifyKind because revisionDate is currently coming back as Unspecified from the database
-        revisionDate = DateTime.SpecifyKind(revisionDate, DateTimeKind.Utc);
+        // Adding specifyKind because archiveDate is currently coming back as Unspecified from the database
+        archiveDate = DateTime.SpecifyKind(archiveDate, DateTimeKind.Utc);
 
         archivingCiphers.ForEach(c =>
         {
-            c.RevisionDate = revisionDate;
-            c.ArchivedDate = revisionDate;
+            c.ArchivedDate = archiveDate;
         });
 
         // Will not log an event because the archive feature is limited to individual ciphers, and event logs only apply to organization ciphers.
