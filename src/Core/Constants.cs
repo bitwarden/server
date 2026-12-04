@@ -138,12 +138,15 @@ public static partial class FeatureFlagKeys
     public const string AutoReinviteUsers = "pm-39473-auto-reinvite-users";
     public const string AutoConfirmDelayAcceptedEmail = "pm-46755-auto-confirm-delay-accepted-email";
     public const string PM43375CollectionsDecryptListFailures = "pm-43375-collections-decrypt-list-failures";
+    public const string SsoJitProvisionValidOrgUser = "pm-34092-invalid-org-users";
     public const string PoliciesInAcceptedState = "pm-34145-policies-in-accepted-state";
     public const string MembersTableV2 = "pm-37463-members-table-v2";
     public const string OrganizationMembershipSdk = "pm-41568-org-memberships-v2";
     public const string GroupsTableV2 = "pm-43419-groups-table-v2";
     public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
+    public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
     public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
+    public const string AuthorizationServices = "pm-35160-authorization-services";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
@@ -193,6 +196,7 @@ public static partial class FeatureFlagKeys
     public const string PM32581_UseUpdateOrganizationSubscriptionCommand = "pm-32581-use-update-organization-subscription-command";
     public const string PM34515_BrowserDesktopCheckout = "pm-34515-browser-desktop-checkout";
     public const string DebugDisableSelfHostPremiumCheck = "debug-disable-self-host-premium-check";
+    public const string PM35254_ReversePremiumTrial = "pm-35254-reverse-premium-trial";
     public const string PM35215_BusinessPlanPriceMigration = "pm-35215-business-plan-price-migration";
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
     public const string PM38728_SendInvoicePriceMigration = "pm-38728-send-invoice-price-migration";

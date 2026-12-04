@@ -2180,6 +2180,12 @@ namespace Bit.MySqlMigrations.Migrations
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("tinyint unsigned");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");
 

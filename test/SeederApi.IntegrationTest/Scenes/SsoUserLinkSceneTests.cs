@@ -1,7 +1,7 @@
 ﻿using System.Net;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -15,8 +15,7 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
     public SsoUserLinkSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -24,17 +23,17 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
     public async Task DisposeAsync()
     {
         var deleteResponse = await _client.DeleteAsync($"/seed/{_playId}");
-        deleteResponse.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(deleteResponse);
         _client.Dispose();
     }
 
     [Fact]
     public async Task SeedAsync_UserIsNotAMemberOfOrganization_ReturnsBadRequestAndWritesNoLink()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
-        var user = await _client.SeedUserAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
+        var user = await _factory.SeedUserAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(SsoUserLinkScene), new SsoUserLinkScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(SsoUserLinkScene), new SsoUserLinkScene.Request
         {
             UserId = user.UserId,
             OrganizationId = organization.OrganizationId,
@@ -42,18 +41,17 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var linked = await _factory.QueryAsync(db => db.SsoUsers
-            .AnyAsync(su => su.UserId == user.UserId && su.OrganizationId == organization.OrganizationId));
+        var linked = await _factory.SsoUserLinkExistsAsync(user.UserId, organization.OrganizationId);
         Assert.False(linked);
     }
 
     [Fact]
     public async Task SeedAsync_ConfirmedOwner_ReturnsIdOfStoredLink()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
         var owner = organization.Owner;
 
-        var result = await _client.PostSceneAsync(_playId, nameof(SsoUserLinkScene), new SsoUserLinkScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(SsoUserLinkScene), new SsoUserLinkScene.Request
         {
             UserId = owner.UserId,
             OrganizationId = organization.OrganizationId,
@@ -61,8 +59,7 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
         });
 
         var ssoUserId = result.GetProperty("ssoUserId").GetInt64();
-        var stored = await _factory.QueryAsync(db => db.SsoUsers
-            .SingleAsync(su => su.OrganizationId == organization.OrganizationId && su.UserId == owner.UserId));
+        var stored = await _factory.GetSsoUserAsync(organization.OrganizationId, owner.UserId);
         Assert.Equal(ssoUserId, stored.Id);
     }
 }

@@ -48,7 +48,12 @@
     @V2UpgradeToken VARCHAR(MAX) = NULL,
     @MasterPasswordSalt NVARCHAR(256) = NULL,
     @LastApiKeyRotationDate DATETIME2(7) = NULL,
-    @UserKeyId VARCHAR(32) = NULL
+    @UserKeyId VARCHAR(32) = NULL,
+    -- Accepted but not written. Dapper passes every entity property to this procedure, so the parameters must
+    -- exist. The reverse Premium trial columns are only written by User_Create, so that an update from a stale
+    -- user read, or from a server that predates the columns, cannot clear or change them.
+    @ReversePremiumTrialGroup TINYINT = NULL,
+    @ReversePremiumTrialEndDate DATETIME2(7) = NULL
 AS
 BEGIN
     SET NOCOUNT ON

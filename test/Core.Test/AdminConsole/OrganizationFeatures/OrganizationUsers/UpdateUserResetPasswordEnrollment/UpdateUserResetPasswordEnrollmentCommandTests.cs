@@ -120,6 +120,38 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
                 o.ResetPasswordKey == ValidResetPasswordKey && o.ResetPasswordKeyContainedKeyId == null));
     }
 
+    [Theory, BitAutoData]
+    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenKeyIsProvided_ClearsV2UpgradeToken(
+        Guid organizationId, Guid callingUserId, string v2UpgradeToken,
+        OrganizationUser orgUser, Organization org,
+        SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
+    {
+        SetupValidRequest(sutProvider, organizationId, callingUserId, orgUser, org);
+        orgUser.V2UpgradeToken = v2UpgradeToken;
+
+        await sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
+            organizationId, callingUserId, ValidResetPasswordKey, null, callingUserId);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(
+            Arg.Is<OrganizationUser>(ou => ou.Id == orgUser.Id && ou.V2UpgradeToken == null));
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenKeyIsNull_ClearsV2UpgradeToken(
+        Guid organizationId, Guid callingUserId, string v2UpgradeToken,
+        OrganizationUser orgUser, Organization org,
+        SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
+    {
+        SetupValidRequest(sutProvider, organizationId, callingUserId, orgUser, org);
+        orgUser.V2UpgradeToken = v2UpgradeToken;
+
+        await sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
+            organizationId, callingUserId, null, null, callingUserId);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(
+            Arg.Is<OrganizationUser>(ou => ou.Id == orgUser.Id && ou.V2UpgradeToken == null));
+    }
+
     [Theory]
     [BitAutoData("")]
     [BitAutoData(" ")]

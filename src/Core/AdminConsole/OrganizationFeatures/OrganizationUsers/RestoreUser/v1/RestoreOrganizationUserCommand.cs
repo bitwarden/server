@@ -166,7 +166,8 @@ public class RestoreOrganizationUserCommand(
             }
         }
 
-        await organizationUserRepository.RestoreAsync(organizationUser.Id, status);
+        organizationUser.Restore();
+        await organizationUserRepository.RestoreAsync(organizationUser.Id, organizationUser.Status);
 
         if (status == OrganizationUserStatusType.Invited)
         {
@@ -395,10 +396,8 @@ public class RestoreOrganizationUserCommand(
                     CheckForOtherFreeOrganizationOwnership(organizationUser, orgUsersAndOrgs);
                 }
 
-                var status = organizationUser.GetPriorActiveOrganizationUserStatusType();
-
-                await organizationUserRepository.RestoreAsync(organizationUser.Id, status);
-                organizationUser.Status = status;
+                organizationUser.Restore();
+                await organizationUserRepository.RestoreAsync(organizationUser.Id, organizationUser.Status);
 
                 if (organizationUser.UserId.HasValue)
                 {
