@@ -1,6 +1,8 @@
-﻿using Bit.Core.AdminConsole.Entities;
+﻿using Bit.Core.AdminConsole.Context;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.OrganizationUserAction;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -180,6 +182,64 @@ public class ResendOrganizationInviteCommandTests
         await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
             .DidNotReceive()
             .SendInvitesAsync(Arg.Any<SendInvitesRequest>());
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserType.Owner)]
+    [BitAutoData(OrganizationUserType.Admin)]
+    [BitAutoData(OrganizationUserType.Custom)]
+    public async Task ResendInviteAsync_WhenScopedApiKeyReinvitesElevatedMember_ThrowsAndDoesNotSend(
+        OrganizationUserType targetRole,
+        Organization organization,
+        OrganizationUser organizationUser,
+        SutProvider<ResendOrganizationInviteCommand> sutProvider)
+    {
+        organizationUser.Type = targetRole;
+        ArrangeValidInvite(sutProvider, organization, organizationUser);
+        sutProvider.GetDependency<IScopedOrganizationApiKeyContext>().IsScopedOrganizationApiKey.Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.ResendInviteAsync(organization.Id, invitingUserId: null, organizationUser.Id));
+
+        Assert.Equal(new ScopedApiKeyCanOnlyManageUsers().Message, exception.Message);
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .SendInvitesAsync(default!);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ResendInviteAsync_WhenScopedApiKeyReinvitesUser_SendsInvite(
+        Organization organization,
+        OrganizationUser organizationUser,
+        SutProvider<ResendOrganizationInviteCommand> sutProvider)
+    {
+        organizationUser.Type = OrganizationUserType.User;
+        ArrangeValidInvite(sutProvider, organization, organizationUser);
+        sutProvider.GetDependency<IScopedOrganizationApiKeyContext>().IsScopedOrganizationApiKey.Returns(true);
+
+        await sutProvider.Sut.ResendInviteAsync(organization.Id, invitingUserId: null, organizationUser.Id);
+
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
+            .Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(req => req.Users[0] == organizationUser));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ResendInviteAsync_WhenLegacyPublicApiReinvitesAdmin_SendsInvite(
+        Organization organization,
+        OrganizationUser organizationUser,
+        SutProvider<ResendOrganizationInviteCommand> sutProvider)
+    {
+        organizationUser.Type = OrganizationUserType.Admin;
+        ArrangeValidInvite(sutProvider, organization, organizationUser);
+
+        await sutProvider.Sut.ResendInviteAsync(organization.Id, invitingUserId: null, organizationUser.Id);
+
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
+            .Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(req => req.Users[0] == organizationUser));
     }
 
     private static void ArrangeValidInvite(SutProvider<ResendOrganizationInviteCommand> sutProvider,
