@@ -2,7 +2,6 @@
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Payment.Models;
 using Bit.Core.Billing.Services;
-using Bit.Core.Billing.Subscriptions.Models;
 using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Settings;
@@ -143,12 +142,12 @@ public class UpdatePaymentMethodCommand(
             await stripeAdapter.UpdateCustomerAsync(customer.Id, new CustomerUpdateOptions { Metadata = metadata });
         }
 
-        // If the subscriber has an incomplete subscription, pay the invoice with the new PayPal payment method
+        // If the subscriber has an incomplete or unpaid subscription, pay the invoice with the new PayPal payment method
         if (!string.IsNullOrEmpty(subscriber.GatewaySubscriptionId))
         {
             var subscription = await stripeAdapter.GetSubscriptionAsync(subscriber.GatewaySubscriptionId);
 
-            if (subscription.Status == StripeConstants.SubscriptionStatus.Incomplete)
+            if (subscription.Status is StripeConstants.SubscriptionStatus.Incomplete or StripeConstants.SubscriptionStatus.Unpaid)
             {
                 var invoice = await stripeAdapter.UpdateInvoiceAsync(subscription.LatestInvoiceId,
                     new InvoiceUpdateOptions
@@ -157,7 +156,7 @@ public class UpdatePaymentMethodCommand(
                         Expand = ["customer"]
                     });
 
-                await braintreeService.PayInvoice(new UserId(subscriber.Id), invoice);
+                await braintreeService.PayInvoice(subscription, invoice);
             }
         }
 
