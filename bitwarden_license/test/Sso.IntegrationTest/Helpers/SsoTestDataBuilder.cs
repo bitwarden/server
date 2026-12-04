@@ -51,6 +51,7 @@ public class SsoTestDataBuilder
     private Action<Organization>? _organizationConfig;
     private Action<User>? _userConfig;
     private Action<OrganizationUser>? _orgUserConfig;
+    private OrganizationUserStatusType _orgUserStatus = OrganizationUserStatusType.Confirmed;
     private Action<OrganizationUser>? _stagedOrgUserConfig;
     private Action<SsoConfig>? _ssoConfigConfig;
     private Action<SsoUser>? _ssoUserConfig;
@@ -93,10 +94,12 @@ public class SsoTestDataBuilder
         return this;
     }
 
-    public SsoTestDataBuilder WithOrganizationUser(Action<OrganizationUser>? configure = null)
+    public SsoTestDataBuilder WithOrganizationUser(Action<OrganizationUser>? configure = null,
+        OrganizationUserStatusType status = OrganizationUserStatusType.Confirmed)
     {
         _includeOrganizationUser = true;
         _orgUserConfig = configure;
+        _orgUserStatus = status;
         return this;
     }
 
@@ -535,13 +538,7 @@ public class SsoTestDataBuilder
         OrganizationUser? orgUser = null;
         if (_includeOrganizationUser)
         {
-            orgUser = new OrganizationUser
-            {
-                OrganizationId = organization.Id,
-                UserId = user!.Id,
-                Status = OrganizationUserStatusType.Confirmed,
-                Type = OrganizationUserType.User
-            };
+            orgUser = CreateOrganizationUser(organization.Id, user!, _orgUserStatus);
             _orgUserConfig?.Invoke(orgUser);
 
             var orgUserRepo = factory.Services.GetRequiredService<IOrganizationUserRepository>();
@@ -551,14 +548,8 @@ public class SsoTestDataBuilder
         // 4.a Create Staged OrganizationUser (directory-import placeholder shape).
         if (_includeStagedOrganizationUser)
         {
-            orgUser = new OrganizationUser
-            {
-                OrganizationId = organization.Id,
-                UserId = null,
-                Email = userEmail,
-                Status = OrganizationUserStatusType.Staged,
-                Type = OrganizationUserType.User
-            };
+            orgUser = OrganizationUser.CreateStaged(organization.Id, userEmail!, Guid.NewGuid().ToString(),
+                OrganizationUserType.User);
             _stagedOrgUserConfig?.Invoke(orgUser);
 
             var orgUserRepo = factory.Services.GetRequiredService<IOrganizationUserRepository>();
@@ -582,14 +573,8 @@ public class SsoTestDataBuilder
                 };
                 var createdAdditionalUser = await userRepo.CreateAsync(additionalUser);
 
-                var additionalOrgUser = new OrganizationUser
-                {
-                    OrganizationId = organization.Id,
-                    UserId = createdAdditionalUser.Id,
-                    Status = OrganizationUserStatusType.Confirmed,
-                    Type = OrganizationUserType.User
-                };
-                additionalOrgUsers.Add(additionalOrgUser);
+                additionalOrgUsers.Add(OrganizationUser.CreateConfirmed(organization.Id, createdAdditionalUser.Id,
+                    "test-key", OrganizationUserType.User));
             }
             await orgUserRepo.CreateManyAsync(additionalOrgUsers);
         }
@@ -627,5 +612,30 @@ public class SsoTestDataBuilder
         }
 
         return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser);
+    }
+
+    private static OrganizationUser CreateOrganizationUser(Guid organizationId, User user,
+        OrganizationUserStatusType status)
+    {
+        switch (status)
+        {
+            case OrganizationUserStatusType.Invited:
+                // SSO JIT provisioning links Invited members by UserId today (PM-34092); the SSO login flow still
+                // finds them that way until PM-45130.
+                var invited = OrganizationUser.CreateInvited(organizationId, user.Email, OrganizationUserType.User);
+                invited.UserId = user.Id;
+                return invited;
+            case OrganizationUserStatusType.Accepted:
+                return OrganizationUser.CreateAccepted(organizationId, user.Id, OrganizationUserType.User);
+            case OrganizationUserStatusType.Confirmed:
+                return OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key", OrganizationUserType.User);
+            case OrganizationUserStatusType.Revoked:
+                var revoked = OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key",
+                    OrganizationUserType.User);
+                revoked.Revoke(RevocationReason.Manual);
+                return revoked;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(status), status, null);
+        }
     }
 }

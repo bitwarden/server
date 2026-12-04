@@ -1281,8 +1281,15 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
         await _factory.LoginWithNewAccount(ssoUserEmail);
         await _loginHelper.LoginAsync(ssoUserEmail);
 
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
-            OrganizationUserType.User, userStatusType: userStatusType);
+        if (userStatusType == OrganizationUserStatusType.Invited)
+        {
+            await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, ssoUserEmail);
+        }
+        else
+        {
+            await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
+                OrganizationUserType.User, userStatusType: userStatusType);
+        }
 
         return (ssoUserEmail, organization);
     }

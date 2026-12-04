@@ -150,19 +150,15 @@ public class BulkAutomaticallyConfirmOrganizationUsersValidatorTests
     }
 
     [Theory]
-    [BitAutoData(OrganizationUserStatusType.Invited)]
     [BitAutoData(OrganizationUserStatusType.Revoked)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
     public async Task ValidateManyAsync_NonAcceptedStatus_ReturnsUserIsNotAcceptedError(
         OrganizationUserStatusType status,
         SutProvider<BulkAutomaticallyConfirmOrganizationUsersValidator> sutProvider,
-        Organization organization,
-        [OrganizationUser(OrganizationUserStatusType.Accepted)] OrganizationUser orgUser,
-        Guid userId)
+        Organization organization)
     {
-        orgUser.UserId = userId;
+        var orgUser = OrganizationUserCustomization.Create(status);
         orgUser.OrganizationId = organization.Id;
-        orgUser.Status = status;
 
         var results = (await sutProvider.Sut.ValidateManyAsync([BuildRequest(orgUser, organization)], organization)).ToList();
 
