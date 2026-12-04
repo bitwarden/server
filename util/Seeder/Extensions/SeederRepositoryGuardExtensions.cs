@@ -5,6 +5,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
+using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
 
 namespace Bit.Seeder.Extensions;
@@ -33,6 +34,18 @@ internal static class SeederRepositoryGuardExtensions
         }
 
         return user;
+    }
+
+    public static async Task<Cipher> GetCipherOrThrowAsync(
+        this ICipherRepository cipherRepository, Guid cipherId)
+    {
+        var cipher = await cipherRepository.GetByIdAsync(cipherId);
+        if (cipher == null)
+        {
+            throw new InvalidOperationException($"Cipher {cipherId} not found.");
+        }
+
+        return cipher;
     }
 
     public static async Task<Organization> GetSecretsManagerOrganizationOrThrowAsync(
