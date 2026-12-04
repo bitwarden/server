@@ -249,3 +249,12 @@ CLAUDE.local.md
 AppHost/appsettings.local.json
 .worktrees/
 .playwright-mcp/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+.abacus-runs/
+.claude/worktrees/
