@@ -16,6 +16,8 @@ public class PerIndexSeedingTests
     [InlineData("LoginNotes", 1, 10)]
     [InlineData("CustomField", 1, 10)]
     [InlineData("TotpSecret", 1, 10)]
+    // 18 is the length of the Global country list, so both sides share a country
+    [InlineData("BankAccount", 18, 10)]
     public void GenerateByIndex_SeedAndIndexTradedOffAgainstEachOther_GiveDifferentOutput(string generator, int offset, int count)
     {
         const int seed = 42;
@@ -46,6 +48,9 @@ public class PerIndexSeedingTests
                 return string.Join(',', new CustomFieldGenerator(seed).GenerateByIndex(index).Select(field => $"{field.Name}={field.Value}"));
             case "TotpSecret":
                 return new TotpSecretGenerator(seed).GenerateByIndex(index);
+            case "BankAccount":
+                var bankAccount = new BankAccountDataGenerator(seed).GenerateByIndex(index);
+                return $"{bankAccount.NameOnAccount} {bankAccount.AccountNumber}";
             default:
                 throw new ArgumentOutOfRangeException(nameof(generator), generator, null);
         }

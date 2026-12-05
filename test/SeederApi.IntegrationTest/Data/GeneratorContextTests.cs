@@ -153,6 +153,21 @@ public class GeneratorContextTests
         }
     }
 
+    [Theory]
+    [InlineData("BankAccount")]
+    public void GenerateByIndex_SameSeed_ProducesSameOutput(string generator)
+    {
+        var options = CreateOptions("test.com");
+
+        var ctx1 = GeneratorContext.FromOptions(options);
+        var ctx2 = GeneratorContext.FromOptions(options);
+
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(GenerateByIndex(ctx1, generator, i), GenerateByIndex(ctx2, generator, i));
+        }
+    }
+
     [Fact]
     public void Username_WithCorporatePattern_AppliesCorrectFormat()
     {
@@ -238,6 +253,12 @@ public class GeneratorContextTests
             .ToHashSet();
         Assert.True(identities.Count > 40, "Should generate mostly unique identity emails");
     }
+
+    private static object GenerateByIndex(GeneratorContext context, string generator, int index) => generator switch
+    {
+        "BankAccount" => context.BankAccount.GenerateByIndex(index),
+        _ => throw new ArgumentOutOfRangeException(nameof(generator), generator, null)
+    };
 
     private static OrganizationVaultOptions CreateOptions(string domain, int ciphers = 100)
     {

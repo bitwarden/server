@@ -67,7 +67,7 @@ Steps execute sequentially (phase order preserved by RecipeExecutor). Async step
 
 **Thread-safety requirements:**
 
-- `GeneratorContext` lazy properties (`??=`) must be force-initialized before any `Parallel.For` loop to prevent a data race
+- `GeneratorContext` lazy properties (`??=`) must be force-initialized with `GeneratorContext.InitializeGenerators()` before any `Parallel.For` loop to prevent a data race
 - Faker-backed cipher data generators use `ThreadLocal<Faker>` for thread-safe deterministic data generation
 - `ManglerService` and `SeederContext` are NOT thread-safe. Pre-compute their outputs before entering parallel loops
 
