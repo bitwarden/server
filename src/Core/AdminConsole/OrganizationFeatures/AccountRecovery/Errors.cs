@@ -11,3 +11,4 @@ public record UserNotFoundError() : NotFoundError("User not found.");
 public record KeyConnectorUserError() : BadRequestError("Cannot reset password of a user with Key Connector.");
 public record PasswordUpdateFailedError(string ErrorMessage) : BadRequestError(ErrorMessage);
 public record OrganizationNotFoundError() : NotFoundError("Organization not found.");
+public record UserKeyMismatchError() : ConflictError("Invalid user key sent in master-password unlock data.");
