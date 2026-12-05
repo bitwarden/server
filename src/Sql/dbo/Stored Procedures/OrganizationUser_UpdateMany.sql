@@ -27,7 +27,8 @@ BEGIN
         [V2UpgradeToken] VARCHAR(MAX) NULL,
         [InviteReminderDueDate] DATETIME2(7) NULL,
         [InviteRemindersSentCount] TINYINT NULL,
-        [ExternalName] NVARCHAR(300) NULL
+        [ExternalName] NVARCHAR(300) NULL,
+        [ResetPasswordKeyContainedKeyId] VARCHAR(32) NULL
     )
 
     INSERT INTO @OrganizationUserInput
@@ -51,7 +52,8 @@ BEGIN
         [V2UpgradeToken],
         [InviteReminderDueDate],
         [InviteRemindersSentCount],
-        [ExternalName]
+        [ExternalName],
+        [ResetPasswordKeyContainedKeyId]
     FROM OPENJSON(@jsonData)
     WITH (
         [Id] UNIQUEIDENTIFIER '$.Id',
@@ -73,7 +75,8 @@ BEGIN
         [V2UpgradeToken] VARCHAR(MAX) '$.V2UpgradeToken',
         [InviteReminderDueDate] DATETIME2(7) '$.InviteReminderDueDate',
         [InviteRemindersSentCount] TINYINT '$.InviteRemindersSentCount',
-        [ExternalName] NVARCHAR(300) '$.ExternalName'
+        [ExternalName] NVARCHAR(300) '$.ExternalName',
+        [ResetPasswordKeyContainedKeyId] VARCHAR(32) '$.ResetPasswordKeyContainedKeyId'
     )
 
     -- Perform the update
@@ -98,7 +101,8 @@ BEGIN
         [V2UpgradeToken] = OUI.[V2UpgradeToken],
         [InviteReminderDueDate] = OUI.[InviteReminderDueDate],
         [InviteRemindersSentCount] = OUI.[InviteRemindersSentCount],
-        [ExternalName] = OUI.[ExternalName]
+        [ExternalName] = OUI.[ExternalName],
+        [ResetPasswordKeyContainedKeyId] = OUI.[ResetPasswordKeyContainedKeyId]
     FROM
         [dbo].[OrganizationUser] OU
     INNER JOIN

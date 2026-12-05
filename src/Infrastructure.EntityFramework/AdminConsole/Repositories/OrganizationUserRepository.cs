@@ -827,6 +827,7 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                 var updateOrganizationUser =
                     newOrganizationUsers.First(newOrganizationUser => newOrganizationUser.Id == organizationUser.Id);
                 organizationUser.ResetPasswordKey = updateOrganizationUser.ResetPasswordKey;
+                organizationUser.ResetPasswordKeyContainedKeyId = updateOrganizationUser.ResetPasswordKeyContainedKeyId;
                 organizationUser.V2UpgradeToken = updateOrganizationUser.V2UpgradeToken;
             }
 
