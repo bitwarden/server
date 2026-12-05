@@ -9,6 +9,7 @@ BEGIN
     DECLARE @OrganizationUserInput AS TABLE (
         [Id] UNIQUEIDENTIFIER,
         [ResetPasswordKey] VARCHAR(MAX),
+        [ResetPasswordKeyContainedKeyId] VARCHAR(32),
         [V2UpgradeToken] VARCHAR(MAX)
     )
 
@@ -16,11 +17,13 @@ BEGIN
     SELECT
         [Id],
         [ResetPasswordKey],
+        [ResetPasswordKeyContainedKeyId],
         [V2UpgradeToken]
     FROM OPENJSON(@OrganizationUserJson)
     WITH (
         [Id] UNIQUEIDENTIFIER '$.Id',
         [ResetPasswordKey] VARCHAR(MAX) '$.ResetPasswordKey',
+        [ResetPasswordKeyContainedKeyId] VARCHAR(32) '$.ResetPasswordKeyContainedKeyId',
         [V2UpgradeToken] VARCHAR(MAX) '$.V2UpgradeToken'
     )
 
@@ -29,6 +32,7 @@ BEGIN
         [dbo].[OrganizationUser]
     SET
         [ResetPasswordKey] = OUI.[ResetPasswordKey],
+        [ResetPasswordKeyContainedKeyId] = OUI.[ResetPasswordKeyContainedKeyId],
         [V2UpgradeToken] = OUI.[V2UpgradeToken]
     FROM
         [dbo].[OrganizationUser] OU

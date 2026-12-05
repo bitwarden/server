@@ -1796,6 +1796,10 @@ namespace Bit.SqliteMigrations.Migrations
                     b.Property<string>("ResetPasswordKey")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ResetPasswordKeyContainedKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("TEXT");
 
