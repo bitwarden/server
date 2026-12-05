@@ -26,24 +26,31 @@ public class MasterPasswordUnlockData
 
     public void ValidateKeyIdUnchangedForUser(User user)
     {
+        if (!IsKeyIdUnchangedForUser(user))
+        {
+            throw new UnprocessableEntityException("Invalid user key sent in master-password unlock data.");
+        }
+    }
+
+    /// <summary>
+    /// False only when the user has a user key id and <see cref="ContainedKeyId"/> is a different id.
+    /// </summary>
+    public bool IsKeyIdUnchangedForUser(User user)
+    {
         var currentUserKeyId = user.GetUserKeyId();
         if (currentUserKeyId is null)
         {
             // no key to validate against, so do not validate
-            return;
+            return true;
         }
 
         if (this.ContainedKeyId is null)
         {
             // no key sent, this is an old client, and we do not currently validate
-            return;
+            return true;
         }
 
-        if (!currentUserKeyId.Equals(this.ContainedKeyId))
-        {
-            // If a key id is sent, and there is one on the user table, they must match.
-            throw new UnprocessableEntityException("Invalid user key sent in master-password unlock data.");
-        }
+        return currentUserKeyId.Equals(this.ContainedKeyId);
     }
 
     public void ValidateKeyIdMatchesNewUserKeyId(KeyId? newUserKeyId)
