@@ -65,9 +65,15 @@ public class ConfirmOrganizationInviteLinkCommand(
         var organization = validationResult.AsSuccess.Organization;
         var existingOrganizationUser = validationResult.AsSuccess.ExistingOrganizationUser;
 
-        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled)
+        // Checked before the membership is written, so a rejected enrollment leaves nothing written
+        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled &&
+            request.ResetPasswordKeyContainedKeyId is not null)
         {
-            ResetPasswordKeyContainedKeyIdVerifier.Verify(user, request.ResetPasswordKeyContainedKeyId);
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(request.ResetPasswordKeyContainedKeyId))
+            {
+                return new ResetPasswordKeyUserKeyNotCurrentError();
+            }
         }
 
         var membershipResult = await AddUserToOrganizationAsync(request, existingOrganizationUser, user, organization);

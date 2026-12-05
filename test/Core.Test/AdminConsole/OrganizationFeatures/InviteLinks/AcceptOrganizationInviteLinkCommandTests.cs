@@ -662,7 +662,7 @@ public class AcceptOrganizationInviteLinkCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task AcceptAsync_WithAutoEnrollAndStaleContainedKeyId_ThrowsConflictBeforeWritingMembership(
+    public async Task AcceptAsync_WithAutoEnrollAndStaleContainedKeyId_ReturnsUserKeyNotCurrentBeforeWritingMembership(
         Organization organization,
         OrganizationInviteLink inviteLink,
         User user,
@@ -688,9 +688,11 @@ public class AcceptOrganizationInviteLinkCommandTests
         };
 
         // Act
-        await Assert.ThrowsAsync<ConflictException>(() => sutProvider.Sut.AcceptAsync(request));
+        var result = await sutProvider.Sut.AcceptAsync(request);
 
-        // Assert - nothing is written, so the client can sync and retry
+        // Assert - nothing is written
+        Assert.True(result.IsError);
+        Assert.IsType<ResetPasswordKeyUserKeyNotCurrentError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(default!);

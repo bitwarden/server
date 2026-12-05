@@ -348,7 +348,7 @@ public class OrganizationUsersControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Accept_WhenAutoEnrollEnabledAndContainedKeyIdIsStale_ThrowsConflictBeforeAccepting(Guid orgId,
+    public async Task Accept_WhenAutoEnrollEnabledAndContainedKeyIdIsStale_ThrowsUserKeyNotCurrentBeforeAccepting(Guid orgId,
         Guid orgUserId, OrganizationUserAcceptRequestModel model, User user, OrganizationUser organizationUser,
         SutProvider<OrganizationUsersController> sutProvider)
     {
@@ -373,9 +373,10 @@ public class OrganizationUsersControllerTests
             .Returns(policyRequirement);
 
         // Act
-        await Assert.ThrowsAsync<ConflictException>(() => sutProvider.Sut.Accept(orgId, orgUserId, model));
+        await Assert.ThrowsAsync<ResetPasswordKeyUserKeyNotCurrentException>(() =>
+            sutProvider.Sut.Accept(orgId, orgUserId, model));
 
-        // Assert - the invite is not accepted, so the client can sync and retry with the same token
+        // Assert - the invite is not accepted
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
             .AcceptOrgUserByEmailTokenAsync(default, default!, default!, default!);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
