@@ -1,6 +1,8 @@
 ﻿using Bit.Api.AdminConsole.Controllers;
+using Bit.Core.AdminConsole.Utilities.v2;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
 using Bit.Core.AdminConsole.Utilities.v2.Validation;
+using Bit.Core.Models.Api;
 using Bit.HttpExtensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -51,12 +53,48 @@ public class BaseAdminConsoleControllerTests
         Assert.Equal("not_found", problem.ProblemDetails.Type);
     }
 
+    [Fact]
+    public void Handle_WithUnprocessableEntityValidationError_Returns422ValidationProblem()
+    {
+        Result<string, UnprocessableEntityValidationError> result = new UnprocessableEntityValidationError();
+
+        var response = _controller.HandleResult(result, value => TypedResults.Ok(value));
+
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(response);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, problem.StatusCode);
+        Assert.Equal("validation_error", problem.ProblemDetails.Type);
+    }
+
+    [Fact]
+    public void Handle_WithUnprocessableEntityError_Returns422WithMessage()
+    {
+        CommandResult<string> result = new TestUnprocessableEntityError();
+
+        var response = _controller.HandleCommandResult(result, value => TypedResults.Ok(value));
+
+        var json = Assert.IsType<JsonHttpResult<ErrorResponseModel>>(response);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, json.StatusCode);
+        Assert.Equal("Invalid", json.Value!.Message);
+    }
+
     private sealed class TestController : BaseAdminConsoleController
     {
         public IResult HandleResult<T, TError>(Result<T, TError> result, Func<T, IResult> success)
             where TError : CommandError, IValidationError =>
             Handle(result, success);
+
+        public IResult HandleCommandResult<T>(CommandResult<T> result, Func<T, IResult> success) =>
+            Handle(result, success);
     }
+
+    private sealed record UnprocessableEntityValidationError()
+        : CommandError("Invalid"), IValidationError, IUnprocessableEntityError
+    {
+        public string PropertyName => "field";
+        public string Type => "invalidCode";
+    }
+
+    private sealed record TestUnprocessableEntityError() : UnprocessableEntityError("Invalid");
 
     private sealed record BadRequestValidationError() : CommandError("Bad request"), IValidationError
     {
