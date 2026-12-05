@@ -1,4 +1,5 @@
 ﻿using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Data.Static;
 using Bit.Seeder.Models;
 using Bogus;
 
@@ -13,23 +14,6 @@ internal sealed class PassportDataGenerator(int seed, GeographicRegion region = 
 
     private readonly IReadOnlyList<string> _countries = region.ItemCountries;
 
-    private static readonly Dictionary<string, string> _countryNames = new()
-    {
-        ["US"] = "United States",
-        ["GB"] = "United Kingdom",
-        ["DE"] = "Germany",
-        ["FR"] = "France",
-        ["ES"] = "Spain",
-        ["IT"] = "Italy",
-        ["NL"] = "Netherlands",
-        ["AU"] = "Australia",
-        ["IN"] = "India",
-        ["BR"] = "Brazil",
-        ["AE"] = "United Arab Emirates",
-        ["SA"] = "Saudi Arabia",
-        ["EG"] = "Egypt"
-    };
-
     /// <summary>
     /// Generates a deterministic passport based on index.
     /// </summary>
@@ -38,7 +22,7 @@ internal sealed class PassportDataGenerator(int seed, GeographicRegion region = 
         var random = new Randomizer(ItemSeedMixer.Mix(seed, index));
         var faker = random.ArrayElement(_threadFakers.Value!);
         faker.Random = random;
-        var countryName = _countryNames[_countries[index % _countries.Count]];
+        var countryName = Countries.Names[_countries[index % _countries.Count]];
 
         var givenName = faker.Name.FirstName();
         var surname = faker.Name.LastName();
