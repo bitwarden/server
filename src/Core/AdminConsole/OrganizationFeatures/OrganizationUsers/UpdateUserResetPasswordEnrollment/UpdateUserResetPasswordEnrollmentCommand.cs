@@ -80,13 +80,22 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
             throw new BadRequestException(new InvalidResetPasswordKeyError().Message);
         }
 
-        var containedKeyId = isWithdrawal
-            ? null
-            : await GetVerifiedContainedKeyIdAsync(userId, resetPasswordKeyContainedKeyId);
+        KeyId? currentUserKeyId = null;
+        if (!isWithdrawal && resetPasswordKeyContainedKeyId is not null)
+        {
+            currentUserKeyId = (await _userRepository.GetByIdAsync(userId))?.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(resetPasswordKeyContainedKeyId))
+            {
+                throw new ResetPasswordKeyUserKeyNotCurrentException();
+            }
+        }
 
         // Store null, not a blank string, to match how the key is read
         orgUser.ResetPasswordKey = isWithdrawal ? null : resetPasswordKey;
-        orgUser.ResetPasswordKeyContainedKeyId = containedKeyId?.ToString();
+        // Store only an id that was compared with the user's key id
+        orgUser.ResetPasswordKeyContainedKeyId = currentUserKeyId is null
+            ? null
+            : resetPasswordKeyContainedKeyId?.ToString();
         // The new account recovery key wraps the current user key, or a withdrawal removes it, so administrators
         // no longer need the V2 upgrade token.
         orgUser.V2UpgradeToken = null;
@@ -95,16 +104,5 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
             isWithdrawal
                 ? EventType.OrganizationUser_ResetPassword_Withdraw
                 : EventType.OrganizationUser_ResetPassword_Enroll);
-    }
-
-    private async Task<KeyId?> GetVerifiedContainedKeyIdAsync(Guid userId, KeyId? containedKeyId)
-    {
-        if (containedKeyId is null)
-        {
-            return null;
-        }
-
-        var user = await _userRepository.GetByIdAsync(userId);
-        return ResetPasswordKeyContainedKeyIdVerifier.Verify(user, containedKeyId);
     }
 }

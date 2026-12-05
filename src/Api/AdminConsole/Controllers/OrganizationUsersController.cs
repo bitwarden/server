@@ -502,10 +502,16 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new BadRequestException("Master Password reset is required, but not provided.");
         }
 
-        if (autoEnrollEnabled)
+        var resetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId);
+
+        // Checked before the invite is accepted, so a rejected enrollment leaves nothing written
+        if (autoEnrollEnabled && resetPasswordKeyContainedKeyId is not null)
         {
-            ResetPasswordKeyContainedKeyIdVerifier.Verify(user,
-                KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId));
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(resetPasswordKeyContainedKeyId))
+            {
+                throw new ResetPasswordKeyUserKeyNotCurrentException();
+            }
         }
 
         await _acceptOrgUserCommand.AcceptOrgUserByEmailTokenAsync(organizationUserId, user, model.Token, _userService);
@@ -513,7 +519,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         if (autoEnrollEnabled)
         {
             await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id,
-                model.ResetPasswordKey, KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId), user.Id);
+                model.ResetPasswordKey, resetPasswordKeyContainedKeyId, user.Id);
         }
     }
 

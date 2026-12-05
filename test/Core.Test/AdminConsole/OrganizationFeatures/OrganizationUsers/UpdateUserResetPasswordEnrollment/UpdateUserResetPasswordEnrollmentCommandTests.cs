@@ -83,7 +83,7 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenContainedKeyIdIsNotUserKeyId_ThrowsConflict(
+    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenContainedKeyIdIsNotUserKeyId_ThrowsUserKeyNotCurrent(
         Guid organizationId, Guid callingUserId,
         OrganizationUser orgUser, Organization org, User user,
         SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
@@ -92,7 +92,7 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         // The client wrapped a user key that a rotation on another device replaced
         SetupUser(sutProvider, callingUserId, user, OtherKeyId);
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
+        await Assert.ThrowsAsync<ResetPasswordKeyUserKeyNotCurrentException>(() =>
             sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(organizationId, callingUserId,
                 ValidResetPasswordKey, KeyId.FromHexEncodedString(ContainedKeyId), callingUserId));
 

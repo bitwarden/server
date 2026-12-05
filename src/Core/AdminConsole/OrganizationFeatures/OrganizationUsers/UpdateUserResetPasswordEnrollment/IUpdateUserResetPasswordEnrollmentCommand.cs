@@ -11,7 +11,7 @@ public interface IUpdateUserResetPasswordEnrollmentCommand
     /// <param name="resetPasswordKeyContainedKeyId">
     /// The key id of the user key that <paramref name="resetPasswordKey"/> wraps. Null when the client does not send it.
     /// </param>
-    /// <exception cref="Exceptions.ConflictException">
+    /// <exception cref="ResetPasswordKeyUserKeyNotCurrentException">
     /// <paramref name="resetPasswordKeyContainedKeyId"/> is not the user's current user key id.
     /// </exception>
     Task UpdateUserResetPasswordEnrollmentAsync(Guid organizationId, Guid userId, string? resetPasswordKey,

@@ -71,10 +71,13 @@ public class AdminRecoverAccountValidator(
             return Invalid(request, new KeyConnectorUserError());
         }
 
-        if (request.ResetMasterPassword && request.UnlockData is not null &&
-            !request.UnlockData.IsKeyIdUnchangedForUser(user))
+        if (request.ResetMasterPassword && request.UnlockData?.ContainedKeyId is { } containedKeyId)
         {
-            return Invalid(request, new UserKeyMismatchError());
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(containedKeyId))
+            {
+                return Invalid(request, new UserKeyMismatchError());
+            }
         }
 
         return Valid(request);
