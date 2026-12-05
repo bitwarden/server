@@ -72,6 +72,10 @@ internal sealed class GeneratorContext
 
     internal BankAccountDataGenerator BankAccount => field ??= new BankAccountDataGenerator(Seed, _region);
 
+    internal DriversLicenseDataGenerator DriversLicense => field ??= new DriversLicenseDataGenerator(Seed, _region);
+
+    internal PassportDataGenerator Passport => field ??= new PassportDataGenerator(Seed, _region);
+
     internal void InitializeGenerators() =>
-        _ = (Username, Card, Identity, SecureNote, UniquePassword, LoginNotes, CustomField, TotpSecret, Folder, BankAccount);
+        _ = (Username, Card, Identity, SecureNote, UniquePassword, LoginNotes, CustomField, TotpSecret, Folder, BankAccount, DriversLicense, Passport);
 }

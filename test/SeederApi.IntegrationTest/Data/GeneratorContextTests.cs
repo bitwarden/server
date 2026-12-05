@@ -155,6 +155,8 @@ public class GeneratorContextTests
 
     [Theory]
     [InlineData("BankAccount")]
+    [InlineData("DriversLicense")]
+    [InlineData("Passport")]
     public void GenerateByIndex_SameSeed_ProducesSameOutput(string generator)
     {
         var options = CreateOptions("test.com");
@@ -257,6 +259,8 @@ public class GeneratorContextTests
     private static object GenerateByIndex(GeneratorContext context, string generator, int index) => generator switch
     {
         "BankAccount" => context.BankAccount.GenerateByIndex(index),
+        "DriversLicense" => context.DriversLicense.GenerateByIndex(index),
+        "Passport" => context.Passport.GenerateByIndex(index),
         _ => throw new ArgumentOutOfRangeException(nameof(generator), generator, null)
     };
 

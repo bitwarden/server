@@ -276,6 +276,8 @@ public class CipherComposerTests
     [InlineData(CipherType.Login, 1_000)]
     [InlineData(CipherType.Card, 100)]
     [InlineData(CipherType.BankAccount, 100)]
+    [InlineData(CipherType.DriversLicense, 100)]
+    [InlineData(CipherType.Passport, 100)]
     public void Compose_Items_ItemKeyShareMatchesTheConstant(CipherType cipherType, int total)
     {
         var items = ComposeItems(cipherType, total, RustSdkService.GenerateOrganizationKeys().Key);
@@ -290,6 +292,8 @@ public class CipherComposerTests
     [InlineData(CipherType.SecureNote)]
     [InlineData(CipherType.SSHKey)]
     [InlineData(CipherType.BankAccount)]
+    [InlineData(CipherType.DriversLicense)]
+    [InlineData(CipherType.Passport)]
     public void Compose_EachType_ReturnsACipherOfThatType(CipherType cipherType)
     {
         var cipher = Assert.Single(ComposeItems(cipherType, 1, RustSdkService.GenerateOrganizationKeys().Key));
