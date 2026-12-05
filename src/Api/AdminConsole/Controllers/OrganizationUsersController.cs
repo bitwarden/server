@@ -38,6 +38,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data;
@@ -501,11 +502,18 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new BadRequestException("Master Password reset is required, but not provided.");
         }
 
+        if (autoEnrollEnabled)
+        {
+            ResetPasswordKeyContainedKeyIdVerifier.Verify(user,
+                KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId));
+        }
+
         await _acceptOrgUserCommand.AcceptOrgUserByEmailTokenAsync(organizationUserId, user, model.Token, _userService);
 
         if (autoEnrollEnabled)
         {
-            await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+            await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id,
+                model.ResetPasswordKey, KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId), user.Id);
         }
     }
 
@@ -655,8 +663,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
         }
 
         var callingUserId = user.Id;
-        await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-            orgId, userId, model.ResetPasswordKey, callingUserId);
+        await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, userId,
+            model.ResetPasswordKey, KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId), callingUserId);
 
         var orgUser = await _organizationUserRepository.GetByOrganizationAsync(orgId, user.Id);
         if (orgUser.Status == OrganizationUserStatusType.Invited)
@@ -1017,6 +1025,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
             Code = model.Code,
             User = user,
             ResetPasswordKey = model.ResetPasswordKey,
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId),
         });
 
         return Handle(result, _ => TypedResults.Ok());
@@ -1039,6 +1048,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
             User = user,
             OrgUserKey = model.OrgUserKey,
             ResetPasswordKey = model.ResetPasswordKey,
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId),
             DefaultUserCollectionName = model.DefaultUserCollectionName,
         });
 

@@ -53,6 +53,11 @@ public class AcceptOrganizationInviteLinkCommand(
         var validationResult = membershipValidationResult.AsSuccess;
         var existingOrganizationUser = validationResult.ExistingOrganizationUser;
 
+        if (validationResult.AccountRecoveryAutoEnrollEnabled)
+        {
+            ResetPasswordKeyContainedKeyIdVerifier.Verify(user, request.ResetPasswordKeyContainedKeyId);
+        }
+
         var acceptResult = existingOrganizationUser is not null
             ? await AcceptExistingOrgUserAsync(validationResult, existingOrganizationUser, user)
             : await CreateNewMembershipAsync(validationResult, user);
@@ -191,7 +196,7 @@ public class AcceptOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         await notifyAdminsOfAcceptedUserCommand.NotifyAsync(organization, organizationUser, user);
