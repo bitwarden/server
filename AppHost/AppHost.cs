@@ -19,6 +19,7 @@ builder.ConfigureRedis().WithParentRelationship(supportingServices);
 builder.ConfigureIdp().WithParentRelationship(supportingServices);
 var services = builder.ConfigureMonolithServices(databases, secretsSetup, mail, azurite, server);
 builder.ConfigureSeeder().WithParentRelationship(devTools);
+builder.ConfigureSeederApi(secretsSetup).WithParentRelationship(devTools);
 
 builder.ConfigureClients(services[MonolithService.Api], clients);
 builder.ConfigureKeyConnector(services[MonolithService.Identity])?.WithParentRelationship(server);

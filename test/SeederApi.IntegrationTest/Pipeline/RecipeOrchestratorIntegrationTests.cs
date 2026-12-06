@@ -268,6 +268,44 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Execute_Options_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewOrchestrator(
+            new NoOpManglerService(),
+            mapper: CreateRealMapper(),
+            attachmentStorageService: new NoopAttachmentStorageService());
+        var options = new OrganizationVaultOptions
+        {
+            Name = "Credentials Org",
+            Domain = "credentials.example",
+            Users = 3
+        };
+
+        var result = await orchestrator.ExecuteAsync(options);
+
+        var committedApiKey = _db.OrganizationApiKeys.Single();
+        var organizationApi = result.Credentials.OrganizationApi;
+        Assert.Equal(
+            _db.Users.Select(u => u.Email).OrderBy(e => e).ToList(),
+            result.Credentials.Users.Select(u => u.Email).OrderBy(e => e).ToList());
+        Assert.NotNull(organizationApi);
+        Assert.Equal($"organization.{committedApiKey.OrganizationId}", organizationApi.ClientId);
+        Assert.Equal(committedApiKey.ApiKey, organizationApi.ClientSecret);
+    }
+
+    [Fact]
+    public async Task Execute_Individual_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewFullPipelineOrchestrator(new RecordingUserStripeBillingService());
+
+        var result = await orchestrator.ExecuteAsync(IndividualBillingOptions() with { StripeBilling = null });
+
+        var credentials = Assert.Single(result.Credentials.Users);
+        Assert.Equal(_db.Users.Single().Email, credentials.Email);
+        Assert.Null(credentials.Status);
+    }
+
+    [Fact]
     public async Task Execute_Individual_BillingConfigurationRejected_ThrowsBeforeAnyWriteAsync()
     {
         var billingService = new RecordingUserStripeBillingService(throwOnValidate: true);

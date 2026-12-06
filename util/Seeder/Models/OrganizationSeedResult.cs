@@ -13,6 +13,7 @@ public record OrganizationSeedResult(
     int CollectionsCount,
     int CiphersCount,
     string? SsoIdentifier,
+    SeedCredentials Credentials,
     string? GatewayCustomerId = null,
     string? GatewaySubscriptionId = null)
 {
@@ -26,6 +27,7 @@ public record OrganizationSeedResult(
             result.CollectionsCount,
             result.CiphersCount,
             result.SsoIdentifier,
+            result.Credentials,
             result.GatewayCustomerId,
             result.GatewaySubscriptionId);
 }

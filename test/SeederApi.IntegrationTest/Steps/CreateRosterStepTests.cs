@@ -24,6 +24,19 @@ public class CreateRosterStepTests
     }
 
     [Fact]
+    public void EveryRosterUserIsRecordedInCredentials()
+    {
+        var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
+        var context = NewContext(new SeederSettings(), reader);
+        PreloadOrganization(context);
+
+        new CreateRosterStep("test").Execute(context);
+
+        var credentialEmails = context.Registry.UserCredentials.Select(c => c.Email).OrderBy(e => e).ToList();
+        Assert.Equal(context.Users.Select(u => u.Email).OrderBy(e => e).ToList(), credentialEmails);
+    }
+
+    [Fact]
     public void RosterUsersGetFirstAndLastNameAsDisplayName()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());

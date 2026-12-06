@@ -72,6 +72,7 @@ internal sealed class RecipeExecutor
             context.Ciphers.Count,
             context.Folders.Count,
             context.SsoIdentifier,
+            SeedCredentials.From(context.Organization, context.OrganizationApiKey, context.Registry.UserCredentials),
             context.Owner?.GatewayCustomerId,
             context.Owner?.GatewaySubscriptionId);
 

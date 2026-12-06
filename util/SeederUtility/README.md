@@ -99,6 +99,10 @@ Pass `--no-data-protection` (on `organization`, `individual` or `preset`; SQL Se
 
 For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
 
+## Credentials as JSON
+
+`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, KDF iterations and organization status (null for an individual) of every seeded user, plus the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
+
 ## Stripe billing
 
 Without it, **Billing → Subscription** hangs on a seeded org — nothing real to test seat auto-scaling or upgrades against. By default a seeded organization has no billing at all: its gateway columns stay NULL and the seeder makes **zero** Stripe calls. Pass `--stripe-billing` (on `organization` or `preset`) to create a real customer and subscription in Stripe's test environment, so seat auto-scaling, subscription management, and upgrade flows behave the way they do on a manually created org.

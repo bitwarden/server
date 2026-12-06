@@ -1,4 +1,6 @@
-﻿namespace Bit.Seeder.Pipeline;
+﻿using Bit.Seeder.Models;
+
+namespace Bit.Seeder.Pipeline;
 
 /// <summary>
 /// Persistent cross-step reference store that survives bulk-commit flushes.
@@ -35,6 +37,11 @@ internal sealed class EntityRegistry
     /// </summary>
     /// <seealso cref="UserDigest"/>
     internal List<UserDigest> UserDigests { get; } = [];
+
+    /// <summary>
+    /// Login credentials of every seeded user, organization members of every status included.
+    /// </summary>
+    internal List<SeededUserCredentials> UserCredentials { get; } = [];
 
     /// <summary>
     /// Group IDs for collection-group assignment.
@@ -139,6 +146,7 @@ internal sealed class EntityRegistry
         HardenedOrgUserIds.Clear();
         InactiveOrgUserIds.Clear();
         UserDigests.Clear();
+        UserCredentials.Clear();
         GroupIds.Clear();
         CollectionIds.Clear();
         CipherIds.Clear();

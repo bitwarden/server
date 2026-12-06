@@ -51,6 +51,7 @@ the services wait for the databases and secrets setup to finish before launching
 | `scim`                         | .NET project              | SCIM provisioning service                                                                                                  |
 | `sso`                          | .NET project              | SSO service                                                                                                                |
 | `seeder`                       | Custom resource           | Seeds the database from dashboard commands; idle until you run one (see [Seeding](#seeding))                               |
+| `seeder-api`                   | .NET project              | Seeds scenes over HTTP on :5047 (:5048 self-hosted); **explicit start** (see [Seeding](#seeding))                          |
 
 ## Configuration
 
@@ -260,6 +261,8 @@ Each dialog offers some of its command's flags. For the rest, run the CLI direct
 - The density, plan type, org structure and region lists are copied from the CLI; a value it no longer accepts fails with its error. Leave a choice on `CLI default` to use the CLI's default.
 - Number fields round decimals to whole numbers.
 - Aspire 13.6.5's dashboard can drop its connection when you open a second command dialog. Reload the page to bring the dialog back.
+
+To seed scenes over HTTP, start `seeder-api` from the dashboard. It runs the [SeederApi](../util/SeederApi/README.md) on `http://localhost:5047` (`5048` in self-hosted mode) and takes its database and basic-auth accounts from its user secrets, which `setup-secrets` copies from `dev/secrets.json`.
 
 ## Optional Features
 

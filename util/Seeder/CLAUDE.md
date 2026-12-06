@@ -57,6 +57,8 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 
 **Step order**: steps run in the order the builder registers them. `Pipeline/PresetLoader.cs` sets it for presets, and `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
 
+**Output streams**: stdout carries only the CLI result, which is the summary rows or the `--output json` credentials document. A step never writes to stdout, and the CLI's logger writes to stderr, so a later change must not send either back to stdout.
+
 **Individual user presets** use the Pipeline with `CreateIndividualUserStep` (no org, no groups, no collections). These presets live in `Seeds/fixtures/presets/individual/` and are identified by having a `"user"` key instead of `"organization"`. They support `folderNames`, `folderAssignments`, and `favoriteAssignments` for fixture-driven personal vault organization. See `Seeds/docs/presets.md` for the catalog.
 
 See `Pipeline/` folder for implementation.

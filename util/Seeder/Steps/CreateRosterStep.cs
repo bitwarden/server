@@ -92,6 +92,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             context.Registry.HardenedOrgUserIds.Add(orgUser.Id);
             context.Registry.UserDigests.Add(
                 new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.Key));
+            context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(user, orgUser, userKeys));
             context.Registry.UserEmailPrefixToUserId[emailPrefix] = user.Id;
 
             // Create named folders declared on this user
