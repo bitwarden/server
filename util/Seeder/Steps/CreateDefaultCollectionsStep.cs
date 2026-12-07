@@ -108,7 +108,7 @@ internal sealed class CreateDefaultCollectionsStep(
         var loginCount = CipherComposer.CountLogins(typeDistribution, total);
 
         // Force lazy generator init before parallel loop (prevents ??= data race)
-        _ = (generator.Username, generator.Card, generator.Identity, generator.SecureNote, generator.UniquePassword, generator.LoginNotes, generator.CustomField, generator.TotpSecret);
+        generator.InitializeGenerators();
 
         var offsets = new int[itemCounts.Length];
         for (int u = 0, running = 0; u < itemCounts.Length; u++)

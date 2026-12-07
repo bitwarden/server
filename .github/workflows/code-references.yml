@@ -59,7 +59,7 @@ jobs:
 
       - name: Collect
         id: collect
-        uses: launchdarkly/find-code-references@5d95481114aab85ab56671002d11218cfc7f9b23 # v2.18.3
+        uses: launchdarkly/find-code-references@a0de74620aaebcec8f2bcdac36d8122e46be8b11 # v2.18.4
         with:
           accessToken: ${{ steps.get-kv-secrets.outputs.LD-ACCESS-TOKEN }}
           projKey: default
