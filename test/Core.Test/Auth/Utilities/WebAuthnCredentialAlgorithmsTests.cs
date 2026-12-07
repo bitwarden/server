@@ -7,24 +7,27 @@ namespace Bit.Core.Test.Auth.Utilities;
 public class WebAuthnCredentialAlgorithmsTests
 {
     /// <summary>
-    /// ES384 comes first, so every authenticator that supports it creates an ES384 credential.
+    /// EdDSA comes first, so every authenticator that supports it creates an EdDSA credential, as it did before the
+    /// server set its own order.
     /// </summary>
     [Fact]
-    public void PreferenceOrder_ES384IsFirst()
+    public void PreferenceOrder_EdDsaIsFirst()
     {
-        Assert.Equal(COSE.Algorithm.ES384, WebAuthnCredentialAlgorithms.PreferenceOrder[0].Alg);
+        Assert.Equal(COSE.Algorithm.EdDSA, WebAuthnCredentialAlgorithms.PreferenceOrder[0].Alg);
     }
 
     /// <summary>
-    /// EdDSA stays ahead of ES256, so an authenticator that supports EdDSA but not ES384 continues to create EdDSA
-    /// credentials.
+    /// The ECDSA algorithms come next, from the largest key to the smallest, so an authenticator without EdDSA uses the
+    /// largest ECDSA key that it supports.
     /// </summary>
     [Fact]
-    public void PreferenceOrder_EdDsaBeforeES256()
+    public void PreferenceOrder_EcdsaFromLargestToSmallestKeyAfterEdDsa()
     {
-        var algorithms = WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).ToList();
+        var algorithms = WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).Take(4);
 
-        Assert.True(algorithms.IndexOf(COSE.Algorithm.EdDSA) < algorithms.IndexOf(COSE.Algorithm.ES256));
+        Assert.Equal(
+            [COSE.Algorithm.EdDSA, COSE.Algorithm.ES512, COSE.Algorithm.ES384, COSE.Algorithm.ES256],
+            algorithms);
     }
 
     /// <summary>

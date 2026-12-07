@@ -13,12 +13,12 @@ public static class WebAuthnCredentialAlgorithms
     /// </summary>
     public static IReadOnlyList<PubKeyCredParam> PreferenceOrder { get; } =
     [
-        PubKeyCredParam.ES384,
         PubKeyCredParam.Ed25519,
+        PubKeyCredParam.ES512,
+        PubKeyCredParam.ES384,
         PubKeyCredParam.ES256,
         PubKeyCredParam.RS256,
         PubKeyCredParam.PS256,
-        PubKeyCredParam.ES512,
         PubKeyCredParam.RS384,
         PubKeyCredParam.PS384,
         PubKeyCredParam.RS512,
