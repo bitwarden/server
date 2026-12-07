@@ -32,6 +32,9 @@ public class WebAuthnCredentialRepositoryTests
         var stored = await sut.GetByIdAsync(created.Id);
         Assert.NotNull(stored);
         Assert.Equal(publicKey, stored.PublicKey);
+        var storedForUser = await sut.GetByIdAsync(created.Id, user.Id);
+        Assert.NotNull(storedForUser);
+        Assert.Equal(publicKey, storedForUser.PublicKey);
     }
 
     /// <summary>
