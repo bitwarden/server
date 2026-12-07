@@ -23,6 +23,7 @@ builder.ConfigureSeederApi(secretsSetup).WithParentRelationship(devTools);
 
 builder.ConfigureClients(services[MonolithService.Api], clients);
 builder.ConfigureKeyConnector(services[MonolithService.Identity])?.WithParentRelationship(server);
+builder.WarnWhenConfiguredPathsMissing();
 
 #if ENABLE_NGROK_COMMUNITY_PLUGIN
 builder.ConfigureNgrok((services[MonolithService.Billing], MonolithServiceResources.HttpEndpointName));
