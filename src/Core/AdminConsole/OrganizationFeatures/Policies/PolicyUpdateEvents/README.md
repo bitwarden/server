@@ -131,7 +131,7 @@ Note: No changes to `SavePolicyCommand` or `PolicyEventHandlerHandlerFactory` ar
 
 ### Example
 
-`AutomaticUserConfirmationPolicyEventHandler` is a good reference. It requires `SingleOrg`, validates organization compliance before enabling, and removes emergency access grants as a pre-save side effect.
+`AutomaticUserConfirmationPolicyEventHandler` is a good reference. It requires `SingleOrg`, checks that the organization can use the policy and is compliant before enabling, and removes emergency access grants as a pre-save side effect.
 
 **Step 1: Create the handler** (`PolicyEventHandlers/AutomaticUserConfirmationPolicyEventHandler.cs`):
 
@@ -139,7 +139,8 @@ Note: No changes to `SavePolicyCommand` or `PolicyEventHandlerHandlerFactory` ar
 public class AutomaticUserConfirmationPolicyEventHandler(
     IAutomaticUserConfirmationOrganizationPolicyComplianceHandler handler,
     IOrganizationUserRepository organizationUserRepository,
-    IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand)
+    IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand,
+    IOrganizationAbilityCacheService organizationAbilityCacheService)
     : IPolicyValidationEvent, IEnforceDependentPoliciesEvent, IOnPolicyPreUpdateEvent
 {
     public PolicyType Type => PolicyType.AutomaticUserConfirmation;
@@ -147,7 +148,7 @@ public class AutomaticUserConfirmationPolicyEventHandler(
     // IEnforceDependentPoliciesEvent: SingleOrg must be enabled before this policy can be enabled
     public IEnumerable<PolicyType> RequiredPolicies => [PolicyType.SingleOrg];
 
-    // IPolicyValidationEvent: Validates org compliance
+    // IPolicyValidationEvent: Validates org entitlement and compliance
     public async Task<string> ValidateAsync(SavePolicyModel savePolicyModel, Policy? currentPolicy)
     {
         var policyUpdate = savePolicyModel.PolicyUpdate;
@@ -156,6 +157,12 @@ public class AutomaticUserConfirmationPolicyEventHandler(
         if (isNotEnablingPolicy || policyAlreadyEnabled)
         {
             return string.Empty;
+        }
+
+        var organizationAbility = await organizationAbilityCacheService.GetOrganizationAbilityAsync(policyUpdate.OrganizationId);
+        if (organizationAbility is not { UseAutomaticUserConfirmation: true })
+        {
+            return new AutomaticUserConfirmationNotAvailable().Message;
         }
 
         return (await handler.IsOrganizationCompliantAsync(

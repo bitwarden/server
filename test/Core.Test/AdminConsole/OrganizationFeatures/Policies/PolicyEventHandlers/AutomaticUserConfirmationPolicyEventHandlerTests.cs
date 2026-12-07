@@ -1,10 +1,12 @@
-﻿using Bit.Core.AdminConsole.Entities;
+﻿using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Enforcement.AutoConfirm;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyEventHandlers;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
 using Bit.Core.Entities;
+using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Repositories;
 using Bit.Core.Test.AdminConsole.AutoFixture;
 using Bit.Test.Common.AutoFixture;
@@ -36,6 +38,7 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
     {
         // Arrange
         var request = new AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest(policyUpdate.OrganizationId);
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: true);
 
         sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
             .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>())
@@ -49,12 +52,31 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
     }
 
     [Theory, BitAutoData]
+    public async Task ValidateAsync_EnablingPolicy_OrgNotEntitled_ReturnsError(
+        [PolicyUpdate(PolicyType.AutomaticUserConfirmation)] PolicyUpdate policyUpdate,
+        SutProvider<AutomaticUserConfirmationPolicyEventHandler> sutProvider)
+    {
+        // Arrange
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: false);
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(new SavePolicyModel(policyUpdate), null);
+
+        // Assert
+        Assert.Equal(new AutomaticUserConfirmationNotAvailable().Message, result);
+        await sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
+            .DidNotReceive()
+            .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>());
+    }
+
+    [Theory, BitAutoData]
     public async Task ValidateAsync_EnablingPolicy_ProviderUsersExist_ReturnsError(
         [PolicyUpdate(PolicyType.AutomaticUserConfirmation)] PolicyUpdate policyUpdate,
         SutProvider<AutomaticUserConfirmationPolicyEventHandler> sutProvider)
     {
         // Arrange
         var request = new AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest(policyUpdate.OrganizationId);
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: true);
 
         sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
             .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>())
@@ -74,6 +96,7 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
     {
         // Arrange
         var request = new AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest(policyUpdate.OrganizationId);
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: true);
 
         sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
             .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>())
@@ -132,6 +155,7 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
     {
         // Arrange
         var request = new AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest(policyUpdate.OrganizationId);
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: true);
 
         sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
             .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>())
@@ -155,6 +179,7 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
         // Arrange
         var savePolicyModel = new SavePolicyModel(policyUpdate);
         var request = new AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest(policyUpdate.OrganizationId);
+        SetupOrganizationAbility(sutProvider, policyUpdate.OrganizationId, useAutomaticUserConfirmation: true);
 
         sutProvider.GetDependency<IAutomaticUserConfirmationOrganizationPolicyComplianceHandler>()
             .IsOrganizationCompliantAsync(Arg.Any<AutomaticUserConfirmationOrganizationPolicyComplianceHandlerRequest>())
@@ -235,4 +260,12 @@ public class AutomaticUserConfirmationPolicyEventHandlerTests
             .DidNotReceiveWithAnyArgs()
             .DeleteAllByUserIdsAsync(Arg.Any<ICollection<Guid>>());
     }
+
+    private static void SetupOrganizationAbility(
+        SutProvider<AutomaticUserConfirmationPolicyEventHandler> sutProvider,
+        Guid organizationId,
+        bool useAutomaticUserConfirmation) =>
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilityAsync(organizationId)
+            .Returns(new OrganizationAbility { Id = organizationId, UseAutomaticUserConfirmation = useAutomaticUserConfirmation });
 }
