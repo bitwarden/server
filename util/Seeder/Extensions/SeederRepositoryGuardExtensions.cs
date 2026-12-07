@@ -5,6 +5,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
+using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
 
 namespace Bit.Seeder.Extensions;
@@ -35,6 +36,18 @@ internal static class SeederRepositoryGuardExtensions
         return user;
     }
 
+    public static async Task<Cipher> GetCipherOrThrowAsync(
+        this ICipherRepository cipherRepository, Guid cipherId)
+    {
+        var cipher = await cipherRepository.GetByIdAsync(cipherId);
+        if (cipher == null)
+        {
+            throw new InvalidOperationException($"Cipher {cipherId} not found.");
+        }
+
+        return cipher;
+    }
+
     public static async Task<Organization> GetSecretsManagerOrganizationOrThrowAsync(
         this IOrganizationRepository organizationRepository, Guid organizationId)
     {
@@ -58,6 +71,33 @@ internal static class SeederRepositoryGuardExtensions
         if (await ssoConfigRepository.GetByOrganizationIdAsync(organizationId) is not null)
         {
             throw new InvalidOperationException($"Organization {organizationId} already has an SSO configuration.");
+        }
+
+        return organization;
+    }
+
+    public static async Task<Organization> GetOrganizationForInviteLinkSeedOrThrowAsync(
+        this IOrganizationRepository organizationRepository,
+        IOrganizationInviteLinkRepository organizationInviteLinkRepository,
+        Guid organizationId)
+    {
+        var organization = await organizationRepository.GetOrganizationOrThrowAsync(organizationId);
+
+        if (!organization.UseInviteLinks)
+        {
+            throw new InvalidOperationException(
+                $"Organization {organizationId} cannot use invite links; seed it on a plan that has them (Enterprise) or set Overrides.UseInviteLinks.");
+        }
+
+        if (string.IsNullOrEmpty(organization.PrivateKey))
+        {
+            throw new InvalidOperationException(
+                $"Organization {organizationId} has no private key; cannot bind an invite to it.");
+        }
+
+        if (await organizationInviteLinkRepository.GetByOrganizationIdAsync(organizationId) is not null)
+        {
+            throw new InvalidOperationException($"Organization {organizationId} already has an invite link.");
         }
 
         return organization;

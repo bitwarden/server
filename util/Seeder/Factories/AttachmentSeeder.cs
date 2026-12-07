@@ -34,4 +34,32 @@ internal static class AttachmentSeeder
 
         return (id, meta, encrypted.Data);
     }
+
+    internal static AttachmentSchemeType ParseVersion(string cipherName, string value) => value switch
+    {
+        "v0" => AttachmentSchemeType.V0,
+        "v1" => AttachmentSchemeType.V1,
+        "v2" => AttachmentSchemeType.V2,
+        _ => throw new InvalidOperationException(
+            $"Cipher '{cipherName}' declares invalid attachmentVersion '{value}'. Expected \"v0\", \"v1\", or \"v2\".")
+    };
+
+    internal static AttachmentSchemeType DefaultVersionFor(string? cipherKey) =>
+        string.IsNullOrEmpty(cipherKey) ? AttachmentSchemeType.V1 : AttachmentSchemeType.V2;
+
+    internal static string? WrappedCipherKeyFor(string cipherName, AttachmentSchemeType version, string? cipherKey)
+    {
+        var hasCipherKey = !string.IsNullOrEmpty(cipherKey);
+        return version switch
+        {
+            AttachmentSchemeType.V2 when hasCipherKey => cipherKey,
+            AttachmentSchemeType.V2 => throw new InvalidOperationException(
+                $"Cipher '{cipherName}' has a v2 (cipher-key-wrapped) attachment but no cipher key. " +
+                "Seed the cipher with a cipher key (fixture \"cipherEncryption\": \"cipherKey\", or scene \"useCipherKey\": true)."),
+            _ when hasCipherKey => throw new InvalidOperationException(
+                $"Cipher '{cipherName}' has a {version.ToString().ToLowerInvariant()} attachment but uses a cipher key, " +
+                "so clients could not decrypt it. Use attachmentVersion \"v2\" for cipher-key ciphers."),
+            _ => null
+        };
+    }
 }
