@@ -1,6 +1,6 @@
-﻿using System.Formats.Cbor;
-using Bit.Core.Utilities;
+﻿using Bit.Core.Utilities;
 using Fido2NetLib;
+using Fido2NetLib.Cbor;
 using Fido2NetLib.Objects;
 
 namespace Bit.Core.Auth.Utilities;
@@ -57,47 +57,27 @@ public static class WebAuthnCredentialAlgorithms
     }
 
     /// <summary>
-    /// Reads the algorithm of a credential public key that is encoded as a COSE_Key.
+    /// Reads the algorithm of a credential public key that is encoded as a COSE_Key. The key is decoded with the same
+    /// decoder that verifies the credential's signatures.
     /// </summary>
     /// <param name="cosePublicKey">The COSE_Key bytes.</param>
-    /// <returns>The algorithm, or <c>null</c> when the key has no readable algorithm.</returns>
-    /// <remarks>
-    /// The method reads the map entries only until it finds the algorithm, so the rest of the key can be incomplete.
-    /// </remarks>
+    /// <returns>The algorithm, or <c>null</c> when the bytes are not a COSE_Key with an integer algorithm.</returns>
     public static COSE.Algorithm? GetAlgorithm(ReadOnlyMemory<byte> cosePublicKey)
     {
         try
         {
-            var reader = new CborReader(cosePublicKey, CborConformanceMode.Lax);
-            reader.ReadStartMap();
-            while (reader.PeekState() != CborReaderState.EndMap)
+            if (CborObject.Decode(cosePublicKey) is not CborMap key)
             {
-                long? label = null;
-                if (IsInteger(reader.PeekState()))
-                {
-                    label = reader.ReadInt64();
-                }
-                else
-                {
-                    reader.SkipValue();
-                }
-
-                if (label == (long)COSE.KeyCommonParameter.Alg)
-                {
-                    return IsInteger(reader.PeekState()) ? (COSE.Algorithm)reader.ReadInt32() : null;
-                }
-
-                reader.SkipValue();
+                return null;
             }
+
+            return (COSE.Algorithm)(int)key.GetValue((long)COSE.KeyCommonParameter.Alg);
         }
-        catch (Exception e) when (e is CborContentException or InvalidOperationException or OverflowException)
+        // The decoder throws the base Exception type for CBOR data types that it does not support, so no narrower
+        // filter covers every unreadable key.
+        catch (Exception)
         {
             return null;
         }
-
-        return null;
     }
-
-    private static bool IsInteger(CborReaderState state) =>
-        state is CborReaderState.UnsignedInteger or CborReaderState.NegativeInteger;
 }

@@ -84,15 +84,33 @@ public class WebAuthnCredentialAlgorithmsTests
     }
 
     /// <summary>
-    /// A key whose bytes stop after the algorithm entry still gives its algorithm.
+    /// A key whose bytes stop before the end is not a complete COSE_Key, so it gives no algorithm.
     /// </summary>
     [Fact]
-    public void GetAlgorithm_KeyCutOffAfterAlgorithm_ReturnsAlgorithm()
+    public void GetAlgorithm_IncompleteKey_ReturnsNull()
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
         var key = authenticator.GetCosePublicKey();
 
-        Assert.Equal(COSE.Algorithm.RS256, WebAuthnCredentialAlgorithms.GetAlgorithm(key.AsMemory(0, key.Length / 2)));
+        Assert.Null(WebAuthnCredentialAlgorithms.GetAlgorithm(key.AsMemory(0, key.Length / 2)));
+    }
+
+    /// <summary>
+    /// Every incomplete copy of a key gives <c>null</c> and does not throw.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public void GetAlgorithm_EachIncompleteKey_ReturnsNull(COSE.Algorithm algorithm)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        var key = authenticator.GetCosePublicKey();
+
+        for (var length = 0; length < key.Length; length++)
+        {
+            Assert.True(WebAuthnCredentialAlgorithms.GetAlgorithm(key.AsMemory(0, length)) is null,
+                $"Length {length} gave an algorithm.");
+        }
     }
 
     /// <summary>
@@ -128,6 +146,11 @@ public class WebAuthnCredentialAlgorithmsTests
         textAlgorithm.WriteTextString(nameof(COSE.Algorithm.ES256));
         textAlgorithm.WriteEndMap();
 
+        // A tagged CBOR value, a data type that the key decoder does not support.
+        var tagged = new CborWriter(CborConformanceMode.Lax);
+        tagged.WriteTag(CborTag.DateTimeString);
+        tagged.WriteTextString("2026-12-07T00:00:00Z");
+
         // A CBOR value that is not a map.
         var notAMap = new CborWriter(CborConformanceMode.Lax);
         notAMap.WriteInt32((int)COSE.Algorithm.ES256);
@@ -140,6 +163,7 @@ public class WebAuthnCredentialAlgorithmsTests
             noAlgorithm.Encode(),
             textAlgorithm.Encode(),
             notAMap.Encode(),
+            tagged.Encode(),
         };
     }
 
