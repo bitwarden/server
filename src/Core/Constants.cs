@@ -218,6 +218,7 @@ public static partial class FeatureFlagKeys
     public const string EnableAccountEncryptionV2JitPasswordRegistration = "enable-account-encryption-v2-jit-password-registration";
     public const string EnableAccountEncryptionV2PasswordRegistration = "pm-27278-v2-password-registration";
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
+    public const string P384Passkeys = "p384-passkeys";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
