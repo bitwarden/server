@@ -840,8 +840,10 @@ public class HandlebarsMailService : IMailService
     }
 
     /// <summary>
-    /// Whether <paramref name="culture"/> resolves to the Spanish ("es") templates. User.Culture is only set to
-    /// something other than the default "en-US" when the localized-mailer-emails feature flag is enabled.
+    /// Whether <paramref name="culture"/> resolves to the Spanish ("es") templates.
+    /// Callers only pass a non-default culture when the localized-mailer-emails feature flag is enabled: request
+    /// cultures are resolved behind the flag, and the welcome emails go to newly registered users, whose culture is
+    /// the default "en-US" unless registration set it behind the flag.
     /// </summary>
     private static bool IsSpanish(string? culture) => MailCulture.GetCandidates(culture).Contains("es");
 

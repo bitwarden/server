@@ -36,10 +36,10 @@ public class HandlebarMailRenderer : IMailRenderer
     }
 
     /// <summary>
-    /// Caches the template name resolved for a (view, type, culture) combination, so the embedded
-    /// resource lookup for localized variants only happens once per combination.
+    /// Embedded resource names per assembly, used to check whether a localized template exists. Keyed by assembly
+    /// (not by culture) so the cache stays bounded whatever culture values are passed in.
     /// </summary>
-    private readonly ConcurrentDictionary<string, string> _resolvedTemplateNameCache = new();
+    private readonly ConcurrentDictionary<Assembly, HashSet<string>> _resourceNamesCache = new();
 
     public Task<(string html, string txt)> RenderAsync(BaseMailView model) => RenderAsync(model, null);
 
@@ -84,20 +84,18 @@ public class HandlebarMailRenderer : IMailRenderer
             return defaultName;
         }
 
-        return _resolvedTemplateNameCache.GetOrAdd($"{viewName}|{type}|{candidates[0]}", _ =>
+        var resources = _resourceNamesCache.GetOrAdd(assembly,
+            a => new HashSet<string>(a.GetManifestResourceNames(), StringComparer.Ordinal));
+        foreach (var candidate in candidates)
         {
-            var resources = assembly.GetManifestResourceNames();
-            foreach (var candidate in candidates)
+            var localizedName = $"{viewName}.{candidate}.{type}.hbs";
+            if (resources.Contains(localizedName))
             {
-                var localizedName = $"{viewName}.{candidate}.{type}.hbs";
-                if (resources.Contains(localizedName, StringComparer.Ordinal))
-                {
-                    return localizedName;
-                }
+                return localizedName;
             }
+        }
 
-            return defaultName;
-        });
+        return defaultName;
     }
 
     private async Task<HandlebarsTemplate<object, object>> CompileTemplateInternalAsync(Assembly assembly, string templateName)
