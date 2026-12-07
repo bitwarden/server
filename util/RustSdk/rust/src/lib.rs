@@ -3,6 +3,7 @@
 mod attachment;
 mod cipher;
 mod crypto_util;
+mod kdf;
 mod organization_invite;
 mod provider;
 mod rsa_keys;
