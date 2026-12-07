@@ -38,8 +38,11 @@ public interface IMailService
     /// <returns>Task</returns>
     Task SendFreeOrgOrFamilyOrgUserWelcomeEmailAsync(User user, string familyOrganizationName);
     Task SendVerifyEmailEmailAsync(string email, Guid userId, string token);
+    /// <param name="culture">
+    /// Optional culture of the person registering (e.g. "es"). A localized template is used when one exists.
+    /// </param>
     Task SendRegistrationVerificationEmailAsync(string email, string token, string? fromMarketing,
-        string? sealedOpenOrgInviteData = null);
+        string? sealedOpenOrgInviteData = null, string? culture = null);
     Task SendTrialInitiationSignupEmailAsync(
         bool isExistingUser,
         string email,

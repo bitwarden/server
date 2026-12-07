@@ -109,7 +109,7 @@ public class AccountsController : Controller
     public async Task<IActionResult> PostRegisterSendVerificationEmail([FromBody] RegisterSendVerificationEmailRequestModel model)
     {
         var token = await _sendVerificationEmailForRegistrationCommand.Run(model.Email, model.Name,
-            model.ReceiveMarketingEmails, model.FromMarketing, model.OpenOrgInvite);
+            model.ReceiveMarketingEmails, model.FromMarketing, model.OpenOrgInvite, ResolveRequestCulture(model.Culture));
 
         if (token != null)
         {
@@ -226,20 +226,35 @@ public class AccountsController : Controller
     /// </summary>
     private void SetCultureFromAcceptLanguage(User user)
     {
+        var culture = ResolveRequestCulture(null);
+        if (culture != null)
+        {
+            user.Culture = culture;
+        }
+    }
+
+    /// <summary>
+    /// Resolves the language for a not-yet-authenticated request: the culture the client sent (the language the
+    /// app is displayed in) when supported, otherwise the first supported Accept-Language entry.
+    /// Returns null when the localized emails feature is disabled or nothing is supported.
+    /// </summary>
+    private string? ResolveRequestCulture(string? clientCulture)
+    {
         if (!_featureService.IsEnabled(FeatureFlagKeys.LocalizedMailerEmails))
         {
-            return;
+            return null;
+        }
+
+        if (SupportedUserCultures.TryNormalize(clientCulture, out var culture))
+        {
+            return culture;
         }
 
         var preferredLanguages = Request.GetTypedHeaders().AcceptLanguage
             .OrderByDescending(language => language.Quality ?? 1)
             .Select(language => language.Value.Value);
 
-        var culture = SupportedUserCultures.FirstSupported(preferredLanguages);
-        if (culture != null)
-        {
-            user.Culture = culture;
-        }
+        return SupportedUserCultures.FirstSupported(preferredLanguages);
     }
 
     [HttpPost("prelogin")]

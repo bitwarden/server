@@ -16,4 +16,11 @@ public class RegisterSendVerificationEmailRequestModel
     public string? FromMarketing { get; set; }
 
     public RegisterStartOpenOrgInviteRequestModel? OpenOrgInvite { get; set; }
+
+    /// <summary>
+    /// Optional language the client is displayed in (e.g. "es"), used to send the verification email in it.
+    /// Falls back to the Accept-Language header. Unsupported values are ignored.
+    /// </summary>
+    [StringLength(35)]
+    public string? Culture { get; set; }
 }

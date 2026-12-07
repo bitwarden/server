@@ -22,6 +22,7 @@ using Bit.Core.Models.Mail.FamiliesForEnterprise;
 using Bit.Core.Models.Mail.Provider;
 using Bit.Core.Platform.Mail.Delivery;
 using Bit.Core.Platform.Mail.Enqueuing;
+using Bit.Core.Platform.Mail.Mailer;
 using Bit.Core.SecretsManager.Models.Mail;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
@@ -80,9 +81,12 @@ public class HandlebarsMailService : IMailService
     }
 
     public async Task SendRegistrationVerificationEmailAsync(string email, string token, string? fromMarketing,
-        string? sealedOpenOrgInviteData = null)
+        string? sealedOpenOrgInviteData = null, string? culture = null)
     {
-        var message = CreateDefaultMessage("Verify Your Email", email);
+        var subject = MailCulture.GetCandidates(culture).Contains("es")
+            ? "Verifica tu correo electrónico"
+            : "Verify Your Email";
+        var message = CreateDefaultMessage(subject, email);
         var model = new RegisterVerifyEmail
         {
             Token = WebUtility.UrlEncode(token),
@@ -92,7 +96,7 @@ public class HandlebarsMailService : IMailService
             FromMarketing = WebUtility.UrlEncode(fromMarketing),
             SealedOpenOrgInviteData = WebUtility.UrlEncode(sealedOpenOrgInviteData),
         };
-        await AddMessageContentAsync(message, "Auth.RegistrationVerifyEmail", model);
+        await AddMessageContentAsync(message, "Auth.RegistrationVerifyEmail", model, culture);
         message.MetaData.Add("SendGridBypassListManagement", true);
         message.Category = "VerifyEmail";
         await _mailDeliveryService.SendEmailAsync(message);
@@ -951,6 +955,33 @@ public class HandlebarsMailService : IMailService
     {
         message.HtmlContent = await RenderAsync($"{templateName}.html", model);
         message.TextContent = await RenderAsync($"{templateName}.text", model);
+    }
+
+    /// <summary>
+    /// Renders the most specific localized template for <paramref name="culture"/>
+    /// (e.g. "{templateName}.es-ES.html", then "{templateName}.es.html"), falling back to the default template.
+    /// HTML and text parts fall back independently.
+    /// </summary>
+    private async Task AddMessageContentAsync<T>(MailMessage message, string templateName, T model, string? culture)
+        where T : notnull
+    {
+        message.HtmlContent = await RenderLocalizedAsync(templateName, "html", model, culture);
+        message.TextContent = await RenderLocalizedAsync(templateName, "text", model, culture);
+    }
+
+    private async Task<string?> RenderLocalizedAsync<T>(string templateName, string type, T model, string? culture)
+        where T : notnull
+    {
+        foreach (var candidate in MailCulture.GetCandidates(culture))
+        {
+            var localized = await RenderAsync($"{templateName}.{candidate}.{type}", model);
+            if (localized != null)
+            {
+                return localized;
+            }
+        }
+
+        return await RenderAsync($"{templateName}.{type}", model);
     }
 
     private async Task<string?> RenderAsync<T>(string templateName, T model)

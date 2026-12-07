@@ -53,6 +53,33 @@ public class HandlebarsMailServiceTests
         );
     }
 
+    [Theory]
+    [InlineData("es", "Verifica tu correo electrónico", "Verifica tu dirección de correo electrónico")]
+    [InlineData("es-ES", "Verifica tu correo electrónico", "Verifica tu dirección de correo electrónico")]
+    [InlineData("fr", "Verify Your Email", "Verify your email address")]
+    [InlineData(null, "Verify Your Email", "Verify your email address")]
+    public async Task SendRegistrationVerificationEmailAsync_UsesLocalizedTemplateWhenAvailable(
+        string? culture, string expectedSubject, string expectedText)
+    {
+        _globalSettings.SiteName = "Bitwarden";
+        _globalSettings.BaseServiceUri = new GlobalSettings.BaseServiceUriSettings(_globalSettings)
+        {
+            Vault = "https://vault.example.com",
+        };
+
+        MailMessage? sentMessage = null;
+        await _mailDeliveryService.SendEmailAsync(Arg.Do<MailMessage>(message => sentMessage = message));
+
+        await _sut.SendRegistrationVerificationEmailAsync("test@example.com", "token", null, null, culture);
+
+        Assert.NotNull(sentMessage);
+        Assert.Equal(expectedSubject, sentMessage.Subject);
+        Assert.Contains(expectedText, sentMessage.HtmlContent);
+        Assert.Contains(expectedText, sentMessage.TextContent);
+        Assert.Contains("https://vault.example.com/redirect-connector.html#finish-signup?token=token",
+            sentMessage.TextContent);
+    }
+
     [Fact]
     public async Task SendFailedTwoFactorAttemptEmailAsync_FirstCall_SendsEmail()
     {
