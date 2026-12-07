@@ -15,7 +15,7 @@ public class WebAuthnCredentialResponseModel : ResponseModel
         Id = credential.Id.ToString();
         Name = credential.Name;
         PrfStatus = credential.GetPrfStatus();
-        Algorithm = (int?)WebAuthnCredentialAlgorithms.GetAlgorithm(CoreHelpers.Base64UrlDecode(credential.PublicKey));
+        Algorithm = (int?)WebAuthnCredentialAlgorithms.GetAlgorithm(credential.PublicKey);
         EncryptedUserKey = credential.EncryptedUserKey;
         EncryptedPublicKey = credential.EncryptedPublicKey;
     }

@@ -1,5 +1,6 @@
 ﻿using System.Formats.Cbor;
 using Bit.Core.Auth.Utilities;
+using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
 using Bit.Test.Common.Helpers;
 using Fido2NetLib.Objects;
@@ -140,6 +141,31 @@ public class WebAuthnCredentialAlgorithmsTests
             textAlgorithm.Encode(),
             notAMap.Encode(),
         };
+    }
+
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public void GetAlgorithm_Base64UrlKeyOfAcceptedAlgorithm_ReturnsAlgorithm(COSE.Algorithm algorithm)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+
+        Assert.Equal(algorithm,
+            WebAuthnCredentialAlgorithms.GetAlgorithm(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey())));
+    }
+
+    /// <summary>
+    /// A stored value that is not a base64url-encoded key gives <c>null</c> and does not throw.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("A")] // A length that no base64url value can have.
+    [InlineData("PublicKey3f2b8c1e-6d4a-4f0e-9b7c-2a1d5e8f9c3b")] // 45 characters, also an impossible length.
+    [InlineData("ab*d")] // A valid length with a character that base64url does not use.
+    public void GetAlgorithm_ValueThatIsNotBase64Url_ReturnsNull(string? value)
+    {
+        Assert.Null(WebAuthnCredentialAlgorithms.GetAlgorithm(value));
     }
 
     [Theory]

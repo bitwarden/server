@@ -1,4 +1,5 @@
 ﻿using System.Formats.Cbor;
+using Bit.Core.Utilities;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 
@@ -27,6 +28,33 @@ public static class WebAuthnCredentialAlgorithms
         PubKeyCredParam.Ed25519,
         PubKeyCredParam.ES256,
     ];
+
+    /// <summary>
+    /// Reads the algorithm of a credential public key that is stored as a base64url-encoded COSE_Key.
+    /// </summary>
+    /// <param name="base64UrlCosePublicKey">The base64url-encoded COSE_Key.</param>
+    /// <returns>
+    /// The algorithm, or <c>null</c> when the value is not valid base64url or the key has no readable algorithm.
+    /// </returns>
+    public static COSE.Algorithm? GetAlgorithm(string? base64UrlCosePublicKey)
+    {
+        if (string.IsNullOrEmpty(base64UrlCosePublicKey))
+        {
+            return null;
+        }
+
+        byte[] cosePublicKey;
+        try
+        {
+            cosePublicKey = CoreHelpers.Base64UrlDecode(base64UrlCosePublicKey);
+        }
+        catch (Exception e) when (e is FormatException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        return GetAlgorithm(cosePublicKey);
+    }
 
     /// <summary>
     /// Reads the algorithm of a credential public key that is encoded as a COSE_Key.
