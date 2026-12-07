@@ -1,4 +1,7 @@
-﻿using Bit.Core.Auth.Utilities;
+﻿using System.Formats.Cbor;
+using Bit.Core.Auth.Utilities;
+using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Fido2NetLib.Objects;
 using Xunit;
 
@@ -55,5 +58,93 @@ public class WebAuthnCredentialAlgorithmsTests
     public void PreferenceOrder_IncludesPreviouslyAcceptedAlgorithm(COSE.Algorithm algorithm)
     {
         Assert.Contains(WebAuthnCredentialAlgorithms.PreferenceOrder, p => p.Alg == algorithm);
+    }
+
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public void GetAlgorithm_KeyOfAcceptedAlgorithm_ReturnsAlgorithm(COSE.Algorithm algorithm)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+
+        Assert.Equal(algorithm, WebAuthnCredentialAlgorithms.GetAlgorithm(authenticator.GetCosePublicKey()));
+    }
+
+    /// <summary>
+    /// A two-step login key that was converted from a FIDO U2F key has an ES256 public key.
+    /// </summary>
+    [Fact]
+    public void GetAlgorithm_MigratedU2fKey_ReturnsES256()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        Assert.Equal(COSE.Algorithm.ES256,
+            WebAuthnCredentialAlgorithms.GetAlgorithm(authenticator.GetMigratedU2fCosePublicKey()));
+    }
+
+    /// <summary>
+    /// A key whose bytes stop after the algorithm entry still gives its algorithm.
+    /// </summary>
+    [Fact]
+    public void GetAlgorithm_KeyCutOffAfterAlgorithm_ReturnsAlgorithm()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        var key = authenticator.GetCosePublicKey();
+
+        Assert.Equal(COSE.Algorithm.RS256, WebAuthnCredentialAlgorithms.GetAlgorithm(key.AsMemory(0, key.Length / 2)));
+    }
+
+    /// <summary>
+    /// A label that is not an integer comes before the algorithm. The method skips it and still finds the algorithm.
+    /// </summary>
+    [Fact]
+    public void GetAlgorithm_TextLabelBeforeAlgorithm_ReturnsAlgorithm()
+    {
+        var writer = new CborWriter(CborConformanceMode.Lax);
+        writer.WriteStartMap(2);
+        writer.WriteTextString("label");
+        writer.WriteTextString("value");
+        writer.WriteInt32(3);
+        writer.WriteInt32((int)COSE.Algorithm.ES384);
+        writer.WriteEndMap();
+
+        Assert.Equal(COSE.Algorithm.ES384, WebAuthnCredentialAlgorithms.GetAlgorithm(writer.Encode()));
+    }
+
+    public static TheoryData<byte[]> KeysWithoutReadableAlgorithm()
+    {
+        // A map with a key type and no algorithm.
+        var noAlgorithm = new CborWriter(CborConformanceMode.Lax);
+        noAlgorithm.WriteStartMap(1);
+        noAlgorithm.WriteInt32(1);
+        noAlgorithm.WriteInt32(2);
+        noAlgorithm.WriteEndMap();
+
+        // A map whose algorithm value is text.
+        var textAlgorithm = new CborWriter(CborConformanceMode.Lax);
+        textAlgorithm.WriteStartMap(1);
+        textAlgorithm.WriteInt32(3);
+        textAlgorithm.WriteTextString("ES256");
+        textAlgorithm.WriteEndMap();
+
+        // A CBOR value that is not a map.
+        var notAMap = new CborWriter(CborConformanceMode.Lax);
+        notAMap.WriteInt32(3);
+
+        return new TheoryData<byte[]>
+        {
+            Array.Empty<byte>(),
+            new byte[] { 0xFF, 0x00, 0x13 },
+            noAlgorithm.Encode(),
+            textAlgorithm.Encode(),
+            notAMap.Encode(),
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(KeysWithoutReadableAlgorithm))]
+    public void GetAlgorithm_KeyWithoutReadableAlgorithm_ReturnsNull(byte[] key)
+    {
+        Assert.Null(WebAuthnCredentialAlgorithms.GetAlgorithm(key));
     }
 }
