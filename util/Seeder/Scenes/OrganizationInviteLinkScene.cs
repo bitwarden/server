@@ -3,6 +3,7 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
 
@@ -12,14 +13,7 @@ public struct OrganizationInviteLinkSceneResult
 {
     public Guid InviteLinkId { get; init; }
     public string Code { get; init; }
-    /// <summary>
-    /// <c>#/join/{organizationId}/{code}?key={secret}</c>, for callers that build the URL from their own web vault
-    /// base address.
-    /// </summary>
     public string InviteUrlFragment { get; init; }
-    /// <summary>
-    /// The full invite URL on the configured web vault (<c>globalSettings.baseServiceUri.vault</c>).
-    /// </summary>
     public string InviteUrl { get; init; }
 }
 
@@ -38,38 +32,17 @@ public class OrganizationInviteLinkScene(
     {
         [Required]
         public required Guid OrganizationId { get; set; }
-        /// <summary>
-        /// The base64 organization key, as returned by <c>SingleOrganizationScene</c>.
-        /// </summary>
         [Required]
         public required string OrganizationKeyB64 { get; set; }
         [Required]
         public required List<string> AllowedDomains { get; set; }
-        /// <summary>
-        /// Auto-confirmation through the link. The server does not support it yet, so it defaults to false.
-        /// </summary>
         public bool SupportsConfirmation { get; set; }
     }
 
     public async Task<SceneResult<OrganizationInviteLinkSceneResult>> SeedAsync(Request request)
     {
-        var organization = await organizationRepository.GetByIdAsync(request.OrganizationId);
-        if (organization == null)
-        {
-            throw new InvalidOperationException($"Organization {request.OrganizationId} not found.");
-        }
-
-        if (!organization.UseInviteLinks)
-        {
-            throw new InvalidOperationException(
-                $"Organization {request.OrganizationId} cannot use invite links; seed it on a plan that has them (Enterprise) or set Overrides.UseInviteLinks.");
-        }
-
-        if (string.IsNullOrEmpty(organization.PrivateKey))
-        {
-            throw new InvalidOperationException(
-                $"Organization {request.OrganizationId} has no private key; cannot bind an invite to it.");
-        }
+        var organization = await organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(
+            organizationInviteLinkRepository, request.OrganizationId);
 
         var allowedDomains = OrganizationInviteLinkSeeder.SanitizeDomains(request.AllowedDomains);
         if (allowedDomains.Count == 0)
@@ -77,13 +50,8 @@ public class OrganizationInviteLinkScene(
             throw new InvalidOperationException("At least one allowed domain is required.");
         }
 
-        if (await organizationInviteLinkRepository.GetByOrganizationIdAsync(request.OrganizationId) != null)
-        {
-            throw new InvalidOperationException($"Organization {request.OrganizationId} already has an invite link.");
-        }
-
         var invite = RustSdkService.MakeOrganizationInvite(
-            request.OrganizationKeyB64, organization.PrivateKey, request.SupportsConfirmation);
+            request.OrganizationKeyB64, organization.PrivateKey!, request.SupportsConfirmation);
 
         var inviteLink = OrganizationInviteLinkSeeder.Create(
             organization.Id, allowedDomains, invite.Invite, request.SupportsConfirmation);
