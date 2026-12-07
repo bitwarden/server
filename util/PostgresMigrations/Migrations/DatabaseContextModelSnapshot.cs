@@ -779,8 +779,8 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("CredentialId")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasMaxLength(1364)
+                        .HasColumnType("character varying(1364)");
 
                     b.Property<string>("EncryptedPrivateKey")
                         .HasMaxLength(2000)

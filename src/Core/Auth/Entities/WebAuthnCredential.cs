@@ -16,7 +16,11 @@ public class WebAuthnCredential : ITableObject<Guid>
     public string Name { get; set; }
     [MaxLength(256)]
     public string PublicKey { get; set; }
-    [MaxLength(256)]
+    /// <summary>
+    /// Base64url-encoded credential ID. WebAuthn Level 3 allows credential IDs of up to 1023 bytes,
+    /// which is 1364 characters once base64url-encoded without padding.
+    /// </summary>
+    [MaxLength(1364)]
     public string CredentialId { get; set; }
     public int Counter { get; set; }
     [MaxLength(20)]
