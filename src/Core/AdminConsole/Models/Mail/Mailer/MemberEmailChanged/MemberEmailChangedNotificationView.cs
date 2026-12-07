@@ -13,6 +13,6 @@ public class MemberEmailChangedNotificationMail : BaseMail<MemberEmailChangedNot
 
     public override IReadOnlyDictionary<string, string> LocalizedSubjects { get; } = new Dictionary<string, string>
     {
-        ["es"] = "Se ha actualizado el correo electrónico de tu cuenta de Bitwarden",
+        ["es"] = "Se actualizó el correo electrónico de tu cuenta de Bitwarden",
     };
 }

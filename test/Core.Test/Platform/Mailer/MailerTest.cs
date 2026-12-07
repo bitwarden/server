@@ -289,7 +289,7 @@ public class MailerTest
         });
 
         Assert.NotNull(sentMessage);
-        Assert.Equal("Se ha actualizado el correo electrónico de tu cuenta de Bitwarden", sentMessage.Subject);
+        Assert.Equal("Se actualizó el correo electrónico de tu cuenta de Bitwarden", sentMessage.Subject);
         Assert.Contains("Tu nuevo correo electrónico", sentMessage.HtmlContent);
         Assert.Contains("lang=\"es\"", sentMessage.HtmlContent);
         Assert.Contains("Tu nuevo correo electrónico: new@example.com", sentMessage.TextContent);
