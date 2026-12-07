@@ -2,7 +2,7 @@
     @Id UNIQUEIDENTIFIER OUTPUT,
     @UserId UNIQUEIDENTIFIER,
     @Name NVARCHAR(50),
-    @PublicKey VARCHAR (256),
+    @PublicKey VARCHAR(MAX),
     @CredentialId VARCHAR(256),
     @Counter INT,
     @Type VARCHAR(20),
