@@ -3,6 +3,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Models.Api;
 using Bit.Core.Utilities;
+using Fido2NetLib.Objects;
 
 namespace Bit.Api.Auth.Models.Response.WebAuthn;
 
@@ -15,7 +16,7 @@ public class WebAuthnCredentialResponseModel : ResponseModel
         Id = credential.Id.ToString();
         Name = credential.Name;
         PrfStatus = credential.GetPrfStatus();
-        Algorithm = (int?)WebAuthnCredentialAlgorithms.GetAlgorithm(credential.PublicKey);
+        Algorithm = WebAuthnCredentialAlgorithms.GetAlgorithm(credential.PublicKey);
         EncryptedUserKey = credential.EncryptedUserKey;
         EncryptedPublicKey = credential.EncryptedPublicKey;
     }
@@ -24,10 +25,10 @@ public class WebAuthnCredentialResponseModel : ResponseModel
     public string Name { get; set; }
     public WebAuthnPrfStatus PrfStatus { get; set; }
     /// <summary>
-    /// The COSE algorithm identifier of the credential public key, or <c>null</c> when the key has no readable
-    /// algorithm.
+    /// The COSE algorithm of the credential public key, serialized as its COSE algorithm identifier, or <c>null</c>
+    /// when the key has no readable algorithm.
     /// </summary>
-    public int? Algorithm { get; set; }
+    public COSE.Algorithm? Algorithm { get; set; }
     [EncryptedString]
     [EncryptedStringLength(2000)]
     public string EncryptedUserKey { get; set; }

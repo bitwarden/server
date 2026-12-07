@@ -2,6 +2,7 @@
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
+using Fido2NetLib.Objects;
 
 namespace Bit.Api.Auth.Models.Response.TwoFactor;
 
@@ -32,7 +33,7 @@ public class TwoFactorWebAuthnDetails
             Name = data.Name;
             Id = Convert.ToInt32(id.Replace("Key", string.Empty));
             Migrated = data.Migrated;
-            Algorithm = data.PublicKey is null ? null : (int?)WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
+            Algorithm = data.PublicKey is null ? null : WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
         }
 
         public string? Name { get; set; }
@@ -40,9 +41,9 @@ public class TwoFactorWebAuthnDetails
         public bool Migrated { get; set; }
 
         /// <summary>
-        /// The COSE algorithm identifier of the key's public key, or <c>null</c> when the key has no readable
-        /// algorithm.
+        /// The COSE algorithm of the key's public key, serialized as its COSE algorithm identifier, or <c>null</c>
+        /// when the key has no readable algorithm.
         /// </summary>
-        public int? Algorithm { get; set; }
+        public COSE.Algorithm? Algorithm { get; set; }
     }
 }

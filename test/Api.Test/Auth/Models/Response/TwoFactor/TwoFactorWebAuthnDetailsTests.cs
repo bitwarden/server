@@ -1,6 +1,8 @@
 ﻿using Bit.Api.Auth.Models.Response.TwoFactor;
 using Bit.Core.Entities;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Fakes;
+using Fido2NetLib.Objects;
 using Xunit;
 
 namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
@@ -76,5 +78,52 @@ public class TwoFactorWebAuthnDetailsTests
         Assert.NotNull(details.Keys);
         Assert.Single(details.Keys);
         Assert.Equal("OldKey", details.Keys.First().Name);
+    }
+
+    /// <summary>
+    /// A stored key whose public key is not a COSE_Key gives no algorithm, and the key list still loads.
+    /// </summary>
+    [Theory, BitAutoData]
+    public void Ctor_KeyWithUnreadablePublicKey_AlgorithmNull(User user)
+    {
+        var key = WebAuthnKeyJson.Replace("{NAME}", "Key").Replace("{MIGRATED}", "false");
+        user.TwoFactorProviders = $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key1\":{key}}}}}}}";
+
+        var details = new TwoFactorWebAuthnDetails(user);
+
+        Assert.Null(Assert.Single(details.Keys!).Algorithm);
+    }
+
+    [Theory, BitAutoData]
+    public void Ctor_KeyWithoutPublicKey_AlgorithmNull(User user)
+    {
+        var key = WebAuthnKeyJson.Replace("{NAME}", "Key").Replace("{MIGRATED}", "false")
+            .Replace("\"PublicKey\":\"AAAA\"", "\"PublicKey\":null");
+        user.TwoFactorProviders = $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key1\":{key}}}}}}}";
+
+        var details = new TwoFactorWebAuthnDetails(user);
+
+        Assert.Null(Assert.Single(details.Keys!).Algorithm);
+    }
+
+    /// <summary>
+    /// A key that was converted from a FIDO U2F key gives ES256, both in the record that the conversion wrote and
+    /// after a two-step login saved the key again.
+    /// </summary>
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void Ctor_MigratedU2fKey_AlgorithmES256(bool savedAgain, User user)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(FakeWebAuthnAuthenticator.GetLegacyU2fKeyHandle());
+        user.TwoFactorProviders = savedAgain
+            ? authenticator.GetResavedMigratedU2fTwoFactorProvidersJson("Security key", 1)
+            : authenticator.GetMigratedU2fTwoFactorProvidersJson("Security key", 1);
+
+        var details = new TwoFactorWebAuthnDetails(user);
+
+        var key = Assert.Single(details.Keys!);
+        Assert.True(key.Migrated);
+        Assert.Equal(COSE.Algorithm.ES256, key.Algorithm);
     }
 }
