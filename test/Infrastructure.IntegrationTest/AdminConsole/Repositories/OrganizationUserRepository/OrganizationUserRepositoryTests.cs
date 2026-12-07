@@ -616,7 +616,8 @@ public class OrganizationUserRepositoryTests
             Status = OrganizationUserStatusType.Confirmed,
             Type = OrganizationUserType.Owner,
             ResetPasswordKey = "resetpasswordkey1",
-            AccessSecretsManager = false
+            AccessSecretsManager = false,
+            V2UpgradeToken = "v2upgradetoken1"
         });
 
         var orgUser2 = await organizationUserRepository.CreateAsync(new OrganizationUser
@@ -648,7 +649,8 @@ public class OrganizationUserRepositoryTests
             r.KdfParallelism == 3 &&
             r.ResetPasswordKey == "resetpasswordkey1" &&
             r.EncryptedPrivateKey == "privatekey" &&
-            r.MasterPasswordSalt == "master-salt1");
+            r.MasterPasswordSalt == "master-salt1" &&
+            r.V2UpgradeToken == "v2upgradetoken1");
         Assert.Contains(recoveryDetails, r =>
             r.OrganizationUserId == orgUser2.Id &&
             r.Kdf == KdfType.Argon2id &&
@@ -657,7 +659,8 @@ public class OrganizationUserRepositoryTests
             r.KdfParallelism == 6 &&
             r.ResetPasswordKey == "resetpasswordkey2" &&
             r.EncryptedPrivateKey == "privatekey" &&
-            r.MasterPasswordSalt == "master-salt2");
+            r.MasterPasswordSalt == "master-salt2" &&
+            r.V2UpgradeToken == null);
     }
 
     [Theory, DatabaseData]
