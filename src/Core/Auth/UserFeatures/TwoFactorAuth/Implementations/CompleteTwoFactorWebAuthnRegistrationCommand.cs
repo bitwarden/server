@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -51,6 +52,8 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
         }
 
         var options = CredentialCreateOptions.FromJson((string)pendingValue);
+        options.PubKeyCredParams =
+            WebAuthnCredentialAlgorithms.RemoveExcluded(options.PubKeyCredParams, _globalSettings.WebAuthn);
 
         // Callback to ensure credential ID is unique. Always return true since we don't care if another
         // account uses the same 2FA key.

@@ -23,7 +23,8 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
     /// The "Start" command will have set the in-process credential registration request to "pending" status.
     /// The purpose of Complete is to consume and enshrine this pending credential.
     /// </summary>
-    private static void SetupWebAuthnProviderWithPending(User user, int credentialCount)
+    private static void SetupWebAuthnProviderWithPending(User user, int credentialCount,
+        IReadOnlyList<PubKeyCredParam>? pubKeyCredParams = null)
     {
         var providers = new Dictionary<TwoFactorProviderType, TwoFactorProvider>();
         var metadata = new Dictionary<string, object>();
@@ -55,7 +56,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
                 Name = user.Email ?? "test@example.com",
                 DisplayName = user.Name ?? "Test User"
             },
-            PubKeyCredParams = []
+            PubKeyCredParams = pubKeyCredParams ?? []
         };
         metadata["pending"] = pendingOptions.ToJson();
 
@@ -191,5 +192,38 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
             sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 5, "NewKey", deviceResponse));
 
         Assert.Equal("WebAuthn credential creation failed.", exception.Message);
+    }
+
+    /// <summary>
+    /// A registration that started before an algorithm was excluded is verified against the stored options without
+    /// that algorithm, so a key of that algorithm is rejected.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task CompleteWebAuthRegistrationAsync_ExcludedAlgorithm_RemovedFromOfferedAlgorithmsBeforeVerification(
+        SutProvider<CompleteTwoFactorWebAuthnRegistrationCommand> sutProvider, User user,
+        AuthenticatorAttestationRawResponse deviceResponse)
+    {
+        // Arrange
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256],
+        };
+        user.Id = Guid.NewGuid();
+        user.Email = "test@example.com";
+        SetupWebAuthnProviderWithPending(user, credentialCount: 0,
+            pubKeyCredParams: [PubKeyCredParam.ES384, PubKeyCredParam.ES256]);
+        var mockFido2 = sutProvider.GetDependency<IFido2>();
+        mockFido2.MakeNewCredentialAsync(Arg.Any<MakeNewCredentialParams>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new Fido2VerificationException("Credential algorithm does not match policy requirement"));
+
+        // Act
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 1, "NewKey", deviceResponse));
+
+        // Assert
+        await mockFido2.Received(1).MakeNewCredentialAsync(
+            Arg.Is<MakeNewCredentialParams>(p =>
+                p.OriginalOptions.PubKeyCredParams.Select(a => a.Alg).SequenceEqual(new[] { COSE.Algorithm.ES384 })),
+            Arg.Any<CancellationToken>());
     }
 }

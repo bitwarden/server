@@ -1,6 +1,8 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
+using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
@@ -12,11 +14,14 @@ internal class CreateWebAuthnLoginCredentialCommand : ICreateWebAuthnLoginCreden
     public const int MaxCredentialsPerUser = 5;
 
     private readonly IFido2 _fido2;
+    private readonly IGlobalSettings _globalSettings;
     private readonly IWebAuthnCredentialRepository _webAuthnCredentialRepository;
 
-    public CreateWebAuthnLoginCredentialCommand(IFido2 fido2, IWebAuthnCredentialRepository webAuthnCredentialRepository)
+    public CreateWebAuthnLoginCredentialCommand(IFido2 fido2, IGlobalSettings globalSettings,
+        IWebAuthnCredentialRepository webAuthnCredentialRepository)
     {
         _fido2 = fido2;
+        _globalSettings = globalSettings;
         _webAuthnCredentialRepository = webAuthnCredentialRepository;
     }
 
@@ -30,6 +35,8 @@ internal class CreateWebAuthnLoginCredentialCommand : ICreateWebAuthnLoginCreden
 
         var existingCredentialIds = existingCredentials.Select(c => c.CredentialId);
         IsCredentialIdUniqueToUserAsyncDelegate callback = (args, cancellationToken) => Task.FromResult(!existingCredentialIds.Contains(CoreHelpers.Base64UrlEncode(args.CredentialId)));
+
+        options.PubKeyCredParams = WebAuthnCredentialAlgorithms.RemoveExcluded(options.PubKeyCredParams, _globalSettings.WebAuthn);
 
         RegisteredPublicKeyCredential success;
         try
