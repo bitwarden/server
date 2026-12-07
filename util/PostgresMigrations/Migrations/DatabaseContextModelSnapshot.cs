@@ -2182,6 +2182,12 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("smallint");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
 

@@ -43,7 +43,7 @@ internal sealed class GeneratePersonalCiphersStep(
         var userFolderIds = context.Registry.UserFolderIds;
 
         // Force lazy generator init before parallel loop (prevents ??= data race)
-        _ = (generator.Username, generator.Card, generator.Identity, generator.SecureNote, generator.UniquePassword, generator.LoginNotes, generator.CustomField, generator.TotpSecret);
+        generator.InitializeGenerators();
 
         // Pre-compute per-user counts and globalIndex offsets
         var userCounts = ComputeUserCounts(personalDist, countPerUser, userDigests.Count);
