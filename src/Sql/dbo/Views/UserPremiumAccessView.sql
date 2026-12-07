@@ -3,6 +3,7 @@ AS
 SELECT 
     U.[Id],
     U.[Premium] AS [PersonalPremium],
+    U.[ReversePremiumTrialEndDate],
     CAST(
         MAX(CASE 
             WHEN O.[Id] IS NOT NULL THEN 1 
@@ -18,4 +19,4 @@ LEFT JOIN
     AND O.[UsersGetPremium] = 1
     AND O.[Enabled] = 1
 GROUP BY 
-    U.[Id], U.[Premium];
+    U.[Id], U.[Premium], U.[ReversePremiumTrialEndDate];

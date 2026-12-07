@@ -2,6 +2,7 @@
 #nullable disable
 
 using System.Text.Json.Serialization;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Tokens;
 
 namespace Bit.Core.Auth.Models.Business.Tokenables;
@@ -12,17 +13,22 @@ namespace Bit.Core.Auth.Models.Business.Tokenables;
 // </summary>
 public class RegistrationEmailVerificationTokenable : ExpiringTokenable
 {
-    public static TimeSpan GetTokenLifetime() => TimeSpan.FromMinutes(15);
-
     public const string ClearTextPrefix = "BwRegistrationEmailVerificationToken_";
     public const string DataProtectorPurpose = "RegistrationEmailVerificationTokenDataProtector";
     public const string TokenIdentifier = "RegistrationEmailVerificationToken";
 
-    public string Identifier { get; set; } = TokenIdentifier;
+    // Binding properties use [JsonInclude] internal set so only the factory (in Bit.Core) can mint a token.
+    // [JsonInclude] is required: JsonSerializer with default options ignores non-public setters, and
+    // deserialized tokens would silently come back with default values.
+    [JsonInclude]
+    public string Identifier { get; internal set; } = TokenIdentifier;
 
-    public string Name { get; set; }
-    public string Email { get; set; }
-    public bool ReceiveMarketingEmails { get; set; }
+    [JsonInclude]
+    public string Name { get; internal set; }
+    [JsonInclude]
+    public string Email { get; internal set; }
+    [JsonInclude]
+    public bool ReceiveMarketingEmails { get; internal set; }
 
     /// <summary>
     /// True when this token was delivered by email, so presenting it proves ownership of <see cref="Email"/>.
@@ -30,16 +36,27 @@ public class RegistrationEmailVerificationTokenable : ExpiringTokenable
     /// Null for tokens issued before this property existed.
     /// </summary>
     // TODO: PM-45479 - Make this a non-nullable bool and drop the null case from the doc comment.
-    public bool? EmailSent { get; set; }
+    [JsonInclude]
+    public bool? EmailSent { get; internal set; }
+
+    /// <summary>
+    /// Where the registration started. Set on the server when the token is minted.
+    /// Null for tokens issued before this property existed: treat null as unknown, never as
+    /// <see cref="Enums.RegistrationSource.Standard"/>.
+    /// </summary>
+    [JsonInclude]
+    public RegistrationSource? RegistrationSource { get; internal set; }
 
     [JsonConstructor]
     public RegistrationEmailVerificationTokenable()
     {
-        ExpirationDate = DateTime.UtcNow.Add(GetTokenLifetime());
     }
 
-    public RegistrationEmailVerificationTokenable(string email, string name = default, bool receiveMarketingEmails = default,
-        bool emailSent = false) : this()
+    /// <summary>
+    /// Mint through <see cref="IRegistrationEmailVerificationTokenableFactory"/>, which sets the expiration.
+    /// </summary>
+    internal RegistrationEmailVerificationTokenable(string email, string name, bool receiveMarketingEmails,
+        bool emailSent, RegistrationSource registrationSource)
     {
         if (string.IsNullOrEmpty(email))
         {
@@ -50,6 +67,7 @@ public class RegistrationEmailVerificationTokenable : ExpiringTokenable
         Name = name;
         ReceiveMarketingEmails = receiveMarketingEmails;
         EmailSent = emailSent;
+        RegistrationSource = registrationSource;
     }
 
     public bool TokenIsValid(string email)

@@ -209,9 +209,13 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// <see cref="UserId"/>/<see cref="Key"/> null.
     /// Performs no validation (e.g. policies, seats); callers are responsible for that.
     /// </summary>
+    /// <param name="creationDate">
+    /// Stamped onto <see cref="CreationDate"/> and <see cref="RevisionDate"/>; defaults to the current UTC time.
+    /// </param>
     public static OrganizationUser CreateStaged(Guid organizationId, string email, string externalId,
-        OrganizationUserType type)
-        => Create(organizationId, OrganizationUserStatusType.Staged, type, externalId, email: email);
+        OrganizationUserType type, DateTimeOffset? creationDate = null)
+        => Create(organizationId, OrganizationUserStatusType.Staged, type, externalId, email: email,
+            creationDate: creationDate);
 
     private static OrganizationUser Create(Guid organizationId, OrganizationUserStatusType status,
         OrganizationUserType type, string? externalId, string? email = null, Guid? userId = null, string? key = null,

@@ -15,19 +15,22 @@ public class CreateAccessRuleCommand : ICreateAccessRuleCommand
     private readonly IAccessRuleWriteValidator _validator;
     private readonly TimeProvider _timeProvider;
     private readonly IAccessAuditEventEmitter _accessAuditEventEmitter;
+    private readonly IRuleMemberSyncNotifier _ruleMemberSyncNotifier;
 
     public CreateAccessRuleCommand(
         IAccessRuleRepository repository,
         ICollectionRepository collectionRepository,
         IAccessRuleWriteValidator validator,
         TimeProvider timeProvider,
-        IAccessAuditEventEmitter accessAuditEventEmitter)
+        IAccessAuditEventEmitter accessAuditEventEmitter,
+        IRuleMemberSyncNotifier ruleMemberSyncNotifier)
     {
         _repository = repository;
         _collectionRepository = collectionRepository;
         _validator = validator;
         _timeProvider = timeProvider;
         _accessAuditEventEmitter = accessAuditEventEmitter;
+        _ruleMemberSyncNotifier = ruleMemberSyncNotifier;
     }
 
     public async Task<AccessRuleDetails> CreateAsync(AccessRule rule, IEnumerable<Guid> collectionIds)
@@ -56,6 +59,13 @@ public class CreateAccessRuleCommand : ICreateAccessRuleCommand
 
         await _accessAuditEventEmitter.EmitAsync(
             audit with { Phase = AccessAuditEventPhase.Outcome, AccessRuleId = created.Id });
+
+        // An enabled rule starts gating its collections, so their members' clients must resync to hide the items.
+        if (created.Enabled)
+        {
+            await _ruleMemberSyncNotifier.NotifyCollectionMembersAsync(
+                created.OrganizationId, desiredCollectionIds);
+        }
 
         return AccessRuleDetails.From(created, desiredCollectionIds);
     }

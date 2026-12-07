@@ -3,6 +3,7 @@ using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
+using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
@@ -11,6 +12,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
@@ -41,6 +43,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -76,6 +79,104 @@ public class OrganizationUsersControllerTests
 
         var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
         Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .Received(1)
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(
+        Organization organization, OrganizationUser organizationUser, Guid missingId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .Received(1)
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_ReturnsARowPerMemberWithItsErrorMessageOrEmpty(
+        Organization organization, OrganizationUserBulkRequestModel model, Guid grantedId, Guid refusedId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        List<BulkCommandResult> rows =
+        [
+            new BulkCommandResult(grantedId, new None()),
+            new BulkCommandResult(refusedId, new AlreadyHasSecretsManagerAccess())
+        ];
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization))
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(rows));
+
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        var ok = Assert.IsType<Ok<Bit.Api.Models.Response.ListResponseModel<OrganizationUserBulkResponseModel>>>(result);
+        Assert.Collection(ok.Value!.Data,
+            row =>
+            {
+                Assert.Equal(grantedId, row.Id);
+                Assert.Equal(string.Empty, row.Error);
+            },
+            row =>
+            {
+                Assert.Equal(refusedId, row.Id);
+                Assert.Equal(new AlreadyHasSecretsManagerAccess().Message, row.Error);
+            });
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_WhenCommandFails_ReturnsBadRequest(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(
+                new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost()));
+
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        Assert.Equal(new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost().Message,
+            badRequest.Value!.Message);
     }
 
     [Theory]
