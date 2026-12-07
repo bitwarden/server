@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
@@ -89,6 +90,10 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
         Assert.True(provider.Enabled);
         var key = new TwoFactorProvider.WebAuthnData((dynamic)provider.MetaData["Key1"]);
         Assert.Equal(authenticator.GetCosePublicKey(), key.PublicKey);
+
+        using var updated = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var listedKey = Assert.Single(updated.RootElement.GetProperty("webAuthn").GetProperty("keys").EnumerateArray());
+        Assert.Equal((int)expectedAlgorithm, listedKey.GetProperty("algorithm").GetInt32());
     }
 
     private async Task<string> GetUserVerificationTokenAsync()

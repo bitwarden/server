@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 
 namespace Bit.Api.Auth.Models.Response.TwoFactor;
@@ -31,10 +32,17 @@ public class TwoFactorWebAuthnDetails
             Name = data.Name;
             Id = Convert.ToInt32(id.Replace("Key", string.Empty));
             Migrated = data.Migrated;
+            Algorithm = data.PublicKey is null ? null : (int?)WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
         }
 
         public string? Name { get; set; }
         public int Id { get; set; }
         public bool Migrated { get; set; }
+
+        /// <summary>
+        /// The COSE algorithm identifier of the key's public key, or <c>null</c> when the key has no readable
+        /// algorithm.
+        /// </summary>
+        public int? Algorithm { get; set; }
     }
 }
