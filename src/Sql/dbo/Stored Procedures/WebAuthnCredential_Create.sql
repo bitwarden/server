@@ -7,9 +7,9 @@
     @Counter INT,
     @Type VARCHAR(20),
     @AaGuid UNIQUEIDENTIFIER,
-    @EncryptedUserKey VARCHAR (MAX),
-    @EncryptedPrivateKey VARCHAR (MAX),
-    @EncryptedPublicKey VARCHAR (MAX),
+    @EncryptedUserKey VARCHAR(MAX),
+    @EncryptedPrivateKey VARCHAR(MAX),
+    @EncryptedPublicKey VARCHAR(MAX),
     @SupportsPrf BIT,
     @CreationDate DATETIME2(7),
     @RevisionDate DATETIME2(7)

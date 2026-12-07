@@ -1,11 +1,15 @@
 IF EXISTS (
-    SELECT *
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_SCHEMA = 'dbo' AND
-        TABLE_NAME = 'WebAuthnCredential' AND
-        COLUMN_NAME = 'PublicKey' AND
-        DATA_TYPE = 'varchar' AND
-        CHARACTER_MAXIMUM_LENGTH = 256)
+    SELECT
+        *
+    FROM
+        INFORMATION_SCHEMA.COLUMNS
+    WHERE
+        TABLE_SCHEMA = 'dbo'
+        AND TABLE_NAME = 'WebAuthnCredential'
+        AND COLUMN_NAME = 'PublicKey'
+        AND DATA_TYPE = 'varchar'
+        AND CHARACTER_MAXIMUM_LENGTH = 256
+)
 BEGIN
     ALTER TABLE [dbo].[WebAuthnCredential]
     ALTER COLUMN [PublicKey] VARCHAR(MAX) NOT NULL
@@ -17,19 +21,19 @@ GO
 
 IF OBJECT_ID('[dbo].[WebAuthnCredential_ReadById]') IS NOT NULL
 BEGIN
-    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadById]'
+    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadById]';
 END
 GO
 
 IF OBJECT_ID('[dbo].[WebAuthnCredential_ReadByIdUserId]') IS NOT NULL
 BEGIN
-    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadByIdUserId]'
+    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadByIdUserId]';
 END
 GO
 
 IF OBJECT_ID('[dbo].[WebAuthnCredential_ReadByUserId]') IS NOT NULL
 BEGIN
-    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadByUserId]'
+    EXECUTE sp_refreshsqlmodule N'[dbo].[WebAuthnCredential_ReadByUserId]';
 END
 GO
 
@@ -42,9 +46,9 @@ CREATE OR ALTER PROCEDURE [dbo].[WebAuthnCredential_Create]
     @Counter INT,
     @Type VARCHAR(20),
     @AaGuid UNIQUEIDENTIFIER,
-    @EncryptedUserKey VARCHAR (MAX),
-    @EncryptedPrivateKey VARCHAR (MAX),
-    @EncryptedPublicKey VARCHAR (MAX),
+    @EncryptedUserKey VARCHAR(MAX),
+    @EncryptedPrivateKey VARCHAR(MAX),
+    @EncryptedPublicKey VARCHAR(MAX),
     @SupportsPrf BIT,
     @CreationDate DATETIME2(7),
     @RevisionDate DATETIME2(7)
@@ -98,9 +102,9 @@ CREATE OR ALTER PROCEDURE [dbo].[WebAuthnCredential_Update]
     @Counter INT,
     @Type VARCHAR(20),
     @AaGuid UNIQUEIDENTIFIER,
-    @EncryptedUserKey VARCHAR (MAX),
-    @EncryptedPrivateKey VARCHAR (MAX),
-    @EncryptedPublicKey VARCHAR (MAX),
+    @EncryptedUserKey VARCHAR(MAX),
+    @EncryptedPrivateKey VARCHAR(MAX),
+    @EncryptedPublicKey VARCHAR(MAX),
     @SupportsPrf BIT,
     @CreationDate DATETIME2(7),
     @RevisionDate DATETIME2(7)
