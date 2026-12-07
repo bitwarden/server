@@ -204,7 +204,7 @@ public class Startup
         services.AddDefaultServices(globalSettings);
         services.AddOrganizationSubscriptionServices();
         services.AddCoreLocalizationServices();
-        services.AddBillingOperations();
+        services.AddBillingOperations(Configuration);
         services.AddReportingServices(globalSettings);
         services.AddImportServices();
 
