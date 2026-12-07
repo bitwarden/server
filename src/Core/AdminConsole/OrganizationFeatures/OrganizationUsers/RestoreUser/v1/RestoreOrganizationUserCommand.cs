@@ -1,8 +1,10 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using Bit.Core.AdminConsole.Context;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.OrganizationUserAction;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Enforcement.AutoConfirm;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
@@ -47,7 +49,8 @@ public class RestoreOrganizationUserCommand(
     ICountNewPamSeatsRequiredQuery countNewPamSeatsRequiredQuery,
     IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery,
     IGlobalSettings globalSettings,
-    ILogger<RestoreOrganizationUserCommand> logger) : IRestoreOrganizationUserCommand
+    ILogger<RestoreOrganizationUserCommand> logger,
+    IScopedOrganizationApiKeyContext scopedOrganizationApiKeyContext) : IRestoreOrganizationUserCommand
 {
     public async Task RestoreUserAsync(OrganizationUser organizationUser, Guid? restoringUserId, string defaultCollectionName)
     {
@@ -92,6 +95,11 @@ public class RestoreOrganizationUserCommand(
     private async Task RepositoryRestoreUserAsync(OrganizationUser organizationUser, string defaultCollectionName,
         EventSystemUser? systemUser)
     {
+        if (scopedOrganizationApiKeyContext.IsScopedOrganizationApiKey && organizationUser.Type != OrganizationUserType.User)
+        {
+            throw new BadRequestException(new ScopedApiKeyCanOnlyManageUsers().Message);
+        }
+
         if (organizationUser.Status != OrganizationUserStatusType.Revoked)
         {
             throw new BadRequestException(new AlreadyActive().Message);
