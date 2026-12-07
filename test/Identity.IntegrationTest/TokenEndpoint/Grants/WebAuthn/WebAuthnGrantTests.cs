@@ -12,6 +12,7 @@ using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
 using Duende.IdentityModel;
+using Fido2NetLib.Objects;
 using Xunit;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.WebAuthn;
@@ -64,6 +65,27 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     {
         // Arrange
         using var context = await SetupWebAuthnLoginAsync(requestModel);
+
+        // Act
+        var response = await context.PostTokenAsync();
+        var content = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
+        Assert.Contains("access_token", content);
+    }
+
+    /// <summary>
+    /// A login passkey works for login with any key algorithm that the server lets authenticators register.
+    /// </summary>
+    [Theory]
+    [BitAutoData(COSE.Algorithm.ES256)]
+    [BitAutoData(COSE.Algorithm.ES384)]
+    [RegisterFinishRequestModelCustomize]
+    public async Task WebAuthnGrant_KeyAlgorithm_Succeeds(COSE.Algorithm algorithm, RegisterFinishRequestModel requestModel)
+    {
+        // Arrange
+        using var context = await SetupWebAuthnLoginAsync(requestModel, algorithm);
 
         // Act
         var response = await context.PostTokenAsync();
@@ -144,13 +166,14 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     /// Registers a user, seeds a WebAuthn credential, fetches assertion options, and signs a matching device response.
     /// The returned context exposes a single <see cref="WebAuthnLoginContext.PostTokenAsync"/> call.
     /// </summary>
-    private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(RegisterFinishRequestModel requestModel)
+    private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(
+        RegisterFinishRequestModel requestModel, COSE.Algorithm algorithm = COSE.Algorithm.ES256)
     {
         requestModel.UserAsymmetricKeys = _testAccountKeys;
         var factory = new IdentityApplicationFactory();
         var user = await factory.RegisterNewIdentityFactoryUserAsync(requestModel);
 
-        var authenticator = new FakeWebAuthnAuthenticator();
+        var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
         await SeedCredentialAsync(factory, user.Id, authenticator);
 
         var client = factory.CreateClient();
