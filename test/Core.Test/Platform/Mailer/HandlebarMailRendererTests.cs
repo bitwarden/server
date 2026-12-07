@@ -24,6 +24,97 @@ public class HandlebarMailRendererTests
         Assert.Equal("Hello John Smith", txt.Trim());
     }
 
+    [Theory]
+    [InlineData("es")]
+    [InlineData("ES")]
+    [InlineData("es-MX")]
+    public async Task RenderAsync_WithCulture_UsesLanguageTemplate(string culture)
+    {
+        var renderer = new HandlebarMailRenderer(Substitute.For<ILogger<HandlebarMailRenderer>>(),
+            new GlobalSettings { SelfHosted = false });
+
+        var (html, txt) = await renderer.RenderAsync(new TestMailView { Name = "Juan" }, culture);
+
+        Assert.Equal("Hola <b>Juan</b>", html.Trim());
+        Assert.Equal("Hola Juan", txt.Trim());
+    }
+
+    [Fact]
+    public async Task RenderAsync_WithRegionalCulture_PrefersRegionalTemplate_AndFallsBackPerType()
+    {
+        var renderer = new HandlebarMailRenderer(Substitute.For<ILogger<HandlebarMailRenderer>>(),
+            new GlobalSettings { SelfHosted = false });
+
+        var (html, txt) = await renderer.RenderAsync(new TestMailView { Name = "Juan" }, "es-es");
+
+        // es-ES only provides an HTML template; the text part falls back to the "es" template.
+        Assert.Equal("Hola desde Espana <b>Juan</b>", html.Trim());
+        Assert.Equal("Hola Juan", txt.Trim());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("en-US")]
+    [InlineData("fr")]
+    [InlineData("../es")]
+    [InlineData("es.html")]
+    public async Task RenderAsync_WithMissingOrInvalidCulture_FallsBackToDefaultTemplate(string? culture)
+    {
+        var renderer = new HandlebarMailRenderer(Substitute.For<ILogger<HandlebarMailRenderer>>(),
+            new GlobalSettings { SelfHosted = false });
+
+        var (html, txt) = await renderer.RenderAsync(new TestMailView { Name = "John Smith" }, culture);
+
+        Assert.Equal("Hello <b>John Smith</b>", html.Trim());
+        Assert.Equal("Hello John Smith", txt.Trim());
+    }
+
+    [Fact]
+    public async Task RenderAsync_CachesDefaultAndLocalizedTemplatesSeparately()
+    {
+        var renderer = new HandlebarMailRenderer(Substitute.For<ILogger<HandlebarMailRenderer>>(),
+            new GlobalSettings { SelfHosted = false });
+        var view = new TestMailView { Name = "Ana" };
+
+        var (spanishHtml, _) = await renderer.RenderAsync(view, "es");
+        var (englishHtml, _) = await renderer.RenderAsync(view);
+        var (spanishAgainHtml, _) = await renderer.RenderAsync(view, "es");
+
+        Assert.Equal("Hola <b>Ana</b>", spanishHtml.Trim());
+        Assert.Equal("Hello <b>Ana</b>", englishHtml.Trim());
+        Assert.Equal("Hola <b>Ana</b>", spanishAgainHtml.Trim());
+    }
+
+    [Fact]
+    public async Task RenderAsync_LoadsLocalizedTemplateFromDisk_WhenSelfHostedAndFileExists()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var globalSettings = new GlobalSettings { SelfHosted = true, MailTemplateDirectory = tempDir };
+            await File.WriteAllTextAsync(
+                Path.Combine(tempDir, "Bit.Core.Test.Platform.Mailer.TestMail.TestMailView.es.html.hbs"),
+                "Personalizado: <b>{{Name}}</b>");
+
+            var renderer = new HandlebarMailRenderer(Substitute.For<ILogger<HandlebarMailRenderer>>(), globalSettings);
+
+            var (html, txt) = await renderer.RenderAsync(new TestMailView { Name = "Juan" }, "es");
+
+            Assert.Equal("Personalizado: <b>Juan</b>", html.Trim());
+            Assert.Equal("Hola Juan", txt.Trim());
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, true);
+            }
+        }
+    }
+
     [Fact]
     public async Task RenderAsync_LoadsFromDisk_WhenSelfHostedAndFileExists()
     {

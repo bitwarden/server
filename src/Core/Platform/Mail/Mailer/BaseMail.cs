@@ -42,6 +42,40 @@ public abstract class BaseMail<TView> where TView : BaseMailView
     /// View model for the email body.
     /// </summary>
     public required TView View { get; set; }
+
+    /// <summary>
+    /// Optional culture of the recipient (for example <c>User.Culture</c>, such as <c>"es-ES"</c>).
+    /// When set, the renderer looks for a localized template (<c>{View}.es-ES.html.hbs</c>, then
+    /// <c>{View}.es.html.hbs</c>) and <see cref="LocalizedSubjects"/> is used for the subject. When null,
+    /// or when no localized variant exists, the default (English) template and <see cref="Subject"/> are used.
+    /// </summary>
+    public string? Culture { get; set; }
+
+    /// <summary>
+    /// Translated subjects keyed by culture name (for example <c>"es"</c> or <c>"es-ES"</c>).
+    /// The most specific match for <see cref="Culture"/> wins; otherwise <see cref="Subject"/> is used.
+    /// </summary>
+    public virtual IReadOnlyDictionary<string, string> LocalizedSubjects { get; } =
+        new Dictionary<string, string>();
+
+    /// <summary>
+    /// Resolves the subject for <see cref="Culture"/>, falling back to <see cref="Subject"/>.
+    /// </summary>
+    public string GetLocalizedSubject()
+    {
+        foreach (var candidate in MailCulture.GetCandidates(Culture))
+        {
+            foreach (var (key, value) in LocalizedSubjects)
+            {
+                if (string.Equals(key, candidate, StringComparison.OrdinalIgnoreCase))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return Subject;
+    }
 }
 
 /// <summary>

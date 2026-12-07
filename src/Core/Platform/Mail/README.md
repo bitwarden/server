@@ -184,6 +184,47 @@ public class MarketingEmail : BaseMail<MarketingEmailView>
 }
 ```
 
+#### Localized Emails
+
+Set `Culture` on the mail (typically from `User.Culture`, e.g. `"es-ES"`) to send it in the recipient's language.
+Sending in the recipient's language is gated by the `localized-mailer-emails` feature flag; only set `Culture`
+when the flag is enabled.
+
+```csharp
+var mail = new WelcomeEmail
+{
+    ToEmails = [user.Email],
+    Culture = featureService.IsEnabled(FeatureFlagKeys.LocalizedMailerEmails) ? user.Culture : null,
+    View = new WelcomeEmailView { /* ... */ }
+};
+```
+
+Templates are resolved from most to least specific culture, and each part (HTML and text) falls back
+independently to the default English template:
+
+1. `{ViewModelFullName}.es-ES.html.hbs`
+2. `{ViewModelFullName}.es.html.hbs`
+3. `{ViewModelFullName}.html.hbs`
+
+Translated subjects are declared on the mail class; unmatched cultures use `Subject`:
+
+```csharp
+public class WelcomeEmail : BaseMail<WelcomeEmailView>
+{
+    public override string Subject { get; set; } = "Welcome to Bitwarden";
+
+    public override IReadOnlyDictionary<string, string> LocalizedSubjects { get; } = new Dictionary<string, string>
+    {
+        ["es"] = "Te damos la bienvenida a Bitwarden",
+    };
+}
+```
+
+For MJML emails, create a localized source next to the English one (e.g. `my-email.es.mjml`), build it with
+`npm run build:hbs` and copy the output as `{ViewModelName}.es.html.hbs`. Shared components that contain copy accept
+optional attributes for translated text (see `mj-bw-ac-learn-more-footer`), and `components/footer.es.mjml` is the
+Spanish footer.
+
 ### Built-in View Properties
 
 All ViewModels inherit from `BaseMailView`, which provides:

@@ -35,19 +35,29 @@ public class HandlebarMailRenderer : IMailRenderer
         _handlebarsTask = new Lazy<Task<IHandlebars>>(InitializeHandlebarsAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
-    public async Task<(string html, string txt)> RenderAsync(BaseMailView model)
+    /// <summary>
+    /// Caches the template name resolved for a (view, type, culture) combination, so the embedded
+    /// resource lookup for localized variants only happens once per combination.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, string> _resolvedTemplateNameCache = new();
+
+    public Task<(string html, string txt)> RenderAsync(BaseMailView model) => RenderAsync(model, null);
+
+    public async Task<(string html, string txt)> RenderAsync(BaseMailView model, string? culture)
     {
-        var html = await CompileTemplateAsync(model, "html");
-        var txt = await CompileTemplateAsync(model, "text");
+        var html = await CompileTemplateAsync(model, "html", culture);
+        var txt = await CompileTemplateAsync(model, "text", culture);
 
         return (html, txt);
     }
 
-    private async Task<string> CompileTemplateAsync(BaseMailView model, string type)
+    private async Task<string> CompileTemplateAsync(BaseMailView model, string type, string? culture)
     {
-        var templateName = $"{model.GetType().FullName}.{type}.hbs";
         var assembly = model.GetType().Assembly;
+        var templateName = ResolveTemplateName(assembly, model.GetType().FullName!, type, culture);
 
+        // The resolved template name includes the culture (e.g. "{View}.es.html.hbs"), so localized and default
+        // templates are cached separately.
         // GetOrAdd is atomic - only one Lazy will be stored per templateName.
         // The Lazy with ExecutionAndPublication ensures the compilation happens exactly once.
         var lazyTemplate = _templateCache.GetOrAdd(
@@ -58,6 +68,36 @@ public class HandlebarMailRenderer : IMailRenderer
 
         var template = await lazyTemplate.Value;
         return template(model);
+    }
+
+    /// <summary>
+    /// Returns the most specific embedded template for the culture, e.g. for "es-ES":
+    /// "{View}.es-ES.{type}.hbs", then "{View}.es.{type}.hbs", then the default "{View}.{type}.hbs".
+    /// Each localized type (html/text) falls back independently.
+    /// </summary>
+    private string ResolveTemplateName(Assembly assembly, string viewName, string type, string? culture)
+    {
+        var defaultName = $"{viewName}.{type}.hbs";
+        var candidates = MailCulture.GetCandidates(culture);
+        if (candidates.Count == 0)
+        {
+            return defaultName;
+        }
+
+        return _resolvedTemplateNameCache.GetOrAdd($"{viewName}|{type}|{candidates[0]}", _ =>
+        {
+            var resources = assembly.GetManifestResourceNames();
+            foreach (var candidate in candidates)
+            {
+                var localizedName = $"{viewName}.{candidate}.{type}.hbs";
+                if (resources.Contains(localizedName, StringComparer.Ordinal))
+                {
+                    return localizedName;
+                }
+            }
+
+            return defaultName;
+        });
     }
 
     private async Task<HandlebarsTemplate<object, object>> CompileTemplateInternalAsync(Assembly assembly, string templateName)
