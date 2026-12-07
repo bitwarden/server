@@ -4,10 +4,6 @@ using Bit.Core.Entities;
 
 namespace Bit.Seeder.Models;
 
-/// <summary>
-/// The credentials a seeding run produced.
-/// Property names are fixed, so every serializer configuration writes the same JSON.
-/// </summary>
 public record SeedCredentials
 {
     /// <summary>
@@ -16,9 +12,6 @@ public record SeedCredentials
     [JsonPropertyName("organizationApi")]
     public required OrganizationApiCredentials? OrganizationApi { get; init; }
 
-    /// <summary>
-    /// One entry per seeded user, organization members of every status included.
-    /// </summary>
     [JsonPropertyName("users")]
     public required IReadOnlyList<SeededUserCredentials> Users { get; init; }
 
@@ -32,6 +25,6 @@ public record SeedCredentials
         new()
         {
             OrganizationApi = OrganizationApiCredentials.From(organization, apiKey),
-            Users = users.ToList()
+            Users = [.. users]
         };
 }
