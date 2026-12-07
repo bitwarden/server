@@ -15,8 +15,8 @@ using Fido2NetLib.Objects;
 namespace Bit.Test.Common.Fakes;
 
 /// <summary>
-/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid
-/// ECDSA P-256 assertions and attestations that pass Fido2NetLib verification end-to-end.
+/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid ECDSA
+/// (ES256, ES384, or ES512) assertions and attestations that pass Fido2NetLib verification end-to-end.
 /// </summary>
 public sealed class FakeWebAuthnAuthenticator : IDisposable
 {
@@ -27,14 +27,41 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     public const uint CarriedOverU2fCounter = 7;
 
     private readonly ECDsa _keyPair;
+    private readonly EcdsaParameters _ecdsaParameters;
 
     public byte[] CredentialId { get; }
     public uint SignatureCounter { get; set; }
 
-    public FakeWebAuthnAuthenticator(byte[]? credentialId = null)
+    /// <summary>
+    /// The COSE algorithm of this authenticator's key pair.
+    /// </summary>
+    public COSE.Algorithm Algorithm { get; }
+
+    public FakeWebAuthnAuthenticator(byte[]? credentialId = null, COSE.Algorithm algorithm = COSE.Algorithm.ES256)
     {
         CredentialId = credentialId ?? RandomNumberGenerator.GetBytes(32);
-        _keyPair = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Algorithm = algorithm;
+        _ecdsaParameters = GetEcdsaParameters(algorithm);
+        _keyPair = ECDsa.Create(_ecdsaParameters.Curve);
+    }
+
+    /// <summary>
+    /// Creates the authenticator for a registration ceremony. Like a real authenticator, it takes the first
+    /// algorithm in the relying party's <paramref name="requestedParameters"/> that it supports, so the server's
+    /// preference order decides the key type.
+    /// </summary>
+    public static FakeWebAuthnAuthenticator ForRegistration(
+        IEnumerable<PubKeyCredParam> requestedParameters,
+        params COSE.Algorithm[] supportedAlgorithms)
+    {
+        var requestedAlgorithms = requestedParameters.Select(p => p.Alg).ToList();
+        var algorithm = requestedAlgorithms
+            .Cast<COSE.Algorithm?>()
+            .FirstOrDefault(a => supportedAlgorithms.Contains(a!.Value))
+            ?? throw new InvalidOperationException(
+                $"The relying party requested none of the supported algorithms. Requested: {string.Join(", ", requestedAlgorithms)}.");
+
+        return new FakeWebAuthnAuthenticator(algorithm: algorithm);
     }
 
     /// <summary>
@@ -43,6 +70,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public byte[] GetU2fRawPublicKey()
     {
+        EnsureU2fCompatible();
         var parameters = _keyPair.ExportParameters(includePrivateParameters: false);
         return [0x04, .. parameters.Q.X!, .. parameters.Q.Y!];
     }
@@ -59,8 +87,8 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         // Per CTAP2 canonical ordering: keys sorted ascending as signed integers, with
         // non-negative keys before negative keys.
         writer.WriteInt32(1); writer.WriteInt32(2);             // kty = EC2
-        writer.WriteInt32(3); writer.WriteInt32(-7);            // alg = ES256
-        writer.WriteInt32(-1); writer.WriteInt32(1);            // crv = P-256
+        writer.WriteInt32(3); writer.WriteInt32((int)Algorithm); // alg
+        writer.WriteInt32(-1); writer.WriteInt32(_ecdsaParameters.CoseCurve); // crv
         writer.WriteInt32(-2); writer.WriteByteString(parameters.Q.X!);
         writer.WriteInt32(-3); writer.WriteByteString(parameters.Q.Y!);
         writer.WriteEndMap();
@@ -250,7 +278,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         Buffer.BlockCopy(authenticatorData, 0, toSign, 0, authenticatorData.Length);
         Buffer.BlockCopy(clientDataHash, 0, toSign, authenticatorData.Length, clientDataHash.Length);
 
-        var signature = _keyPair.SignData(toSign, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var signature = _keyPair.SignData(toSign, _ecdsaParameters.Hash, DSASignatureFormat.Rfc3279DerSequence);
 
         return new AuthenticatorAssertionRawResponse
         {
@@ -349,6 +377,25 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         writer.WriteEndMap();
         return writer.Encode();
     }
+
+    private void EnsureU2fCompatible()
+    {
+        if (Algorithm != COSE.Algorithm.ES256)
+        {
+            throw new InvalidOperationException("U2F keys are always ES256 (P-256).");
+        }
+    }
+
+    private static EcdsaParameters GetEcdsaParameters(COSE.Algorithm algorithm) => algorithm switch
+    {
+        COSE.Algorithm.ES256 => new EcdsaParameters(ECCurve.NamedCurves.nistP256, 1, HashAlgorithmName.SHA256),
+        COSE.Algorithm.ES384 => new EcdsaParameters(ECCurve.NamedCurves.nistP384, 2, HashAlgorithmName.SHA384),
+        COSE.Algorithm.ES512 => new EcdsaParameters(ECCurve.NamedCurves.nistP521, 3, HashAlgorithmName.SHA512),
+        _ => throw new NotSupportedException($"The fake authenticator does not support {algorithm}."),
+    };
+
+    /// <param name="CoseCurve">The COSE elliptic curve identifier (crv): 1 = P-256, 2 = P-384, 3 = P-521.</param>
+    private sealed record EcdsaParameters(ECCurve Curve, int CoseCurve, HashAlgorithmName Hash);
 
     private static string Base64UrlEncode(byte[] input)
         => Convert.ToBase64String(input)
