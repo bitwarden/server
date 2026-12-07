@@ -7,14 +7,14 @@ Structured data generation for realistic vault seeding. Designed for extensibili
 Foundation layer for all cipher generation—data and patterns that future cipher types build upon.
 
 - **Enums are the API.** Configure via `CompanyType`, `PasswordStrength`, etc. Everything else is internal.
-- **Region sets locale and formats.** `GeographicRegion` sets the name locale for login usernames, the card brands, and identity names, titles, addresses, country code and SSN format. It does not filter companies: logins always draw from `Companies.All`.
+- **Region sets locale and formats.** `GeographicRegion` sets the name locale for login usernames, the card brands, identity names, titles, addresses, country code and SSN format, and the locales and issuing countries of bank accounts, driver's licenses and passports. It does not filter companies: logins always draw from `Companies.All`.
 - **Deterministic.** Seeded randomness means same org ID → same test data → reproducible debugging.
 
 ## Generators
 
 Seeded, deterministic data generation for cipher content. Orchestrated by `GeneratorContext` which lazy-initializes on first access.
 
-**Adding a generator:** See `GeneratorContext.cs` remarks for the 3-step pattern.
+**Adding a generator:** Add a lazy `field ??=` property to `GeneratorContext`, then add it to the tuple in `InitializeGenerators()`. `GeneratePersonalCiphersStep` and `CreateDefaultCollectionsStep` call `InitializeGenerators()` before their `Parallel.For` loops, so a generator left out of that list is first created by racing threads.
 
 ## Distributions
 

@@ -151,7 +151,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 
 - Static readonly arrays and classes
 - Deterministic (seeded randomness for reproducibility)
-- `GeographicRegion` sets the name locale for login usernames, the card brands, and identity names, titles, addresses, country code and SSN format
+- `GeographicRegion` sets the name locale for login usernames, the card brands, identity names, titles, addresses, country code and SSN format, and the locales and issuing countries of bank accounts, driver's licenses and passports
 - Enums provide the public API
 
 See `Data/README.md` for Generators and Distributions details.
