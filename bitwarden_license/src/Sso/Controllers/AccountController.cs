@@ -27,6 +27,7 @@ using Bit.Sso.Exceptions;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
 using Bit.Sso.Utilities.Saml2;
+using Bitwarden.Server.Sdk.Features;
 using Duende.IdentityModel;
 using Duende.IdentityServer;
 using Duende.IdentityServer.Services;
@@ -64,6 +65,7 @@ public class AccountController : Controller
     private readonly ISendOrganizationInvitesCommand _sendOrganizationInvitesCommand;
     private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
     private readonly ISendPrivilegedControlsSeatNeededEmailCommand _sendPrivilegedControlsSeatNeededEmailCommand;
+    private readonly IFeatureService _featureService;
 
     public AccountController(
         IAuthenticationSchemeProvider schemeProvider,
@@ -87,7 +89,8 @@ public class AccountController : Controller
         IRegisterUserCommand registerUserCommand,
         ISendOrganizationInvitesCommand sendOrganizationInvitesCommand,
         IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
-        ISendPrivilegedControlsSeatNeededEmailCommand sendPrivilegedControlsSeatNeededEmailCommand)
+        ISendPrivilegedControlsSeatNeededEmailCommand sendPrivilegedControlsSeatNeededEmailCommand,
+        IFeatureService featureService)
     {
         _schemeProvider = schemeProvider;
         _clientStore = clientStore;
@@ -111,6 +114,7 @@ public class AccountController : Controller
         _sendOrganizationInvitesCommand = sendOrganizationInvitesCommand;
         _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
         _sendPrivilegedControlsSeatNeededEmailCommand = sendPrivilegedControlsSeatNeededEmailCommand;
+        _featureService = featureService;
     }
 
     [HttpGet]
@@ -1082,19 +1086,30 @@ public class AccountController : Controller
         return Json(new ErrorResponseModel(_i18nService.T(errorMessageKey)));
     }
 
+    /// <summary>
+    /// Returns the value of the first claim whose type matches one of <paramref name="possibleNames"/>.
+    /// See <see cref="ClaimsExtensions.GetFirstMatch"/> for the matching rules.
+    /// </summary>
+    private string? GetFirstMatchingClaimValue(IEnumerable<Claim> claims, params string[] possibleNames)
+    {
+        return _featureService.IsEnabled(FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching)
+            ? claims.GetFirstMatchByLettersOnly(possibleNames)
+            : claims.GetFirstMatch(possibleNames);
+    }
+
     private string? TryGetEmailAddressFromClaims(IEnumerable<Claim> claims, IEnumerable<string> additionalClaimTypes)
     {
         var filteredClaims = claims.Where(c => !string.IsNullOrWhiteSpace(c.Value) && c.Value.Contains("@"));
 
-        var email = filteredClaims.GetFirstMatch(additionalClaimTypes.ToArray()) ??
-                    filteredClaims.GetFirstMatch(JwtClaimTypes.Email, ClaimTypes.Email,
+        var email = GetFirstMatchingClaimValue(filteredClaims, additionalClaimTypes.ToArray()) ??
+                    GetFirstMatchingClaimValue(filteredClaims, JwtClaimTypes.Email, ClaimTypes.Email,
                         Saml2ClaimTypes.Email, "mail", "emailaddress");
         if (!string.IsNullOrWhiteSpace(email))
         {
             return email;
         }
 
-        var username = filteredClaims.GetFirstMatch(JwtClaimTypes.PreferredUserName,
+        var username = GetFirstMatchingClaimValue(filteredClaims, JwtClaimTypes.PreferredUserName,
             Saml2ClaimTypes.UserId, "uid");
         if (!string.IsNullOrWhiteSpace(username))
         {
@@ -1110,17 +1125,18 @@ public class AccountController : Controller
     {
         var filteredClaims = claims.Where(c => !string.IsNullOrWhiteSpace(c.Value));
 
-        var name = filteredClaims.GetFirstMatch(additionalClaimTypes.ToArray()) ??
-                   filteredClaims.GetFirstMatch(JwtClaimTypes.Name, ClaimTypes.Name,
+        var name = GetFirstMatchingClaimValue(filteredClaims, additionalClaimTypes.ToArray()) ??
+                   GetFirstMatchingClaimValue(filteredClaims, JwtClaimTypes.Name, ClaimTypes.Name,
                        Saml2ClaimTypes.DisplayName, Saml2ClaimTypes.CommonName, "displayname", "cn");
         if (!string.IsNullOrWhiteSpace(name))
         {
             return name;
         }
 
-        var givenName = filteredClaims.GetFirstMatch(Saml2ClaimTypes.GivenName, "givenname", "firstname",
-            "fn", "fname", "nickname");
-        var surname = filteredClaims.GetFirstMatch(Saml2ClaimTypes.Surname, "sn", "surname", "lastname");
+        var givenName = GetFirstMatchingClaimValue(filteredClaims, Saml2ClaimTypes.GivenName, "givenname",
+            "firstname", "fn", "fname", "nickname");
+        var surname = GetFirstMatchingClaimValue(filteredClaims, Saml2ClaimTypes.Surname, "sn", "surname",
+            "lastname");
         var nameParts = new[] { givenName, surname }.Where(p => !string.IsNullOrWhiteSpace(p));
         if (nameParts.Any())
         {

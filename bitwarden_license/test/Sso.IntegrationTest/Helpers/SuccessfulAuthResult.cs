@@ -20,6 +20,7 @@ internal static class MockSuccessfulAuthResult
     /// <param name="name"></param>
     /// <param name="acrValue"></param>
     /// <param name="userIdentifier"></param>
+    /// <param name="additionalClaims">Claims to add after the standard claims, in the given order.</param>
     /// <returns></returns>
     public static AuthenticateResult Build(
             Guid organizationId,
@@ -27,9 +28,11 @@ internal static class MockSuccessfulAuthResult
             string? email,
             string? name = null,
             string? acrValue = null,
-            string? userIdentifier = null)
+            string? userIdentifier = null,
+            IEnumerable<Claim>? additionalClaims = null)
     {
-        return Build(organizationId.ToString(), providerUserId, email, name, acrValue, userIdentifier);
+        return Build(organizationId.ToString(), providerUserId, email, name, acrValue, userIdentifier,
+            additionalClaims);
     }
 
     /// <summary>
@@ -42,7 +45,8 @@ internal static class MockSuccessfulAuthResult
             string? email,
             string? name = null,
             string? acrValue = null,
-            string? userIdentifier = null)
+            string? userIdentifier = null,
+            IEnumerable<Claim>? additionalClaims = null)
     {
         var claims = new List<Claim>();
 
@@ -64,6 +68,11 @@ internal static class MockSuccessfulAuthResult
         if (!string.IsNullOrEmpty(acrValue))
         {
             claims.Add(new Claim(JwtClaimTypes.AuthenticationContextClassReference, acrValue));
+        }
+
+        if (additionalClaims != null)
+        {
+            claims.AddRange(additionalClaims);
         }
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "External"));

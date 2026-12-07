@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -76,9 +77,11 @@ public class SsoTestDataBuilder
     private X509Certificate2? _samlSigningCertificate;
     private bool? _wantAssertionsSignedFlagEnabled;
     private bool? _rsa15DeprecationFlagEnabled;
+    private bool? _disableExactUriClaimTypeMatchingFlagEnabled;
     private int _rsa15DeprecationEmailCooldownInDays = 7;
     private bool _mockMailer = false;
     private IMailDeliveryService? _mailDeliveryService;
+    private Func<string?, IEnumerable<Claim>>? _externalClaimsFactory;
 
     public SsoTestDataBuilder WithOrganization(Action<Organization> configure)
     {
@@ -138,6 +141,18 @@ public class SsoTestDataBuilder
     public SsoTestDataBuilder WithConfiguration(string key, string? value)
     {
         _configuration[key] = value;
+        return this;
+    }
+
+    /// <summary>
+    /// Replaces the <c>email</c> claim of the external authentication result with the claims that
+    /// <paramref name="buildClaims"/> returns. The function receives the email address of the user that
+    /// <see cref="WithUser"/> creates, so a test can put that address in any claim. The result keeps the
+    /// subject claim and the name claim, and it adds the returned claims after them in the given order.
+    /// </summary>
+    public SsoTestDataBuilder WithExternalClaims(Func<string?, IEnumerable<Claim>> buildClaims)
+    {
+        _externalClaimsFactory = buildClaims;
         return this;
     }
 
@@ -222,6 +237,16 @@ public class SsoTestDataBuilder
     public SsoTestDataBuilder WithPM42283Rsa15DeprecationFlag(bool enabled = true)
     {
         _rsa15DeprecationFlagEnabled = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the <see cref="FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> kill switch for the test.
+    /// An unset flag is off, so URI claim types match exactly.
+    /// </summary>
+    public SsoTestDataBuilder WithPM43656DisableExactUriClaimTypeMatchingFlag(bool enabled = true)
+    {
+        _disableExactUriClaimTypeMatchingFlagEnabled = enabled;
         return this;
     }
 
@@ -351,10 +376,11 @@ public class SsoTestDataBuilder
                     .Returns(_ => MockSuccessfulAuthResult.Build(
                         organizationId,
                         providerUserId,
-                        userEmail,
+                        _externalClaimsFactory is null ? userEmail : null,
                         userName,
                         acrValue: null,
-                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}"));
+                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}",
+                        _externalClaimsFactory?.Invoke(userEmail)));
             }
             else
             {
@@ -465,7 +491,8 @@ public class SsoTestDataBuilder
         }
 
         // 1.f Configure IFeatureService to reflect the feature flag the test requests. An unset flag is off.
-        if (_wantAssertionsSignedFlagEnabled.HasValue || _rsa15DeprecationFlagEnabled.HasValue)
+        if (_wantAssertionsSignedFlagEnabled.HasValue || _rsa15DeprecationFlagEnabled.HasValue ||
+            _disableExactUriClaimTypeMatchingFlagEnabled.HasValue)
         {
             factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(svc =>
             {
@@ -473,6 +500,8 @@ public class SsoTestDataBuilder
                     .Returns(_wantAssertionsSignedFlagEnabled ?? false);
                 svc.IsEnabled(FeatureFlagKeys.PM42283_Rsa15Deprecation)
                     .Returns(_rsa15DeprecationFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching)
+                    .Returns(_disableExactUriClaimTypeMatchingFlagEnabled ?? false);
             });
         }
 

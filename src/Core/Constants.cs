@@ -168,6 +168,12 @@ public static partial class FeatureFlagKeys
     public const string PM42283_Rsa15Deprecation = "pm-42283-rsa-1-5-deprecation";
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
 
+    /// <summary>
+    /// Kill switch for exact matching of URI claim types in SSO. Turning it on restores letters-only matching
+    /// for every claim type.
+    /// </summary>
+    public const string PM43656_DisableExactUriClaimTypeMatching = "pm-43656-disable-exact-uri-claim-type-matching";
+
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";

@@ -1,7 +1,4 @@
-﻿// FIXME: Update this file to be null safe and then delete the line below
-#nullable disable
-
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using System.Text.RegularExpressions;
 
 namespace Bit.Sso.Utilities;
@@ -11,17 +8,45 @@ public static class ClaimsExtensions
     private static readonly Regex _normalizeTextRegEx =
         new Regex(@"[^a-zA-Z]", RegexOptions.CultureInvariant | RegexOptions.Singleline);
 
-    public static string GetFirstMatch(this IEnumerable<Claim> claims, params string[] possibleNames)
+    /// <summary>
+    /// Returns the value of the first claim whose type matches one of <paramref name="possibleNames"/>.
+    /// The order of <paramref name="possibleNames"/> sets the precedence. For each name, the first matching claim
+    /// in the order of <paramref name="claims"/> wins.
+    /// </summary>
+    /// <remarks>
+    /// A claim type that is a URI, for example the SAML attribute name <c>urn:oid:0.9.2342.19200300.100.1.3</c>,
+    /// matches only the same URI. The comparison ignores case. Any claim type that contains a colon is a URI.
+    /// Other claim types match after the comparison removes all characters that are not letters, so <c>e-mail</c>
+    /// matches <c>email</c>.
+    /// </remarks>
+    public static string? GetFirstMatch(this IEnumerable<Claim> claims, params string[] possibleNames)
     {
-        var normalizedClaims = claims.Select(c => (Normalize(c.Type), c.Value)).ToList();
+        return GetFirstMatch(claims, NormalizeExceptUris, possibleNames);
+    }
+
+    /// <summary>
+    /// Returns the value of the first claim whose type matches one of <paramref name="possibleNames"/>, after the
+    /// comparison removes all characters that are not letters from every claim type, URIs included.
+    /// Use this method only while <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> is
+    /// on. Remove it with the flag.
+    /// </summary>
+    public static string? GetFirstMatchByLettersOnly(this IEnumerable<Claim> claims, params string[] possibleNames)
+    {
+        return GetFirstMatch(claims, NormalizeLettersOnly, possibleNames);
+    }
+
+    private static string? GetFirstMatch(
+        IEnumerable<Claim> claims, Func<string, string> normalize, string[] possibleNames)
+    {
+        var normalizedClaims = claims.Select(c => (Type: normalize(c.Type), c.Value)).ToList();
 
         // Order of precedence is by passed in names
-        foreach (var name in possibleNames.Select(Normalize))
+        foreach (var name in possibleNames.Select(normalize))
         {
             // Second by order of claims (find claim by name)
             foreach (var claim in normalizedClaims)
             {
-                if (Equals(claim.Item1, name))
+                if (ClaimTypesMatch(claim.Type, name))
                 {
                     return claim.Value;
                 }
@@ -30,19 +55,28 @@ public static class ClaimsExtensions
         return null;
     }
 
-    private static bool Equals(string text, string compare)
+    private static bool ClaimTypesMatch(string claimType, string name)
     {
-        return text == compare ||
-            (string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(compare)) ||
-            string.Equals(Normalize(text), compare, StringComparison.InvariantCultureIgnoreCase);
+        return string.Equals(claimType, name, StringComparison.OrdinalIgnoreCase) ||
+            (string.IsNullOrWhiteSpace(claimType) && string.IsNullOrWhiteSpace(name));
     }
 
-    private static string Normalize(string text)
+    private static string NormalizeExceptUris(string text)
+    {
+        return IsUri(text) ? text : NormalizeLettersOnly(text);
+    }
+
+    private static string NormalizeLettersOnly(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return text;
         }
         return _normalizeTextRegEx.Replace(text, string.Empty);
+    }
+
+    private static bool IsUri(string text)
+    {
+        return !string.IsNullOrWhiteSpace(text) && text.Contains(':');
     }
 }
