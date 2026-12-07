@@ -7,27 +7,34 @@ namespace Bit.Core.Test.Auth.Utilities;
 public class WebAuthnCredentialAlgorithmsTests
 {
     /// <summary>
-    /// EdDSA comes first, so every authenticator that supports it creates an EdDSA credential, as it did before the
-    /// server set its own order.
+    /// An authenticator uses the first algorithm in the list that it supports, so the list decides the key type for
+    /// every authenticator that supports more than one. The order is:
+    /// <list type="number">
+    /// <item>ES512 and ES384, the elliptic-curve algorithms with a security level above 128 bits.</item>
+    /// <item>RSA, with PS (RSA-PSS padding) ahead of RS (PKCS#1 v1.5 padding), because PSS is the more robust
+    /// padding scheme.</item>
+    /// <item>Ed25519 and ES256 last, the elliptic-curve algorithms with a 128-bit security level.</item>
+    /// </list>
+    /// Inside each group, a larger size comes first.
     /// </summary>
     [Fact]
-    public void PreferenceOrder_EdDsaIsFirst()
+    public void PreferenceOrder_IsExpectedOrder()
     {
-        Assert.Equal(COSE.Algorithm.EdDSA, WebAuthnCredentialAlgorithms.PreferenceOrder[0].Alg);
-    }
+        COSE.Algorithm[] expected =
+        [
+            COSE.Algorithm.ES512,
+            COSE.Algorithm.ES384,
+            COSE.Algorithm.PS512,
+            COSE.Algorithm.PS384,
+            COSE.Algorithm.PS256,
+            COSE.Algorithm.RS512,
+            COSE.Algorithm.RS384,
+            COSE.Algorithm.RS256,
+            COSE.Algorithm.EdDSA,
+            COSE.Algorithm.ES256,
+        ];
 
-    /// <summary>
-    /// The ECDSA algorithms come next, from the largest key to the smallest, so an authenticator without EdDSA uses the
-    /// largest ECDSA key that it supports.
-    /// </summary>
-    [Fact]
-    public void PreferenceOrder_EcdsaFromLargestToSmallestKeyAfterEdDsa()
-    {
-        var algorithms = WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).Take(4);
-
-        Assert.Equal(
-            [COSE.Algorithm.EdDSA, COSE.Algorithm.ES512, COSE.Algorithm.ES384, COSE.Algorithm.ES256],
-            algorithms);
+        Assert.Equal(expected, WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg));
     }
 
     /// <summary>
