@@ -119,6 +119,76 @@ public class HandlebarsMailServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(PlanType.EnterpriseAnnually, false, "Acme configuró una cuenta de Bitwarden para ti", "Completar la configuración de la cuenta")]
+    [InlineData(PlanType.EnterpriseAnnually, true, "Acme te invitó a su caja fuerte de Bitwarden", "La propiedad de tu cuenta existente pasará a Acme")]
+    [InlineData(PlanType.FamiliesAnnually, false, "Acme configuró una cuenta de Bitwarden para ti", "Acme usa Bitwarden para simplificar")]
+    [InlineData(PlanType.FamiliesAnnually, true, "Acme te invitó a su caja fuerte de Bitwarden", "Aceptar invitación")]
+    [InlineData(PlanType.Free, false, "Recibiste una invitación a Bitwarden Password Manager", "Bitwarden es un administrador de contraseñas")]
+    public async Task SendUpdatedOrganizationInviteEmailsAsync_WithSpanishCulture_SendsSpanishEmail(
+        PlanType planType, bool existingUser, string expectedSubject, string expectedText)
+    {
+        var (orgInvitesInfo, sentMessages) = ArrangeOrganizationInvite(planType, existingUser, "es-MX");
+
+        await _sut.SendUpdatedOrganizationInviteEmailsAsync(orgInvitesInfo);
+
+        var message = Assert.Single(sentMessages);
+        Assert.Equal(expectedSubject, message.Subject);
+        Assert.Contains("lang=\"es\"", message.HtmlContent);
+        Assert.Contains("Centro de ayuda de Bitwarden", message.HtmlContent);
+        Assert.Contains(expectedText, message.TextContent);
+        Assert.Contains("Esta invitación la envió admin@example.com y vence el", message.TextContent);
+        Assert.Contains("de enero de 2030", message.TextContent);
+        Assert.Contains("¡Estamos aquí para ayudarte!", message.TextContent);
+        Assert.DoesNotContain("invitation", message.TextContent);
+        Assert.DoesNotContain("Community Forums", message.TextContent);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fr")]
+    public async Task SendUpdatedOrganizationInviteEmailsAsync_WithoutSpanishCulture_SendsEnglishEmail(string? culture)
+    {
+        var (orgInvitesInfo, sentMessages) = ArrangeOrganizationInvite(PlanType.EnterpriseAnnually, false, culture);
+
+        await _sut.SendUpdatedOrganizationInviteEmailsAsync(orgInvitesInfo);
+
+        var message = Assert.Single(sentMessages);
+        Assert.Equal("Acme set up a Bitwarden account for you", message.Subject);
+        Assert.Contains("This invitation was sent by admin@example.com and expires", message.TextContent);
+        Assert.Contains("Finish account setup", message.HtmlContent);
+        Assert.DoesNotContain("lang=\"es\"", message.HtmlContent);
+    }
+
+    private (OrganizationInvitesInfo Info, List<MailMessage> SentMessages) ArrangeOrganizationInvite(
+        PlanType planType, bool existingUser, string? culture)
+    {
+        _globalSettings.SiteName = "Bitwarden";
+        _globalSettings.BaseServiceUri = new GlobalSettings.BaseServiceUriSettings(_globalSettings)
+        {
+            Vault = "https://vault.example.com",
+        };
+        _mailEnqueuingService
+            .EnqueueManyAsync(Arg.Any<IEnumerable<IMailQueueMessage>>(), Arg.Any<Func<IMailQueueMessage, Task>>())
+            .Returns(callInfo => Task.WhenAll(
+                callInfo.Arg<IEnumerable<IMailQueueMessage>>().Select(callInfo.Arg<Func<IMailQueueMessage, Task>>())));
+
+        var sentMessages = new List<MailMessage>();
+        _mailDeliveryService.SendEmailAsync(Arg.Do<MailMessage>(sentMessages.Add));
+
+        var orgUser = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), Email = "invitee@example.com" };
+        var token = new ExpiringToken("token", new DateTime(2030, 1, 15, 10, 30, 0, DateTimeKind.Utc));
+        var info = new OrganizationInvitesInfo(
+            new Organization { Id = orgUser.OrganizationId, Name = "Acme", PlanType = planType },
+            orgSsoEnabled: false,
+            orgSsoLoginRequiredPolicyEnabled: false,
+            [(orgUser, token)],
+            new Dictionary<Guid, bool> { [orgUser.Id] = existingUser },
+            inviterEmail: "admin@example.com",
+            culture: culture);
+        return (info, sentMessages);
+    }
+
     [Fact]
     public async Task SendFailedTwoFactorAttemptEmailAsync_FirstCall_SendsEmail()
     {

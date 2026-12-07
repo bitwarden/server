@@ -32,4 +32,10 @@ public class SendInvitesRequest
     /// The user ID of the person sending the invitation (null for SCIM/automated invitations)
     /// </summary>
     public Guid? InvitingUserId { get; init; }
+
+    /// <summary>
+    /// Language for the invitation emails (a supported culture such as "es"), chosen by the inviting member.
+    /// Null sends the default (English) emails.
+    /// </summary>
+    public string? Culture { get; init; }
 }

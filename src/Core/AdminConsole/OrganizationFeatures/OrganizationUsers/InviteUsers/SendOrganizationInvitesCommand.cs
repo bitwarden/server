@@ -38,7 +38,7 @@ public class SendOrganizationInvitesCommand(
         }
 
         var inviterEmail = await GetInviterEmailAsync(request.InvitingUserId);
-        var orgInvitesInfo = await BuildOrganizationInvitesInfoAsync(orgUsers, request.Organization, request.InitOrganization, inviterEmail);
+        var orgInvitesInfo = await BuildOrganizationInvitesInfoAsync(orgUsers, request.Organization, request.InitOrganization, inviterEmail, request.Culture);
         await mailService.SendUpdatedOrganizationInviteEmailsAsync(orgInvitesInfo);
 
         if (!request.InitOrganization)
@@ -96,7 +96,7 @@ public class SendOrganizationInvitesCommand(
         return false;
     }
 
-    private async Task<OrganizationInvitesInfo> BuildOrganizationInvitesInfoAsync(List<OrganizationUser> orgUsers, Organization organization, bool initOrganization, string? inviterEmail)
+    private async Task<OrganizationInvitesInfo> BuildOrganizationInvitesInfoAsync(List<OrganizationUser> orgUsers, Organization organization, bool initOrganization, string? inviterEmail, string? culture)
     {
         // Email links must include information about the org and user for us to make routing decisions client side
         // Given an org user, determine if existing BW user exists
@@ -140,7 +140,8 @@ public class SendOrganizationInvitesCommand(
             orgUsersWithExpTokens,
             orgUserHasExistingUserDict,
             initOrganization,
-            inviterEmail
+            inviterEmail,
+            culture
         );
     }
 

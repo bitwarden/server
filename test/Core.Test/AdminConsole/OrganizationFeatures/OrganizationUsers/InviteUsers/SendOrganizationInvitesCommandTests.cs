@@ -198,6 +198,34 @@ public class SendOrganizationInvitesCommandTests
                 info.InviterEmail == invitingUser.Email));
     }
 
+    [Theory]
+    [BitAutoData("es")]
+    [BitAutoData((string?)null)]
+    public async Task SendInvitesAsync_PassesRequestCultureToInvitesInfo(
+        string? culture,
+        Organization organization,
+        OrganizationUser invite,
+        SutProvider<SendOrganizationInvitesCommand> sutProvider)
+    {
+        SetupSutProvider(sutProvider);
+        organization.PlanType = PlanType.EnterpriseAnnually;
+
+        sutProvider.GetDependency<IUserRepository>()
+            .GetManyByEmailsAsync(Arg.Any<IEnumerable<string>>())
+            .Returns([]);
+        sutProvider.GetDependency<IOrgUserInviteTokenableFactory>()
+            .CreateToken(Arg.Any<OrganizationUser>())
+            .Returns(info => new OrgUserInviteTokenable(info.Arg<OrganizationUser>())
+            {
+                ExpirationDate = DateTime.UtcNow.Add(TimeSpan.FromDays(5))
+            });
+
+        await sutProvider.Sut.SendInvitesAsync(new SendInvitesRequest([invite], organization) { Culture = culture });
+
+        await sutProvider.GetDependency<IMailService>().Received(1)
+            .SendUpdatedOrganizationInviteEmailsAsync(Arg.Is<OrganizationInvitesInfo>(info => info.Culture == culture));
+    }
+
     [Theory, BitAutoData]
     public async Task SendInvitesAsync_WithNullInvitingUserId_SendsEmailWithoutInviter(
         Organization organization,

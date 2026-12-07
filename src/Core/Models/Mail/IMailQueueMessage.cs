@@ -8,4 +8,5 @@ public interface IMailQueueMessage
     string Category { get; set; }
     string TemplateName { get; set; }
     object Model { get; set; }
+    string? Culture { get; set; }
 }

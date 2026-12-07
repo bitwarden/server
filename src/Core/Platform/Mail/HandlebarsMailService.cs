@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
@@ -408,11 +409,16 @@ public class HandlebarsMailService : IMailService
             var userHasExistingUser = orgInvitesInfo.OrgUserHasExistingUserDict[orgUserTokenPair.OrgUser.Id];
             var organizationName = orgInvitesInfo.OrganizationName;
 
-            var (subject, templateName, buttonText) = GetUpdatedInviteTemplateInfo(
-                orgInvitesInfo.PlanType, userHasExistingUser, organizationName);
+            var spanish = IsSpanish(orgInvitesInfo.Culture);
+            var (subject, templateName, buttonText) = spanish
+                ? GetUpdatedInviteTemplateInfoEs(orgInvitesInfo.PlanType, userHasExistingUser, organizationName)
+                : GetUpdatedInviteTemplateInfo(orgInvitesInfo.PlanType, userHasExistingUser, organizationName);
 
             var url = BuildInvitationUrl(orgInvitesInfo, orgUserTokenPair.OrgUser, orgUserTokenPair.Token);
-            var expirationDate = $"{orgUserTokenPair.Token.ExpirationDate.ToLongDateString()} {orgUserTokenPair.Token.ExpirationDate.ToShortTimeString()} UTC";
+            var expiration = orgUserTokenPair.Token.ExpirationDate;
+            var expirationDate = spanish
+                ? $"{expiration.ToString("D", SpanishCulture)} {expiration.ToString("t", SpanishCulture)} UTC"
+                : $"{expiration.ToLongDateString()} {expiration.ToShortTimeString()} UTC";
 
             var message = CreateDefaultMessage(subject, orgUserTokenPair.OrgUser.Email);
 
@@ -425,7 +431,10 @@ public class HandlebarsMailService : IMailService
                 ButtonText = buttonText,
                 InviterEmail = orgInvitesInfo.InviterEmail,
                 CurrentYear = DateTime.UtcNow.Year.ToString()
-            });
+            })
+            {
+                Culture = spanish ? orgInvitesInfo.Culture : null,
+            };
         });
 
         await EnqueueMailAsync(messageModels);
@@ -809,7 +818,7 @@ public class HandlebarsMailService : IMailService
         var message = CreateDefaultMessage(queueMessage.Subject, queueMessage.ToEmails);
         message.BccEmails = queueMessage.BccEmails;
         message.Category = queueMessage.Category;
-        await AddMessageContentAsync(message, queueMessage.TemplateName, queueMessage.Model);
+        await AddMessageContentAsync(message, queueMessage.TemplateName, queueMessage.Model, queueMessage.Culture);
         await _mailDeliveryService.SendEmailAsync(message);
     }
 
@@ -879,6 +888,33 @@ public class HandlebarsMailService : IMailService
                 ? "You have been invited to a Bitwarden vault"
                 : "You have been invited to Bitwarden Password Manager",
             "AdminConsole.OrganizationInvite.OrganizationInviteFreeView",
+            existingUserButton);
+    }
+
+    private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es");
+
+    /// <summary>
+    /// Neutral Spanish counterpart of <see cref="GetUpdatedInviteTemplateInfo"/>. The template names are the same;
+    /// the localized "*.es" templates are picked when rendering with the invite's culture.
+    /// </summary>
+    private static (string Subject, string TemplateName, string ButtonText) GetUpdatedInviteTemplateInfoEs(
+        PlanType planType, bool userHasExistingUser, string organizationName)
+    {
+        var (_, templateName, _) = GetUpdatedInviteTemplateInfo(planType, userHasExistingUser, organizationName);
+        const string newUserButton = "Completar la configuración de la cuenta";
+        const string existingUserButton = "Aceptar invitación";
+
+        if (IsEnterpriseOrTeamsPlan(planType) || IsFamiliesPlan(planType))
+        {
+            return userHasExistingUser
+                ? ($"{organizationName} te invitó a su caja fuerte de Bitwarden", templateName, existingUserButton)
+                : ($"{organizationName} configuró una cuenta de Bitwarden para ti", templateName, newUserButton);
+        }
+
+        return (userHasExistingUser
+                ? "Recibiste una invitación a una caja fuerte de Bitwarden"
+                : "Recibiste una invitación a Bitwarden Password Manager",
+            templateName,
             existingUserButton);
     }
 
@@ -1090,6 +1126,8 @@ public class HandlebarsMailService : IMailService
         Handlebars.RegisterTemplate("TitleContactUsHtmlLayout", titleContactUsHtmlLayoutSource);
         var titleContactUsTextLayoutSource = await ReadSourceAsync("Layouts.TitleContactUs.text");
         Handlebars.RegisterTemplate("TitleContactUsTextLayout", titleContactUsTextLayoutSource);
+        var titleContactUsTextLayoutEsSource = await ReadSourceAsync("Layouts.TitleContactUs.es.text");
+        Handlebars.RegisterTemplate("TitleContactUsTextLayoutEs", titleContactUsTextLayoutEsSource);
         var securityTasksHtmlLayoutSource = await ReadSourceAsync("Layouts.SecurityTasks.html");
         Handlebars.RegisterTemplate("SecurityTasksHtmlLayout", securityTasksHtmlLayoutSource);
         var securityTasksTextLayoutSource = await ReadSourceAsync("Layouts.SecurityTasks.text");

@@ -748,7 +748,7 @@ public class OrganizationService : IOrganizationService
                 await ReservePrivilegedControlsSeatsAsync(organization, privilegedControlsSeatsToReserve);
             }
 
-            await SendInvitesAsync(allOrgUsers, organization, invitingUserId);
+            await SendInvitesAsync(allOrgUsers, organization, invitingUserId, GetSharedEmailCulture(invites));
 
             // Staged users' changes are handled separately to avoid unnecessary conditions above
             foreach (var (orgUser, invite) in stagedInvitations.Values)
@@ -889,8 +889,21 @@ public class OrganizationService : IOrganizationService
         }
     }
 
-    private async Task SendInvitesAsync(IEnumerable<OrganizationUser> orgUsers, Organization organization, Guid? invitingUserId = null) =>
-        await _sendOrganizationInvitesCommand.SendInvitesAsync(new SendInvitesRequest(orgUsers, organization, initOrganization: false, invitingUserId: invitingUserId));
+    private async Task SendInvitesAsync(IEnumerable<OrganizationUser> orgUsers, Organization organization, Guid? invitingUserId = null, string emailCulture = null) =>
+        await _sendOrganizationInvitesCommand.SendInvitesAsync(new SendInvitesRequest(orgUsers, organization, initOrganization: false, invitingUserId: invitingUserId)
+        {
+            Culture = emailCulture,
+        });
+
+    /// <summary>
+    /// The invitation emails of one request are sent as a batch, so a language is only applied when every invite
+    /// in the request asked for the same one.
+    /// </summary>
+    private static string GetSharedEmailCulture(IEnumerable<(OrganizationUserInvite invite, string externalId)> invites)
+    {
+        var cultures = invites.Select(i => i.invite.EmailCulture).Distinct().ToList();
+        return cultures.Count == 1 ? cultures[0] : null;
+    }
 
     private async Task SendInviteAsync(OrganizationUser orgUser, Organization organization, bool initOrganization, Guid? invitingUserId = null) =>
         await _sendOrganizationInvitesCommand.SendInvitesAsync(new SendInvitesRequest(

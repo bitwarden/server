@@ -17,7 +17,8 @@ public class OrganizationInvitesInfo
         IEnumerable<(OrganizationUser orgUser, ExpiringToken token)> orgUserTokenPairs,
         Dictionary<Guid, bool> orgUserHasExistingUserDict,
         bool initOrganization = false,
-        string inviterEmail = null
+        string inviterEmail = null,
+        string culture = null
         )
     {
         OrganizationName = org.DisplayName();
@@ -33,6 +34,7 @@ public class OrganizationInvitesInfo
         OrgUserTokenPairs = orgUserTokenPairs;
         OrgUserHasExistingUserDict = orgUserHasExistingUserDict;
         InviterEmail = inviterEmail;
+        Culture = culture;
     }
 
     public string OrganizationName { get; }
@@ -45,5 +47,9 @@ public class OrganizationInvitesInfo
     public IEnumerable<(OrganizationUser OrgUser, ExpiringToken Token)> OrgUserTokenPairs { get; }
     public Dictionary<Guid, bool> OrgUserHasExistingUserDict { get; }
     public string InviterEmail { get; }
+    /// <summary>
+    /// Language of the invitation emails (e.g. "es"), or null for the default.
+    /// </summary>
+    public string Culture { get; }
 
 }
