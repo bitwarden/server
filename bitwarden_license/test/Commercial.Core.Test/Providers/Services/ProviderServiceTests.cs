@@ -135,8 +135,11 @@ public class ProviderServiceTests
             .ReplaceAsync(Arg.Is<ProviderUser>(pu => pu.UserId == user.Id && pu.ProviderId == provider.Id && pu.Key == key));
     }
 
-    [Theory, BitAutoData]
-    public async Task CompleteSetupAsync_WithAutoConfirmEnabled_ThrowsUserCannotJoinProviderError(User user, Provider provider,
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    public async Task CompleteSetupAsync_WithAutoConfirmEnabled_ThrowsUserCannotJoinProviderError(
+        OrganizationUserStatusType status, User user, Provider provider,
         string key,
         TokenizedPaymentMethod tokenizedPaymentMethod, BillingAddress billingAddress,
         [ProviderUser] ProviderUser providerUser,
@@ -163,7 +166,7 @@ public class ProviderServiceTests
         var subscription = new Subscription { Id = "subscription_id" };
         providerBillingService.SetupSubscription(provider).Returns(subscription);
 
-        var policyDetails = new List<PolicyDetails> { new() { OrganizationId = Guid.NewGuid(), IsProvider = false } };
+        var policyDetails = new List<PolicyDetails> { new() { OrganizationId = Guid.NewGuid(), IsProvider = false, OrganizationUserStatus = status } };
         var policyRequirement = new AutomaticUserConfirmationPolicyRequirement(policyDetails);
         sutProvider.GetDependency<IPolicyRequirementQuery>()
             .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
@@ -692,8 +695,11 @@ public class ProviderServiceTests
         Assert.Equal(user.Id, pu.UserId);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
     public async Task AcceptUserAsync_WithAutoConfirmEnabledAndPolicyExists_Throws(
+        OrganizationUserStatusType status,
         [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser,
         User user,
         SutProvider<ProviderService> sutProvider)
@@ -718,7 +724,7 @@ public class ProviderServiceTests
 
         var policyDetails = new List<PolicyDetails>
         {
-            new() { OrganizationId = Guid.NewGuid(), IsProvider = false }
+            new() { OrganizationId = Guid.NewGuid(), IsProvider = false, OrganizationUserStatus = status }
         };
         var policyRequirement = new AutomaticUserConfirmationPolicyRequirement(policyDetails);
         sutProvider.GetDependency<IPolicyRequirementQuery>()
@@ -819,8 +825,11 @@ public class ProviderServiceTests
         Assert.Equal("Invalid user.", result[2].Item2);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
     public async Task ConfirmUsersAsync_WithAutoConfirmEnabledAndPolicyExists_ReturnsError(
+        OrganizationUserStatusType status,
         [ProviderUser(ProviderUserStatusType.Accepted)] ProviderUser pu1, User u1,
         Provider provider, User confirmingUser, SutProvider<ProviderService> sutProvider)
     {
@@ -836,7 +845,7 @@ public class ProviderServiceTests
 
         var policyDetails = new List<PolicyDetails>
         {
-            new() { OrganizationId = Guid.NewGuid(), IsProvider = false }
+            new() { OrganizationId = Guid.NewGuid(), IsProvider = false, OrganizationUserStatus = status }
         };
         var policyRequirement = new AutomaticUserConfirmationPolicyRequirement(policyDetails);
         sutProvider.GetDependency<IPolicyRequirementQuery>()

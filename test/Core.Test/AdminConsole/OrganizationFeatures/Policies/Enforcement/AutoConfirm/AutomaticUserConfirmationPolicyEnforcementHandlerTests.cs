@@ -7,6 +7,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Enforcement.AutoConfir
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -56,8 +57,10 @@ public class AutomaticUserConfirmationPolicyEnforcementHandlerTests
     }
 
     [Theory]
-    [BitAutoData]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
     public async Task IsCompliantAsync_WithPolicyEnabledOnOtherOrganization_ReturnsOtherOrganizationDoesNotAllowOtherMembershipError(
+        OrganizationUserStatusType status,
         SutProvider<AutomaticUserConfirmationPolicyEnforcementHandler> sutProvider,
         OrganizationUser organizationUser,
         OrganizationUser otherOrganizationUser,
@@ -71,7 +74,8 @@ public class AutomaticUserConfirmationPolicyEnforcementHandlerTests
         var policyDetails = new PolicyDetails
         {
             OrganizationId = otherOrgId, // Different from organizationUser.OrganizationId
-            PolicyType = PolicyType.AutomaticUserConfirmation
+            PolicyType = PolicyType.AutomaticUserConfirmation,
+            OrganizationUserStatus = status
         };
 
         var request = new AutomaticUserConfirmationPolicyEnforcementRequest(
@@ -93,6 +97,84 @@ public class AutomaticUserConfirmationPolicyEnforcementHandlerTests
         // Assert
         Assert.True(result.IsError);
         Assert.IsType<OtherOrganizationDoesNotAllowOtherMembership>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task IsCompliantAsync_RevokedFromAutoConfirmOrgAndMemberOfAnother_ReturnsCannotBeMemberOfAnotherOrgError(
+        SutProvider<AutomaticUserConfirmationPolicyEnforcementHandler> sutProvider,
+        OrganizationUser organizationUser,
+        OrganizationUser otherOrgUser,
+        User user)
+    {
+        // Arrange
+        organizationUser.UserId = user.Id;
+        organizationUser.Status = OrganizationUserStatusType.Revoked;
+        otherOrgUser.UserId = user.Id;
+
+        var request = new AutomaticUserConfirmationPolicyEnforcementRequest(
+            organizationUser.OrganizationId,
+            [organizationUser, otherOrgUser],
+            user);
+
+        var policyDetails = new PolicyDetails
+        {
+            OrganizationId = organizationUser.OrganizationId,
+            PolicyType = PolicyType.AutomaticUserConfirmation,
+            OrganizationUserStatus = OrganizationUserStatusType.Revoked
+        };
+
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([policyDetails]));
+
+        sutProvider.GetDependency<IProviderUserRepository>()
+            .GetManyByUserAsync(user.Id)
+            .Returns([]);
+
+        // Act
+        var result = await sutProvider.Sut.IsCompliantAsync(request);
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<UserCannotBelongToAnotherOrganization>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task IsCompliantAsync_InvitedToOtherAutoConfirmOrg_ReturnsValid(
+        SutProvider<AutomaticUserConfirmationPolicyEnforcementHandler> sutProvider,
+        OrganizationUser organizationUser,
+        User user)
+    {
+        // Arrange
+        organizationUser.UserId = user.Id;
+
+        var policyDetails = new PolicyDetails
+        {
+            OrganizationId = Guid.NewGuid(),
+            PolicyType = PolicyType.AutomaticUserConfirmation,
+            OrganizationUserStatus = OrganizationUserStatusType.Invited
+        };
+
+        var request = new AutomaticUserConfirmationPolicyEnforcementRequest(
+            organizationUser.OrganizationId,
+            [organizationUser],
+            user);
+
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([policyDetails]));
+
+        sutProvider.GetDependency<IProviderUserRepository>()
+            .GetManyByUserAsync(user.Id)
+            .Returns([]);
+
+        // Act
+        var result = await sutProvider.Sut.IsCompliantAsync(request);
+
+        // Assert
+        Assert.True(result.IsValid);
     }
 
     [Theory]
