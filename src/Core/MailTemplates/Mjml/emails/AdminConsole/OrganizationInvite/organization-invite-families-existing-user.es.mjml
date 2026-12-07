@@ -35,7 +35,7 @@
       <mj-bw-ac-icon-row
         icon-src="https://assets.bitwarden.com/email/v1/icon-autofill.png"
         icon-alt="Autofill Icon"
-        text="Inicia sesión rápidamente en tus cuentas autorrellenando las contraseñas con un solo clic."
+        text="Inicia sesión rápidamente en tus cuentas autocompletando las contraseñas con un solo clic."
       />
       <mj-bw-ac-icon-row
         icon-src="https://assets.bitwarden.com/email/v1/icon-account-switching-new.png"
