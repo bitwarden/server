@@ -783,7 +783,6 @@ namespace Bit.SqliteMigrations.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PublicKey")
-                        .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("RevisionDate")
@@ -2164,6 +2163,12 @@ namespace Bit.SqliteMigrations.Migrations
 
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("TEXT");

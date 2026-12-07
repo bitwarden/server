@@ -25,9 +25,13 @@ public class CollectionAdminDetailsQuery : IQuery<CollectionAdminDetails>
     public virtual IQueryable<CollectionAdminDetails> Run(DatabaseContext dbContext)
     {
         var baseCollectionQuery = from c in dbContext.Collections
+                                  join o in dbContext.Organizations
+                                      on c.OrganizationId equals o.Id
+
+                                  // Only a confirmed member of an enabled organization gets permissions
                                   join ou in dbContext.OrganizationUsers
-                                      on new { c.OrganizationId, UserId = _userId } equals
-                                      new { ou.OrganizationId, ou.UserId } into ou_g
+                                      on new { c.OrganizationId, UserId = _userId, Status = OrganizationUserStatusType.Confirmed, o.Enabled } equals
+                                      new { ou.OrganizationId, ou.UserId, ou.Status, Enabled = true } into ou_g
                                   from ou in ou_g.DefaultIfEmpty()
 
                                   join cu in dbContext.CollectionUsers

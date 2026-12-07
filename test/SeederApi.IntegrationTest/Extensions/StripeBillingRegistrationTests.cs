@@ -1,28 +1,28 @@
 ﻿using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Extensions;
 
 /// <summary>
 /// Startup validation already proves the SeederApi's Stripe billing registrations resolve, except for the real
-/// <c>OrganizationBillingService</c>, which the test base substitutes unless <c>StripeEnabled</c> is set.
+/// <c>OrganizationBillingService</c>, which the other test hosts substitute.
 /// </summary>
-public class StripeBillingRegistrationTests : IAsyncLifetime
+public class StripeBillingRegistrationTests : IClassFixture<StripeEnabledSeederApiApplicationFactory>
 {
-    private readonly SeederApiApplicationFactory _factory = new() { StripeEnabled = true };
+    private readonly StripeEnabledSeederApiApplicationFactory _factory;
 
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync() => await _factory.DisposeAsync();
+    public StripeBillingRegistrationTests(StripeEnabledSeederApiApplicationFactory factory)
+    {
+        _factory = factory;
+    }
 
     [Fact]
     public void BillingServices_ResolveWithTheRealCoreBillingGraph()
     {
-        using var scope = _factory.Services.CreateScope();
+        var (organization, user) = _factory.GetStripeBillingServiceTypes();
 
-        Assert.IsType<OrganizationStripeBillingService>(
-            scope.ServiceProvider.GetRequiredService<IOrganizationStripeBillingService>());
-        Assert.IsType<UserStripeBillingService>(
-            scope.ServiceProvider.GetRequiredService<IUserStripeBillingService>());
+        Assert.Equal(typeof(OrganizationStripeBillingService), organization);
+        Assert.Equal(typeof(UserStripeBillingService), user);
     }
 }

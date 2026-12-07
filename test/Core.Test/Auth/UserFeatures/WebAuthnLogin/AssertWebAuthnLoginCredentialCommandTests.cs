@@ -92,6 +92,7 @@ public class AssertWebAuthnLoginCredentialCommandTests
             .TryMarkChallengeAsUsedAsync(options.Challenge).Returns(true);
         var credentialId = Guid.NewGuid().ToByteArray();
         credential.CredentialId = CoreHelpers.Base64UrlEncode(credentialId);
+        credential.PublicKey = CoreHelpers.Base64UrlEncode(Guid.NewGuid().ToByteArray());
         response = WithIdAndUserHandle(response, CoreHelpers.Base64UrlEncode(credentialId), user.Id.ToByteArray());
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id).Returns(new WebAuthnCredential[] { credential });
@@ -113,6 +114,7 @@ public class AssertWebAuthnLoginCredentialCommandTests
             .TryMarkChallengeAsUsedAsync(options.Challenge).Returns(true);
         var credentialId = Guid.NewGuid().ToByteArray();
         credential.CredentialId = CoreHelpers.Base64UrlEncode(credentialId);
+        credential.PublicKey = CoreHelpers.Base64UrlEncode(Guid.NewGuid().ToByteArray());
         response = WithIdAndUserHandle(response, CoreHelpers.Base64UrlEncode(credentialId), user.Id.ToByteArray());
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id).Returns(new WebAuthnCredential[] { credential });

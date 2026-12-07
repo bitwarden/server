@@ -64,6 +64,31 @@ public class RestoreOrganizationUserCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RestoreUser_RestoresToPriorStatusAndClearsRevocation(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
+        organizationUser.RevocationReason = RevocationReason.Manual;
+        organizationUser.Email = null;
+        sutProvider.GetDependency<ITwoFactorIsEnabledQuery>()
+            .TwoFactorIsEnabledAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<(Guid userId, bool twoFactorIsEnabled)>());
+
+        await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
+
+        Assert.Equal(OrganizationUserStatusType.Confirmed, organizationUser.Status);
+        Assert.Null(organizationUser.StatusNew);
+        Assert.Null(organizationUser.RevocationReason);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
+    }
+
+    [Theory, BitAutoData]
     public async Task RestoreUser_WhenRestoredToInvited_StartsReminderSequenceDueNow(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
@@ -912,6 +937,37 @@ public class RestoreOrganizationUserCommandTests
             .LogOrganizationUserEventAsync(orgUser1, EventType.OrganizationUser_Restored);
         await eventService.Received(1)
             .LogOrganizationUserEventAsync(orgUser2, EventType.OrganizationUser_Restored);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RestoreUsers_RestoresToPriorStatusAndClearsRevocation(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
+        organizationUser.RevocationReason = RevocationReason.Manual;
+        organizationUser.Email = null;
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        organizationUserRepository
+            .GetManyAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Contains(organizationUser.Id)))
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<ITwoFactorIsEnabledQuery>()
+            .TwoFactorIsEnabledAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<(Guid userId, bool twoFactorIsEnabled)>());
+
+        var result = await sutProvider.Sut.RestoreUsersAsync(organization.Id, [organizationUser.Id], owner.Id,
+            Substitute.For<IUserService>(), null);
+
+        Assert.Empty(Assert.Single(result).Item2);
+        Assert.Equal(OrganizationUserStatusType.Confirmed, organizationUser.Status);
+        Assert.Null(organizationUser.StatusNew);
+        Assert.Null(organizationUser.RevocationReason);
+        await organizationUserRepository.Received(1)
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
     }
 
     [Theory, BitAutoData]

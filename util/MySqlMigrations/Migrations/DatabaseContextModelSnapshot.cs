@@ -794,8 +794,7 @@ namespace Bit.MySqlMigrations.Migrations
                         .HasColumnType("varchar(50)");
 
                     b.Property<string>("PublicKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
+                        .HasColumnType("longtext");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");
@@ -2175,6 +2174,12 @@ namespace Bit.MySqlMigrations.Migrations
 
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("tinyint unsigned");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");

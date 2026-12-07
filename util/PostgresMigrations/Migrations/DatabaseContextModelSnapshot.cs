@@ -799,8 +799,7 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasColumnType("character varying(50)");
 
                     b.Property<string>("PublicKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
@@ -2181,6 +2180,12 @@ namespace Bit.PostgresMigrations.Migrations
 
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("smallint");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");

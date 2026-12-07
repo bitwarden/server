@@ -1,44 +1,32 @@
 ﻿using System.Net;
 using Bit.Core.Enums;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 /// <summary>
-/// Exercises OrganizationUserScene through POST /seed: a Staged member is recorded by email only (no
-/// <c>UserId</c>, <c>Key</c> or <c>ExternalId</c>), so the invite link accept flow can find it by email.
+/// Exercises OrganizationUserScene through POST /seed: a Staged member is recorded by email (no
+/// <c>UserId</c> or <c>Key</c>), so the invite link accept flow can find it by email.
 /// </summary>
-public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
+public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>
 {
-    private readonly HttpClient _client;
     private readonly InPlaySeederApiApplicationFactory _factory;
 
     public OrganizationUserSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync()
-    {
-        await _client.DeleteAsync("/seed");
-        _client.Dispose();
     }
 
     [Fact]
     public async Task OrganizationUserScene_Staged_RecordsMemberByEmailWithoutUserOrKey()
     {
         var playId = Guid.NewGuid().ToString();
-        var organization = await _client.SeedOrganizationAsync(playId);
-        var member = await _client.SeedUserAsync(playId);
+        var organization = await _factory.SeedOrganizationAsync(playId);
+        var member = await _factory.SeedUserAsync(playId);
 
-        var result = await _client.PostSceneAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
+        var result = await _factory.PostSceneAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
         {
             UserId = member.UserId,
             OrganizationId = organization.OrganizationId,
@@ -48,10 +36,8 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         var organizationUserId = result.GetProperty("organizationUserId").GetGuid();
-        var memberEmail = await _factory.QueryAsync(db =>
-            db.Users.Where(u => u.Id == member.UserId).Select(u => u.Email).SingleAsync());
-        var organizationUser = await _factory.QueryAsync(db =>
-            db.OrganizationUsers.SingleAsync(ou => ou.Id == organizationUserId));
+        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
+        var organizationUser = await _factory.GetOrganizationUserAsync(organizationUserId);
 
         Assert.Equal(organization.OrganizationId, organizationUser.OrganizationId);
         Assert.Equal(OrganizationUserStatusType.Staged, organizationUser.Status);
@@ -66,12 +52,11 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
     public async Task OrganizationUserScene_StagedWithAccountRecovery_ReturnsBadRequestWithoutWrites()
     {
         var playId = Guid.NewGuid().ToString();
-        var organization = await _client.SeedOrganizationAsync(playId);
-        var member = await _client.SeedUserAsync(playId);
-        var memberEmail = await _factory.QueryAsync(db =>
-            db.Users.Where(u => u.Id == member.UserId).Select(u => u.Email).SingleAsync());
+        var organization = await _factory.SeedOrganizationAsync(playId);
+        var member = await _factory.SeedUserAsync(playId);
+        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
 
-        var response = await _client.PostSceneRequestAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
+        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
         {
             UserId = member.UserId,
             OrganizationId = organization.OrganizationId,
@@ -82,8 +67,7 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(await _factory.QueryAsync(db => db.OrganizationUsers.AnyAsync(ou =>
-            ou.OrganizationId == organization.OrganizationId
-            && (ou.UserId == member.UserId || ou.Email == memberEmail))));
+        Assert.False(await _factory.OrganizationUserExistsForUserOrEmailAsync(
+            organization.OrganizationId, member.UserId, memberEmail));
     }
 }

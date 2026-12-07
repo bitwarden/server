@@ -277,6 +277,18 @@ public class OrganizationUserTests
     }
 
     [Fact]
+    public void CreateStaged_WithCreationDate_SetsCreationAndRevisionDates()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User, creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
+    }
+
+    [Fact]
     public void Create_EachCallGeneratesDistinctId()
     {
         var first = OrganizationUser.CreateInvited(Guid.NewGuid(), "a@example.com", OrganizationUserType.User);
