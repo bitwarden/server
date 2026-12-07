@@ -32,6 +32,7 @@ using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Queries;
 using Bit.Core.Vault.Repositories;
 using Bit.Core.Vault.Services;
+using Bit.SharedWeb.Swagger;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -57,6 +58,7 @@ public class CiphersController : Controller
     private readonly IArchiveCiphersCommand _archiveCiphersCommand;
     private readonly IUnarchiveCiphersCommand _unarchiveCiphersCommand;
     private readonly ICipherLeaseGate _cipherLeaseGate;
+    private readonly ILeasingBypassAudit _leasingBypassAudit;
     private readonly ICipherSyncPushService _cipherSyncPushService;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IAuthorizationService _authorizationService;
@@ -76,6 +78,7 @@ public class CiphersController : Controller
         IArchiveCiphersCommand archiveCiphersCommand,
         IUnarchiveCiphersCommand unarchiveCiphersCommand,
         ICipherLeaseGate cipherLeaseGate,
+        ILeasingBypassAudit leasingBypassAudit,
         ICipherSyncPushService cipherSyncPushService,
         IAuthorizationService authorizationService,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService)
@@ -94,6 +97,7 @@ public class CiphersController : Controller
         _archiveCiphersCommand = archiveCiphersCommand;
         _unarchiveCiphersCommand = unarchiveCiphersCommand;
         _cipherLeaseGate = cipherLeaseGate;
+        _leasingBypassAudit = leasingBypassAudit;
         _cipherSyncPushService = cipherSyncPushService;
         _authorizationService = authorizationService;
         _featureService = featureService;
@@ -160,7 +164,7 @@ public class CiphersController : Controller
     /// </remarks>
     private async Task<FullCipherAccess> AuthorizeWriteReturnOrThrowAsync(Guid userId, Cipher cipher)
     {
-        var access = await _cipherLeaseGate.AuthorizeWriteReturnAsync(userId, cipher);
+        var access = await _cipherLeaseGate.AuthorizeIgnoringLeaseAsync(userId, cipher);
         if (access is null && !ClientSupportsPartialCiphers)
         {
             throw new NotFoundException();
@@ -176,7 +180,7 @@ public class CiphersController : Controller
     private async Task<FullCipherAccess> AuthorizeAdminWriteReturnOrThrowAsync(
         Guid userId, Guid organizationId, Cipher cipher)
     {
-        var access = await _cipherLeaseGate.AuthorizeAdminWriteReturnAsync(userId, organizationId, cipher);
+        var access = await _cipherLeaseGate.AuthorizeAdminIgnoringLeaseAsync(userId, organizationId, cipher);
         if (access is null && !ClientSupportsPartialCiphers)
         {
             throw new NotFoundException();
@@ -329,9 +333,9 @@ public class CiphersController : Controller
         // The bulk witness authorizes only the ciphers that are not leasing-gated: lease state is
         // deliberately not consulted here, so a gated cipher yields the partial shape on a list read even
         // when the caller holds a valid lease. Secrets are only released through the single-cipher GET
-        // above. The self-loading overload is used deliberately so nothing extra is queried while the
-        // flag is off.
-        var fullAccess = await _cipherLeaseGate.AuthorizeReadManyAsync(user.Id, ciphers);
+        // above. The mappings loaded above are reused; the gate loads the caller's collections only when
+        // one of these ciphers can be gated.
+        var fullAccess = await _cipherLeaseGate.AuthorizeReadManyAsync(user.Id, ciphers, collectionCiphersGroupDict);
         var responses = VisibleToClient(ciphers, fullAccess)
             .Select(cipher => CipherDetailsResponseModel.From(
                 fullAccess, cipher, user, GetOrganizationAbility(cipher, organizationAbilities), _globalSettings,
@@ -962,8 +966,8 @@ public class CiphersController : Controller
         return await PutShare(id, model);
     }
 
-    [HttpPut("{id}/collections")]
-    public async Task<CipherDetailsResponseModel> PutCollections(Guid id, [FromBody] CipherCollectionsRequestModel model)
+    [HttpPut("{id}/shared-folders")]
+    public async Task<CipherDetailsResponseModel> PutSharedFolders(Guid id, [FromBody] CipherSharedFoldersRequestModel model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
         var cipher = await GetByIdAsync(id, user.Id);
@@ -974,23 +978,36 @@ public class CiphersController : Controller
         }
 
         await _cipherService.SaveCollectionsAsync(cipher,
-            model.CollectionIds.Select(c => new Guid(c)), user.Id, false);
+            model.SharedFolderIds.Select(c => new Guid(c)), user.Id, false);
 
         var updatedCipher = await GetByIdAsync(id, user.Id);
         var collectionCiphers = await _collectionCipherRepository.GetManyByUserIdCipherIdAsync(user.Id, id);
 
-        return await BuildWriteReturnDetailsResponseAsync(updatedCipher, user, collectionCiphers);
+        var response = await BuildWriteReturnDetailsResponseAsync(updatedCipher, user, collectionCiphers);
+        response.UseSharedFolderTerms();
+        return response;
+    }
+
+    [HttpPut("{id}/collections")]
+    [Obsolete("Replaced by /shared-folders route; retained for backwards compatibility")]
+    public async Task<CipherDetailsResponseModel> PutCollections(Guid id, [FromBody] CipherCollectionsRequestModel model)
+    {
+        var response = await PutSharedFolders(id, ToSharedFoldersRequest(model));
+        response.UseCollectionTerms();
+        return response;
     }
 
     [HttpPost("{id}/collections")]
     [Obsolete("This endpoint is deprecated. Use PUT method instead.")]
     public async Task<CipherDetailsResponseModel> PostCollections(Guid id, [FromBody] CipherCollectionsRequestModel model)
     {
-        return await PutCollections(id, model);
+        var response = await PutSharedFolders(id, ToSharedFoldersRequest(model));
+        response.UseCollectionTerms();
+        return response;
     }
 
-    [HttpPut("{id}/collections_v2")]
-    public async Task<OptionalCipherDetailsResponseModel> PutCollections_vNext(Guid id, [FromBody] CipherCollectionsRequestModel model)
+    [HttpPut("{id}/shared-folders_v2")]
+    public async Task<OptionalCipherDetailsResponseModel> PutSharedFolders_vNext(Guid id, [FromBody] CipherSharedFoldersRequestModel model)
     {
         var user = await _userService.GetUserByPrincipalAsync(User);
         var cipher = await GetByIdAsync(id, user.Id);
@@ -1001,7 +1018,7 @@ public class CiphersController : Controller
         }
 
         await _cipherService.SaveCollectionsAsync(cipher,
-            model.CollectionIds.Select(c => new Guid(c)), user.Id, false);
+            model.SharedFolderIds.Select(c => new Guid(c)), user.Id, false);
 
         var updatedCipher = await GetByIdAsync(id, user.Id);
         var collectionCiphers = await _collectionCipherRepository.GetManyByUserIdCipherIdAsync(user.Id, id);
@@ -1014,6 +1031,16 @@ public class CiphersController : Controller
                 ? null
                 : await BuildWriteReturnDetailsResponseAsync(updatedCipher, user, collectionCiphers)
         };
+        response.Cipher?.UseSharedFolderTerms();
+        return response;
+    }
+
+    [HttpPut("{id}/collections_v2")]
+    [Obsolete("Replaced by /shared-folders_v2 route; retained for backwards compatibility")]
+    public async Task<OptionalCipherDetailsResponseModel> PutCollections_vNext(Guid id, [FromBody] CipherCollectionsRequestModel model)
+    {
+        var response = await PutSharedFolders_vNext(id, ToSharedFoldersRequest(model));
+        response.Cipher?.UseCollectionTerms();
         return response;
     }
 
@@ -1021,11 +1048,13 @@ public class CiphersController : Controller
     [Obsolete("This endpoint is deprecated. Use PUT method instead.")]
     public async Task<OptionalCipherDetailsResponseModel> PostCollections_vNext(Guid id, [FromBody] CipherCollectionsRequestModel model)
     {
-        return await PutCollections_vNext(id, model);
+        var response = await PutSharedFolders_vNext(id, ToSharedFoldersRequest(model));
+        response.Cipher?.UseCollectionTerms();
+        return response;
     }
 
-    [HttpPut("{id}/collections-admin")]
-    public async Task<CipherMiniDetailsResponseModel> PutCollectionsAdmin(string id, [FromBody] CipherCollectionsRequestModel model)
+    [HttpPut("{id}/shared-folders-admin")]
+    public async Task<CipherMiniDetailsResponseModel> PutSharedFoldersAdmin(string id, [FromBody] CipherSharedFoldersRequestModel model)
     {
         var userId = _userService.GetProperUserId(User).Value;
         var cipher = await _cipherRepository.GetOrganizationDetailsByIdAsync(new Guid(id));
@@ -1036,7 +1065,7 @@ public class CiphersController : Controller
             throw new NotFoundException();
         }
 
-        var collectionIds = model.CollectionIds.Select(c => new Guid(c)).ToList();
+        var collectionIds = model.SharedFolderIds.Select(c => new Guid(c)).ToList();
 
         // In V1, we still need to check if the user can edit the collections they're submitting
         // This should only happen for unassigned ciphers (otherwise restricted admins would use the normal collections endpoint)
@@ -1051,32 +1080,45 @@ public class CiphersController : Controller
         var collectionCiphersGroupDict = collectionCiphers.GroupBy(c => c.CipherId).ToDictionary(s => s.Key);
 
         var access = await AuthorizeAdminWriteReturnOrThrowAsync(userId, cipher.OrganizationId.Value, cipher);
-        return CipherMiniDetailsResponseModel.From(access, cipher, _globalSettings,
+        var response = CipherMiniDetailsResponseModel.From(access, cipher, _globalSettings,
             collectionCiphersGroupDict, cipher.OrganizationUseTotp);
+        response.UseSharedFolderTerms();
+        return response;
+    }
+
+    [HttpPut("{id}/collections-admin")]
+    [Obsolete("Replaced by /shared-folders-admin route; retained for backwards compatibility")]
+    public async Task<CipherMiniDetailsResponseModel> PutCollectionsAdmin(string id, [FromBody] CipherCollectionsRequestModel model)
+    {
+        var response = await PutSharedFoldersAdmin(id, ToSharedFoldersRequest(model));
+        response.UseCollectionTerms();
+        return response;
     }
 
     [HttpPost("{id}/collections-admin")]
     [Obsolete("This endpoint is deprecated. Use PUT method instead.")]
     public async Task<CipherMiniDetailsResponseModel> PostCollectionsAdmin(string id, [FromBody] CipherCollectionsRequestModel model)
     {
-        return await PutCollectionsAdmin(id, model);
+        var response = await PutSharedFoldersAdmin(id, ToSharedFoldersRequest(model));
+        response.UseCollectionTerms();
+        return response;
     }
 
-    [HttpPost("bulk-collections")]
-    public async Task PostBulkCollections([FromBody] CipherBulkUpdateCollectionsRequestModel model)
+    [HttpPost("bulk-shared-folders")]
+    public async Task PostBulkSharedFolders([FromBody] CipherBulkUpdateSharedFoldersRequestModel model)
     {
         var userId = _userService.GetProperUserId(User).Value;
-        await _cipherService.ValidateBulkCollectionAssignmentAsync(model.CollectionIds, model.CipherIds, userId, model.RemoveCollections);
+        await _cipherService.ValidateBulkCollectionAssignmentAsync(model.SharedFolderIds, model.CipherIds, userId, model.RemoveSharedFolders);
 
         if (!await CanModifyCipherCollectionsAsync(model.OrganizationId, model.CipherIds) ||
-            !await CanEditItemsInCollections(model.OrganizationId, model.CollectionIds))
+            !await CanEditItemsInCollections(model.OrganizationId, model.SharedFolderIds))
         {
             throw new NotFoundException();
         }
 
         // This writes straight to the repository, so the service-level gate does not cover it. A caller who can
         // edit every cipher also reaches unassigned ones, so takes the "/admin" decision.
-        var ciphers = model.CipherIds.Select(id => new Cipher { Id = id });
+        var ciphers = model.CipherIds.Select(id => new Cipher { Id = id, OrganizationId = model.OrganizationId });
         if (await CanEditAllCiphersAsync(model.OrganizationId))
         {
             await _cipherLeaseGate.EnsureCanMutateManyAsAdminAsync(userId, model.OrganizationId, ciphers);
@@ -1086,15 +1128,31 @@ public class CiphersController : Controller
             await _cipherLeaseGate.EnsureCanMutateManyAsync(userId, ciphers);
         }
 
-        if (model.RemoveCollections)
-        {
-            await _collectionCipherRepository.RemoveCollectionsForManyCiphersAsync(model.OrganizationId, model.CipherIds, model.CollectionIds);
-        }
-        else
-        {
-            await _collectionCipherRepository.AddCollectionsForManyCiphersAsync(model.OrganizationId, model.CipherIds, model.CollectionIds);
-        }
+        Func<Task> collectionChange = model.RemoveSharedFolders
+            ? () => _collectionCipherRepository.RemoveCollectionsForManyCiphersAsync(
+                model.OrganizationId, model.CipherIds, model.SharedFolderIds)
+            : () => _collectionCipherRepository.AddCollectionsForManyCiphersAsync(
+                model.OrganizationId, model.CipherIds, model.SharedFolderIds);
+
+        await _leasingBypassAudit.AuditCollectionChangeAsync(
+            model.OrganizationId, userId, model.CipherIds, collectionChange);
     }
+
+    [HttpPost("bulk-collections")]
+    [Obsolete("Replaced by /bulk-shared-folders route; retained for backwards compatibility")]
+    public async Task PostBulkCollections([FromBody] CipherBulkUpdateCollectionsRequestModel model)
+    {
+        await PostBulkSharedFolders(new CipherBulkUpdateSharedFoldersRequestModel
+        {
+            OrganizationId = model.OrganizationId,
+            CipherIds = model.CipherIds,
+            SharedFolderIds = model.CollectionIds,
+            RemoveSharedFolders = model.RemoveCollections,
+        });
+    }
+
+    private static CipherSharedFoldersRequestModel ToSharedFoldersRequest(CipherCollectionsRequestModel model) =>
+        new() { SharedFolderIds = model.CollectionIds };
 
     [HttpPut("{id}/archive")]
     public async Task<CipherResponseModel> PutArchive(Guid id)
@@ -1596,6 +1654,7 @@ public class CiphersController : Controller
     [SelfHosted(SelfHostedOnly = true)]
     [RequestSizeLimit(Constants.FileSize501mb)]
     [DisableFormValueModelBinding]
+    [MultipartFileUpload]
     public async Task PostFileForExistingAttachment(Guid id, string attachmentId)
     {
         if (!Request?.ContentType.Contains("multipart/") ?? true)
@@ -1727,6 +1786,7 @@ public class CiphersController : Controller
     /// </summary>
     [AllowAnonymous]
     [HttpGet("attachment/download")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK, "application/octet-stream")]
     public async Task<IActionResult> DownloadAttachmentAsync([FromQuery] string token)
     {
         if (string.IsNullOrEmpty(token))
@@ -1760,6 +1820,7 @@ public class CiphersController : Controller
     [HttpPost("{id}/attachment/{attachmentId}/share")]
     [RequestSizeLimit(Constants.FileSize101mb)]
     [DisableFormValueModelBinding]
+    [MultipartFileUpload("key")]
     public async Task PostAttachmentShare(string id, string attachmentId, Guid organizationId)
     {
         ValidateAttachment();

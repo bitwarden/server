@@ -1,7 +1,7 @@
 ﻿using Bit.Api.KeyManagement.Validators;
 using Bit.Api.Vault.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
 using Bit.Test.Common.AutoFixture;
@@ -25,7 +25,9 @@ public class CipherRotationValidatorTests
             .Returns(userCiphers);
 
 
-        await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, ciphers));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.ValidateAsync(user, ciphers));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingCipher, exception.Reason);
     }
 
     [Theory, BitAutoData]
@@ -52,6 +54,8 @@ public class CipherRotationValidatorTests
         sutProvider.GetDependency<ICipherRepository>().GetManyByUserIdAsync(user.Id, Arg.Any<bool>())
             .Returns(userCiphers);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<CipherWithIdRequestModel>()));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<CipherWithIdRequestModel>()));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingCipher, exception.Reason);
     }
 }

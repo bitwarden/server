@@ -1,6 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
-using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AcceptMembership;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
@@ -45,7 +44,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
         sutProvider.GetDependency<IAcceptInviteLinkMembershipValidator>()
             .ValidateAsync(Arg.Any<AcceptInviteLinkMembershipValidationRequest>())
-            .Returns(new TwoFactorRequiredForMembership());
+            .Returns(new TwoFactorRequiredForMembershipError());
 
         var request = new AcceptOrganizationInviteLinkRequest
         {
@@ -59,7 +58,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
         // Assert
         Assert.True(result.IsError);
-        Assert.IsType<TwoFactorRequiredForMembership>(result.AsError);
+        Assert.IsType<TwoFactorRequiredForMembershipError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
@@ -240,7 +239,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
         // Assert
         Assert.True(result.IsError);
-        Assert.IsType<OrganizationHasNoAvailableSeats>(result.AsError);
+        Assert.IsType<OrganizationHasNoAvailableSeatsError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .ReplaceAsync(Arg.Any<OrganizationUser>());
@@ -429,7 +428,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
         // Assert
         Assert.True(result.IsError);
-        Assert.IsType<OrganizationHasNoAvailableSeats>(result.AsError);
+        Assert.IsType<OrganizationHasNoAvailableSeatsError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationService>()
             .DidNotReceiveWithAnyArgs()
             .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
@@ -446,7 +445,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
     [Theory]
     [BitMemberAutoData(nameof(SeatExpansionFailures))]
-    public async Task AcceptAsync_WithAutoAddSeats_BusinessFailure_ReturnsSeatAddFailed(
+    public async Task AcceptAsync_WithAutoAddSeats_BusinessFailure_ReturnsSeatAddFailedError(
         Exception businessFailure,
         Organization organization,
         OrganizationInviteLink inviteLink,
@@ -483,7 +482,7 @@ public class AcceptOrganizationInviteLinkCommandTests
 
         // Assert
         Assert.True(result.IsError);
-        Assert.IsType<SeatAddFailed>(result.AsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<OrganizationUser>());
@@ -543,11 +542,6 @@ public class AcceptOrganizationInviteLinkCommandTests
             AutoConfirmPolicyEnabled = true,
         });
 
-        var adminDetails = new OrganizationUserUserDetails { Email = "admin@example.com" };
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(organization.Id, OrganizationUserType.Admin)
-            .Returns(new List<OrganizationUserUserDetails> { adminDetails });
-
         var request = new AcceptOrganizationInviteLinkRequest
         {
             OrganizationId = organization.Id,
@@ -561,10 +555,13 @@ public class AcceptOrganizationInviteLinkCommandTests
         // Assert
         Assert.True(result.IsSuccess);
         var organizationUser = result.AsSuccess;
+        Assert.NotEqual(Guid.Empty, organizationUser.Id);
         Assert.Equal(organization.Id, organizationUser.OrganizationId);
         Assert.Equal(user.Id, organizationUser.UserId);
         Assert.Equal(OrganizationUserStatusType.Accepted, organizationUser.Status);
         Assert.Equal(OrganizationUserType.User, organizationUser.Type);
+        Assert.Null(organizationUser.Email);
+        Assert.Null(organizationUser.Key);
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
@@ -577,16 +574,9 @@ public class AcceptOrganizationInviteLinkCommandTests
             .DidNotReceiveWithAnyArgs()
             .AutoAddSeatsAsync(Arg.Any<Organization>(), Arg.Any<int>());
 
-        await sutProvider.GetDependency<IMailService>()
+        await sutProvider.GetDependency<INotifyAdminsOfAcceptedUserCommand>()
             .Received(1)
-            .SendOrganizationAcceptedEmailAsync(
-                organization,
-                user.Email,
-                Arg.Is<IEnumerable<string>>(emails => emails.Contains(adminDetails.Email)));
-
-        await sutProvider.GetDependency<IPushAutoConfirmNotificationCommand>()
-            .Received(1)
-            .PushAsync(user.Id, organization.Id);
+            .NotifyAsync(organization, organizationUser, user);
 
         await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
             .Received(1)
@@ -597,6 +587,38 @@ public class AcceptOrganizationInviteLinkCommandTests
             .LogOrganizationUserEventAsync(
                 Arg.Is<OrganizationUser>(ou => ou.OrganizationId == organization.Id && ou.UserId == user.Id),
                 EventType.OrganizationUser_InviteLinkAccepted);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task AcceptAsync_WithNewMember_SetsSecretsManagerAccessFromStandaloneSubscription(
+        bool hasSecretsManagerStandalone,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        sutProvider.GetDependency<IStripePaymentService>()
+            .HasSecretsManagerStandalone(organization)
+            .Returns(hasSecretsManagerStandalone);
+
+        var request = new AcceptOrganizationInviteLinkRequest
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user
+        };
+
+        var result = await sutProvider.Sut.AcceptAsync(request);
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .CreateAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.UserId == user.Id &&
+                ou.AccessSecretsManager == hasSecretsManagerStandalone));
     }
 
     [Theory, BitAutoData]
@@ -663,9 +685,9 @@ public class AcceptOrganizationInviteLinkCommandTests
         await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
             .DidNotReceiveWithAnyArgs()
             .DeleteAllByUserIdAsync(Arg.Any<Guid>());
-        await sutProvider.GetDependency<IPushAutoConfirmNotificationCommand>()
-            .DidNotReceiveWithAnyArgs()
-            .PushAsync(Arg.Any<Guid>(), Arg.Any<Guid>());
+        await sutProvider.GetDependency<INotifyAdminsOfAcceptedUserCommand>()
+            .Received(1)
+            .NotifyAsync(organization, result.AsSuccess, user);
     }
 
     [Theory, BitAutoData]
@@ -762,9 +784,5 @@ public class AcceptOrganizationInviteLinkCommandTests
         sutProvider.GetDependency<IStripePaymentService>()
             .HasSecretsManagerStandalone(org)
             .Returns(false);
-
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(org.Id, OrganizationUserType.Admin)
-            .Returns(new List<OrganizationUserUserDetails>());
     }
 }

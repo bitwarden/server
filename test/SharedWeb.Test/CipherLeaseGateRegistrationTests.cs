@@ -62,10 +62,16 @@ public class CipherLeaseGateRegistrationTests
         public Task<FullCipherAccess> AuthorizeReadManyAsync(Guid userId, IEnumerable<Cipher> ciphers) =>
             throw new NotSupportedException();
 
-        public Task<FullCipherAccess?> AuthorizeWriteReturnAsync(Guid userId, Cipher cipher) =>
+        public Task<FullCipherAccess> AuthorizeReadManyAsync(
+            Guid userId,
+            IEnumerable<Cipher> ciphers,
+            IDictionary<Guid, IGrouping<Guid, CollectionCipher>>? collectionCiphersByCipher) =>
             throw new NotSupportedException();
 
-        public Task<FullCipherAccess?> AuthorizeAdminWriteReturnAsync(
+        public Task<FullCipherAccess?> AuthorizeIgnoringLeaseAsync(Guid userId, Cipher cipher) =>
+            throw new NotSupportedException();
+
+        public Task<FullCipherAccess?> AuthorizeAdminIgnoringLeaseAsync(
             Guid userId, Guid organizationId, Cipher cipher) =>
             throw new NotSupportedException();
 
@@ -97,5 +103,13 @@ public class CipherLeaseGateRegistrationTests
             throw new NotSupportedException();
 
         public FullCipherAccess UnrestrictedForWholeVaultExport() => throw new NotSupportedException();
+
+        public Task<IReadOnlySet<Guid>> GetOrganizationGatedCipherIdsAsync(
+            Guid organizationId,
+            IEnumerable<Guid> cipherIds) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlySet<Guid>> GetOrganizationGatedCipherIdsForExportAsync(Guid organizationId) =>
+            throw new NotSupportedException();
     }
 }

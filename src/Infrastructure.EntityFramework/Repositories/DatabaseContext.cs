@@ -56,8 +56,8 @@ public class DatabaseContext : DbContext
     public DbSet<PamRotationConfig> PamRotationConfigs { get; set; }
     public DbSet<PamRotationJob> PamRotationJobs { get; set; }
     public DbSet<PamRotationAttempt> PamRotationAttempts { get; set; }
-    public DbSet<PamLeaseExpirySweep> PamLeaseExpirySweeps { get; set; }
     public DbSet<PamRotationJobTimeoutSweep> PamRotationJobTimeoutSweeps { get; set; }
+    public DbSet<PamPendingAccessEnd> PamPendingAccessEnds { get; set; }
     public DbSet<Device> Devices { get; set; }
     public DbSet<EmergencyAccess> EmergencyAccesses { get; set; }
     public DbSet<Event> Events { get; set; }
@@ -135,8 +135,8 @@ public class DatabaseContext : DbContext
         var ePamRotationConfig = builder.Entity<PamRotationConfig>();
         var ePamRotationJob = builder.Entity<PamRotationJob>();
         var ePamRotationAttempt = builder.Entity<PamRotationAttempt>();
-        var ePamLeaseExpirySweep = builder.Entity<PamLeaseExpirySweep>();
         var ePamRotationJobTimeoutSweep = builder.Entity<PamRotationJobTimeoutSweep>();
+        var ePamPendingAccessEnd = builder.Entity<PamPendingAccessEnd>();
         var eEmergencyAccess = builder.Entity<EmergencyAccess>();
         var eFolder = builder.Entity<Folder>();
         var eGroup = builder.Entity<Group>();
@@ -201,7 +201,7 @@ public class DatabaseContext : DbContext
         // already cascades directly to both tables, and a second cascading path through the other table would create
         // multiple cascade paths, which SQL Server rejects.
         eAccessRequest.Property(p => p.Id).ValueGeneratedNever();
-        eAccessRequest.HasIndex(p => new { p.RequesterId, p.CipherId, p.Action });
+        eAccessRequest.HasIndex(p => new { p.RequesterId, p.CipherId, p.Action, p.NotAfter });
         eAccessRequest.HasIndex(p => new { p.OrganizationId, p.Action });
         // (CollectionId, Action, NotAfter) mirrors the pending-inbox filter, since lapsed unanswered rows pile up at
         // Action = 0 and NotAfter must be a key column to seek them out. The CreationDate indexes carry the history
@@ -223,8 +223,8 @@ public class DatabaseContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         eAccessLease.Property(p => p.Id).ValueGeneratedNever();
-        eAccessLease.HasIndex(p => new { p.RequesterId, p.CipherId, p.Action });
-        eAccessLease.HasIndex(p => new { p.NotAfter, p.Action });
+        eAccessLease.HasIndex(p => new { p.RequesterId, p.Action, p.NotAfter });
+        eAccessLease.HasIndex(p => new { p.SweptDate, p.Action, p.NotAfter });
         eAccessLease.HasIndex(p => new { p.CollectionId, p.Action, p.NotAfter });
         eAccessLease.HasIndex(p => new { p.CipherId, p.Action, p.NotAfter }).IsDescending(false, false, true);
         eAccessLease.HasIndex(p => p.AccessRequestId).IsUnique();
@@ -234,12 +234,13 @@ public class DatabaseContext : DbContext
             .HasForeignKey(l => l.AccessRequestId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        ePamLeaseExpirySweep.HasKey(p => p.AccessLeaseId);
-        ePamLeaseExpirySweep.Property(p => p.AccessLeaseId).ValueGeneratedNever();
-        ePamLeaseExpirySweep
-            .HasOne<AccessLease>()
+        // No FK to AccessLease, mirroring MSSQL, which rejects a second cascade path from Organization.
+        ePamPendingAccessEnd.HasKey(p => p.AccessLeaseId);
+        ePamPendingAccessEnd.Property(p => p.AccessLeaseId).ValueGeneratedNever();
+        ePamPendingAccessEnd
+            .HasOne<PamRotationConfig>()
             .WithMany()
-            .HasForeignKey(p => p.AccessLeaseId)
+            .HasForeignKey(p => p.RotationConfigId)
             .OnDelete(DeleteBehavior.Cascade);
 
         eAccessDecision.Property(p => p.Id).ValueGeneratedNever();
@@ -328,6 +329,8 @@ public class DatabaseContext : DbContext
         ePamRotationJob.HasIndex(p => new { p.RotationConfigId, p.Action });
         ePamRotationJob.HasIndex(p => new { p.Action, p.ExpirationDate });
         ePamRotationJob.HasIndex(p => new { p.ClaimedByAccessConnectorId, p.Action });
+        // Backs the newest-job lookup the config details read performs.
+        ePamRotationJob.HasIndex(p => new { p.RotationConfigId, p.CreationDate, p.Id });
         ePamRotationJob
             .HasOne<PamRotationConfig>()
             .WithMany()
@@ -385,8 +388,8 @@ public class DatabaseContext : DbContext
         ePamRotationConfig.ToTable(nameof(PamRotationConfig));
         ePamRotationJob.ToTable(nameof(PamRotationJob));
         ePamRotationAttempt.ToTable(nameof(PamRotationAttempt));
-        ePamLeaseExpirySweep.ToTable(nameof(PamLeaseExpirySweep));
         ePamRotationJobTimeoutSweep.ToTable(nameof(PamRotationJobTimeoutSweep));
+        ePamPendingAccessEnd.ToTable(nameof(PamPendingAccessEnd));
         eEmergencyAccess.ToTable(nameof(EmergencyAccess));
         eFolder.ToTable(nameof(Folder));
         eGroup.ToTable(nameof(Group));

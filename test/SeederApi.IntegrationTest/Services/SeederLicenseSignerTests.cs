@@ -13,7 +13,9 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Services;
 
-/// <summary>Guards JWT parity between <see cref="SeederLicenseSigner"/> and production code <c>LicensingService.GenerateToken</c>, and covers the skip branches.</summary>
+/// <summary>
+/// Guards JWT parity between <see cref="SeederLicenseSigner"/> and production code <c>LicensingService.GenerateToken</c>, and covers the skip branches.
+/// </summary>
 public sealed class SeederLicenseSignerTests : IDisposable
 {
     private const string _password = "test-cert-password";

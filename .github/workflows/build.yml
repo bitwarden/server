@@ -34,7 +34,7 @@ jobs:
 
       - name: Set up .NET
         if: github.event_name != 'pull_request_target'
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Verify format
         if: github.event_name != 'pull_request_target'
@@ -144,7 +144,7 @@ jobs:
           fi
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -184,7 +184,7 @@ jobs:
           ls -atlh ../../../
 
       - name: Upload project artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.dotnet }}
         with:
           name: ${{ matrix.project_name }}.zip
@@ -245,10 +245,26 @@ jobs:
           IMAGE_TAG: ${{ steps.tag.outputs.tag }}
           PROJECT_NAME: ${{ steps.setup.outputs.project_name }}
           SHA: ${{ github.sha }}
+          # Same condition as the Cosign steps: is_publish_branch alone is true for fork PRs under pull_request_target
+          IS_PUBLISH_BUILD: ${{ !github.event.pull_request && env.is_publish_branch == 'true' }}
+          BRANCH_NAME: ${{ github.ref_name }}
         run: |
           # Always push to ACR
           ACR_TAG="${_AZ_REGISTRY}/${PROJECT_NAME}:${IMAGE_TAG}"
           TAGS="${ACR_TAG}"
+
+          # Unique per-build tag for publish builds: <branch>-<version>-<short sha>, e.g. rc-2026.11.0-abc1234
+          # Uses the raw branch name (main, not dev) so deploy tooling can select builds by branch prefix
+          if [[ "${IS_PUBLISH_BUILD}" == "true" ]]; then
+            VERSION=$(grep -oPm1 '<Version>\K[^<]+' Directory.Build.props)
+            if [[ -z "${VERSION}" ]]; then
+              echo "::error::Could not read <Version> from Directory.Build.props"
+              exit 1
+            fi
+            BUILD_TAG="${BRANCH_NAME}-${VERSION}-${SHA::7}"
+            TAGS=$TAGS",${_AZ_REGISTRY}/${PROJECT_NAME}:${BUILD_TAG}"
+            echo "build_tag=$BUILD_TAG" >> "$GITHUB_OUTPUT"
+          fi
 
           # Additionally push rc and hotfix-rc tags to GHCR
           if [[ "${IMAGE_TAG}" == "rc" || "${IMAGE_TAG}" == "hotfix-rc" ]]; then
@@ -334,6 +350,7 @@ jobs:
           IMAGE_TAG: ${{ steps.tag.outputs.tag }}
           DIGEST: ${{ steps.build-artifacts.outputs.digest }}
           TAGS: ${{ steps.image-tags.outputs.tags }}
+          BUILD_TAG: ${{ steps.image-tags.outputs.build_tag }}
         run: |
           fragment='{}'
           IFS=',' read -r -a tags_array <<< "$TAGS"
@@ -349,11 +366,19 @@ jobs:
               '. + {($k): {type: "container_image", image: $image, tag: $tag, digest: $digest}}')
           done
 
+          # The build tag is only pushed to ACR
+          if [[ -n "${BUILD_TAG}" ]]; then
+            fragment=$(echo "$fragment" | jq \
+              --arg k "${PROJECT_NAME}-azurecr.io" \
+              --arg build_tag "$BUILD_TAG" \
+              '.[$k].build_tag = $build_tag')
+          fi
+
           mkdir -p image-manifest-fragments
           echo "$fragment" > "image-manifest-fragments/${PROJECT_NAME}.json"
 
       - name: Upload image manifest fragment
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-manifest-fragment-${{ steps.setup.outputs.project_name }}
           path: image-manifest-fragments/${{ steps.setup.outputs.project_name }}.json
@@ -395,7 +420,7 @@ jobs:
       contents: read
     steps:
       - name: Download image manifest fragments
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: image-manifest-fragment-*
           path: image-manifest-fragments
@@ -433,7 +458,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Log in to GHCR
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -491,7 +516,7 @@ jobs:
         if: |
           github.event_name != 'pull_request'
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rc' || github.ref == 'refs/heads/hotfix-rc')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-stub-US.zip
           path: docker-stub-US.zip
@@ -501,7 +526,7 @@ jobs:
         if: |
           github.event_name != 'pull_request'
           && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rc' || github.ref == 'refs/heads/hotfix-rc')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-stub-EU.zip
           path: docker-stub-EU.zip
@@ -513,21 +538,21 @@ jobs:
           pwsh ./generate_openapi_files.ps1
 
       - name: Upload Public API Swagger artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swagger.json
           path: api.public.json
           if-no-files-found: error
 
       - name: Upload Internal API Swagger artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: internal.json
           path: api.json
           if-no-files-found: error
 
       - name: Upload Identity Swagger artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: identity.json
           path: identity.json
@@ -558,7 +583,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Print environment
         run: |
@@ -574,7 +599,7 @@ jobs:
 
       - name: Upload project artifact for Windows
         if: ${{ contains(matrix.target, 'win') == true }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MsSqlMigratorUtility-${{ matrix.target }}
           path: util/MsSqlMigratorUtility/obj/build-output/publish/MsSqlMigratorUtility.exe
@@ -582,7 +607,7 @@ jobs:
 
       - name: Upload project artifact
         if: ${{ contains(matrix.target, 'win') == false }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MsSqlMigratorUtility-${{ matrix.target }}
           path: util/MsSqlMigratorUtility/obj/build-output/publish/MsSqlMigratorUtility

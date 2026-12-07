@@ -275,11 +275,30 @@ public class CipherComposerTests
     [Theory]
     [InlineData(CipherType.Login, 1_000)]
     [InlineData(CipherType.Card, 100)]
+    [InlineData(CipherType.BankAccount, 100)]
+    [InlineData(CipherType.DriversLicense, 100)]
+    [InlineData(CipherType.Passport, 100)]
     public void Compose_Items_ItemKeyShareMatchesTheConstant(CipherType cipherType, int total)
     {
         var items = ComposeItems(cipherType, total, RustSdkService.GenerateOrganizationKeys().Key);
 
         Assert.Equal(CipherComposer.ItemKeysPer100 * total / 100, items.Count(cipher => cipher.Key is not null));
+    }
+
+    [Theory]
+    [InlineData(CipherType.Login)]
+    [InlineData(CipherType.Card)]
+    [InlineData(CipherType.Identity)]
+    [InlineData(CipherType.SecureNote)]
+    [InlineData(CipherType.SSHKey)]
+    [InlineData(CipherType.BankAccount)]
+    [InlineData(CipherType.DriversLicense)]
+    [InlineData(CipherType.Passport)]
+    public void Compose_EachType_ReturnsACipherOfThatType(CipherType cipherType)
+    {
+        var cipher = Assert.Single(ComposeItems(cipherType, 1, RustSdkService.GenerateOrganizationKeys().Key));
+
+        Assert.Equal(cipherType, cipher.Type);
     }
 
     [Fact]

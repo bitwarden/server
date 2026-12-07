@@ -1,18 +1,14 @@
 ﻿using System.Net;
 using System.Text.Json;
-using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
-using Bit.Core.Repositories;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
-using Duende.IdentityModel.Client;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using NSubstitute;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -21,51 +17,36 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 /// Drives <see cref="OrganizationStripeBillingScene"/> through POST /seed with the Stripe billing service
 /// substituted, so nothing reaches Stripe or the pricing service.
 /// </summary>
-public class OrganizationStripeBillingSceneTests : IAsyncLifetime
+public class OrganizationStripeBillingSceneTests
+    : IClassFixture<OrganizationStripeBillingSeederApiApplicationFactory>, IAsyncLifetime
 {
-    private const string Username = "username";
-    private const string Password = "pass";
-
-    private readonly IOrganizationStripeBillingService _billingService =
-        Substitute.For<IOrganizationStripeBillingService>();
-    private readonly SeederApiApplicationFactory _factory;
+    private readonly OrganizationStripeBillingSeederApiApplicationFactory _factory;
     private readonly HttpClient _client;
     private readonly string _playId = Guid.NewGuid().ToString();
 
-    public OrganizationStripeBillingSceneTests()
+    public OrganizationStripeBillingSceneTests(OrganizationStripeBillingSeederApiApplicationFactory factory)
     {
-        _factory = new SeederApiApplicationFactory();
-        _factory.ConfigureAuth(Username, Password);
-        _factory.ConfigureServices(services =>
-        {
-            services.RemoveAll<IOrganizationStripeBillingService>();
-            services.AddSingleton(_billingService);
-        });
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(Username, Password);
+        _factory = factory;
+        _client = _factory.CreateAuthenticatedClient();
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync()
+    public Task InitializeAsync()
     {
-        await _client.DeleteAsync("/seed");
+        _factory.ResetBilling();
+        return Task.CompletedTask;
+    }
+
+    public Task DisposeAsync()
+    {
         _client.Dispose();
-        await _factory.DisposeAsync();
+        return Task.CompletedTask;
     }
 
     [Fact]
     public async Task SeedEndpoint_BillsTheExistingOrganizationWithTheRequestedOptions()
     {
         var organizationId = await SeedOrganizationAsync();
-        _billingService
-            .When(s => s.CreateSubscriptionAsync(Arg.Any<Organization>(), Arg.Any<StripeBillingOptions>()))
-            .Do(call =>
-            {
-                var organization = call.Arg<Organization>();
-                organization.GatewayCustomerId = "cus_x";
-                organization.GatewaySubscriptionId = "sub_x";
-            });
+        _factory.SimulateBillingSucceeds("cus_x", "sub_x");
 
         var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
         {
@@ -75,9 +56,9 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
             Address = "de-vat"
         });
 
-        response.EnsureSuccessStatusCode();
-        await _billingService.Received(1).CreateSubscriptionAsync(
-            Arg.Is<Organization>(o => o.Id == organizationId),
+        await Assert.SuccessResponseAsync(response);
+        await _factory.AssertBilledOnceAsync(
+            organizationId,
             new StripeBillingOptions
             {
                 SkipTrial = false,
@@ -105,7 +86,7 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("not found", await response.Content.ReadAsStringAsync());
-        await AssertNotBilledAsync();
+        await _factory.AssertNotBilledAsync();
     }
 
     [Fact]
@@ -120,20 +101,14 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("already linked", await response.Content.ReadAsStringAsync());
-        await AssertNotBilledAsync();
+        await _factory.AssertNotBilledAsync();
     }
 
     [Fact]
     public async Task SeedEndpoint_ProviderManagedClient_ReturnsBadRequestWithoutBilling()
     {
         var organizationId = await SeedOrganizationAsync();
-        using (var scope = _factory.Services.CreateScope())
-        {
-            var organizationRepository = scope.ServiceProvider.GetRequiredService<IOrganizationRepository>();
-            var organization = await organizationRepository.GetByIdAsync(organizationId);
-            organization!.Status = OrganizationStatusType.Managed;
-            await organizationRepository.ReplaceAsync(organization);
-        }
+        await _factory.MarkOrganizationProviderManagedAsync(organizationId);
 
         var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
         {
@@ -142,18 +117,16 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("provider-managed", await response.Content.ReadAsStringAsync());
-        await AssertNotBilledAsync();
+        await _factory.AssertNotBilledAsync();
     }
 
     [Fact]
     public async Task SeedEndpoint_StripeFailure_ReturnsTheCustomerToCancel()
     {
         var organizationId = await SeedOrganizationAsync();
-        _billingService
-            .CreateSubscriptionAsync(Arg.Any<Organization>(), Arg.Any<StripeBillingOptions>())
-            .Returns(Task.FromException(new InvalidOperationException(
-                "Stripe billing failed. Gateway customer: cus_orphan. Cancel any orphaned Stripe objects.",
-                new Exception("Stripe error"))));
+        _factory.SimulateBillingFails(
+            "Stripe billing failed. Gateway customer: cus_orphan. Cancel any orphaned Stripe objects.",
+            new Exception("Stripe error"));
 
         var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
         {
@@ -181,7 +154,7 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("TrialDays", await response.Content.ReadAsStringAsync());
-        await AssertNotBilledAsync();
+        await _factory.AssertNotBilledAsync();
     }
 
     private async Task<Guid> SeedOrganizationAsync(string? gatewayCustomerId = null)
@@ -220,12 +193,9 @@ public class OrganizationStripeBillingSceneTests : IAsyncLifetime
 
     private static async Task<JsonElement> ReadResultAsync(HttpResponseMessage response)
     {
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
         var model = await response.Content.ReadFromJsonAsync<SceneResponseModel>();
         Assert.NotNull(model?.Result);
         return (JsonElement)model.Result;
     }
-
-    private Task AssertNotBilledAsync() =>
-        _billingService.DidNotReceiveWithAnyArgs().CreateSubscriptionAsync(default!, default!);
 }

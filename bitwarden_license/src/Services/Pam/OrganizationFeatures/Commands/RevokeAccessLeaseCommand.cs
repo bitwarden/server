@@ -78,10 +78,10 @@ public class RevokeAccessLeaseCommand : IRevokeAccessLeaseCommand
         };
         auditDecision.SetNewId();
 
-        // Ending by the holder and revocation by an operator are both LeaseRevoked.
+        // Ending by the holder and revocation by an approver are separate kinds, so each has its own audit filter.
         var audit = new AccessAuditEventData
         {
-            Kind = AccessAuditEventKind.LeaseRevoked,
+            Kind = isHolder ? AccessAuditEventKind.LeaseEndedByRequestor : AccessAuditEventKind.LeaseRevoked,
             OccurredDate = now,
             OrganizationId = lease.OrganizationId,
             ActorId = userId,
@@ -100,7 +100,8 @@ public class RevokeAccessLeaseCommand : IRevokeAccessLeaseCommand
 
         await _accessAuditEventEmitter.EmitAsync(audit with { Phase = AccessAuditEventPhase.Outcome });
 
-        // The lease has already ended, so a failure here is logged rather than failing the revoke.
+        // The lease has already ended, so a failure here is logged rather than failing the revoke. The rotation sweep
+        // retries it.
         try
         {
             await _handleAccessGrantEndedCommand.HandleAsync(lease.CipherId);

@@ -136,11 +136,17 @@ public static partial class FeatureFlagKeys
     public const string GenerateInviteLink = "pm-32497-generate-invite-link";
     public const string InviteLinkAutoConfirm = "pm-34429-invite-link-auto-confirm";
     public const string AutoReinviteUsers = "pm-39473-auto-reinvite-users";
+    public const string AutoConfirmDelayAcceptedEmail = "pm-46755-auto-confirm-delay-accepted-email";
     public const string PM43375CollectionsDecryptListFailures = "pm-43375-collections-decrypt-list-failures";
+    public const string SsoJitProvisionValidOrgUser = "pm-34092-invalid-org-users";
     public const string PoliciesInAcceptedState = "pm-34145-policies-in-accepted-state";
     public const string MembersTableV2 = "pm-37463-members-table-v2";
     public const string OrganizationMembershipSdk = "pm-41568-org-memberships-v2";
     public const string GroupsTableV2 = "pm-43419-groups-table-v2";
+    public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
+    public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
+    public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
+    public const string AuthorizationServices = "pm-35160-authorization-services";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
@@ -190,6 +196,19 @@ public static partial class FeatureFlagKeys
     public const string PM32581_UseUpdateOrganizationSubscriptionCommand = "pm-32581-use-update-organization-subscription-command";
     public const string PM34515_BrowserDesktopCheckout = "pm-34515-browser-desktop-checkout";
     public const string DebugDisableSelfHostPremiumCheck = "debug-disable-self-host-premium-check";
+    /// <summary>
+    /// Gates the reverse Premium trial: enrollment at registration, the premium access check and the
+    /// profile's trial end date.
+    /// </summary>
+    /// <remarks>
+    /// Turn this on or off for everyone. Do not target it at individual users, organizations or a
+    /// percentage. The premium check reads it in the caller's context, which is not always the user
+    /// being checked (the bulk check covers many users in one call), so a targeted rollout would give
+    /// different answers for the same user. The share of new accounts that get a trial is set
+    /// separately.
+    /// </remarks>
+    public const string PM35254_ReversePremiumTrial = "pm-35254-reverse-premium-trial";
+    public const string PM35254_ReversePremiumTrialPercentage = "pm-35254-reverse-premium-trial-percentage";
     public const string PM35215_BusinessPlanPriceMigration = "pm-35215-business-plan-price-migration";
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
     public const string PM38728_SendInvoicePriceMigration = "pm-38728-send-invoice-price-migration";
@@ -216,6 +235,9 @@ public static partial class FeatureFlagKeys
     public const string EnableAccountEncryptionV2JitPasswordRegistration = "enable-account-encryption-v2-jit-password-registration";
     public const string EnableAccountEncryptionV2PasswordRegistration = "pm-27278-v2-password-registration";
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
+    public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
+    public const string P384Passkeys = "p384-passkeys";
+    public const string MlDsaPasskeys = "ml-dsa-passkeys";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
@@ -237,13 +259,12 @@ public static partial class FeatureFlagKeys
     /* Platform Team */
     public const string WebPush = "web-push";
     public const string ContentScriptIpcFramework = "content-script-ipc-channel-framework";
-    public const string WebAuthnRelatedOrigins = "pm-30529-webauthn-related-origins";
-    public const string ElectronStorageCache = "pm-32783-electron-storage-cache";
     public const string AttachmentUploadProgress = "pm-34410-attachment-upload-progress";
     public const string OrgCipherPushFanout = "pm-35168-org-cipher-push-fanout";
     public const string FedRampGovRegion = "fedramp-gov-region";
     public const string ManagedDeviceFramework = "pm-27719-managed-device-framework";
     public const string FlightRecorderTsLogging = "pm-30935-flight-recorder-ts-logging";
+    public const string DesktopJsonFileStorage = "pm-47525-desktop-json-file-storage";
 
     /* Tools Team */
     public const string SendControls = "pm-31885-send-controls";

@@ -282,6 +282,8 @@ curl -X POST http://localhost:5000/seed \
   account email. The response includes `twoFactorRecoveryCode` so the recovery login flow can be tested.
 - `corruptPrivateKey` — when true, stores an undecryptable private key. The web Data Recovery tool only flags it
   when the user also has at least one personal cipher (seed one with `UserLoginCipherScene`).
+- `accountAgeDays` — backdates the account's creation date by this many days. Defaults to 0 (created now). Accounts
+  under 24 hours old skip new device verification, so set 1 or more to test it.
 
 Enum fields (`gateway`) must be sent as their **numeric value**. In the example below, `gateway: 0` is `Stripe`.
 
@@ -301,6 +303,45 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 ```
+
+</details>
+
+<details>
+<summary>Changing an Existing User's KDF Settings</summary>
+
+`UserKdfChangeScene` changes the PBKDF2 iterations of a user that already exists, the way a client does with the
+change-KDF endpoint. The same user key is re-wrapped under a master key derived with the new settings and the stored
+master password hash is replaced, so the vault stays readable and the password still logs in.
+
+The usual use is after a client's first login: put the account back on weak settings so the next unlock (master
+password, PIN, or login with device) exercises the client's KDF upgrade. Clients treat PBKDF2 below 600,000 iterations
+as too weak; the response's `needsKdfUpdate` says whether the new settings fall in that range.
+
+| Argument         | Required      | Notes                                                                 |
+| ---------------- | ------------- | --------------------------------------------------------------------- |
+| `userId`         | Yes           | The user to change, for example `userId` from `SingleUserScene`.      |
+| `password`       | Yes           | The user's current master password. A wrong password fails the scene. |
+| `kdfIterations`  | Yes           | PBKDF2 iterations, 5,000 to 2,000,000.                                |
+
+Like the change-KDF endpoint, the scene keeps the security stamp, so a logged-in client stays logged in. It sends no
+push notification, so the client sees the new settings after its next sync (or on its next login).
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserKdfChangeScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "password": "REPLACE_ME",
+      "kdfIterations": 5000
+    }
+  }'
+```
+
+The response contains `userId`, `kdfIterations`, and `needsKdfUpdate`. The scene
+creates no rows; destroying the play that seeded the user deletes it.
 
 </details>
 
@@ -368,6 +409,45 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 ```
+
+</details>
+
+<details>
+<summary>Seeding an Organization Invite Link</summary>
+
+`OrganizationInviteLinkScene` creates an invite link for an existing organization and returns the full, working
+invite URL, including the `?key=` secret. The sealed invite and its secret come from the same SDK code the clients use,
+so a new user whose email is in an allowed domain can open the URL and reach account creation for the organization.
+
+The organization must be able to use invite links (Enterprise plans can by default; otherwise pass
+`overrides.useInviteLinks: true` to `SingleOrganizationScene`) and must not already have a link. Pass the
+`organizationKeyB64` that `SingleOrganizationScene` returned.
+
+Request fields:
+
+- `organizationId`, `organizationKeyB64`, `allowedDomains` (required). Domains are lowercased and trimmed, and blank
+  entries are dropped, as the server does; at least one must remain.
+- `supportsConfirmation` (default false). The server does not support auto-confirmation through a link yet.
+
+The response contains `inviteLinkId`, `code`, `inviteUrlFragment` (`#/join/{organizationId}/{code}?key={secret}`) and
+`inviteUrl` (the fragment on `globalSettings.baseServiceUri.vault`). Use the fragment when your web vault address
+differs from the SeederApi's configured one. The secret is a credential: it exists only in the response and is never
+stored on the server, so do not log it.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationInviteLinkScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "organizationKeyB64": "<organizationKeyB64>",
+      "allowedDomains": ["acme.example"]
+    }
+  }'
+```
+
+The web vault only shows the join page when the `pm-32497-generate-invite-link` feature flag is on.
 
 </details>
 
@@ -454,6 +534,66 @@ Stripe's test-mode auto-cancel, about 90 days. The shared account has rate limit
 When Stripe fails part-way, the error's `details` names any customer already created; cancel it in Stripe. A user
 can then be billed again. An organization keeps that customer ID, so the scene refuses it; seed a fresh organization
 instead.
+
+</details>
+
+<details>
+<summary>Seeding Cipher Attachments</summary>
+
+`CipherAttachmentScene` attaches encrypted files to an existing cipher of any type, personal or organization-owned.
+Seed the cipher with a cipher scene (for example `UserLoginCipherScene` or `OrganizationSecureNoteCipherScene`)
+first, then post its `cipherId` here.
+
+| Argument             | Required                       | Notes                                                                    |
+| -------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `cipherId`           | Yes                            | Cipher to attach the files to.                                           |
+| `userKey`            | For a personal cipher          | The owner's `decryptedKeyB64` from `SingleUserScene`.                    |
+| `organizationKey`    | For an organization cipher     | The `organizationKeyB64` from `SingleOrganizationScene`.                 |
+| `attachments`        | Yes, at least one              | Each item has `file` (a bundled sample), optional `fileName` and optional `attachmentVersion`. |
+
+`file` names one of the samples in [`Seeder/Seeds/attachments`](../Seeder/Seeds/attachments), such as
+`mock-seeder-data-recovery-codes-1.txt` or `mock-seeder-data-expense-report-3.pdf`. `fileName` is the name the vault
+shows and defaults to `file`. `attachmentVersion` (`v0`, `v1` or `v2`) defaults to `v2` when the cipher was seeded
+with `useCipherKey`, otherwise `v1`. `v0` and `v1` are only allowed on a cipher without a cipher key, and `v2` only on
+one with.
+
+The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
+same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative
+one against its own working directory, so the Api would not find the files. Without a store configured, the scene
+fails rather than record attachments with no file behind them.
+
+The scene rejects a key that does not decrypt the cipher, and reads and encrypts every file before writing any, so a
+rejected request stores nothing.
+
+```json
+{
+    "template": "CipherAttachmentScene",
+    "arguments": {
+        "cipherId": "<cipherId from UserLoginCipherScene>",
+        "userKey": "<decryptedKeyB64 from SingleUserScene>",
+        "attachments": [
+            { "file": "mock-seeder-data-recovery-codes-1.txt", "fileName": "recovery-codes.txt" },
+            { "file": "mock-seeder-data-expense-report-3.pdf" }
+        ]
+    }
+}
+```
+
+The response contains `cipherId` and, for each attachment, its `attachmentId`, `fileName`, and encrypted `size`.
+Destroying the play deletes the cipher rows with their owner; the blobs stay in attachment storage.
+
+</details>
+
+<details>
+<summary>Seeding PAM Access Connector State</summary>
+
+The `OrganizationAccessConnectorScene`, `PamTargetSystemScene`, `PamTargetSystemSealScene`,
+`PamAccessConnectorTargetAssignmentScene`, `PamRotationConfigScene`, `PamRotationConfigUpdateScene`, and
+`PamRotationJobScene` scenes (and the `PamRotationJobStateQuery`, `PamAccessConnectorStateQuery`, and
+`OrganizationCipherQuery` queries) seed and inspect PAM rotation state. The seeded organization needs `usePam`
+(set it through `overrides`). Seeding does not need the Api, but an access connector under test talks to the Api's
+access connector routes, which only exist when the Api runs with feature flag `pm-42354-rotation-daemon` on.
+Destroying the play also deletes the access connectors' `ApiKey` rows.
 
 </details>
 

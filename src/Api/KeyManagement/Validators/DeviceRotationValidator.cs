@@ -1,7 +1,7 @@
 ﻿using Bit.Core.Auth.Models.Api.Request;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Repositories;
 
 namespace Bit.Api.KeyManagement.Validators;
@@ -37,12 +37,14 @@ public class DeviceRotationValidator : IRotationValidator<IEnumerable<OtherDevic
             var device = devices.FirstOrDefault(c => c.DeviceId == existing.Id);
             if (device == null)
             {
-                throw new BadRequestException("All existing trusted devices must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingTrustedDevice,
+                    "All existing trusted devices must be included in the rotation.");
             }
 
             if (device.EncryptedUserKey == null || device.EncryptedPublicKey == null)
             {
-                throw new BadRequestException("Rotated encryption keys must be provided for all devices that are trusted.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingTrustedDeviceKeys,
+                    "Rotated encryption keys must be provided for all devices that are trusted.");
             }
 
             result.Add(device.ToDevice(existing));

@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v1;
 using Bit.Core.Context;
@@ -41,6 +42,52 @@ public class RevokeOrganizationUserCommandTests
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncOrgKeys && n.TargetId == organizationUser.UserId!.Value));
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Invited, OrganizationUserStatusTypeNew.Invited)]
+    [BitAutoData(OrganizationUserStatusType.Accepted, OrganizationUserStatusTypeNew.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed, OrganizationUserStatusTypeNew.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Staged, OrganizationUserStatusTypeNew.Staged)]
+    public async Task RevokeUser_SetsRevokedStateAndKeepsPriorStatus(
+        OrganizationUserStatusType priorStatus,
+        OrganizationUserStatusTypeNew expectedStatusNew,
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser] OrganizationUser organizationUser,
+        SutProvider<RevokeOrganizationUserCommand> sutProvider)
+    {
+        organizationUser.Status = priorStatus;
+        RestoreRevokeUser_Setup(organization, owner, organizationUser, sutProvider);
+
+        await sutProvider.Sut.RevokeUserAsync(organizationUser, owner.Id, RevocationReason.Manual);
+
+        Assert.Equal(OrganizationUserStatusType.Revoked, organizationUser.Status);
+        Assert.Equal(RevocationReason.Manual, organizationUser.RevocationReason);
+        Assert.Equal(expectedStatusNew, organizationUser.StatusNew);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RevokeUser_AlreadyRevoked_ThrowsBadRequest(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RevokeOrganizationUserCommand> sutProvider)
+    {
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Accepted;
+        organizationUser.RevocationReason = RevocationReason.Manual;
+        RestoreRevokeUser_Setup(organization, owner, organizationUser, sutProvider);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.RevokeUserAsync(organizationUser, owner.Id,
+                RevocationReason.TwoFactorPolicyNonCompliance));
+
+        Assert.Equal(new AlreadyRevoked().Message, exception.Message);
+        Assert.Equal(OrganizationUserStatusTypeNew.Accepted, organizationUser.StatusNew);
+        Assert.Equal(RevocationReason.Manual, organizationUser.RevocationReason);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .RevokeAsync(Arg.Any<Guid>(), Arg.Any<RevocationReason>());
     }
 
     [Theory, BitAutoData]
@@ -103,6 +150,9 @@ public class RevokeOrganizationUserCommandTests
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncOrgKeys && n.TargetId == organizationUser.UserId!.Value));
+        Assert.Equal(OrganizationUserStatusType.Revoked, organizationUser.Status);
+        Assert.Equal(RevocationReason.Manual, organizationUser.RevocationReason);
+        Assert.Equal(OrganizationUserStatusTypeNew.Confirmed, organizationUser.StatusNew);
     }
 
     private void RestoreRevokeUser_Setup(

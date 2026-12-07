@@ -1,6 +1,6 @@
 ﻿using Bit.Api.KeyManagement.Models.Requests;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Repositories;
 
 namespace Bit.Api.KeyManagement.Validators;
@@ -46,14 +46,16 @@ public class OrganizationUserRotationValidator : IRotationValidator<Organization
                 .FirstOrDefault(a => a.OrganizationId == organizationUser.OrganizationId);
             if (accountRecovery == null)
             {
-                throw new BadRequestException("All existing account recovery keys must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingAccountRecoveryKey,
+                    "All existing account recovery keys must be included in the rotation.");
             }
 
             if (isUpgradeRotation)
             {
                 if (OrganizationUser.IsValidResetPasswordKey(accountRecovery.ResetPasswordKey))
                 {
-                    throw new BadRequestException(
+                    throw new AccountKeyRotationException(
+                        AccountKeyRotationFailureReason.AccountRecoveryKeyRotatedDuringV2Upgrade,
                         "Account recovery keys cannot be rotated during a V1 to V2 upgrade rotation.");
                 }
 
@@ -65,7 +67,8 @@ public class OrganizationUserRotationValidator : IRotationValidator<Organization
 
             if (!OrganizationUser.IsValidResetPasswordKey(accountRecovery.ResetPasswordKey))
             {
-                throw new BadRequestException("Account recovery keys cannot be null or empty during rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.InvalidAccountRecoveryKey,
+                    "Account recovery keys cannot be null or empty during rotation.");
             }
 
             organizationUser.ResetPasswordKey = accountRecovery.ResetPasswordKey;

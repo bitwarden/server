@@ -56,6 +56,12 @@ internal record SeedPresetCipherTypes
     public double? Identity { get; init; }
 
     public double? SshKey { get; init; }
+
+    public double? BankAccount { get; init; }
+
+    public double? DriversLicense { get; init; }
+
+    public double? Passport { get; init; }
 }
 
 /// <summary>

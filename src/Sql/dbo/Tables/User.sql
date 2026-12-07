@@ -50,6 +50,8 @@
     [MasterPasswordSalt]               NVARCHAR (256)   NULL,
     [LastApiKeyRotationDate]           DATETIME2 (7)    NULL,
     [UserKeyId]                        VARCHAR (32)     NULL,
+    [ReversePremiumTrialGroup]         TINYINT          NULL,
+    [ReversePremiumTrialEndDate]       DATETIME2 (7)    NULL,
     CONSTRAINT [PK_User] PRIMARY KEY CLUSTERED ([Id] ASC)
 );
 
