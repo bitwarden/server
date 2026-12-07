@@ -214,13 +214,16 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// When <paramref name="appId"/> is set, the authenticator data is scoped to that AppID
     /// instead of <paramref name="rpId"/> and the client extension results report
     /// <c>appid: true</c>, as a browser does after falling back to a U2F-scoped credential.
+    /// When <paramref name="userVerified"/> is <c>false</c>, the authenticator data reports user presence only, as an
+    /// authenticator does when it did not verify the user with a PIN or biometric.
     /// </summary>
     public AuthenticatorAssertionRawResponse MakeAssertion(
         byte[] challenge,
         string rpId,
         string origin,
         byte[]? userHandle,
-        string? appId = null)
+        string? appId = null,
+        bool userVerified = true)
     {
         // clientDataJSON per WebAuthn spec
         var clientData = new
@@ -234,7 +237,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
 
         // authenticatorData: rpIdHash (32) || flags (1) || signCount (4, big-endian)
         var rpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes(appId ?? rpId));
-        const byte flags = 0x05; // UP (0x01) | UV (0x04)
+        var flags = userVerified ? (byte)0x05 : (byte)0x01; // UP (0x01) | UV (0x04)
         SignatureCounter++;
         var counterBytes = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(counterBytes, SignatureCounter);
