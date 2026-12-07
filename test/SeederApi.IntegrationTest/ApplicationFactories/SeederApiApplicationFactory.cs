@@ -286,6 +286,21 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<bool> OrganizationExistsWithNameContainingAsync(string value) =>
         QueryAsync(db => db.Organizations.AnyAsync(o => o.Name.Contains(value)));
 
+    /// <summary>
+    /// Reads the organization's invite link through <see cref="IOrganizationInviteLinkRepository"/>, as the server
+    /// does when the link is opened, so <c>Code</c> comes back unprotected.
+    /// </summary>
+    internal async Task<Core.AdminConsole.Entities.OrganizationInviteLink?> GetOrganizationInviteLinkAsync(
+        Guid organizationId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IOrganizationInviteLinkRepository>()
+            .GetByOrganizationIdAsync(organizationId);
+    }
+
+    internal Task<bool> OrganizationInviteLinkExistsAsync(Guid organizationId) =>
+        QueryAsync(db => db.OrganizationInviteLinks.AnyAsync(l => l.OrganizationId == organizationId));
+
     internal Task<bool> PlanMigrationCohortExistsAsync(string cohortName) =>
         QueryAsync(db => db.OrganizationPlanMigrationCohorts.AnyAsync(c => c.Name == cohortName));
 
