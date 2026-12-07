@@ -15,8 +15,8 @@ using Fido2NetLib.Objects;
 namespace Bit.Test.Common.Fakes;
 
 /// <summary>
-/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid ECDSA
-/// (ES256, ES384, or ES512) assertions and attestations that pass Fido2NetLib verification end-to-end.
+/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid ECDSA (ES256, ES384, or ES512)
+/// or RSA (RS256) assertions and attestations that pass Fido2NetLib verification end-to-end.
 /// </summary>
 public sealed class FakeWebAuthnAuthenticator : IDisposable
 {
@@ -26,8 +26,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public const uint CarriedOverU2fCounter = 7;
 
-    private readonly ECDsa _keyPair;
-    private readonly EcdsaParameters _ecdsaParameters;
+    private readonly KeyPair _keyPair;
 
     public byte[] CredentialId { get; }
     public uint SignatureCounter { get; set; }
@@ -41,8 +40,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     {
         CredentialId = credentialId ?? RandomNumberGenerator.GetBytes(32);
         Algorithm = algorithm;
-        _ecdsaParameters = GetEcdsaParameters(algorithm);
-        _keyPair = ECDsa.Create(_ecdsaParameters.Curve);
+        _keyPair = KeyPair.Create(algorithm);
     }
 
     /// <summary>
@@ -71,7 +69,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     public byte[] GetU2fRawPublicKey()
     {
         EnsureU2fCompatible();
-        var parameters = _keyPair.ExportParameters(includePrivateParameters: false);
+        var parameters = ((EcdsaKeyPair)_keyPair).Key.ExportParameters(includePrivateParameters: false);
         return [0x04, .. parameters.Q.X!, .. parameters.Q.Y!];
     }
 
@@ -81,17 +79,8 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public byte[] GetCosePublicKey()
     {
-        var parameters = _keyPair.ExportParameters(includePrivateParameters: false);
         var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
-        writer.WriteStartMap(5);
-        // Per CTAP2 canonical ordering: keys sorted ascending as signed integers, with
-        // non-negative keys before negative keys.
-        writer.WriteInt32(1); writer.WriteInt32(2);             // kty = EC2
-        writer.WriteInt32(3); writer.WriteInt32((int)Algorithm); // alg
-        writer.WriteInt32(-1); writer.WriteInt32(_ecdsaParameters.CoseCurve); // crv
-        writer.WriteInt32(-2); writer.WriteByteString(parameters.Q.X!);
-        writer.WriteInt32(-3); writer.WriteByteString(parameters.Q.Y!);
-        writer.WriteEndMap();
+        _keyPair.WriteCosePublicKey(writer);
         return writer.Encode();
     }
 
@@ -278,7 +267,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         Buffer.BlockCopy(authenticatorData, 0, toSign, 0, authenticatorData.Length);
         Buffer.BlockCopy(clientDataHash, 0, toSign, authenticatorData.Length, clientDataHash.Length);
 
-        var signature = _keyPair.SignData(toSign, _ecdsaParameters.Hash, DSASignatureFormat.Rfc3279DerSequence);
+        var signature = _keyPair.Sign(toSign);
 
         return new AuthenticatorAssertionRawResponse
         {
@@ -386,16 +375,76 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         }
     }
 
-    private static EcdsaParameters GetEcdsaParameters(COSE.Algorithm algorithm) => algorithm switch
+    /// <summary>
+    /// The credential key pair: it writes its public key as a COSE_Key and signs authenticator data.
+    /// </summary>
+    private abstract class KeyPair : IDisposable
     {
-        COSE.Algorithm.ES256 => new EcdsaParameters(ECCurve.NamedCurves.nistP256, 1, HashAlgorithmName.SHA256),
-        COSE.Algorithm.ES384 => new EcdsaParameters(ECCurve.NamedCurves.nistP384, 2, HashAlgorithmName.SHA384),
-        COSE.Algorithm.ES512 => new EcdsaParameters(ECCurve.NamedCurves.nistP521, 3, HashAlgorithmName.SHA512),
-        _ => throw new NotSupportedException($"The fake authenticator does not support {algorithm}."),
-    };
+        public static KeyPair Create(COSE.Algorithm algorithm) => algorithm switch
+        {
+            COSE.Algorithm.ES256 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP256, 1, HashAlgorithmName.SHA256),
+            COSE.Algorithm.ES384 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP384, 2, HashAlgorithmName.SHA384),
+            COSE.Algorithm.ES512 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP521, 3, HashAlgorithmName.SHA512),
+            COSE.Algorithm.RS256 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA256),
+            _ => throw new NotSupportedException($"The fake authenticator does not support {algorithm}."),
+        };
 
-    /// <param name="CoseCurve">The COSE elliptic curve identifier (crv): 1 = P-256, 2 = P-384, 3 = P-521.</param>
-    private sealed record EcdsaParameters(ECCurve Curve, int CoseCurve, HashAlgorithmName Hash);
+        /// <summary>
+        /// Writes the public key as a COSE_Key map, with the map keys in CTAP2 canonical order: non-negative keys
+        /// ascending, then negative keys descending.
+        /// </summary>
+        public abstract void WriteCosePublicKey(CborWriter writer);
+
+        public abstract byte[] Sign(byte[] data);
+
+        public abstract void Dispose();
+    }
+
+    /// <param name="coseCurve">The COSE elliptic curve identifier (crv): 1 = P-256, 2 = P-384, 3 = P-521.</param>
+    private sealed class EcdsaKeyPair(
+        COSE.Algorithm algorithm, ECCurve curve, int coseCurve, HashAlgorithmName hash) : KeyPair
+    {
+        public ECDsa Key { get; } = ECDsa.Create(curve);
+
+        public override void WriteCosePublicKey(CborWriter writer)
+        {
+            var parameters = Key.ExportParameters(includePrivateParameters: false);
+            writer.WriteStartMap(5);
+            writer.WriteInt32(1); writer.WriteInt32(2);              // kty = EC2
+            writer.WriteInt32(3); writer.WriteInt32((int)algorithm); // alg
+            writer.WriteInt32(-1); writer.WriteInt32(coseCurve);     // crv
+            writer.WriteInt32(-2); writer.WriteByteString(parameters.Q.X!);
+            writer.WriteInt32(-3); writer.WriteByteString(parameters.Q.Y!);
+            writer.WriteEndMap();
+        }
+
+        public override byte[] Sign(byte[] data) => Key.SignData(data, hash, DSASignatureFormat.Rfc3279DerSequence);
+
+        public override void Dispose() => Key.Dispose();
+    }
+
+    /// <summary>
+    /// A 2048-bit RSA key with PKCS#1 v1.5 signatures, the key that RS256 platform authenticators create.
+    /// </summary>
+    private sealed class RsaKeyPair(COSE.Algorithm algorithm, HashAlgorithmName hash) : KeyPair
+    {
+        private readonly RSA _key = RSA.Create(2048);
+
+        public override void WriteCosePublicKey(CborWriter writer)
+        {
+            var parameters = _key.ExportParameters(includePrivateParameters: false);
+            writer.WriteStartMap(4);
+            writer.WriteInt32(1); writer.WriteInt32(3);              // kty = RSA
+            writer.WriteInt32(3); writer.WriteInt32((int)algorithm); // alg
+            writer.WriteInt32(-1); writer.WriteByteString(parameters.Modulus!);
+            writer.WriteInt32(-2); writer.WriteByteString(parameters.Exponent!);
+            writer.WriteEndMap();
+        }
+
+        public override byte[] Sign(byte[] data) => _key.SignData(data, hash, RSASignaturePadding.Pkcs1);
+
+        public override void Dispose() => _key.Dispose();
+    }
 
     private static string Base64UrlEncode(byte[] input)
         => Convert.ToBase64String(input)
