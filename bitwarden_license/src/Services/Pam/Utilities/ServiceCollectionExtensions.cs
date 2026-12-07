@@ -13,6 +13,10 @@ using Bit.Services.Pam.AccessConnector.Rotation.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Api.Endpoints;
 using Bit.Services.Pam.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Engine;
+using Bit.Services.Pam.Governance.Api.Endpoints.Handlers;
+using Bit.Services.Pam.Governance.Queries;
+using Bit.Services.Pam.Governance.Queries.Interfaces;
+using Bit.Services.Pam.Governance.Services;
 using Bit.Services.Pam.OrganizationFeatures.Commands;
 using Bit.Services.Pam.OrganizationFeatures.Commands.Interfaces;
 using Bit.Services.Pam.OrganizationFeatures.Queries;
@@ -31,6 +35,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<AccessRuleEndpointsHandler>();
         services.AddScoped<CipherLeaseEndpointsHandler>();
         services.AddScoped<AuditEndpointsHandler>();
+        services.AddScoped<GovernanceEndpointsHandler>();
         services.AddScoped<AccessConnectorEndpointsHandler>();
         services.AddScoped<TargetSystemEndpointsHandler>();
         services.AddScoped<RotationConfigEndpointsHandler>();
@@ -87,8 +92,26 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<AccessConnectorHeartbeatEndpointFilter>();
 
+        services.AddPamGovernanceServices();
         services.AddPamRotationServices();
         services.AddPamOpenApiEndpointDataSource();
+
+        return services;
+    }
+
+    /// <summary>Registers the governance dashboard's reads.</summary>
+    private static IServiceCollection AddPamGovernanceServices(this IServiceCollection services)
+    {
+        services.TryAddScoped<IGovernanceInventoryLoader, GovernanceInventoryLoader>();
+        services.TryAddScoped<IGovernanceAuditReader, GovernanceAuditReader>();
+        services.TryAddScoped<IGovernanceSensitivityReader, GovernanceSensitivityReader>();
+        services.TryAddScoped<IGovernanceRuleChangeReader, GovernanceRuleChangeReader>();
+
+        services.TryAddScoped<IGetGovernanceSummaryQuery, GetGovernanceSummaryQuery>();
+        services.TryAddScoped<IListGovernanceCoverageQuery, ListGovernanceCoverageQuery>();
+        services.TryAddScoped<IListGatingGapsQuery, ListGatingGapsQuery>();
+        services.TryAddScoped<IGetGovernanceActivityQuery, GetGovernanceActivityQuery>();
+        services.TryAddScoped<IListGovernanceRuleChangesQuery, ListGovernanceRuleChangesQuery>();
 
         return services;
     }
