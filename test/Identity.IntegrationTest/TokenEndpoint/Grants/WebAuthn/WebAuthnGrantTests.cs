@@ -61,21 +61,6 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
         Assert.Contains(OidcConstants.TokenErrors.InvalidRequest, content);
     }
 
-    [Theory, BitAutoData, RegisterFinishRequestModelCustomize]
-    public async Task WebAuthnGrant_Assertion_Succeeds(RegisterFinishRequestModel requestModel)
-    {
-        // Arrange
-        using var context = await SetupWebAuthnLoginAsync(requestModel);
-
-        // Act
-        var response = await context.PostTokenAsync();
-        var content = await response.Content.ReadAsStringAsync();
-
-        // Assert
-        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
-        Assert.Contains("access_token", content);
-    }
-
     /// <summary>
     /// A login passkey works for login with each key algorithm that the server accepts when a user registers one.
     /// </summary>

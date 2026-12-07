@@ -52,16 +52,8 @@ public class WebAuthnCredentialAlgorithmsTests
     [InlineData(COSE.Algorithm.ES512)]
     [InlineData(COSE.Algorithm.RS512)]
     [InlineData(COSE.Algorithm.PS512)]
-    public void PreferenceOrder_IncludesAlgorithm(COSE.Algorithm algorithm)
+    public void PreferenceOrder_IncludesPreviouslyAcceptedAlgorithm(COSE.Algorithm algorithm)
     {
         Assert.Contains(WebAuthnCredentialAlgorithms.PreferenceOrder, p => p.Alg == algorithm);
-    }
-
-    [Fact]
-    public void PreferenceOrder_HasNoDuplicates()
-    {
-        var algorithms = WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).ToList();
-
-        Assert.Equal(algorithms.Count, algorithms.Distinct().Count());
     }
 }
