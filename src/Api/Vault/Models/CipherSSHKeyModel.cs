@@ -18,10 +18,10 @@ public class CipherSSHKeyModel
     }
 
     [EncryptedString]
-    [EncryptedStringLength(5000)]
+    [EncryptedStringLength(12000)]
     public string PrivateKey { get; set; }
     [EncryptedString]
-    [EncryptedStringLength(5000)]
+    [EncryptedStringLength(6000)]
     public string PublicKey { get; set; }
     [EncryptedString]
     [EncryptedStringLength(1000)]

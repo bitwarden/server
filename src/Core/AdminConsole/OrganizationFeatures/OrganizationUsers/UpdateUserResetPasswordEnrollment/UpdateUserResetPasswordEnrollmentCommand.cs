@@ -78,6 +78,9 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
 
         // Store null, not a blank string, to match how the key is read
         orgUser.ResetPasswordKey = isWithdrawal ? null : resetPasswordKey;
+        // The new account recovery key wraps the current user key, or a withdrawal removes it, so administrators
+        // no longer need the V2 upgrade token.
+        orgUser.V2UpgradeToken = null;
         await _organizationUserRepository.ReplaceAsync(orgUser);
         await _eventService.LogOrganizationUserEventAsync(orgUser,
             isWithdrawal

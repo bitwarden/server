@@ -50,7 +50,7 @@
       "bankAccount": {
         "bankName": "First National Bank",
         "nameOnAccount": "Verdant Health, Inc.",
-        "accountType": "Checking",
+        "accountType": "checking",
         "accountNumber": "000123456789",
         "routingNumber": "110000000",
         "swiftCode": "FNBAUS33",
@@ -71,7 +71,7 @@
       "bankAccount": {
         "bankName": "First National Bank",
         "nameOnAccount": "Verdant Health, Inc.",
-        "accountType": "Checking",
+        "accountType": "checking",
         "accountNumber": "000987654321",
         "routingNumber": "110000000",
         "swiftCode": "FNBAUS33"
@@ -645,7 +645,7 @@
       "bankAccount": {
         "bankName": "First National Bank",
         "nameOnAccount": "Verdant Health, Inc.",
-        "accountType": "Savings",
+        "accountType": "savings",
         "accountNumber": "000555000111",
         "routingNumber": "110000000"
       },

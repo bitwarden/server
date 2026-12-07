@@ -19,6 +19,7 @@ using Bit.Core.Utilities;
 using Bit.Identity.Controllers;
 using Bit.Identity.Models.Request.Accounts;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -764,7 +765,7 @@ public class AccountsControllerTests : IDisposable
     public async Task PostRegisterVerificationEmailClicked_WhenTokenIsValid_ShouldReturnOk(string email, string emailVerificationToken)
     {
         // Arrange
-        var registrationEmailVerificationTokenable = new RegistrationEmailVerificationTokenable(email);
+        var registrationEmailVerificationTokenable = RegistrationEmailVerificationTokenTestHelper.Create(email);
         _registrationEmailVerificationTokenDataFactory
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
@@ -793,7 +794,7 @@ public class AccountsControllerTests : IDisposable
     public async Task PostRegisterVerificationEmailClicked_WhenTokenIsInvalid_ShouldReturnBadRequest(string email, string emailVerificationToken)
     {
         // Arrange
-        var registrationEmailVerificationTokenable = new RegistrationEmailVerificationTokenable("wrongEmail");
+        var registrationEmailVerificationTokenable = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail");
         _registrationEmailVerificationTokenDataFactory
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
@@ -819,7 +820,7 @@ public class AccountsControllerTests : IDisposable
     public async Task PostRegisterVerificationEmailClicked_WhenTokenIsValidButExistingUser_ShouldReturnBadRequest(string email, string emailVerificationToken, User existingUser)
     {
         // Arrange
-        var registrationEmailVerificationTokenable = new RegistrationEmailVerificationTokenable(email);
+        var registrationEmailVerificationTokenable = RegistrationEmailVerificationTokenTestHelper.Create(email);
         _registrationEmailVerificationTokenDataFactory
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
