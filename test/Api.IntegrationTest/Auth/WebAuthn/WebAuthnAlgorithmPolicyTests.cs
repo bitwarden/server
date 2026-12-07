@@ -7,6 +7,7 @@ using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Test.Common.Fakes;
@@ -31,7 +32,13 @@ public class WebAuthnAlgorithmPolicyTests :
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
 
-    private static readonly COSE.Algorithm[] _fedRampAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.RS256];
+    /// <summary>
+    /// ES256 and RS256, in the order of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
+    /// </summary>
+    private static readonly COSE.Algorithm[] _fedRampAlgorithms = WebAuthnCredentialAlgorithms.PreferenceOrder
+        .Select(p => p.Alg)
+        .Where(alg => alg is COSE.Algorithm.ES256 or COSE.Algorithm.RS256)
+        .ToArray();
 
     private readonly FedRampApiApplicationFactory _fedRampFactory;
     private readonly DefaultApiApplicationFactory _defaultFactory;
@@ -115,32 +122,13 @@ public class WebAuthnAlgorithmPolicyTests :
         Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
     }
 
-    /// <summary>
-    /// The allowlist set as one comma-separated value, the same way as the environment variable
-    /// <c>globalSettings__fido2__allowedAlgorithms=ES256,RS256</c>, applies the same as the indexed form.
-    /// </summary>
     [Fact]
-    public async Task PasskeyRegistrationOptions_WithCommaSeparatedAllowlist_AdvertiseOnlyAllowedAlgorithms()
-    {
-        using var factory = new ApiApplicationFactory();
-        factory.UpdateConfiguration("globalSettings:fido2:allowedAlgorithms", "ES256,RS256");
-        factory.SubstituteService<IPushNotificationService>(_ => { });
-        using var client = factory.CreateClient();
-        var email = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
-        await factory.LoginWithNewAccount(email, MasterPasswordHash);
-        await new LoginHelper(factory, client).LoginAsync(email);
-
-        var options = await PostPasskeyAttestationOptionsAsync(client);
-
-        Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
-    }
-
-    [Fact]
-    public async Task PasskeyRegistrationOptions_WithoutAllowlist_AdvertiseAllFido2Algorithms()
+    public async Task PasskeyRegistrationOptions_WithoutAllowlist_AdvertisePreferenceOrder()
     {
         var options = await PostPasskeyAttestationOptionsAsync(_defaultClient);
 
-        Assert.Equal(PubKeyCredParam.Defaults.Select(p => p.Alg), options.Options.PubKeyCredParams.Select(p => p.Alg));
+        Assert.Equal(WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg),
+            options.Options.PubKeyCredParams.Select(p => p.Alg));
     }
 
     [Fact]
@@ -178,6 +166,37 @@ public class WebAuthnAlgorithmPolicyTests :
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         Assert.Single(await GetPasskeysAsync(_defaultFactory, _defaultEmail));
+    }
+
+    /// <summary>
+    /// An authenticator that supports EdDSA and ES256 selects the first of them that the server offers. Without an
+    /// allowlist, EdDSA comes before ES256 in the preference order. With the FedRAMP allowlist, the server does not
+    /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds.
+    /// </summary>
+    [Theory]
+    [InlineData(true, COSE.Algorithm.ES256)]
+    [InlineData(false, COSE.Algorithm.EdDSA)]
+    public async Task PasskeyRegistration_AuthenticatorSupportsEdDsaAndEs256_SelectsFirstOfferedAlgorithm(
+        bool withAllowlist, COSE.Algorithm expectedAlgorithm)
+    {
+        var client = withAllowlist ? _fedRampClient : _defaultClient;
+        ApiApplicationFactory factory = withAllowlist ? _fedRampFactory : _defaultFactory;
+        var email = withAllowlist ? _fedRampEmail : _defaultEmail;
+        var options = await PostPasskeyAttestationOptionsAsync(client);
+        using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
+            options.Options.PubKeyCredParams, COSE.Algorithm.EdDSA, COSE.Algorithm.ES256);
+
+        var response = await client.PostAsJsonAsync("/webauthn", new WebAuthnLoginCredentialCreateRequestModel
+        {
+            DeviceResponse = authenticator.MakeAttestation(options.Options.Challenge, _rpId, _origin),
+            Name = "Test Passkey",
+            Token = options.Token,
+            SupportsPrf = false,
+        });
+
+        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        Assert.Single(await GetPasskeysAsync(factory, email));
     }
 
     [Fact]

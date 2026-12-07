@@ -1,5 +1,7 @@
 ﻿using Bit.Core.Auth.Services;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Settings;
+using Fido2NetLib.Objects;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -24,6 +26,16 @@ internal static class WebAuthnAlgorithmPolicyTestHelpers
     public const string RpId = "localhost";
     public const string Origin = "https://localhost:8080";
 
+    /// <summary>
+    /// The algorithms that the server offers with the FedRAMP allowlist: <see cref="FedRampAllowlist"/> in the order
+    /// of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
+    /// </summary>
+    public static IEnumerable<COSE.Algorithm> FedRampPreferenceOrder()
+    {
+        var allowed = FedRampAllowlist.Split(',').Select(Enum.Parse<COSE.Algorithm>).ToHashSet();
+        return WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).Where(allowed.Contains);
+    }
+
     /// <param name="allowedAlgorithms">Comma-separated algorithm names, or <c>null</c> for "not configured".</param>
     public static WebAuthnAlgorithmPolicy Create(string? allowedAlgorithms)
     {
@@ -31,7 +43,7 @@ internal static class WebAuthnAlgorithmPolicyTestHelpers
         {
             Fido2 = new GlobalSettings.Fido2Settings
             {
-                AllowedAlgorithms = allowedAlgorithms is null ? null : CommaSeparatedStringList.Parse(allowedAlgorithms),
+                AllowedAlgorithms = allowedAlgorithms?.Split(',').ToList(),
             },
         };
         return new WebAuthnAlgorithmPolicy(globalSettings, Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>());

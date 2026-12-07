@@ -1,6 +1,7 @@
 ﻿using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Settings;
 using Fido2NetLib;
 using Fido2NetLib.Cbor;
@@ -46,10 +47,11 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
         };
 
     /// <summary>
-    /// The algorithm names that the allowlist accepts: the fido2-net-lib default algorithms.
+    /// The algorithm names that the allowlist accepts: the algorithms in
+    /// <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, COSE.Algorithm> _supportedAlgorithmsByName =
-        PubKeyCredParam.Defaults
+        WebAuthnCredentialAlgorithms.PreferenceOrder
             .Select(p => p.Alg)
             .Where(_keyTypeByAlgorithm.ContainsKey)
             .ToDictionary(alg => alg.ToString(), alg => alg, StringComparer.OrdinalIgnoreCase);
@@ -65,7 +67,7 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
 
         if (_allowedAlgorithms is null)
         {
-            PubKeyCredParams = PubKeyCredParam.Defaults;
+            PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder;
             _logger.LogInformation(
                 "globalSettings:fido2:allowedAlgorithms is not set. WebAuthn credentials can use all supported " +
                 "algorithms.");
@@ -73,8 +75,10 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
         }
 
         _allowedKeyTypes = _allowedAlgorithms.Select(alg => _keyTypeByAlgorithm[alg]).ToHashSet();
-        // Keep the fido2-net-lib preference order.
-        PubKeyCredParams = PubKeyCredParam.Defaults.Where(p => _allowedAlgorithms.Contains(p.Alg)).ToList();
+        // Keep the server's preference order. The allowlist only removes algorithms from it.
+        PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
+            .Where(p => _allowedAlgorithms.Contains(p.Alg))
+            .ToList();
         _logger.LogInformation(
             "globalSettings:fido2:allowedAlgorithms is set. WebAuthn credentials can use only these algorithms: " +
             "{AllowedAlgorithms}.",

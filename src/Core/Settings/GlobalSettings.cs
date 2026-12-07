@@ -907,17 +907,16 @@ public class GlobalSettings : IGlobalSettings
 
         /// <summary>
         /// The COSE algorithm names (for example "ES256" and "RS256") that a WebAuthn credential can use.
-        /// When this list is not present or is empty, the server allows all algorithms that fido2-net-lib supports.
+        /// When this list is not present or is empty, the server allows all algorithms in
+        /// <see cref="Bit.Core.Auth.Utilities.WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
         /// An unknown name stops the server at startup.
         /// </summary>
         /// <remarks>
-        /// Set it with one comma-separated environment variable, for example
-        /// <c>globalSettings__fido2__allowedAlgorithms=ES256,RS256</c>, or with indexed environment variables, for
-        /// example <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c>.
+        /// Set it with environment variables, for example <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c>.
         /// A FedRAMP deployment removes "EdDSA", because fido2-net-lib verifies EdDSA through libsodium,
         /// which is not a FIPS-validated cryptographic module.
         /// </remarks>
-        public CommaSeparatedStringList AllowedAlgorithms { get; set; }
+        public List<string> AllowedAlgorithms { get; set; }
     }
 
     public class CommunicationSettings : ICommunicationSettings

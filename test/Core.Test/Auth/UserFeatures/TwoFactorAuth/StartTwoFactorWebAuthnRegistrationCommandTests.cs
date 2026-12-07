@@ -140,18 +140,18 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         Assert.Equal("Maximum allowed WebAuthn credential count exceeded.", exception.Message);
     }
 
-    [Theory]
-    [BitAutoData((string?)null, new[] {
-        COSE.Algorithm.EdDSA, COSE.Algorithm.ES256, COSE.Algorithm.RS256, COSE.Algorithm.PS256,
-        COSE.Algorithm.ES384, COSE.Algorithm.RS384, COSE.Algorithm.PS384,
-        COSE.Algorithm.ES512, COSE.Algorithm.RS512, COSE.Algorithm.PS512 })]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, new[] { COSE.Algorithm.ES256, COSE.Algorithm.RS256 })]
+    /// <summary>
+    /// With the FedRAMP allowlist, the registration options keep the preference order and leave out every other
+    /// algorithm, so the authenticator cannot select EdDSA.
+    /// </summary>
+    [Theory, BitAutoData]
     public async Task StartWebAuthnRegistrationAsync_AlgorithmAllowlist_AdvertisesOnlyAllowedAlgorithms(
-        string? allowedAlgorithms, COSE.Algorithm[] expectedAlgorithms,
         SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
     {
         // Arrange
-        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(allowedAlgorithms), WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
             .Create();
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
@@ -178,7 +178,7 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         sutProvider.GetDependency<IFido2>()
             .Received(1)
             .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
-                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(expectedAlgorithms)));
+                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(WebAuthnAlgorithmPolicyTestHelpers.FedRampPreferenceOrder())));
     }
 
     /// <summary>
@@ -189,7 +189,9 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
     public async Task StartWebAuthnRegistrationAsync_RequestsAlgorithmsInPreferenceOrder(
         SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
     {
-        // Arrange
+        // Arrange - without an allowlist, the policy offers the whole preference order.
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(null),
+            WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
         user.TwoFactorProviders = null;
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings();
         var mockFido2 = sutProvider.GetDependency<IFido2>();

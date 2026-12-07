@@ -3,6 +3,7 @@ using System.Formats.Cbor;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Bit.Core.Auth.Services;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Settings;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib;
@@ -95,17 +96,18 @@ public class WebAuthnAlgorithmPolicyTests
 
         CreatePolicy(_fedRampAllowlist, logger);
 
+        // The log lists the allowed algorithms in the order of WebAuthnCredentialAlgorithms.PreferenceOrder.
         logger.Received(1).Log(LogLevel.Information, Arg.Any<EventId>(),
-            Arg.Is<object>(state => state.ToString()!.Contains("ES256, RS256")),
+            Arg.Is<object>(state => state.ToString()!.Contains("RS256, ES256")),
             null, Arg.Any<Func<object, Exception?, string>>());
     }
 
     [Fact]
-    public void NotConfigured_PubKeyCredParams_AreTheFido2Defaults()
+    public void NotConfigured_PubKeyCredParams_ArePreferenceOrder()
     {
         var policy = CreatePolicy(null);
 
-        Assert.Equal(PubKeyCredParam.Defaults.Select(p => p.Alg), policy.PubKeyCredParams.Select(p => p.Alg));
+        Assert.Equal(WebAuthnCredentialAlgorithms.PreferenceOrder, policy.PubKeyCredParams);
     }
 
     [Fact]
@@ -123,11 +125,16 @@ public class WebAuthnAlgorithmPolicyTests
     }
 
     [Fact]
-    public void Configured_PubKeyCredParams_KeepFido2PreferenceOrder()
+    public void Configured_PubKeyCredParams_KeepPreferenceOrder()
     {
-        var policy = CreatePolicy(["RS256", "ES256"]);
+        // The configured order does not matter. The policy keeps the order of PreferenceOrder.
+        var policy = CreatePolicy(["ES256", "PS256", "RS256"]);
 
-        Assert.Equal([COSE.Algorithm.ES256, COSE.Algorithm.RS256], policy.PubKeyCredParams.Select(p => p.Alg));
+        Assert.Equal(
+            WebAuthnCredentialAlgorithms.PreferenceOrder
+                .Where(p => p.Alg is COSE.Algorithm.ES256 or COSE.Algorithm.PS256 or COSE.Algorithm.RS256)
+                .Select(p => p.Alg),
+            policy.PubKeyCredParams.Select(p => p.Alg));
         Assert.All(policy.PubKeyCredParams, p => Assert.Equal(PublicKeyCredentialType.PublicKey, p.Type));
     }
 
@@ -426,10 +433,7 @@ public class WebAuthnAlgorithmPolicyTests
     {
         var globalSettings = new GlobalSettings
         {
-            Fido2 = new GlobalSettings.Fido2Settings
-            {
-                AllowedAlgorithms = allowedAlgorithms is null ? null : new CommaSeparatedStringList(allowedAlgorithms),
-            },
+            Fido2 = new GlobalSettings.Fido2Settings { AllowedAlgorithms = allowedAlgorithms?.ToList() },
         };
         return new WebAuthnAlgorithmPolicy(globalSettings, logger ?? Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>());
     }
