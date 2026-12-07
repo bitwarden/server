@@ -2,7 +2,7 @@
     [Id]                    UNIQUEIDENTIFIER NOT NULL,
     [UserId]                UNIQUEIDENTIFIER NOT NULL,
     [Name]                  NVARCHAR (50)    NOT NULL,
-    [PublicKey]             VARCHAR (256)    NOT NULL,
+    [PublicKey]             VARCHAR(MAX)     NOT NULL,
     [CredentialId]          VARCHAR (256)    NOT NULL,
     [Counter]               INT              NOT NULL,
     [Type]                  VARCHAR (20)     NULL,
