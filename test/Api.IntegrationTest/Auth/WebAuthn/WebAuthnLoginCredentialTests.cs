@@ -8,6 +8,7 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Xunit;
@@ -88,15 +89,11 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
     /// <summary>
     /// The server lists the key algorithms it accepts in order of preference, and the authenticator creates the passkey
     /// with the first one it supports. An authenticator that supports several algorithms gets the server's first
-    /// choice, and an authenticator that supports only one still registers.
+    /// choice, and an authenticator that supports only one of the accepted algorithms still registers.
     /// </summary>
     [Theory]
-    [InlineData(new[] { COSE.Algorithm.ES256 }, COSE.Algorithm.ES256)]
-    [InlineData(new[] { COSE.Algorithm.ES384 }, COSE.Algorithm.ES384)]
-    [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.ES384 }, COSE.Algorithm.ES384)]
-    [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.ES384, COSE.Algorithm.ES512 }, COSE.Algorithm.ES512)]
-    [InlineData(new[] { COSE.Algorithm.RS256 }, COSE.Algorithm.RS256)]
-    [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.RS256 }, COSE.Algorithm.RS256)]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.RegistrationCases),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
     public async Task Register_AuthenticatorAlgorithms_StoresKeyOfFirstPreferredSupportedAlgorithm(
         COSE.Algorithm[] authenticatorAlgorithms, COSE.Algorithm expectedAlgorithm)
     {

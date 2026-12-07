@@ -11,6 +11,7 @@ using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Duende.IdentityModel;
 using Fido2NetLib.Objects;
 using Xunit;
@@ -76,13 +77,11 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     }
 
     /// <summary>
-    /// A login passkey works for login with any key algorithm that the server lets authenticators register.
+    /// A login passkey works for login with each key algorithm that the server accepts when a user registers one.
     /// </summary>
     [Theory]
-    [BitAutoData(COSE.Algorithm.ES256)]
-    [BitAutoData(COSE.Algorithm.ES384)]
-    [BitAutoData(COSE.Algorithm.ES512)]
-    [BitAutoData(COSE.Algorithm.RS256)]
+    [BitMemberAutoData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
     [RegisterFinishRequestModelCustomize]
     public async Task WebAuthnGrant_KeyAlgorithm_Succeeds(COSE.Algorithm algorithm, RegisterFinishRequestModel requestModel)
     {

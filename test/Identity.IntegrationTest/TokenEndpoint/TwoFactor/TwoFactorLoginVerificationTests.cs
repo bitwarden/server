@@ -63,14 +63,12 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
     }
 
     /// <summary>
-    /// A two-step login WebAuthn key works for login with any key algorithm that the server lets authenticators
-    /// register.
+    /// A two-step login WebAuthn key works for login with each key algorithm that the server accepts when a user
+    /// registers one.
     /// </summary>
     [Theory]
-    [InlineData(COSE.Algorithm.ES256)]
-    [InlineData(COSE.Algorithm.ES384)]
-    [InlineData(COSE.Algorithm.ES512)]
-    [InlineData(COSE.Algorithm.RS256)]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
     public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithm_Success(COSE.Algorithm algorithm)
     {
         // Arrange
