@@ -1,56 +1,35 @@
 ﻿using System.Net;
-using Bit.Core.AdminConsole.Entities;
-using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
-public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
+public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>
 {
-    private readonly HttpClient _client;
     private readonly InPlaySeederApiApplicationFactory _factory;
     private readonly string _playId = Guid.NewGuid().ToString();
 
     public OrganizationInviteLinkSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
-    }
-
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    public async Task DisposeAsync()
-    {
-        var deleteResponse = await _client.DeleteAsync($"/seed/{_playId}");
-        deleteResponse.EnsureSuccessStatusCode();
-        _client.Dispose();
     }
 
     [Fact]
     public async Task SeedAsync_EnterpriseOrganization_CreatesLinkAndReturnsWorkingUrl()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
 
-        var result = await _client.PostSceneAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var result = await _factory.PostSceneAsync(_playId, nameof(OrganizationInviteLinkScene),
             InviteLink(organization, " Example.com ", "", "acme.example"));
 
         var code = result.GetProperty("code").GetString()!;
         var fragment = result.GetProperty("inviteUrlFragment").GetString()!;
         var url = result.GetProperty("inviteUrl").GetString()!;
 
-        // Read through the repository, as the server does when the link is opened: Code is data-protected at rest.
-        OrganizationInviteLink? link;
-        using (var scope = _factory.Services.CreateScope())
-        {
-            link = await scope.ServiceProvider.GetRequiredService<IOrganizationInviteLinkRepository>()
-                .GetByOrganizationIdAsync(organization.OrganizationId);
-        }
+        var link = await _factory.GetOrganizationInviteLinkAsync(organization.OrganizationId);
         Assert.NotNull(link);
         Assert.Equal(result.GetProperty("inviteLinkId").GetGuid(), link.Id);
         Assert.Equal(code, link.Code);
@@ -71,8 +50,8 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
     [Fact]
     public async Task SeedAsync_OrganizationWithoutInviteLinks_ReturnsBadRequest()
     {
-        var owner = await _client.SeedUserAsync(_playId);
-        var organizationResult = await _client.PostSceneAsync(_playId, nameof(SingleOrganizationScene),
+        var owner = await _factory.SeedUserAsync(_playId);
+        var organizationResult = await _factory.PostSceneAsync(_playId, nameof(SingleOrganizationScene),
             new SingleOrganizationScene.Request
             {
                 OwnerUserId = owner.UserId,
@@ -84,7 +63,7 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
             });
         var organizationId = organizationResult.GetProperty("organizationId").GetGuid();
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
             new OrganizationInviteLinkScene.Request
             {
                 OrganizationId = organizationId,
@@ -94,17 +73,17 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("cannot use invite links", await response.Content.ReadAsStringAsync());
-        Assert.False(await HasInviteLinkAsync(organizationId));
+        Assert.False(await _factory.OrganizationInviteLinkExistsAsync(organizationId));
     }
 
     [Fact]
     public async Task SeedAsync_OrganizationAlreadyHasLink_ReturnsBadRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
-        await _client.PostSceneAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var organization = await _factory.SeedOrganizationAsync(_playId);
+        await _factory.PostSceneAsync(_playId, nameof(OrganizationInviteLinkScene),
             InviteLink(organization, "example.com"));
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
             InviteLink(organization, "other.example"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -114,23 +93,23 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
     [Fact]
     public async Task SeedAsync_NoUsableDomains_ReturnsBadRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
             InviteLink(organization, " ", ""));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("At least one allowed domain is required", await response.Content.ReadAsStringAsync());
-        Assert.False(await HasInviteLinkAsync(organization.OrganizationId));
+        Assert.False(await _factory.OrganizationInviteLinkExistsAsync(organization.OrganizationId));
     }
 
     [Fact]
     public async Task SeedAsync_WrongOrganizationKey_ReturnsBadRequestAndCreatesNoLink()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
-        var otherOrganization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
+        var otherOrganization = await _factory.SeedOrganizationAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
             new OrganizationInviteLinkScene.Request
             {
                 OrganizationId = organization.OrganizationId,
@@ -139,15 +118,15 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
             });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(await HasInviteLinkAsync(organization.OrganizationId));
+        Assert.False(await _factory.OrganizationInviteLinkExistsAsync(organization.OrganizationId));
     }
 
     [Fact]
     public async Task SeedAsync_UnknownOrganization_ReturnsBadRequest()
     {
-        var organization = await _client.SeedOrganizationAsync(_playId);
+        var organization = await _factory.SeedOrganizationAsync(_playId);
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(OrganizationInviteLinkScene),
             new OrganizationInviteLinkScene.Request
             {
                 OrganizationId = Guid.NewGuid(),
@@ -166,7 +145,4 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
             OrganizationKeyB64 = organization.OrganizationKeyB64,
             AllowedDomains = [.. allowedDomains]
         };
-
-    private Task<bool> HasInviteLinkAsync(Guid organizationId) =>
-        _factory.QueryAsync(db => db.OrganizationInviteLinks.AnyAsync(l => l.OrganizationId == organizationId));
 }
