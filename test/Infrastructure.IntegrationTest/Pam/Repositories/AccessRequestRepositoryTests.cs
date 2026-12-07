@@ -923,6 +923,75 @@ public class AccessRequestRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
+    public async Task CancelAsync_ExtensionRequest_LeavesItUntouched(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        // An applied extension already moved its parent lease's end; only revoking that lease shortens access.
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var extension = await CreateAppliedExtensionAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
+
+        Assert.False(await accessRequestRepository.CancelAsync(extension.Id, now.AddMinutes(5)));
+
+        var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
+        Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CancelWithDecisionAsync_ExtensionRequest_LeavesItUntouched(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        // A manager's retraction is refused the same way as the requester's withdrawal.
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var extension = await CreateAppliedExtensionAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
+
+        var retractedAt = now.AddMinutes(5);
+        Assert.False(await accessRequestRepository.CancelWithDecisionAsync(
+            extension,
+            new AccessDecision
+            {
+                Id = CombGuid.Generate(),
+                AccessRequestId = extension.Id,
+                DeciderKind = AccessDeciderKind.Human,
+                ApproverId = Guid.NewGuid(),
+                Verdict = AccessDecisionVerdict.Deny,
+                Comment = "no longer needed",
+                CreationDate = retractedAt,
+            },
+            retractedAt));
+
+        var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
+        Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
+
+        // The refused retraction records no decision; only the automatic approval stays on the log.
+        var details = await accessRequestRepository.GetDetailsByIdAsync(extension.Id, retractedAt);
+        var decision = Assert.Single(details!.Decisions);
+        Assert.Equal(AccessDeciderKind.Automatic, decision.DeciderKind);
+        Assert.Equal(AccessDecisionVerdict.Approve, decision.Verdict);
+    }
+
+    [DatabaseTheory, DatabaseData]
     public async Task CancelAsync_ActivatedRequest_LeavesItUntouched(
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
@@ -1258,6 +1327,42 @@ public class AccessRequestRepositoryTests
             await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
 
         return (request, lease);
+    }
+
+    /// <summary>
+    /// An activated request plus an applied extension on its lease. The extension is Approved, inside its window, and
+    /// produced no lease of its own, so only its <see cref="AccessRequest.ExtensionOfLeaseId"/> keeps it from reading
+    /// as retractable.
+    /// </summary>
+    private static async Task<AccessRequest> CreateAppliedExtensionAsync(
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository,
+        Guid organizationId, Guid collectionId, DateTime now)
+    {
+        var (original, lease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organizationId, collectionId, now);
+
+        var extension = BuildRequest(
+            organizationId, collectionId, original.RequesterId, AccessRequestAction.Approved, now);
+        extension.Id = CombGuid.Generate();
+        extension.ExtensionOfLeaseId = lease.Id;
+        extension.CipherId = original.CipherId;
+        extension.NotBefore = lease.NotAfter;
+        extension.NotAfter = lease.NotAfter.AddHours(2);
+        Assert.Equal(AccessLeaseExtendOutcome.Extended, await accessRequestRepository.CreateApprovedExtensionAsync(
+            extension,
+            new AccessDecision
+            {
+                Id = CombGuid.Generate(),
+                AccessRequestId = extension.Id,
+                DeciderKind = AccessDeciderKind.Automatic,
+                Verdict = AccessDecisionVerdict.Approve,
+                CreationDate = now,
+            },
+            now,
+            denialComment: null));
+
+        return extension;
     }
 
     [DatabaseTheory, DatabaseData]
