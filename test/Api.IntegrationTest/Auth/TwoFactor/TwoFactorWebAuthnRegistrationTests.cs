@@ -94,6 +94,15 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
         using var updated = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var listedKey = Assert.Single(updated.RootElement.GetProperty("webAuthn").GetProperty("keys").EnumerateArray());
         Assert.Equal((int)expectedAlgorithm, listedKey.GetProperty("algorithm").GetInt32());
+
+        var providersResponse = await _client.GetAsync("/two-factor");
+        var providersContent = await providersResponse.Content.ReadAsStringAsync();
+        Assert.True(providersResponse.IsSuccessStatusCode, providersContent);
+        using var providers = JsonDocument.Parse(providersContent);
+        var webAuthnProvider = Assert.Single(providers.RootElement.GetProperty("data").EnumerateArray(),
+            p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.WebAuthn);
+        var providerAlgorithm = Assert.Single(webAuthnProvider.GetProperty("webAuthnKeyAlgorithms").EnumerateArray());
+        Assert.Equal((int)expectedAlgorithm, providerAlgorithm.GetInt32());
     }
 
     private async Task<string> GetUserVerificationTokenAsync()
