@@ -49,10 +49,11 @@ public class ExternalCallbackJitProvisioningTests
     }
 
     [Fact]
-    public async Task ExternalCallback_WithJitProvisioning_CreatesUserInvitedMembershipAndSsoLink()
+    public async Task ExternalCallback_WithJitProvisioning_FlagOff_CreatesUserLegacyInvitedMembershipAndSsoLink()
     {
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
         var client = CreateClient(testData);
 
@@ -68,11 +69,36 @@ public class ExternalCallbackJitProvisioningTests
         Assert.Equal(OrganizationUserStatusType.Invited, orgUser.Status);
         Assert.Equal(OrganizationUserType.User, orgUser.Type);
         Assert.Equal(user.Id, orgUser.UserId);
+        Assert.Null(orgUser.Email);
 
-        var ssoUser = await testData.Factory.Services.GetRequiredService<ISsoUserRepository>()
-            .GetByUserIdOrganizationIdAsync(testData.Organization!.Id, user.Id);
-        Assert.NotNull(ssoUser);
-        Assert.Equal(testData.ProviderUserId, ssoUser.ExternalId);
+        await AssertSsoLinkedAsync(testData, user);
+    }
+
+    [Fact]
+    public async Task ExternalCallback_WithJitProvisioning_FlagOn_CreatesUserValidInvitedMembershipAndSsoLink()
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithSsoJitProvisionValidOrgUserFlag()
+            .BuildAsync();
+        var client = CreateClient(testData);
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        AssertSignedIn(response);
+
+        var user = await GetUserByClaimedEmailAsync(testData);
+        Assert.Equal("TestUser", user.Name);
+        Assert.False(user.EmailVerified);
+
+        var orgUser = Assert.Single(await GetOrganizationUsersAsync(testData));
+        Assert.Equal(OrganizationUserStatusType.Invited, orgUser.Status);
+        Assert.Equal(OrganizationUserType.User, orgUser.Type);
+        Assert.Equal(testData.ClaimedEmail, orgUser.Email);
+        Assert.Null(orgUser.UserId);
+        Assert.Null(orgUser.Key);
+
+        await AssertSsoLinkedAsync(testData, user);
     }
 
     [Fact]
@@ -147,11 +173,15 @@ public class ExternalCallbackJitProvisioningTests
         Assert.NotNull(ssoUser);
     }
 
-    [Fact]
-    public async Task ExternalCallback_AfterJitProvisioning_SignsInAgainWithoutProvisioningAgain()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_AfterJitProvisioning_SignsInAgainWithoutProvisioningAgain(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
     {
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
             .BuildAsync();
         var client = CreateClient(testData);
         AssertSignedIn(await client.GetAsync("/Account/ExternalCallback"));
@@ -180,6 +210,14 @@ public class ExternalCallbackJitProvisioningTests
             .GetByEmailAsync(testData.ClaimedEmail!);
         Assert.NotNull(user);
         return user;
+    }
+
+    private static async Task AssertSsoLinkedAsync(SsoTestData testData, User user)
+    {
+        var ssoUser = await testData.Factory.Services.GetRequiredService<ISsoUserRepository>()
+            .GetByUserIdOrganizationIdAsync(testData.Organization!.Id, user.Id);
+        Assert.NotNull(ssoUser);
+        Assert.Equal(testData.ProviderUserId, ssoUser.ExternalId);
     }
 
     private static Task<ICollection<OrganizationUser>> GetOrganizationUsersAsync(SsoTestData testData) =>

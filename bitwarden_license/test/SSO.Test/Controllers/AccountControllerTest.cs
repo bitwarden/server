@@ -1090,6 +1090,9 @@ public class AccountControllerTest
         await sutProvider.GetDependency<IJitProvisionOrganizationUserCommand>().Received(1).RunAsync(orgId, email);
         await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceive()
             .CreateAsync(Arg.Any<OrganizationUser>());
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceive()
+            .ReplaceAsync(Arg.Any<OrganizationUser>());
+        Assert.Null(provisionedOrgUser.UserId);
         await sutProvider.GetDependency<ISsoUserRepository>().Received(1).CreateAsync(Arg.Is<SsoUser>(s =>
             s.OrganizationId == orgId && s.UserId == newUserId && s.ExternalId == "provider-user-id"));
         await sutProvider.GetDependency<Core.Services.IEventService>().Received(1)
