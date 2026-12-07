@@ -166,4 +166,54 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         mockFido2.Received(1).RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
             p.PubKeyCredParams.SequenceEqual(WebAuthnCredentialAlgorithms.PreferenceOrder)));
     }
+
+    [Theory, BitAutoData]
+    public async Task StartWebAuthnRegistrationAsync_ExcludedAlgorithms_RequestsOtherAlgorithmsInPreferenceOrder(
+        SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        user.TwoFactorProviders = null;
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.EdDSA],
+        };
+        var expected = WebAuthnCredentialAlgorithms.PreferenceOrder
+            .Where(p => p.Alg is not (COSE.Algorithm.ES256 or COSE.Algorithm.EdDSA))
+            .ToList();
+        var mockFido2 = sutProvider.GetDependency<IFido2>();
+        mockFido2.RequestNewCredential(Arg.Any<RequestNewCredentialParams>())
+            .Returns(new CredentialCreateOptions
+            {
+                Challenge = [1, 2, 3],
+                Rp = new PublicKeyCredentialRpEntity("example.com", "example.com", ""),
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
+                PubKeyCredParams = expected
+            });
+
+        // Act
+        await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user);
+
+        // Assert
+        mockFido2.Received(1).RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
+            p.PubKeyCredParams.SequenceEqual(expected)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task StartWebAuthnRegistrationAsync_EveryAlgorithmExcluded_ThrowsBadRequestException(
+        SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        user.TwoFactorProviders = null;
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg)],
+        };
+
+        // Act & Assert
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user));
+        sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().RequestNewCredential(default!);
+        await sutProvider.GetDependency<IUserService>().DidNotReceiveWithAnyArgs()
+            .UpdateTwoFactorProviderAsync(default!, default, default);
+    }
 }

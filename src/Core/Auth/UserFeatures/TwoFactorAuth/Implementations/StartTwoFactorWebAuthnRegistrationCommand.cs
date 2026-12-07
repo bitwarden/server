@@ -70,7 +70,7 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
             ExcludeCredentials = excludeCredentials,
             AuthenticatorSelection = authenticatorSelection,
             AttestationPreference = AttestationConveyancePreference.None,
-            PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
+            PubKeyCredParams = WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(_globalSettings.WebAuthn)
         });
 
         provider.MetaData["pending"] = options.ToJson();
