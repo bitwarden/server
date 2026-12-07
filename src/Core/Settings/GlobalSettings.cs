@@ -4,6 +4,7 @@
 using System.Globalization;
 
 using Bit.Core.Auth.Settings;
+using Fido2NetLib.Objects;
 
 namespace Bit.Core.Settings;
 
@@ -731,6 +732,13 @@ public class GlobalSettings : IGlobalSettings
     {
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
+
+        /// <summary>
+        /// Key algorithms that the server does not accept when a user registers a WebAuthn credential. Each value is
+        /// a COSE algorithm name or number, for example <c>ES256</c> or <c>-7</c>. Credentials that are already
+        /// registered are not affected.
+        /// </summary>
+        public COSE.Algorithm[] ExcludedRegistrationAlgorithms { get; set; } = [];
     }
 
     public class BraintreeSettings
