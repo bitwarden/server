@@ -29,11 +29,6 @@ public static class WebAuthnCredentialAlgorithms
     ];
 
     /// <summary>
-    /// The COSE_Key label of the algorithm parameter.
-    /// </summary>
-    private const long _coseAlgorithmLabel = 3;
-
-    /// <summary>
     /// Reads the algorithm of a credential public key that is encoded as a COSE_Key.
     /// </summary>
     /// <param name="cosePublicKey">The COSE_Key bytes.</param>
@@ -59,7 +54,7 @@ public static class WebAuthnCredentialAlgorithms
                     reader.SkipValue();
                 }
 
-                if (label == _coseAlgorithmLabel)
+                if (label == (long)COSE.KeyCommonParameter.Alg)
                 {
                     return IsInteger(reader.PeekState()) ? (COSE.Algorithm)reader.ReadInt32() : null;
                 }

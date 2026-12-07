@@ -104,7 +104,7 @@ public class WebAuthnCredentialAlgorithmsTests
         writer.WriteStartMap(2);
         writer.WriteTextString("label");
         writer.WriteTextString("value");
-        writer.WriteInt32(3);
+        writer.WriteInt32((int)COSE.KeyCommonParameter.Alg);
         writer.WriteInt32((int)COSE.Algorithm.ES384);
         writer.WriteEndMap();
 
@@ -116,24 +116,25 @@ public class WebAuthnCredentialAlgorithmsTests
         // A map with a key type and no algorithm.
         var noAlgorithm = new CborWriter(CborConformanceMode.Lax);
         noAlgorithm.WriteStartMap(1);
-        noAlgorithm.WriteInt32(1);
-        noAlgorithm.WriteInt32(2);
+        noAlgorithm.WriteInt32((int)COSE.KeyCommonParameter.KeyType);
+        noAlgorithm.WriteInt32((int)COSE.KeyType.EC2);
         noAlgorithm.WriteEndMap();
 
         // A map whose algorithm value is text.
         var textAlgorithm = new CborWriter(CborConformanceMode.Lax);
         textAlgorithm.WriteStartMap(1);
-        textAlgorithm.WriteInt32(3);
-        textAlgorithm.WriteTextString("ES256");
+        textAlgorithm.WriteInt32((int)COSE.KeyCommonParameter.Alg);
+        textAlgorithm.WriteTextString(nameof(COSE.Algorithm.ES256));
         textAlgorithm.WriteEndMap();
 
         // A CBOR value that is not a map.
         var notAMap = new CborWriter(CborConformanceMode.Lax);
-        notAMap.WriteInt32(3);
+        notAMap.WriteInt32((int)COSE.Algorithm.ES256);
 
         return new TheoryData<byte[]>
         {
             Array.Empty<byte>(),
+            // Bytes that are not valid CBOR.
             new byte[] { 0xFF, 0x00, 0x13 },
             noAlgorithm.Encode(),
             textAlgorithm.Encode(),
