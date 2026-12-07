@@ -6,8 +6,11 @@ using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Repositories;
+using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Fido2NetLib;
+using Fido2NetLib.Objects;
 using Xunit;
 
 namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
@@ -81,6 +84,33 @@ public class WebAuthnControllerTests : IClassFixture<ApiApplicationFactory>, IAs
         Assert.Equal(responseId, persisted.Id);
         Assert.NotEmpty(persisted.CredentialId);
         Assert.NotEmpty(persisted.PublicKey);
+    }
+
+    /// <summary>
+    /// The server lists the key algorithms it accepts in order of preference, and the authenticator creates the passkey
+    /// with the first one it supports. An authenticator that supports several algorithms gets the server's first
+    /// choice, and an authenticator that supports only one of the accepted algorithms still registers.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AlgorithmSelectionCases),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public async Task Register_AuthenticatorAlgorithms_StoresKeyOfFirstPreferredSupportedAlgorithm(
+        COSE.Algorithm[] authenticatorAlgorithms, COSE.Algorithm expectedAlgorithm)
+    {
+        await _loginHelper.LoginAsync(_email);
+        var optionsResponse = await PostAttestationOptionsAsync();
+        using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
+            optionsResponse.Options.PubKeyCredParams, authenticatorAlgorithms);
+        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
+        var attestation = authenticator.MakeAttestation(optionsResponse.Options.Challenge, _rpId, _origin);
+
+        var response = await PostCredentialAsync(optionsResponse.Token, attestation);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var user = await _userRepository.GetByEmailAsync(_email);
+        Assert.NotNull(user);
+        var persisted = Assert.Single(await _credentialRepository.GetManyByUserIdAsync(user.Id));
+        Assert.Equal(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()), persisted.PublicKey);
     }
 
     [Fact]
