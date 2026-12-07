@@ -83,10 +83,8 @@ public class HandlebarsMailService : IMailService
     public async Task SendRegistrationVerificationEmailAsync(string email, string token, string? fromMarketing,
         string? sealedOpenOrgInviteData = null, string? culture = null)
     {
-        var subject = MailCulture.GetCandidates(culture).Contains("es")
-            ? "Verifica tu correo electrónico"
-            : "Verify Your Email";
-        var message = CreateDefaultMessage(subject, email);
+        var message = CreateDefaultMessage(
+            IsSpanish(culture) ? "Verifica tu correo electrónico" : "Verify Your Email", email);
         var model = new RegisterVerifyEmail
         {
             Token = WebUtility.UrlEncode(token),
@@ -517,13 +515,13 @@ public class HandlebarsMailService : IMailService
     [Obsolete("Use SendIndividualUserWelcomeEmailAsync instead")]
     public async Task SendWelcomeEmailAsync(User user)
     {
-        var message = CreateDefaultMessage("Welcome to Bitwarden!", user.Email);
+        var message = CreateDefaultMessage(LocalizedWelcomeSubject(user.Culture), user.Email);
         var model = new BaseMailModel
         {
             WebVaultUrl = _globalSettings.BaseServiceUri.VaultWithHash,
             SiteName = _globalSettings.SiteName
         };
-        await AddMessageContentAsync(message, "Welcome", model);
+        await AddMessageContentAsync(message, "Welcome", model, user.Culture);
         message.Category = "Welcome";
         await _mailDeliveryService.SendEmailAsync(message);
     }
@@ -531,13 +529,13 @@ public class HandlebarsMailService : IMailService
     // TODO: Move to IMailer implementation: PM-27852
     public async Task SendIndividualUserWelcomeEmailAsync(User user)
     {
-        var message = CreateDefaultMessage("Welcome to Bitwarden!", user.Email);
+        var message = CreateDefaultMessage(LocalizedWelcomeSubject(user.Culture), user.Email);
         var model = new BaseMailModel
         {
             WebVaultUrl = _globalSettings.BaseServiceUri.VaultWithHash,
             SiteName = _globalSettings.SiteName
         };
-        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-individual-user", model);
+        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-individual-user", model, user.Culture);
         message.Category = "Welcome";
         await _mailDeliveryService.SendEmailAsync(message);
     }
@@ -545,14 +543,14 @@ public class HandlebarsMailService : IMailService
     // TODO: Move to IMailer implementation: PM-27852
     public async Task SendOrganizationUserWelcomeEmailAsync(User user, string organizationName)
     {
-        var message = CreateDefaultMessage("Welcome to Bitwarden!", user.Email);
+        var message = CreateDefaultMessage(LocalizedWelcomeSubject(user.Culture), user.Email);
         var model = new OrganizationWelcomeEmailViewModel
         {
             OrganizationName = CoreHelpers.SanitizeForEmail(organizationName),
             WebVaultUrl = _globalSettings.BaseServiceUri.VaultWithHash,
             SiteName = _globalSettings.SiteName
         };
-        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-org-user", model);
+        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-org-user", model, user.Culture);
         message.Category = "Welcome";
         await _mailDeliveryService.SendEmailAsync(message);
     }
@@ -560,14 +558,14 @@ public class HandlebarsMailService : IMailService
     // TODO: Move to IMailer implementation: PM-27852
     public async Task SendFreeOrgOrFamilyOrgUserWelcomeEmailAsync(User user, string familyOrganizationName)
     {
-        var message = CreateDefaultMessage("Welcome to Bitwarden!", user.Email);
+        var message = CreateDefaultMessage(LocalizedWelcomeSubject(user.Culture), user.Email);
         var model = new OrganizationWelcomeEmailViewModel
         {
             OrganizationName = CoreHelpers.SanitizeForEmail(familyOrganizationName),
             WebVaultUrl = _globalSettings.BaseServiceUri.VaultWithHash,
             SiteName = _globalSettings.SiteName
         };
-        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-family-user", model);
+        await AddMessageContentAsync(message, "MJML.Auth.Onboarding.welcome-family-user", model, user.Culture);
         message.Category = "Welcome";
         await _mailDeliveryService.SendEmailAsync(message);
     }
@@ -832,6 +830,15 @@ public class HandlebarsMailService : IMailService
         await _mailDeliveryService.SendEmailAsync(message);
     }
 
+    /// <summary>
+    /// Whether <paramref name="culture"/> resolves to the Spanish ("es") templates. User.Culture is only set to
+    /// something other than the default "en-US" when the localized-mailer-emails feature flag is enabled.
+    /// </summary>
+    private static bool IsSpanish(string? culture) => MailCulture.GetCandidates(culture).Contains("es");
+
+    private static string LocalizedWelcomeSubject(string? culture) =>
+        IsSpanish(culture) ? "¡Te damos la bienvenida a Bitwarden!" : "Welcome to Bitwarden!";
+
     private Task EnqueueMailAsync(IMailQueueMessage queueMessage) =>
         _mailEnqueuingService.EnqueueAsync(queueMessage, SendEnqueuedMailMessageAsync);
 
@@ -1073,6 +1080,8 @@ public class HandlebarsMailService : IMailService
         Handlebars.RegisterTemplate("FullHtmlLayout", fullHtmlLayoutSource);
         var fullTextLayoutSource = await ReadSourceAsync("Layouts.Full.text");
         Handlebars.RegisterTemplate("FullTextLayout", fullTextLayoutSource);
+        var fullTextLayoutEsSource = await ReadSourceAsync("Layouts.Full.es.text");
+        Handlebars.RegisterTemplate("FullTextLayoutEs", fullTextLayoutEsSource);
         var fullUpdatedHtmlLayoutSource = await ReadSourceAsync("Layouts.FullUpdated.html");
         Handlebars.RegisterTemplate("FullUpdatedHtmlLayout", fullUpdatedHtmlLayoutSource);
         var fullUpdatedTextLayoutSource = await ReadSourceAsync("Layouts.FullUpdated.text");

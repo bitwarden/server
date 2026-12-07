@@ -80,6 +80,45 @@ public class HandlebarsMailServiceTests
             sentMessage.TextContent);
     }
 
+    [Theory]
+    [InlineData("es", "¡Te damos la bienvenida a Bitwarden!", "¡Te damos la bienvenida a Bitwarden!")]
+    [InlineData("es-MX", "¡Te damos la bienvenida a Bitwarden!", "¡Te damos la bienvenida a Bitwarden!")]
+    [InlineData("en-US", "Welcome to Bitwarden!", "Welcome to Bitwarden!")]
+    public async Task SendWelcomeEmails_UseUserCulture(string culture, string expectedSubject, string expectedText)
+    {
+        _globalSettings.SiteName = "Bitwarden";
+        _globalSettings.BaseServiceUri = new GlobalSettings.BaseServiceUriSettings(_globalSettings)
+        {
+            Vault = "https://vault.example.com",
+        };
+        var user = new User { Email = "test@example.com", Culture = culture };
+
+        var sentMessages = new List<MailMessage>();
+        await _mailDeliveryService.SendEmailAsync(Arg.Do<MailMessage>(sentMessages.Add));
+
+#pragma warning disable CS0618 // Legacy welcome email is still sent while the MJML flag is off.
+        await _sut.SendWelcomeEmailAsync(user);
+#pragma warning restore CS0618
+        await _sut.SendIndividualUserWelcomeEmailAsync(user);
+        await _sut.SendOrganizationUserWelcomeEmailAsync(user, "Acme");
+        await _sut.SendFreeOrgOrFamilyOrgUserWelcomeEmailAsync(user, "Family");
+
+        Assert.Equal(4, sentMessages.Count);
+        Assert.All(sentMessages, message =>
+        {
+            Assert.Equal(expectedSubject, message.Subject);
+            Assert.Contains(expectedText, message.HtmlContent);
+            Assert.Contains(expectedText, message.TextContent);
+        });
+        Assert.Contains("Acme", sentMessages[2].TextContent);
+        Assert.Contains("Family", sentMessages[3].TextContent);
+        if (expectedSubject.StartsWith('¡'))
+        {
+            Assert.Contains("Foros de la comunidad", sentMessages[0].TextContent);
+            Assert.DoesNotContain("Community Forums", sentMessages[0].TextContent);
+        }
+    }
+
     [Fact]
     public async Task SendFailedTwoFactorAttemptEmailAsync_FirstCall_SendsEmail()
     {
