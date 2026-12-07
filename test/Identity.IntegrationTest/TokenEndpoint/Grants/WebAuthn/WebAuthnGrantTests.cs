@@ -82,6 +82,7 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     [BitAutoData(COSE.Algorithm.ES256)]
     [BitAutoData(COSE.Algorithm.ES384)]
     [BitAutoData(COSE.Algorithm.ES512)]
+    [BitAutoData(COSE.Algorithm.RS256)]
     [RegisterFinishRequestModelCustomize]
     public async Task WebAuthnGrant_KeyAlgorithm_Succeeds(COSE.Algorithm algorithm, RegisterFinishRequestModel requestModel)
     {

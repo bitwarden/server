@@ -70,6 +70,7 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
     [InlineData(COSE.Algorithm.ES256)]
     [InlineData(COSE.Algorithm.ES384)]
     [InlineData(COSE.Algorithm.ES512)]
+    [InlineData(COSE.Algorithm.RS256)]
     public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithm_Success(COSE.Algorithm algorithm)
     {
         // Arrange

@@ -64,6 +64,8 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
     [InlineData(new[] { COSE.Algorithm.ES384 }, COSE.Algorithm.ES384)]
     [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.ES384 }, COSE.Algorithm.ES384)]
     [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.ES384, COSE.Algorithm.ES512 }, COSE.Algorithm.ES512)]
+    [InlineData(new[] { COSE.Algorithm.RS256 }, COSE.Algorithm.RS256)]
+    [InlineData(new[] { COSE.Algorithm.ES256, COSE.Algorithm.RS256 }, COSE.Algorithm.RS256)]
     public async Task Register_AuthenticatorAlgorithms_StoresKeyOfFirstPreferredSupportedAlgorithm(
         COSE.Algorithm[] authenticatorAlgorithms, COSE.Algorithm expectedAlgorithm)
     {
