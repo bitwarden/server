@@ -112,5 +112,5 @@ cd /path/to/sdk-internal
 # bitwarden-crypto public API
 git diff <old>..<new> -- crates/bitwarden-crypto/src/lib.rs crates/bitwarden-crypto/src/keys/mod.rs
 # invite crypto
-git diff <old>..<new> -- crates/bitwarden-organization-crypto/src/invite.rs
+git diff <old>..<new> -- crates/bitwarden-organization-crypto/src/invite.rs crates/bitwarden-organization-crypto/src/lib.rs
 ```

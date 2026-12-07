@@ -48,7 +48,7 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    cd /path/to/sdk-internal
    git log --oneline <old-rev>..<new-rev> -- crates/bitwarden-crypto crates/bitwarden-organization-crypto
    git diff <old-rev>..<new-rev> -- crates/bitwarden-crypto/src/keys/mod.rs crates/bitwarden-crypto/src/lib.rs
-   git diff <old-rev>..<new-rev> -- crates/bitwarden-organization-crypto/src/invite.rs
+   git diff <old-rev>..<new-rev> -- crates/bitwarden-organization-crypto/src/invite.rs crates/bitwarden-organization-crypto/src/lib.rs
    ```
 4. **Apply** —
    - Update the `bitwarden-crypto` **and** `bitwarden-organization-crypto` `rev` pins in
