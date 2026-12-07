@@ -55,13 +55,16 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         params COSE.Algorithm[] supportedAlgorithms)
     {
         var requestedAlgorithms = requestedParameters.Select(p => p.Alg).ToList();
-        var algorithm = requestedAlgorithms
-            .Cast<COSE.Algorithm?>()
-            .FirstOrDefault(a => supportedAlgorithms.Contains(a!.Value))
-            ?? throw new InvalidOperationException(
-                $"The relying party requested none of the supported algorithms. Requested: {string.Join(", ", requestedAlgorithms)}.");
+        foreach (var algorithm in requestedAlgorithms)
+        {
+            if (supportedAlgorithms.Contains(algorithm))
+            {
+                return new FakeWebAuthnAuthenticator(algorithm: algorithm);
+            }
+        }
 
-        return new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        throw new InvalidOperationException(
+            $"The relying party requested none of the supported algorithms. Requested: {string.Join(", ", requestedAlgorithms)}.");
     }
 
     /// <summary>
@@ -70,8 +73,12 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public byte[] GetU2fRawPublicKey()
     {
-        EnsureU2fCompatible();
-        var parameters = ((EcdsaKeyPair)_keyPair).Key.ExportParameters(includePrivateParameters: false);
+        if (Algorithm != COSE.Algorithm.ES256 || _keyPair is not EcdsaKeyPair ecdsa)
+        {
+            throw new InvalidOperationException("U2F keys are always ES256 (P-256).");
+        }
+
+        var parameters = ecdsa.Key.ExportParameters(includePrivateParameters: false);
         return [0x04, .. parameters.Q.X!, .. parameters.Q.Y!];
     }
 
@@ -367,14 +374,6 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         writer.WriteByteString(authenticatorData);
         writer.WriteEndMap();
         return writer.Encode();
-    }
-
-    private void EnsureU2fCompatible()
-    {
-        if (Algorithm != COSE.Algorithm.ES256)
-        {
-            throw new InvalidOperationException("U2F keys are always ES256 (P-256).");
-        }
     }
 
     /// <summary>

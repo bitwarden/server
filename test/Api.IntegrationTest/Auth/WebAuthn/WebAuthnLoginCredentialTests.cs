@@ -92,7 +92,7 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
     /// choice, and an authenticator that supports only one of the accepted algorithms still registers.
     /// </summary>
     [Theory]
-    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.RegistrationCases),
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AlgorithmSelectionCases),
         MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
     public async Task Register_AuthenticatorAlgorithms_StoresKeyOfFirstPreferredSupportedAlgorithm(
         COSE.Algorithm[] authenticatorAlgorithms, COSE.Algorithm expectedAlgorithm)
@@ -101,12 +101,12 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
         var optionsResponse = await PostAttestationOptionsAsync();
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             optionsResponse.Options.PubKeyCredParams, authenticatorAlgorithms);
+        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
         var attestation = authenticator.MakeAttestation(optionsResponse.Options.Challenge, _rpId, _origin);
 
         var response = await PostCredentialAsync(optionsResponse.Token, attestation);
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
         var user = await _userRepository.GetByEmailAsync(_email);
         Assert.NotNull(user);
         var persisted = Assert.Single(await _credentialRepository.GetManyByUserIdAsync(user.Id));

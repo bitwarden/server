@@ -61,7 +61,7 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
     /// server's first choice, and an authenticator that supports only one of the accepted algorithms still registers.
     /// </summary>
     [Theory]
-    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.RegistrationCases),
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AlgorithmSelectionCases),
         MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
     public async Task Register_AuthenticatorAlgorithms_StoresKeyOfFirstPreferredSupportedAlgorithm(
         COSE.Algorithm[] authenticatorAlgorithms, COSE.Algorithm expectedAlgorithm)
@@ -70,10 +70,11 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
         var options = await GetChallengeOptionsAsync(userVerificationToken);
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.PubKeyCredParams, authenticatorAlgorithms);
+        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
         var attestation = authenticator.MakeAttestation(options.Challenge, _rpId, _origin);
 
         var response = await _client.PutAsJsonAsync("/two-factor/webauthn",
-            new
+            new TwoFactorWebAuthnUpdateRequestModel
             {
                 Id = 1,
                 Name = "Security key",
@@ -82,7 +83,6 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
             });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
         var user = await _userRepository.GetByEmailAsync(_userEmail);
         var provider = user!.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         Assert.NotNull(provider);
