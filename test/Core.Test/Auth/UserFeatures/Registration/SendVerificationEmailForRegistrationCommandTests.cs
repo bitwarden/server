@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.UserFeatures.Registration.Implementations;
@@ -11,6 +12,7 @@ using Bit.Core.Services;
 using Bit.Core.Tokens;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using NSubstitute;
 using NSubstitute.ReturnsExtensions;
 using OneOf.Types;
@@ -38,6 +40,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenIsNewUserAndEnableEmailVerificationTrue_SendsEmailAndReturnsNull(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -78,6 +82,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenFromMarketingIsPremium_SendsEmailWithMarketingParameterAndReturnsNull(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -117,6 +123,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenIsExistingUserAndEnableEmailVerificationTrue_ReturnsNull(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -154,6 +162,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenIsNewUserAndEnableEmailVerificationFalse_ReturnsToken(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -191,6 +201,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenOpenRegistrationDisabled_ThrowsBadRequestException(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -210,6 +222,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenIsExistingUserAndEnableEmailVerificationFalse_ThrowsBadRequestException(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -236,6 +250,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenNullEmail_ThrowsArgumentNullException(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
    string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<GlobalSettings>()
             .DisableUserRegistration = false;
 
@@ -247,6 +263,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenEmptyEmail_ThrowsArgumentNullException(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
    string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         sutProvider.GetDependency<GlobalSettings>()
             .DisableUserRegistration = false;
         await Assert.ThrowsAsync<ArgumentNullException>(async () => await sutProvider.Sut.Run("", name, receiveMarketingEmails, null));
@@ -257,6 +275,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenBlockedDomain_ThrowsBadRequestException(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@blockedcompany.com";
 
@@ -277,6 +297,8 @@ public class SendVerificationEmailForRegistrationCommandTests
     public async Task SendVerificationEmailForRegistrationCommand_WhenAllowedDomain_Succeeds(SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@allowedcompany.com";
 
@@ -312,6 +334,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = "invalid-email-format";
 
@@ -330,6 +354,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
         var openOrgInvite = BuildOpenOrgInvite(organizationId, code);
@@ -373,6 +399,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Existing-user branch: response mirrors the new-user path with the sealed data dropped (anti-enumeration).
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
@@ -412,6 +440,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
 
@@ -448,6 +478,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
         var openOrgInvite = BuildOpenOrgInvite(organizationId, code);
@@ -485,6 +517,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
         var openOrgInvite = BuildOpenOrgInvite(organizationId, code);
@@ -508,6 +542,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@example.com";
         var openOrgInvite = BuildOpenOrgInvite(organizationId, code);
@@ -531,6 +567,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // Arrange
         var email = $"test+{Guid.NewGuid()}@claimeddomain.com";
         var openOrgInvite = BuildOpenOrgInvite(organizationId, code);
@@ -578,6 +616,8 @@ public class SendVerificationEmailForRegistrationCommandTests
         SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider,
         string name, bool receiveMarketingEmails, Guid organizationId, Guid code)
     {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
         // The DisableUserRegistration toggle targets open self-registration. A validated open-org
         // invite is the authorization for that path, so the toggle must not block it — fedramp
         // deployments rely on this combination.
@@ -613,5 +653,31 @@ public class SendVerificationEmailForRegistrationCommandTests
             .Received(1)
             .SendRegistrationVerificationEmailAsync(email, mockedToken, null, openOrgInvite.SealedOpenOrgInviteData);
         Assert.Null(result);
+    }
+
+    [Theory]
+    [BitAutoData(MarketingInitiativeConstants.Premium, RegistrationSource.PremiumIntent)]
+    [BitAutoData("something-else", RegistrationSource.Standard)]
+    [BitAutoData("", RegistrationSource.Standard)]
+    public async Task SendVerificationEmailForRegistrationCommand_RecordsRegistrationSourceOnToken(
+        string? fromMarketing, RegistrationSource expectedSource,
+        SutProvider<SendVerificationEmailForRegistrationCommand> sutProvider, string name)
+    {
+        sutProvider.GetDependency<IRegistrationEmailVerificationTokenableFactory>().MintsRealTokens();
+
+        var email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).ReturnsNull();
+        sutProvider.GetDependency<GlobalSettings>().EnableEmailVerification = true;
+        sutProvider.GetDependency<GlobalSettings>().DisableUserRegistration = false;
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
+            .Returns(false);
+
+        await sutProvider.Sut.Run(email, name, false, fromMarketing);
+
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .Received(1)
+            .Protect(Arg.Is<RegistrationEmailVerificationTokenable>(t =>
+                t.RegistrationSource == expectedSource && t.EmailSent == true && t.Email == email));
     }
 }

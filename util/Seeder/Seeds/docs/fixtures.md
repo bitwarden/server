@@ -27,7 +27,9 @@ See: `starter-team.json` (minimal), `family.json` (groups + collections), `dunde
 
 Vault items. Each item needs a `type` and `name`.
 
-See: `fixtures/ciphers/enterprise-basic.json`
+The `type` is one of `login`, `card`, `identity`, `secureNote`, `sshKey`, `bankAccount`, `driversLicense` or `passport`, and each item except `secureNote` carries the block of the same name. A bank account's `accountType` uses the clients' camelCase values, such as `checking` or `moneyMarket`.
+
+See: `fixtures/ciphers/enterprise-basic.json`, `fixtures/ciphers/dev-playground.json` (every type)
 
 ## Naming Conventions
 
