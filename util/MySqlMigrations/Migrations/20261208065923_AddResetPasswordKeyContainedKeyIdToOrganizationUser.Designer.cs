@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Bit.MySqlMigrations.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261205115807_AddResetPasswordKeyContainedKeyIdToOrganizationUser")]
+    [Migration("20261208065923_AddResetPasswordKeyContainedKeyIdToOrganizationUser")]
     partial class AddResetPasswordKeyContainedKeyIdToOrganizationUser
     {
         /// <inheritdoc />
