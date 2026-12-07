@@ -11,12 +11,14 @@ using Bit.Core.Auth.Models;
 using Bit.Core.Entities;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
+using NSec.Cryptography;
 
 namespace Bit.Test.Common.Fakes;
 
 /// <summary>
-/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid ECDSA (ES256, ES384, or ES512)
-/// or RSA (RS256) assertions and attestations that pass Fido2NetLib verification end-to-end.
+/// Minimal in-memory WebAuthn authenticator for integration tests. Generates valid assertions and attestations that
+/// pass Fido2NetLib verification end-to-end, with an ECDSA (ES256, ES384, ES512), RSA (PS256, PS384, PS512, RS256,
+/// RS384, RS512), or EdDSA (Ed25519) key.
 /// </summary>
 public sealed class FakeWebAuthnAuthenticator : IDisposable
 {
@@ -385,7 +387,13 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
             COSE.Algorithm.ES256 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP256, 1, HashAlgorithmName.SHA256),
             COSE.Algorithm.ES384 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP384, 2, HashAlgorithmName.SHA384),
             COSE.Algorithm.ES512 => new EcdsaKeyPair(algorithm, ECCurve.NamedCurves.nistP521, 3, HashAlgorithmName.SHA512),
-            COSE.Algorithm.RS256 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA256),
+            COSE.Algorithm.PS256 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA256, RSASignaturePadding.Pss),
+            COSE.Algorithm.PS384 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA384, RSASignaturePadding.Pss),
+            COSE.Algorithm.PS512 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA512, RSASignaturePadding.Pss),
+            COSE.Algorithm.RS256 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1),
+            COSE.Algorithm.RS384 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA384, RSASignaturePadding.Pkcs1),
+            COSE.Algorithm.RS512 => new RsaKeyPair(algorithm, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1),
+            COSE.Algorithm.EdDSA => new Ed25519KeyPair(),
             _ => throw new NotSupportedException($"The fake authenticator does not support {algorithm}."),
         };
 
@@ -424,9 +432,10 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     }
 
     /// <summary>
-    /// A 2048-bit RSA key with PKCS#1 v1.5 signatures, the key that RS256 platform authenticators create.
+    /// A 2048-bit RSA key, the key size that RSA platform authenticators create.
     /// </summary>
-    private sealed class RsaKeyPair(COSE.Algorithm algorithm, HashAlgorithmName hash) : KeyPair
+    private sealed class RsaKeyPair(COSE.Algorithm algorithm, HashAlgorithmName hash, RSASignaturePadding padding)
+        : KeyPair
     {
         private readonly RSA _key = RSA.Create(2048);
 
@@ -441,7 +450,26 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
             writer.WriteEndMap();
         }
 
-        public override byte[] Sign(byte[] data) => _key.SignData(data, hash, RSASignaturePadding.Pkcs1);
+        public override byte[] Sign(byte[] data) => _key.SignData(data, hash, padding);
+
+        public override void Dispose() => _key.Dispose();
+    }
+
+    private sealed class Ed25519KeyPair : KeyPair
+    {
+        private readonly Key _key = Key.Create(SignatureAlgorithm.Ed25519);
+
+        public override void WriteCosePublicKey(CborWriter writer)
+        {
+            writer.WriteStartMap(4);
+            writer.WriteInt32(1); writer.WriteInt32(1);                           // kty = OKP
+            writer.WriteInt32(3); writer.WriteInt32((int)COSE.Algorithm.EdDSA);   // alg
+            writer.WriteInt32(-1); writer.WriteInt32(6);                          // crv = Ed25519
+            writer.WriteInt32(-2); writer.WriteByteString(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+            writer.WriteEndMap();
+        }
+
+        public override byte[] Sign(byte[] data) => SignatureAlgorithm.Ed25519.Sign(_key, data);
 
         public override void Dispose() => _key.Dispose();
     }
