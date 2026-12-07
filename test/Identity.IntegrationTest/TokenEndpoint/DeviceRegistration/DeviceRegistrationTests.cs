@@ -20,6 +20,7 @@ public class DeviceRegistrationTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_NewDevice_IsSavedToUser(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -43,6 +44,7 @@ public class DeviceRegistrationTests
     /// </summary>
     [Theory]
     [InlineData("password")]
+    [InlineData("authorization_code")]
     public async Task Login_KnownDevice_IsNotSavedAgain(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
