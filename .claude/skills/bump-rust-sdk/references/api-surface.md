@@ -23,7 +23,8 @@ when bumping revs. Pin both crates to the same rev, or Cargo resolves two copies
 | `PublicKey`               | `PublicKey::from_der()`                                                                      |
 | `RsaKeyPair`              | Struct literal: `RsaKeyPair { private, public }`                                             |
 | `SpkiPublicKeyBytes`      | `SpkiPublicKeyBytes::from()` — wraps public key DER bytes                                    |
-| `SymmetricCryptoKey`      | `.make_aes256_cbc_hmac_key()`, `::try_from()`, `.to_base64()`                                |
+| `SymmetricCryptoKey`      | `SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac)`, `::try_from()`, `.to_base64()` |
+| `SymmetricKeyAlgorithm`   | `SymmetricKeyAlgorithm::Aes256CbcHmac` — algorithm selector for `SymmetricCryptoKey::make()`     |
 | `UnsignedSharedKey`       | `::encapsulate_key_unsigned()` (deprecated — wrapped with `#[allow(deprecated)]`)            |
 | `UserKey`                 | `UserKey::new()`, `.make_key_pair()`, `.0` field access                                      |
 
@@ -33,7 +34,8 @@ when bumping revs. Pin both crates to the same rev, or Cargo resolves two copies
 | ------------------------- | ----------------------------------------------------------------------------------------------- |
 | `BitwardenLegacyKeyBytes` | `BitwardenLegacyKeyBytes::from()` — wraps raw key bytes for `SymmetricCryptoKey::try_from()`    |
 | `EncString`               | `enc_str.parse::<EncString>()`, `.to_string()` — parsed from and serialized to EncString format |
-| `SymmetricCryptoKey`      | `::try_from()`, `.make_aes256_cbc_hmac_key()`, `.to_base64()` — key construction and testing    |
+| `SymmetricCryptoKey`      | `::try_from()`, `SymmetricCryptoKey::make(SymmetricKeyAlgorithm::Aes256CbcHmac)`, `.to_base64()` — key construction and testing |
+| `SymmetricKeyAlgorithm`   | `SymmetricKeyAlgorithm::Aes256CbcHmac` — algorithm selector for `SymmetricCryptoKey::make()`    |
 
 ### Types and macros Used — organization_invite.rs (invite links)
 
@@ -82,7 +84,7 @@ When reviewing upstream commits, prioritize checking for changes to:
 - Any type rename or removal listed above
 - Changes to `EncString` parsing or serialization format
 - Changes to `KeyEncryptable` or `KeyDecryptable` trait method signatures
-- Changes to `SymmetricCryptoKey::try_from()` or `BitwardenLegacyKeyBytes`
+- Changes to `SymmetricCryptoKey::make()`, `SymmetricKeyAlgorithm`, `SymmetricCryptoKey::try_from()`, or `BitwardenLegacyKeyBytes`
 - Changes to `key_slot_ids!`, `KeyStore`/`KeyStoreContext`, `Invite::make_for_private_key()`, or the `Invite` `unseal_*`/`get_invite_secret` methods
 
 **High (runtime failure):**
