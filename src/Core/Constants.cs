@@ -237,6 +237,7 @@ public static partial class FeatureFlagKeys
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
     public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
     public const string P384Passkeys = "p384-passkeys";
+    public const string MlDsaPasskeys = "ml-dsa-passkeys";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
