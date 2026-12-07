@@ -12,7 +12,7 @@ using Bit.Test.Common.Helpers;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Xunit;
-using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorTestHelpers;
+using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorIntegrationTestHelpers;
 
 namespace Bit.Api.IntegrationTest.Auth.TwoFactor;
 
