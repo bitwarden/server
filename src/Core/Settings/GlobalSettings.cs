@@ -736,17 +736,22 @@ public class GlobalSettings : IGlobalSettings
         private string[] _weakAlgorithms = [];
 
         /// <summary>
-        /// Names of the COSE key algorithms, as in <see cref="COSE.Algorithm"/>, of the WebAuthn credentials that a
-        /// user must review. The names are case-insensitive.
+        /// The configured names of the COSE key algorithms whose WebAuthn credentials a user must review. Each name
+        /// is a name of <see cref="COSE.Algorithm"/>, in any case. Code that compares algorithms reads
+        /// <see cref="WeakCoseAlgorithms"/>, not this list.
         /// </summary>
+        /// <remarks>
+        /// The setter parses the names into <see cref="WeakCoseAlgorithms"/> and throws for a value that is not a
+        /// name, also a number. Because the server binds this setting at startup, a wrong name stops startup. The
+        /// property is a string array for this reason: when configuration binds an enum array, it skips an entry that
+        /// it cannot convert, and the wrong name would leave that algorithm out with no error.
+        /// </remarks>
         /// <exception cref="ArgumentException">A value is not a COSE algorithm name.</exception>
         public string[] WeakAlgorithms
         {
             get => _weakAlgorithms;
             set
             {
-                // A value that is not an algorithm name throws here, which stops startup. Configuration binding skips
-                // an array entry that it cannot convert, so this check cannot rely on binding.
                 var names = value ?? [];
                 WeakCoseAlgorithms = names.Select(ParseCoseAlgorithmName).ToList();
                 _weakAlgorithms = names;
@@ -754,7 +759,8 @@ public class GlobalSettings : IGlobalSettings
         }
 
         /// <summary>
-        /// The algorithms named in <see cref="WeakAlgorithms"/>.
+        /// The algorithms named in <see cref="WeakAlgorithms"/>, parsed when that property is set. A credential needs
+        /// review when its algorithm is in this list.
         /// </summary>
         public IReadOnlyList<COSE.Algorithm> WeakCoseAlgorithms { get; private set; } = [];
 
