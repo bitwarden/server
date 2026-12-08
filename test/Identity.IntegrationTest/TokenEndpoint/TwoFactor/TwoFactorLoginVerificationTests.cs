@@ -94,6 +94,38 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
         Assert.NotNull(accessToken);
     }
 
+    /// <summary>
+    /// A two-step login passkey whose algorithm the server configuration lists as needing review still works for
+    /// login.
+    /// </summary>
+    [Fact]
+    public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithmNeedsReview_Success()
+    {
+        // Arrange
+        var localFactory = new IdentityApplicationFactory();
+        localFactory.UpdateConfiguration("globalSettings:webAuthn:weakAlgorithms:0", nameof(COSE.Algorithm.RS256));
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        await CreateUserAsync(localFactory, TestEmail, BuildWebAuthnTwoFactorProvidersJson(authenticator, "Key"));
+        Assert.Equal([COSE.Algorithm.RS256], localFactory.GetService<GlobalSettings>().WebAuthn.WeakCoseAlgorithms);
+
+        // Act: password login returns the WebAuthn challenge
+        var challengeContext = await localFactory.ContextFromPasswordAsync(TestEmail, TestPassword);
+        var challengeBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(challengeContext);
+        var providers = AssertHelper.AssertJsonProperty(challengeBody.RootElement, "TwoFactorProviders2", JsonValueKind.Object);
+        Assert.True(providers.TryGetProperty("7", out var webAuthnOptions));
+        var challenge = AssertionOptions.FromJson(webAuthnOptions.GetRawText()).Challenge;
+
+        // Act: the authenticator signs the challenge for the relying party
+        var assertion = authenticator.MakeAssertion(challenge, "localhost", "https://localhost:8080", userHandle: null);
+        var loginContext = await localFactory.ContextFromPasswordWithTwoFactorAsync(
+            TestEmail, TestPassword, twoFactorProviderType: "7", twoFactorToken: FakeWebAuthnAuthenticator.MakeWebClientTokenString(assertion));
+
+        // Assert
+        var loginBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(loginContext);
+        var accessToken = AssertHelper.AssertJsonProperty(loginBody.RootElement, "access_token", JsonValueKind.String).GetString();
+        Assert.NotNull(accessToken);
+    }
+
     [Fact]
     public async Task TokenEndpoint_GrantTypePassword_UserTwoFactorRequired_TwoFactorProvided_Success()
     {

@@ -106,11 +106,25 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
 
         var response = await PostCredentialAsync(optionsResponse.Token, attestation);
 
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var content = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, content);
         var user = await _userRepository.GetByEmailAsync(_email);
         Assert.NotNull(user);
         var persisted = Assert.Single(await _credentialRepository.GetManyByUserIdAsync(user.Id));
         Assert.Equal(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()), persisted.PublicKey);
+
+        // The server configuration lists no algorithm, so no passkey needs review.
+        using var created = JsonDocument.Parse(content);
+        Assert.Equal((int)expectedAlgorithm, created.RootElement.GetProperty("algorithm").GetInt32());
+        Assert.False(created.RootElement.GetProperty("needsReview").GetBoolean());
+
+        var listResponse = await _client.GetAsync("/webauthn");
+        var listContent = await listResponse.Content.ReadAsStringAsync();
+        Assert.True(listResponse.IsSuccessStatusCode, listContent);
+        using var list = JsonDocument.Parse(listContent);
+        var listed = Assert.Single(list.RootElement.GetProperty("data").EnumerateArray());
+        Assert.Equal((int)expectedAlgorithm, listed.GetProperty("algorithm").GetInt32());
+        Assert.False(listed.GetProperty("needsReview").GetBoolean());
     }
 
     [Fact]

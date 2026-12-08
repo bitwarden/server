@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
@@ -89,6 +90,20 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
         Assert.True(provider.Enabled);
         var key = new TwoFactorProvider.WebAuthnData((dynamic)provider.MetaData["Key1"]);
         Assert.Equal(authenticator.GetCosePublicKey(), key.PublicKey);
+
+        // The server configuration lists no algorithm, so no key needs review.
+        var updated = await ReadJsonRootAsync(response);
+        var listedKey = Assert.Single(updated.GetProperty("webAuthn").GetProperty("keys").EnumerateArray());
+        Assert.Equal((int)expectedAlgorithm, listedKey.GetProperty("algorithm").GetInt32());
+        Assert.False(listedKey.GetProperty("needsReview").GetBoolean());
+
+        var providersResponse = await _client.GetAsync("/two-factor");
+        var providersContent = await providersResponse.Content.ReadAsStringAsync();
+        Assert.True(providersResponse.IsSuccessStatusCode, providersContent);
+        using var providers = JsonDocument.Parse(providersContent);
+        var webAuthnProvider = Assert.Single(providers.RootElement.GetProperty("data").EnumerateArray(),
+            p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.WebAuthn);
+        Assert.False(webAuthnProvider.GetProperty("webAuthnKeysNeedReview").GetBoolean());
     }
 
     private async Task<string> GetUserVerificationTokenAsync()
