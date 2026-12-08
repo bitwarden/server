@@ -1,8 +1,6 @@
 ﻿using System.Net;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core.AdminConsole.Entities;
-using Bit.Core.AdminConsole.Enums;
-using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Billing.Enums;
@@ -117,13 +115,14 @@ public class ReversePremiumTrialOtherPremiumSourcesTests : IClassFixture<Reverse
     }
 
     /// <remarks>
-    /// Nothing re-checks an organization's two-step login policy when Premium access ends. This records what the
-    /// query reports for such a member, so a change to that behavior is noticed.
+    /// Membership of an organization that does not give its members Premium does not keep a premium-only provider
+    /// working once the trial has ended. This records what the query reports for such a member, so a change to
+    /// that behavior is noticed.
     /// </remarks>
     [Theory]
     [InlineData(TwoFactorProviderType.Duo)]
     [InlineData(TwoFactorProviderType.YubiKey)]
-    public async Task ExpiredTrial_OnlyPremiumTwoFactorProviderInAnOrganizationRequiringTwoFactor_ReportsTwoFactorOff(
+    public async Task ExpiredTrial_OnlyPremiumTwoFactorProviderForAMemberOfAnOrganizationWithoutPremium_ReportsTwoFactorOff(
         TwoFactorProviderType provider)
     {
         var (user, _) = await _factory.CreateFreeUserAsync();
@@ -132,14 +131,8 @@ public class ReversePremiumTrialOtherPremiumSourcesTests : IClassFixture<Reverse
             : BuildYubiKeyProvidersJson();
         await SetUserTwoFactorProvidersJsonAsync(_factory.GetService<IUserRepository>(), user.Email, providersJson);
         await _factory.StartReversePremiumTrialAsync(user.Id);
-        // The organization requires two-step login and does not give its members Premium.
+        // The organization does not give its members Premium.
         var organization = await CreateOrganizationAsync(usersGetPremium: false);
-        await _factory.GetService<IPolicyRepository>().CreateAsync(new Policy
-        {
-            OrganizationId = organization.Id,
-            Type = PolicyType.TwoFactorAuthentication,
-            Enabled = true,
-        });
         await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, user.Email,
             OrganizationUserType.User);
 

@@ -59,16 +59,31 @@ public class ReversePremiumTrialApiApplicationFactory : ApiApplicationFactory
         GetService<IFeatureService>().IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial).Returns(enabled);
 
     /// <summary>
-    /// Registers a Free account and returns its access token, taken before any premium-only two-factor provider is
-    /// added so the login itself needs no second factor.
+    /// Registers a Free account with no reverse Premium trial and returns its access token, taken before any
+    /// premium-only two-factor provider is added so the login itself needs no second factor.
     /// </summary>
+    /// <remarks>
+    /// Identity reads the real feature flag at registration and may enroll the new account, so both trial columns
+    /// are cleared here. A test that wants a trial starts one with <see cref="StartReversePremiumTrialAsync"/>.
+    /// </remarks>
     public async Task<(User User, string AccessToken)> CreateFreeUserAsync()
     {
         var email = $"reverse-trial-{Guid.NewGuid()}@bitwarden.com";
         var (accessToken, _) = await LoginWithNewAccount(email);
+        await using (var databaseContext = GetDatabaseContext())
+        {
+            var updated = await databaseContext.Users
+                .Where(u => u.Email == email)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(u => u.ReversePremiumTrialGroup, (ReversePremiumTrialGroup?)null)
+                    .SetProperty(u => u.ReversePremiumTrialEndDate, (DateTime?)null));
+            Assert.Equal(1, updated);
+        }
         var user = await GetService<IUserRepository>().GetByEmailAsync(email);
         Assert.NotNull(user);
         Assert.False(user.Premium);
+        Assert.Null(user.ReversePremiumTrialGroup);
+        Assert.Null(user.ReversePremiumTrialEndDate);
         return (user, accessToken);
     }
 
