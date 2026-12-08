@@ -10,5 +10,6 @@
   "escalation_list": [],
   "doctrine_docs": ["CLAUDE.md"],
   "context_ceiling_pct": 60,
-  "project": "server"
+  "project": "server",
+  "landing": "draft-pr"
 }
