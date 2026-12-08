@@ -580,6 +580,13 @@ public class ProvidersController : Controller
             return RedirectToAction("CreateOrganization", new { providerId });
         }
 
+        if (!_billingCapabilitySettings.Value.HasPaymentProcessor &&
+            (!string.IsNullOrEmpty(model.GatewayCustomerId) || !string.IsNullOrEmpty(model.GatewaySubscriptionId)))
+        {
+            TempData["Error"] = RequirePaymentProcessorAttribute.ErrorMessage;
+            return RedirectToAction("CreateOrganization", new { providerId });
+        }
+
         var organization = model.CreateOrganization(provider);
         await _resellerClientOrganizationSignUpCommand.SignUpResellerClientAsync(organization, model.Owners);
         await _providerService.AddOrganization(providerId, organization.Id, null);

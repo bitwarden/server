@@ -394,6 +394,38 @@ public class ProvidersControllerTests
             .AddOrganization(default, default, default);
     }
 
+    [Theory]
+    [BitAutoData("cus_123", "")]
+    [BitAutoData("", "sub_123")]
+    public async Task CreateOrganization_NoPaymentProcessor_GatewayIdSet_Rejects(
+        string gatewayCustomerId,
+        string gatewaySubscriptionId,
+        Provider provider,
+        SutProvider<ProvidersController> sutProvider)
+    {
+        provider.Type = ProviderType.Reseller;
+        StubNoPaymentProcessor(sutProvider);
+        sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
+        sutProvider.Sut.TempData =
+            new TempDataDictionary(new DefaultHttpContext(), Substitute.For<ITempDataProvider>());
+        var model = new OrganizationEditModel
+        {
+            GatewayCustomerId = gatewayCustomerId,
+            GatewaySubscriptionId = gatewaySubscriptionId
+        };
+
+        var result = await sutProvider.Sut.CreateOrganization(provider.Id, model);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal("CreateOrganization", redirect.ActionName);
+        Assert.Equal(provider.Id, redirect.RouteValues!["providerId"]);
+        Assert.Equal(RequirePaymentProcessorAttribute.ErrorMessage, (string)sutProvider.Sut.TempData["Error"]);
+        await sutProvider.GetDependency<IResellerClientOrganizationSignUpCommand>().DidNotReceiveWithAnyArgs()
+            .SignUpResellerClientAsync(default, default);
+        await sutProvider.GetDependency<IProviderService>().DidNotReceiveWithAnyArgs()
+            .AddOrganization(default, default, default);
+    }
+
     [BitAutoData]
     [SutProviderCustomize]
     [Theory]
