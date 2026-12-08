@@ -30,7 +30,7 @@ public static class WebAuthnCredentialAlgorithms
 
     /// <summary>
     /// Returns the algorithms to offer for a new registration: <see cref="PreferenceOrder"/> without the
-    /// algorithms in <see cref="GlobalSettings.WebAuthnSettings.ExcludedRegistrationAlgorithms"/>.
+    /// algorithms in <see cref="GlobalSettings.WebAuthnSettings.ExcludedRegistrationCoseAlgorithms"/>.
     /// </summary>
     /// <exception cref="BadRequestException">The settings exclude every accepted algorithm.</exception>
     public static IReadOnlyList<PubKeyCredParam> GetRegistrationAlgorithms(GlobalSettings.WebAuthnSettings settings)
@@ -48,13 +48,12 @@ public static class WebAuthnCredentialAlgorithms
 
     /// <summary>
     /// Returns <paramref name="algorithms"/>, in the same order, without the algorithms in
-    /// <see cref="GlobalSettings.WebAuthnSettings.ExcludedRegistrationAlgorithms"/>. Apply it to the stored options
+    /// <see cref="GlobalSettings.WebAuthnSettings.ExcludedRegistrationCoseAlgorithms"/>. Apply it to the stored options
     /// when a registration completes, so that a settings change also applies to registrations already in progress.
     /// </summary>
     public static IReadOnlyList<PubKeyCredParam> RemoveExcluded(
         IEnumerable<PubKeyCredParam> algorithms, GlobalSettings.WebAuthnSettings settings)
     {
-        var excluded = settings.ExcludedRegistrationAlgorithms ?? [];
-        return algorithms.Where(p => !excluded.Contains(p.Alg)).ToList();
+        return algorithms.Where(p => !settings.ExcludedRegistrationCoseAlgorithms.Contains(p.Alg)).ToList();
     }
 }

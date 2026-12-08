@@ -3,7 +3,6 @@ using Bit.Core.Exceptions;
 using Bit.Core.Settings;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
-using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Bit.Core.Test.Auth.Utilities;
@@ -74,7 +73,7 @@ public class WebAuthnCredentialAlgorithmsTests
     {
         var settings = new GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.EdDSA, COSE.Algorithm.ES512],
+            ExcludedRegistrationAlgorithms = ["ES256", "EdDSA", "ES512"],
         };
 
         var algorithms = WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(settings);
@@ -98,7 +97,7 @@ public class WebAuthnCredentialAlgorithmsTests
     [Fact]
     public void GetRegistrationAlgorithms_ExcludedAlgorithmNotAccepted_ReturnsPreferenceOrder()
     {
-        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = [COSE.Algorithm.RS1] };
+        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = ["RS1"] };
 
         var algorithms = WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(settings);
 
@@ -114,7 +113,7 @@ public class WebAuthnCredentialAlgorithmsTests
     {
         var settings = new GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg)],
+            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg.ToString())],
         };
 
         Assert.Throws<BadRequestException>(() => WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(settings));
@@ -123,7 +122,7 @@ public class WebAuthnCredentialAlgorithmsTests
     [Fact]
     public void RemoveExcluded_ExcludedAlgorithms_KeepsOrderOfGivenList()
     {
-        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES384] };
+        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = ["ES384"] };
         PubKeyCredParam[] offered = [PubKeyCredParam.ES256, PubKeyCredParam.ES384, PubKeyCredParam.RS256];
 
         var algorithms = WebAuthnCredentialAlgorithms.RemoveExcluded(offered, settings);
@@ -134,30 +133,10 @@ public class WebAuthnCredentialAlgorithmsTests
     [Fact]
     public void RemoveExcluded_EveryOfferedAlgorithmExcluded_ReturnsEmptyList()
     {
-        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256] };
+        var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = ["ES256"] };
 
         var algorithms = WebAuthnCredentialAlgorithms.RemoveExcluded([PubKeyCredParam.ES256], settings);
 
         Assert.Empty(algorithms);
-    }
-
-    /// <summary>
-    /// Configuration can name an excluded algorithm by its COSE name or by its COSE number.
-    /// </summary>
-    [Fact]
-    public void ExcludedRegistrationAlgorithms_ConfiguredByNameOrNumber_Binds()
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["webAuthn:excludedRegistrationAlgorithms:0"] = "ES256",
-                ["webAuthn:excludedRegistrationAlgorithms:1"] = "-8",
-            })
-            .Build();
-
-        var settings = configuration.GetSection("webAuthn").Get<GlobalSettings.WebAuthnSettings>();
-
-        Assert.NotNull(settings);
-        Assert.Equal([COSE.Algorithm.ES256, COSE.Algorithm.EdDSA], settings.ExcludedRegistrationAlgorithms);
     }
 }

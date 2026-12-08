@@ -206,7 +206,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
         // Arrange
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256],
+            ExcludedRegistrationAlgorithms = ["ES256"],
         };
         user.Id = Guid.NewGuid();
         user.Email = "test@example.com";

@@ -32,10 +32,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
     private const string _origin = "https://localhost:8080";
     private const string _excludedAlgorithmsKey = "globalSettings:webAuthn:excludedRegistrationAlgorithms";
 
-    /// <summary>
-    /// ES384 by its COSE name and EdDSA by its COSE number, the two forms that the configuration accepts.
-    /// </summary>
-    private static readonly string[] _excludedAlgorithms = ["ES384", "-8"];
+    private static readonly string[] _excludedAlgorithms = ["ES384", "EdDSA"];
 
     /// <summary>
     /// An authenticator that supports both excluded algorithms and ES256 creates an ES256 key.
@@ -137,7 +134,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
     }
 
     private static string[] EveryAcceptedAlgorithm() =>
-        [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => ((int)p.Alg).ToString())];
+        [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg.ToString())];
 
     private static ApiApplicationFactory CreateFactory(IReadOnlyList<string> excludedAlgorithms)
     {

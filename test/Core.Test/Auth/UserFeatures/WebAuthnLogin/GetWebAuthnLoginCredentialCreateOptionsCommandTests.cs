@@ -83,7 +83,7 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
         // Arrange
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.EdDSA],
+            ExcludedRegistrationAlgorithms = ["ES256", "EdDSA"],
         };
         sutProvider.GetDependency<IWebAuthnCredentialRepository>()
             .GetManyByUserIdAsync(user.Id)
@@ -107,7 +107,7 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
         // Arrange
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg)],
+            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg.ToString())],
         };
         sutProvider.GetDependency<IWebAuthnCredentialRepository>()
             .GetManyByUserIdAsync(user.Id)

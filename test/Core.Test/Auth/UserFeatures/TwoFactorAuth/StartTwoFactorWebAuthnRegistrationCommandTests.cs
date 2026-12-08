@@ -175,7 +175,7 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         user.TwoFactorProviders = null;
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256, COSE.Algorithm.EdDSA],
+            ExcludedRegistrationAlgorithms = ["ES256", "EdDSA"],
         };
         var expected = WebAuthnCredentialAlgorithms.PreferenceOrder
             .Where(p => p.Alg is not (COSE.Algorithm.ES256 or COSE.Algorithm.EdDSA))
@@ -206,7 +206,7 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         user.TwoFactorProviders = null;
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg)],
+            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg.ToString())],
         };
 
         // Act & Assert

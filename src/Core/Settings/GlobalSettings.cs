@@ -733,12 +733,43 @@ public class GlobalSettings : IGlobalSettings
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
 
+        private string[] _excludedRegistrationAlgorithms = [];
+
         /// <summary>
-        /// Key algorithms that the server does not accept when a user registers a WebAuthn credential. Each value is
-        /// a COSE algorithm name or number, for example <c>ES256</c> or <c>-7</c>. Credentials that are already
-        /// registered are not affected.
+        /// Names of the COSE key algorithms that the server does not accept when a user registers a WebAuthn
+        /// credential, for example <c>ES256</c>. Credentials that are already registered are not affected.
         /// </summary>
-        public COSE.Algorithm[] ExcludedRegistrationAlgorithms { get; set; } = [];
+        /// <exception cref="ArgumentException">A value is not a COSE algorithm name.</exception>
+        public string[] ExcludedRegistrationAlgorithms
+        {
+            get => _excludedRegistrationAlgorithms;
+            set
+            {
+                // A value that is not an algorithm name throws here, which stops startup. Configuration binding skips
+                // an array entry that it cannot convert, so this check cannot rely on binding.
+                var names = value ?? [];
+                ExcludedRegistrationCoseAlgorithms = names.Select(ParseCoseAlgorithmName).ToList();
+                _excludedRegistrationAlgorithms = names;
+            }
+        }
+
+        /// <summary>
+        /// The algorithms named in <see cref="ExcludedRegistrationAlgorithms"/>.
+        /// </summary>
+        public IReadOnlyList<COSE.Algorithm> ExcludedRegistrationCoseAlgorithms { get; private set; } = [];
+
+        private static COSE.Algorithm ParseCoseAlgorithmName(string name)
+        {
+            var match = Enum.GetNames<COSE.Algorithm>()
+                .FirstOrDefault(n => string.Equals(n, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                throw new ArgumentException(
+                    $"'{name}' in WebAuthn excluded registration algorithms is not a COSE algorithm name.");
+            }
+
+            return Enum.Parse<COSE.Algorithm>(match);
+        }
     }
 
     public class BraintreeSettings

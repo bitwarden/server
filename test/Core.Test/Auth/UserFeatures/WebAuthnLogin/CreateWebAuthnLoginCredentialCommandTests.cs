@@ -81,7 +81,7 @@ public class CreateWebAuthnLoginCredentialCommandTests
         // Arrange
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = [COSE.Algorithm.ES256],
+            ExcludedRegistrationAlgorithms = ["ES256"],
         };
         options.PubKeyCredParams = [PubKeyCredParam.ES384, PubKeyCredParam.ES256];
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id).Returns([]);
@@ -132,7 +132,7 @@ public class CreateWebAuthnLoginCredentialCommandTests
         var globalSettings = Substitute.For<IGlobalSettings>();
         globalSettings.WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = excluded ? [COSE.Algorithm.ES256] : [],
+            ExcludedRegistrationAlgorithms = excluded ? ["ES256"] : [],
         };
         var repository = Substitute.For<IWebAuthnCredentialRepository>();
         repository.GetManyByUserIdAsync(user.Id).Returns([]);
