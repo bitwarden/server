@@ -189,9 +189,9 @@
       },
       "Handlebars.Net": {
         "type": "Direct",
-        "requested": "[2.1.6, 2.1.6]",
-        "resolved": "2.1.6",
-        "contentHash": "WsYWCEXsIM6hEOSOSRHtIYLjC8BnbT5MVmqhNKRqUI7qiv0t8x3nJiBTEv0ZZfvUAMAFnadGIzSsS/U2anVG1Q=="
+        "requested": "[2.5.0, 2.5.0]",
+        "resolved": "2.5.0",
+        "contentHash": "x6Q/7HwBAuM85/TZKWpd1fVkkbmShgNU0e+5qDPx4cQ1NiDXRTznrE0ruXtttY3cGJ5JXqbzR45269FCpupGVw=="
       },
       "MailKit": {
         "type": "Direct",
