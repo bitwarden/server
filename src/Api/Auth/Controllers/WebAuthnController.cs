@@ -12,6 +12,7 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
+using Bit.Core.Settings;
 using Bit.Core.Tokens;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +31,7 @@ public class WebAuthnController : Controller
     private readonly IAssertWebAuthnLoginCredentialCommand _assertWebAuthnLoginCredentialCommand;
     private readonly IGetWebAuthnLoginCredentialAssertionOptionsCommand _getWebAuthnLoginCredentialAssertionOptionsCommand;
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
+    private readonly IGlobalSettings _globalSettings;
 
     public WebAuthnController(
         IUserService userService,
@@ -40,7 +42,8 @@ public class WebAuthnController : Controller
         ICreateWebAuthnLoginCredentialCommand createWebAuthnLoginCredentialCommand,
         IAssertWebAuthnLoginCredentialCommand assertWebAuthnLoginCredentialCommand,
         IGetWebAuthnLoginCredentialAssertionOptionsCommand getWebAuthnLoginCredentialAssertionOptionsCommand,
-        IPolicyRequirementQuery policyRequirementQuery)
+        IPolicyRequirementQuery policyRequirementQuery,
+        IGlobalSettings globalSettings)
     {
         _userService = userService;
         _credentialRepository = credentialRepository;
@@ -51,6 +54,7 @@ public class WebAuthnController : Controller
         _assertWebAuthnLoginCredentialCommand = assertWebAuthnLoginCredentialCommand;
         _getWebAuthnLoginCredentialAssertionOptionsCommand = getWebAuthnLoginCredentialAssertionOptionsCommand;
         _policyRequirementQuery = policyRequirementQuery;
+        _globalSettings = globalSettings;
     }
 
     [Authorize(Policies.Application)]
@@ -60,7 +64,7 @@ public class WebAuthnController : Controller
         var user = await GetUserAsync();
         var credentials = await _credentialRepository.GetManyByUserIdAsync(user.Id);
 
-        return new ListResponseModel<WebAuthnCredentialResponseModel>(credentials.Select(c => new WebAuthnCredentialResponseModel(c)));
+        return new ListResponseModel<WebAuthnCredentialResponseModel>(credentials.Select(c => new WebAuthnCredentialResponseModel(c, _globalSettings.WebAuthn)));
     }
 
     [Authorize(Policies.Application)]
@@ -117,7 +121,7 @@ public class WebAuthnController : Controller
             throw new BadRequestException("Unable to complete WebAuthn registration.");
         }
 
-        return new WebAuthnCredentialResponseModel(credential);
+        return new WebAuthnCredentialResponseModel(credential, _globalSettings.WebAuthn);
     }
 
     private async Task ValidateIfUserCanUsePasskeyLogin(Guid userId)

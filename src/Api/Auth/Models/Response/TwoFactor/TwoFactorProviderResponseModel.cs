@@ -1,8 +1,10 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Models.Api;
+using Bit.Core.Settings;
 
 namespace Bit.Api.Auth.Models.Response.TwoFactor;
 
@@ -10,7 +12,8 @@ public class TwoFactorProviderResponseModel : ResponseModel
 {
     private const string ResponseObj = "twoFactorProvider";
 
-    public TwoFactorProviderResponseModel(TwoFactorProviderType type, TwoFactorProvider provider)
+    public TwoFactorProviderResponseModel(TwoFactorProviderType type, TwoFactorProvider provider,
+        GlobalSettings.WebAuthnSettings webAuthnSettings)
         : base(ResponseObj)
     {
         if (provider == null)
@@ -20,9 +23,11 @@ public class TwoFactorProviderResponseModel : ResponseModel
 
         Enabled = provider.Enabled;
         Type = type;
+        WebAuthnKeysNeedReview = GetWebAuthnKeysNeedReview(type, provider, webAuthnSettings);
     }
 
-    public TwoFactorProviderResponseModel(TwoFactorProviderType type, User user)
+    public TwoFactorProviderResponseModel(TwoFactorProviderType type, User user,
+        GlobalSettings.WebAuthnSettings webAuthnSettings)
         : base(ResponseObj)
     {
         if (user == null)
@@ -33,6 +38,7 @@ public class TwoFactorProviderResponseModel : ResponseModel
         var provider = user.GetTwoFactorProvider(type);
         Enabled = provider?.Enabled ?? false;
         Type = type;
+        WebAuthnKeysNeedReview = GetWebAuthnKeysNeedReview(type, provider, webAuthnSettings);
     }
 
     public TwoFactorProviderResponseModel(TwoFactorProviderType type, Organization organization)
@@ -50,4 +56,38 @@ public class TwoFactorProviderResponseModel : ResponseModel
 
     public bool Enabled { get; set; }
     public TwoFactorProviderType Type { get; set; }
+
+    /// <summary>
+    /// Whether the user must review one or more of the provider's WebAuthn keys, because the server configuration
+    /// lists their algorithm. <c>null</c> for providers other than WebAuthn.
+    /// </summary>
+    public bool? WebAuthnKeysNeedReview { get; set; }
+
+    private static bool? GetWebAuthnKeysNeedReview(TwoFactorProviderType type, TwoFactorProvider? provider,
+        GlobalSettings.WebAuthnSettings settings)
+    {
+        if (type != TwoFactorProviderType.WebAuthn)
+        {
+            return null;
+        }
+
+        return provider?.MetaData?
+            .Where(k => k.Key.StartsWith("Key"))
+            .Any(k => KeyNeedsReview(k.Value, settings)) ?? false;
+    }
+
+    private static bool KeyNeedsReview(object storedKey, GlobalSettings.WebAuthnSettings settings)
+    {
+        try
+        {
+            var key = new TwoFactorProvider.WebAuthnData((dynamic)storedKey);
+            var algorithm = key.PublicKey is null ? null : WebAuthnCredentialAlgorithms.GetAlgorithm(key.PublicKey);
+            return WebAuthnCredentialAlgorithms.NeedsReview(algorithm, settings);
+        }
+        // The provider list loads every provider of the user, so one stored key that cannot be read must not fail it.
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 }
