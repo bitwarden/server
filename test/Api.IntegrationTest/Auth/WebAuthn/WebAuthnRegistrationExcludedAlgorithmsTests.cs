@@ -12,6 +12,7 @@ using Bit.Core.Auth.Services;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
+using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib;
@@ -108,6 +109,71 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         Assert.NotNull(provider);
         var key = new TwoFactorProvider.WebAuthnData((dynamic)provider.MetaData["Key1"]);
         Assert.Equal(authenticator.GetCosePublicKey(), key.PublicKey);
+    }
+
+    /// <summary>
+    /// The server stores the offered algorithms when registration starts. An algorithm excluded after that is
+    /// still rejected when the registration completes.
+    /// </summary>
+    [Fact]
+    public async Task PasskeyRegistration_AlgorithmExcludedAfterRegistrationStarted_ReturnsBadRequest()
+    {
+        await using var factory = CreateFactory([]);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
+        var optionsResponse = await PostAttestationOptionsAsync(client);
+        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
+        var options = (await optionsResponse.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>())!;
+        Assert.Contains(options.Options.PubKeyCredParams, p => p.Alg == COSE.Algorithm.ES256);
+        using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
+            options.Options.PubKeyCredParams, [COSE.Algorithm.ES256]);
+        var attestation = authenticator.MakeAttestation(options.Options.Challenge, _rpId, _origin);
+
+        factory.GetService<GlobalSettings>().WebAuthn.ExcludedRegistrationAlgorithms = ["ES256"];
+        var response = await client.PostAsJsonAsync("/webauthn", new WebAuthnLoginCredentialCreateRequestModel
+        {
+            DeviceResponse = attestation,
+            Name = "Passkey",
+            Token = options.Token,
+            SupportsPrf = false,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.Empty(await factory.GetService<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user!.Id));
+    }
+
+    /// <summary>
+    /// The server stores the offered algorithms when registration starts. An algorithm excluded after that is
+    /// still rejected when the registration completes.
+    /// </summary>
+    [Fact]
+    public async Task TwoFactorRegistration_AlgorithmExcludedAfterRegistrationStarted_ReturnsBadRequest()
+    {
+        await using var factory = CreateFactory([]);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        var challengeResponse = await PostTwoFactorChallengeAsync(client, userVerificationToken);
+        Assert.Equal(HttpStatusCode.OK, challengeResponse.StatusCode);
+        var root = await ReadJsonRootAsync(challengeResponse);
+        var options = CredentialCreateOptions.FromJson(root.GetProperty("options").GetRawText());
+        Assert.Contains(options.PubKeyCredParams, p => p.Alg == COSE.Algorithm.ES256);
+        using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
+            options.PubKeyCredParams, [COSE.Algorithm.ES256]);
+        var attestation = authenticator.MakeAttestation(options.Challenge, _rpId, _origin);
+
+        factory.GetService<GlobalSettings>().WebAuthn.ExcludedRegistrationAlgorithms = ["ES256"];
+        var response = await client.PutAsJsonAsync("/two-factor/webauthn", new TwoFactorWebAuthnUpdateRequestModel
+        {
+            Id = 1,
+            Name = "Security key",
+            DeviceResponse = attestation,
+            UserVerificationToken = userVerificationToken,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        var provider = user!.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
+        Assert.False(provider?.MetaData?.ContainsKey("Key1") ?? false);
     }
 
     [Fact]

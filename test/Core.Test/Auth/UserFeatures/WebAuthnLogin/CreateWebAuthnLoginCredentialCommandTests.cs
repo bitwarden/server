@@ -102,13 +102,16 @@ public class CreateWebAuthnLoginCredentialCommandTests
     /// <summary>
     /// A registration that started before an algorithm was excluded cannot complete with a key of that algorithm.
     /// The real Fido2NetLib verifier checks a real attestation, so this shows that removing the algorithm from the
-    /// stored options is enough to reject the key.
+    /// stored options is enough to reject the key, also when no offered algorithm is left. Excluding a different
+    /// algorithm does not affect the registration.
     /// </summary>
     [Theory]
-    [BitAutoData(true)]
-    [BitAutoData(false)]
-    internal async Task RegistrationStartedBeforeSettingsChange_RejectsKeyOnlyWhenAlgorithmExcluded(bool excluded,
-        User user)
+    [BitAutoData("", false)]
+    [BitAutoData("ES384", false)]
+    [BitAutoData("ES256", true)]
+    [BitAutoData("ES512,ES384,PS512,PS384,PS256,RS512,RS384,RS256,EdDSA,ES256", true)]
+    internal async Task RegistrationStartedBeforeSettingsChange_RejectsKeyOnlyWhenAlgorithmExcluded(
+        string excludedAlgorithms, bool rejected, User user)
     {
         // Arrange
         const string origin = "https://localhost:8080";
@@ -132,7 +135,7 @@ public class CreateWebAuthnLoginCredentialCommandTests
         var globalSettings = Substitute.For<IGlobalSettings>();
         globalSettings.WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
         {
-            ExcludedRegistrationAlgorithms = excluded ? ["ES256"] : [],
+            ExcludedRegistrationAlgorithms = excludedAlgorithms.Split(',', StringSplitOptions.RemoveEmptyEntries),
         };
         var repository = Substitute.For<IWebAuthnCredentialRepository>();
         repository.GetManyByUserIdAsync(user.Id).Returns([]);
@@ -142,7 +145,7 @@ public class CreateWebAuthnLoginCredentialCommandTests
         var result = await sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, attestation, false);
 
         // Assert
-        if (excluded)
+        if (rejected)
         {
             Assert.Null(result);
             await repository.DidNotReceiveWithAnyArgs().CreateAsync(default!);
