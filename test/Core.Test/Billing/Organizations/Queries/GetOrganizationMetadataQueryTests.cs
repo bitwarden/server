@@ -5,12 +5,14 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Test.Billing.Mocks;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ReturnsExtensions;
 using Stripe;
@@ -41,6 +43,8 @@ public class GetOrganizationMetadataQueryTests
         organization.GatewaySubscriptionId = null;
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 10, Sponsored = 0 });
@@ -53,6 +57,26 @@ public class GetOrganizationMetadataQueryTests
     }
 
     [Theory, BitAutoData]
+    public async Task Run_NoPaymentProcessor_WithGatewaySubscriptionId_ReturnsDefaultWithOccupiedSeatsWithoutCallingStripe(
+        Organization organization,
+        SutProvider<GetOrganizationMetadataQuery> sutProvider)
+    {
+        organization.GatewaySubscriptionId = "sub_123";
+
+        sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings { HasPaymentProcessor = false });
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 7, Sponsored = 0 });
+
+        var result = await sutProvider.Sut.Run(organization);
+
+        Assert.Equal(OrganizationMetadata.Default with { OrganizationOccupiedSeats = 7 }, result);
+        Assert.Empty(sutProvider.GetDependency<ISubscriberService>().ReceivedCalls());
+    }
+
+    [Theory, BitAutoData]
     public async Task Run_NullCustomer_ReturnsDefaultWithOccupiedSeats(
         Organization organization,
         SutProvider<GetOrganizationMetadataQuery> sutProvider)
@@ -60,6 +84,8 @@ public class GetOrganizationMetadataQueryTests
         organization.GatewaySubscriptionId = "sub_123";
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 5, Sponsored = 0 });
@@ -85,6 +111,8 @@ public class GetOrganizationMetadataQueryTests
         var customer = new Customer();
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 7, Sponsored = 0 });
@@ -148,6 +176,8 @@ public class GetOrganizationMetadataQueryTests
         };
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 15, Sponsored = 0 });
@@ -201,6 +231,8 @@ public class GetOrganizationMetadataQueryTests
         };
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 20, Sponsored = 0 });
@@ -267,6 +299,8 @@ public class GetOrganizationMetadataQueryTests
         };
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 12, Sponsored = 0 });
@@ -334,6 +368,8 @@ public class GetOrganizationMetadataQueryTests
         };
 
         sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(new OrganizationSeatCounts { Users = 8, Sponsored = 0 });
