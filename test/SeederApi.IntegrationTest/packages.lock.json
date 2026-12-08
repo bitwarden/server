@@ -1465,7 +1465,7 @@
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
           "Bitwarden.Server.Sdk.WebEssentials": "[0.5.0, )",
-          "Core": "[2026.11.2, )",
+          "Core": "[2026.11.3, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.19.1, )",
           "OpenTelemetry.Extensions.Hosting": "[1.19.1, )",
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.15.2, )",
@@ -1473,8 +1473,8 @@
           "OpenTelemetry.Instrumentation.Http": "[1.15.1, )",
           "OpenTelemetry.Instrumentation.Runtime": "[1.15.1, )",
           "OpenTelemetry.Instrumentation.SqlClient": "[1.15.2, )",
-          "Pam.Domain": "[2026.11.2, )",
-          "SharedWeb": "[2026.11.2, )",
+          "Pam.Domain": "[2026.11.3, )",
+          "SharedWeb": "[2026.11.3, )",
           "Subscriptions.Organization": "[0.0.1, )"
         }
       },
@@ -1504,12 +1504,12 @@
       "integrationtestcommon": {
         "type": "Project",
         "dependencies": {
-          "Common": "[2026.11.2, )",
+          "Common": "[2026.11.3, )",
           "Fido2.Models": "[4.0.1, 4.0.1]",
-          "Identity": "[2026.11.2, )",
+          "Identity": "[2026.11.3, )",
           "Microsoft.AspNetCore.Mvc.Testing": "[10.0.14, 10.0.14]",
-          "Migrator": "[2026.11.2, )",
-          "Seeder": "[2026.11.2, )"
+          "Migrator": "[2026.11.3, )",
+          "Seeder": "[2026.11.3, )"
         }
       },
       "invoicing": {
@@ -1517,7 +1517,7 @@
         "dependencies": {
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
-          "Core": "[2026.11.2, )",
+          "Core": "[2026.11.3, )",
           "Stripe.net": "[52.1.0, 52.1.0]"
         }
       },
@@ -1532,7 +1532,7 @@
       "migrator": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.2, )",
+          "Core": "[2026.11.3, )",
           "Microsoft.Extensions.Logging": "[10.0.14, 10.0.14]",
           "dbup-sqlserver": "[7.2.0, 7.2.0]"
         }
@@ -1540,7 +1540,7 @@
       "organizationauthorization": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.2, )",
+          "Core": "[2026.11.3, )",
           "CurrentUser": "[0.0.1, )"
         }
       },
@@ -1618,7 +1618,7 @@
       "subscriptions.organization": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.2, )",
+          "Core": "[2026.11.3, )",
           "ExceptionHandling": "[0.0.1, )",
           "Invoicing": "[0.0.1, )",
           "OrganizationAuthorization": "[0.0.1, )"
