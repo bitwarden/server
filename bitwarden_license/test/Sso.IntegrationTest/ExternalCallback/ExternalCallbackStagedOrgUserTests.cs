@@ -64,12 +64,16 @@ public class ExternalCallbackStagedOrgUserTests
             $"RevisionDate should be bumped after promotion. Before: {stagedRowInitialRevisionDate:O}, After: {refreshedOrgUser.RevisionDate:O}.");
     }
 
-    [Fact]
-    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_PromotesWithEmailKeptAndNoKey()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_PromotesWithEmailKeptAndNoKey(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
     {
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithStagedOrganizationUser()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -335,14 +339,18 @@ public class ExternalCallbackStagedOrgUserTests
             r.InvitingUserId == null));
     }
 
-    [Fact]
-    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_PromotesToValidInvitedShape()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_PromotesToValidInvitedShape(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
     {
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
             .WithStagedOrganizationUser()
             .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -497,14 +505,18 @@ public class ExternalCallbackStagedOrgUserTests
         Assert.Null(refreshedOrgUser.UserId);
     }
 
-    [Fact]
-    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_WhenInviteSendFails_RestoresStagedShape()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_WhenInviteSendFails_RestoresStagedShape(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
     {
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
             .WithStagedOrganizationUser(ou => ou.ExternalId = "external-id")
             .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
             .BuildAsync();
 
         var inviteCommand = testData.Factory.Services.GetRequiredService<ISendOrganizationInvitesCommand>();
