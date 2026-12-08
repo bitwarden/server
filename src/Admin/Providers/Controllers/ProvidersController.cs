@@ -18,12 +18,14 @@ using Bit.Core.AdminConsole.Services;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Providers.Entities;
 using Bit.Core.Billing.Providers.Models;
 using Bit.Core.Billing.Providers.Repositories;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
@@ -31,13 +33,13 @@ using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Stripe;
 
 namespace Bit.Admin.Providers.Controllers;
 
 [Authorize]
 [SelfHosted(NotSelfHostedOnly = true)]
-[RequirePaymentProcessorPortal]
 public class ProvidersController : Controller
 {
     private readonly string _stripeUrl;
@@ -59,6 +61,7 @@ public class ProvidersController : Controller
     private readonly ISubscriberService _subscriberService;
     private readonly ILogger<ProvidersController> _logger;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly IOptions<BillingCapabilitySettings> _billingCapabilitySettings;
 
     public ProvidersController(IOrganizationRepository organizationRepository,
         IResellerClientOrganizationSignUpCommand resellerClientOrganizationSignUpCommand,
@@ -76,8 +79,10 @@ public class ProvidersController : Controller
         IAccessControlService accessControlService,
         ISubscriberService subscriberService,
         ILogger<ProvidersController> logger,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        IOptions<BillingCapabilitySettings> billingCapabilitySettings)
     {
+        _billingCapabilitySettings = billingCapabilitySettings;
         _organizationRepository = organizationRepository;
         _resellerClientOrganizationSignUpCommand = resellerClientOrganizationSignUpCommand;
         _providerRepository = providerRepository;
@@ -132,6 +137,7 @@ public class ProvidersController : Controller
     }
 
     [HttpGet("providers/create/msp")]
+    [RequirePaymentProcessorPortal]
     public IActionResult CreateMsp(int teamsMinimumSeats, int enterpriseMinimumSeats, string ownerEmail = null)
     {
         return View(new CreateMspProviderModel
@@ -149,6 +155,7 @@ public class ProvidersController : Controller
     }
 
     [HttpGet("providers/create/business-unit")]
+    [RequirePaymentProcessorPortal]
     public IActionResult CreateBusinessUnit(int enterpriseMinimumSeats, string ownerEmail = null)
     {
         return View(new CreateBusinessUnitProviderModel
@@ -180,6 +187,7 @@ public class ProvidersController : Controller
     [HttpPost("providers/create/msp")]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Provider_Create)]
+    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> CreateMsp(CreateMspProviderModel model)
     {
         if (!ModelState.IsValid)
@@ -216,6 +224,7 @@ public class ProvidersController : Controller
     [HttpPost("providers/create/business-unit")]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Provider_Create)]
+    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> CreateBusinessUnit(CreateBusinessUnitProviderModel model)
     {
         if (!ModelState.IsValid)
@@ -306,6 +315,17 @@ public class ProvidersController : Controller
 
         model.ToProvider(provider);
 
+        var hasPaymentProcessor = _billingCapabilitySettings.Value.HasPaymentProcessor;
+
+        if (!hasPaymentProcessor &&
+            (provider.IsBillable() ||
+             !string.IsNullOrEmpty(provider.GatewayCustomerId) ||
+             !string.IsNullOrEmpty(provider.GatewaySubscriptionId)))
+        {
+            ModelState.AddModelError(string.Empty, RequirePaymentProcessorAttribute.ErrorMessage);
+            return View(await GetEditModel(id));
+        }
+
         // validate the stripe ids to prevent saving a bad one
         if (provider.IsBillable())
         {
@@ -345,7 +365,7 @@ public class ProvidersController : Controller
         }
 
         // Clear any pending unpaid-lifecycle cancellation when re-enabling a billing-disabled provider
-        if (!originalProviderStatus && provider.Enabled)
+        if (hasPaymentProcessor && !originalProviderStatus && provider.Enabled)
         {
             try
             {
@@ -362,7 +382,7 @@ public class ProvidersController : Controller
 
         // Schedule the unpaid-lifecycle cancellation when disabling a provider whose Stripe subscription
         // is unpaid but was never scheduled by the webhook handler.
-        if (originalProviderStatus && !provider.Enabled)
+        if (hasPaymentProcessor && originalProviderStatus && !provider.Enabled)
         {
             try
             {
@@ -450,7 +470,9 @@ public class ProvidersController : Controller
         }
 
         var providerPlans = await _providerPlanRepository.GetByProviderId(id);
-        var customer = await _subscriberService.GetCustomer(provider);
+        var customer = _billingCapabilitySettings.Value.HasPaymentProcessor
+            ? await _subscriberService.GetCustomer(provider)
+            : null;
         if (customer is { Deleted: true })
         {
             TempData["Warning"] =
