@@ -71,9 +71,10 @@ public class ProfileResponseModel : ResponseModel
     public bool Premium { get; set; }
     public bool PremiumFromOrganization { get; set; }
     /// <summary>
-    /// When the user's reverse Premium trial ends or ended. Null unless the user was given the trial and
-    /// has neither paid personal Premium nor Premium from an organization. A trial grants premium access
-    /// only while this date is in the future; <see cref="Premium"/> stays false throughout.
+    /// When the user's reverse Premium trial ends or ended. Null unless the reverse Premium trial feature
+    /// flag is on, the user was given the trial, and the user has neither paid personal Premium nor
+    /// Premium from an organization. A trial grants premium access only while this date is in the future.
+    /// Whenever this is non-null, <see cref="Premium"/> is false.
     /// </summary>
     public DateTime? PremiumTrialEndDate { get; set; }
     public string Culture { get; set; }

@@ -73,13 +73,13 @@ public class ProfileResponseModelTests
     }
 
     [Theory]
-    [BitAutoData(1)]   // control
-    [BitAutoData(0)]   // ineligible
-    [BitAutoData(-1)]  // never evaluated
-    public void Constructor_UserNotInTrialGroup_ReturnsNoTrialEndDate(int groupValue, User user)
+    [BitAutoData(ReversePremiumTrialGroup.Control)]
+    [BitAutoData(ReversePremiumTrialGroup.Ineligible)]
+    [BitAutoData([null])] // never evaluated
+    public void Constructor_UserWithoutTrialEndDate_ReturnsNoTrialEndDate(ReversePremiumTrialGroup? group, User user)
     {
         user.Premium = false;
-        user.ReversePremiumTrialGroup = groupValue < 0 ? null : (ReversePremiumTrialGroup)groupValue;
+        user.ReversePremiumTrialGroup = group;
         user.ReversePremiumTrialEndDate = null;
 
         var model = Create(user, premiumFromOrganization: false, reversePremiumTrialEnabled: true);
