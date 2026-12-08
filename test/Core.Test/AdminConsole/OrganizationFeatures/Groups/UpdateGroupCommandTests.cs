@@ -175,41 +175,36 @@ public class UpdateGroupCommandTests
     }
 
     [Theory, OrganizationCustomize(UseGroups = true), BitAutoData]
-    public async Task UpdateGroup_MemberBelongsToDifferentOrganization_Throws(
-        Group group, Group oldGroup, Organization organization, IEnumerable<Guid> userAccess)
+    public async Task UpdateGroup_WithUsers_ValidatesMemberAccess(
+        Group group, Group oldGroup, Organization organization, List<Guid> userAccess)
     {
         var sutProvider = SetupSutProvider();
         ArrangeGroup(sutProvider, group, oldGroup);
+        ArrangeUsers(sutProvider, group);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyAsync(Arg.Any<IEnumerable<Guid>>())
-            .Returns(callInfo => callInfo.Arg<IEnumerable<Guid>>()
-                .Select(guid => new OrganizationUser { Id = guid, OrganizationId = CombGuid.Generate() }).ToList());
+        await sutProvider.Sut.UpdateGroupAsync(group, organization, null, userAccess);
 
-        await Assert.ThrowsAsync<NotFoundException>(
-            () => sutProvider.Sut.UpdateGroupAsync(group, organization, null, userAccess));
+        sutProvider.GetDependency<IGroupMemberAccessValidator>().Received(1)
+            .Validate(group.OrganizationId, Arg.Is<ICollection<Guid>>(ids => ids.SequenceEqual(userAccess)),
+                Arg.Is<ICollection<OrganizationUser>>(members => members.Select(m => m.Id).SequenceEqual(userAccess)));
     }
 
     [Theory, OrganizationCustomize(UseGroups = true), BitAutoData]
-    public async Task UpdateGroup_MemberDoesNotExist_Throws(
-        Group group, Group oldGroup, Organization organization, IEnumerable<Guid> userAccess)
+    public async Task UpdateGroup_WithMemberNotFound_Throws(
+        Group group, Group oldGroup, Organization organization, List<Guid> userAccess)
     {
         var sutProvider = SetupSutProvider();
         ArrangeGroup(sutProvider, group, oldGroup);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyAsync(Arg.Any<IEnumerable<Guid>>())
-            .Returns(callInfo =>
-            {
-                var result = callInfo.Arg<IEnumerable<Guid>>()
-                    .Select(guid => new OrganizationUser { Id = guid, OrganizationId = group.OrganizationId })
-                    .ToList();
-                result.RemoveAt(0);
-                return result;
-            });
+        sutProvider.GetDependency<IGroupMemberAccessValidator>()
+            .Validate(Arg.Any<Guid>(), Arg.Any<ICollection<Guid>>(), Arg.Any<ICollection<OrganizationUser>>())
+            .Returns(new MemberNotFound());
 
         await Assert.ThrowsAsync<NotFoundException>(
             () => sutProvider.Sut.UpdateGroupAsync(group, organization, null, userAccess));
+
+        await sutProvider.GetDependency<IGroupRepository>().DidNotReceiveWithAnyArgs().ReplaceAsync(default);
+        await sutProvider.GetDependency<IGroupRepository>().DidNotReceiveWithAnyArgs().UpdateUsersAsync(default, default, default);
     }
 
     private static SutProvider<UpdateGroupCommand> SetupSutProvider()

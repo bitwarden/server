@@ -25,6 +25,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data;
@@ -622,6 +623,34 @@ public class OrganizationUsersControllerTests
         Assert.Equal(user.KdfIterations, response.KdfIterations);
         Assert.Equal(org.PrivateKey, response.EncryptedPrivateKey);
         Assert.Equal(user.MasterPasswordSalt, response.MasterPasswordSalt);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetResetPasswordDetails_WithV2UpgradeToken_ReturnsV2UpgradeToken(
+        Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
+        string wrappedUserKey1, string wrappedUserKey2,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = org.Id;
+        organizationUser.UserId = user.Id;
+        organizationUser.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = wrappedUserKey1,
+            WrappedUserKey2 = wrappedUserKey2
+        }.ToJson();
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id).Returns(user);
+        MockCanRecoverAccount(sutProvider, organizationUser, true);
+
+        // Act
+        var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
+
+        // Assert
+        Assert.NotNull(response.V2UpgradeToken);
+        Assert.Equal(wrappedUserKey1, response.V2UpgradeToken.WrappedUserKey1);
+        Assert.Equal(wrappedUserKey2, response.V2UpgradeToken.WrappedUserKey2);
     }
 
     [Theory]

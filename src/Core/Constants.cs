@@ -181,6 +181,7 @@ public static partial class FeatureFlagKeys
     public const string PM39071_DefaultPasswordManagerPrompt = "pm-39071-default-password-manager-prompt";
     public const string LitInlineMenuComponents = "lit-inline-menu-components";
     public const string EnableBasicAuthResponse = "enable-basic-auth-response";
+    public const string EnableInlineMenuFiltering = "enable-inline-menu-filtering";
 
     /* Desktop Native Team */
     public const string SSHAgentV2 = "ssh-agent-v2";
@@ -236,6 +237,8 @@ public static partial class FeatureFlagKeys
     public const string EnableAccountEncryptionV2PasswordRegistration = "pm-27278-v2-password-registration";
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
     public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
+    public const string P384Passkeys = "p384-passkeys";
+    public const string MlDsaPasskeys = "ml-dsa-passkeys";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";

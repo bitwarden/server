@@ -17,6 +17,7 @@ public class UpdateGroupCommand : IUpdateGroupCommand
     private readonly IGroupRepository _groupRepository;
     private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly IGroupCollectionAccessValidator _groupCollectionAccessValidator;
+    private readonly IGroupMemberAccessValidator _groupMemberAccessValidator;
     private readonly TimeProvider _timeProvider;
 
     public UpdateGroupCommand(
@@ -24,12 +25,14 @@ public class UpdateGroupCommand : IUpdateGroupCommand
         IGroupRepository groupRepository,
         IOrganizationUserRepository organizationUserRepository,
         IGroupCollectionAccessValidator groupCollectionAccessValidator,
+        IGroupMemberAccessValidator groupMemberAccessValidator,
         TimeProvider timeProvider)
     {
         _eventService = eventService;
         _groupRepository = groupRepository;
         _organizationUserRepository = organizationUserRepository;
         _groupCollectionAccessValidator = groupCollectionAccessValidator;
+        _groupMemberAccessValidator = groupMemberAccessValidator;
         _timeProvider = timeProvider;
     }
 
@@ -141,33 +144,19 @@ public class UpdateGroupCommand : IUpdateGroupCommand
 
         if (memberAccess?.Any() == true)
         {
-            await ValidateMemberAccessAsync(originalGroup, memberAccess.ToList());
+            var memberIds = memberAccess.ToList();
+            var members = await _organizationUserRepository.GetManyAsync(memberIds);
+            var error = _groupMemberAccessValidator.Validate(originalGroup.OrganizationId, memberIds, members);
+            if (error is not null)
+            {
+                throw error.ToException();
+            }
         }
 
         var invalidAssociations = collectionAccess?.Where(cas => cas.Manage && (cas.ReadOnly || cas.HidePasswords));
         if (invalidAssociations?.Any() ?? false)
         {
             throw new BadRequestException("The Manage property is mutually exclusive and cannot be true while the ReadOnly or HidePasswords properties are also true.");
-        }
-    }
-
-    private async Task ValidateMemberAccessAsync(Group originalGroup,
-        ICollection<Guid> memberAccess)
-    {
-        var members = await _organizationUserRepository.GetManyAsync(memberAccess);
-        var memberIds = members.Select(g => g.Id);
-
-        var missingMemberId = memberAccess.FirstOrDefault(mId => !memberIds.Contains(mId));
-        if (missingMemberId != default)
-        {
-            throw new NotFoundException();
-        }
-
-        var invalidMember = members.FirstOrDefault(m => m.OrganizationId != originalGroup.OrganizationId);
-        if (invalidMember != default)
-        {
-            // Use generic error message to avoid enumeration
-            throw new NotFoundException();
         }
     }
 }
