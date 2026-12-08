@@ -13,9 +13,9 @@ namespace Bit.Core.Test.Auth.Services;
 internal static class WebAuthnAlgorithmPolicyTestHelpers
 {
     /// <summary>
-    /// The allowlist that the FedRAMP deployment sets.
+    /// An example allowlist that leaves out EdDSA, as a deployment that requires FIPS-validated cryptography sets it.
     /// </summary>
-    public const string FedRampAllowlist = "ES256,RS256";
+    public const string RestrictedAllowlist = "ES256,RS256";
 
     /// <summary>
     /// The constructor parameter name of the policy in the commands and the token provider. SutProvider registers
@@ -27,12 +27,12 @@ internal static class WebAuthnAlgorithmPolicyTestHelpers
     public const string Origin = "https://localhost:8080";
 
     /// <summary>
-    /// The algorithms that the server offers with the FedRAMP allowlist: <see cref="FedRampAllowlist"/> in the order
+    /// The algorithms that the server offers with <see cref="RestrictedAllowlist"/> in the order
     /// of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
     /// </summary>
-    public static IEnumerable<COSE.Algorithm> FedRampPreferenceOrder()
+    public static IEnumerable<COSE.Algorithm> RestrictedPreferenceOrder()
     {
-        var allowed = FedRampAllowlist.Split(',').Select(Enum.Parse<COSE.Algorithm>).ToHashSet();
+        var allowed = RestrictedAllowlist.Split(',').Select(Enum.Parse<COSE.Algorithm>).ToHashSet();
         return WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg).Where(allowed.Contains);
     }
 

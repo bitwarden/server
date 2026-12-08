@@ -209,7 +209,7 @@ public class WebAuthnTokenProviderTests
         User user, SutProvider<WebAuthnTokenProvider> sutProvider, AssertionOptions assertionOptions)
     {
         sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
-            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
+            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
         SetupUserService(sutProvider);
         using var allowedAuthenticator = new FakeWebAuthnAuthenticator();
         using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
@@ -234,7 +234,7 @@ public class WebAuthnTokenProviderTests
         User user, SutProvider<WebAuthnTokenProvider> sutProvider)
     {
         sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
-            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
+            WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist), WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
         SetupUserService(sutProvider);
         using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
         SetupProvider(user, enabled: true, metaData: new Dictionary<string, object>
@@ -254,8 +254,8 @@ public class WebAuthnTokenProviderTests
     /// </summary>
     [Theory]
     [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.ES256, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.EdDSA, false)]
     public async Task ValidateAsync_AlgorithmAllowlist_SendsOnlyAllowedStoredKeyToFido2(string? allowedAlgorithms,
         COSE.Algorithm algorithm, bool expectAllowed, User user, SutProvider<WebAuthnTokenProvider> sutProvider,
         AssertionOptions options)
@@ -300,7 +300,7 @@ public class WebAuthnTokenProviderTests
         User user, SutProvider<WebAuthnTokenProvider> sutProvider, AssertionOptions options)
     {
         sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
-                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist),
                 WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
             .Create();
         var userService = SetupUserService(sutProvider);

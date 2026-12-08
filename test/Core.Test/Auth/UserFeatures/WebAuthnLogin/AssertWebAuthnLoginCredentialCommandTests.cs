@@ -144,8 +144,8 @@ public class AssertWebAuthnLoginCredentialCommandTests
     /// </summary>
     [Theory]
     [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.ES256, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.EdDSA, false)]
     internal async Task AlgorithmAllowlist_SendsOnlyAllowedStoredKeyToFido2(string? allowedAlgorithms,
         COSE.Algorithm algorithm, bool expectAllowed, SutProvider<AssertWebAuthnLoginCredentialCommand> sutProvider,
         User user, AssertionOptions options, WebAuthnCredential credential)
@@ -198,7 +198,7 @@ public class AssertWebAuthnLoginCredentialCommandTests
     {
         // Arrange
         sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
-                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist),
                 WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
             .Create();
         using var authenticator = new FakeWebAuthnAuthenticator();

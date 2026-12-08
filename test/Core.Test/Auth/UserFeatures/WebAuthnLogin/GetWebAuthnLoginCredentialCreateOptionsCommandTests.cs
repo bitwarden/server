@@ -51,7 +51,7 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
     }
 
     /// <summary>
-    /// With the FedRAMP allowlist, the registration options keep the preference order and leave out every other
+    /// With an allowlist that leaves out EdDSA, the registration options keep the preference order and leave out every other
     /// algorithm, so the authenticator cannot select EdDSA.
     /// </summary>
     [Theory, BitAutoData]
@@ -60,7 +60,7 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
     {
         // Arrange
         sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
-                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist),
                 WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
             .Create();
         sutProvider.GetDependency<IWebAuthnCredentialRepository>()
@@ -74,7 +74,7 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
         sutProvider.GetDependency<IFido2>()
             .Received(1)
             .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
-                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(WebAuthnAlgorithmPolicyTestHelpers.FedRampPreferenceOrder())));
+                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(WebAuthnAlgorithmPolicyTestHelpers.RestrictedPreferenceOrder())));
     }
 
     /// <summary>

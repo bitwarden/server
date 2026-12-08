@@ -31,7 +31,7 @@ public class WebAuthnAlgorithmPolicyTests
 {
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
-    private const string _fedRampAllowlist = "ES256,RS256";
+    private const string _restrictedAllowlist = "ES256,RS256";
     private const string _invalidTwoFactorTokenMessage = "Two-step token is invalid. Try again.";
 
     private static readonly KeysRequestModel _testAccountKeys = new()
@@ -42,8 +42,8 @@ public class WebAuthnAlgorithmPolicyTests
     };
 
     [Theory]
-    [BitAutoData(_fedRampAllowlist, COSE.Algorithm.ES256, true)]
-    [BitAutoData(_fedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    [BitAutoData(_restrictedAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(_restrictedAllowlist, COSE.Algorithm.EdDSA, false)]
     [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
     [RegisterFinishRequestModelCustomize]
     public async Task PasskeyLogin_AlgorithmAllowlist_IssuesTokenOnlyForAllowedAlgorithm(string? allowedAlgorithms,
@@ -86,7 +86,7 @@ public class WebAuthnAlgorithmPolicyTests
     public async Task TwoFactorLogin_WithAllowlist_OffersOnlyAllowedKeysAndRejectsEdDsa()
     {
         // Arrange
-        using var factory = CreateFactory(_fedRampAllowlist);
+        using var factory = CreateFactory(_restrictedAllowlist);
         using var allowedAuthenticator = new FakeWebAuthnAuthenticator();
         using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
         var email = NewUniqueEmail();
@@ -111,7 +111,7 @@ public class WebAuthnAlgorithmPolicyTests
     }
 
     [Theory]
-    [InlineData(_fedRampAllowlist, COSE.Algorithm.ES256)]
+    [InlineData(_restrictedAllowlist, COSE.Algorithm.ES256)]
     [InlineData(null, COSE.Algorithm.EdDSA)]
     public async Task TwoFactorLogin_AllowedAlgorithm_IssuesToken(string? allowedAlgorithms, COSE.Algorithm algorithm)
     {

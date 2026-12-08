@@ -20,12 +20,12 @@ namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
 
 /// <summary>
 /// End-to-end coverage of <c>globalSettings:fido2:allowedAlgorithms</c> for passkey registration and two-factor
-/// WebAuthn registration. The allowlisted host uses the FedRAMP value (ES256 and RS256). The default host has no
+/// WebAuthn registration. The allowlisted host allows only ES256 and RS256. The default host has no
 /// allowlist and shows that the current behavior does not change. No Fido2NetLib mocking:
 /// <see cref="FakeWebAuthnAuthenticator"/> makes real ES256 and EdDSA attestations.
 /// </summary>
 public class WebAuthnAlgorithmPolicyTests :
-    IClassFixture<WebAuthnAlgorithmPolicyTests.FedRampApiApplicationFactory>,
+    IClassFixture<WebAuthnAlgorithmPolicyTests.RestrictedApiApplicationFactory>,
     IClassFixture<WebAuthnAlgorithmPolicyTests.DefaultApiApplicationFactory>,
     IAsyncLifetime
 {
@@ -35,26 +35,26 @@ public class WebAuthnAlgorithmPolicyTests :
     /// <summary>
     /// ES256 and RS256, in the order of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
     /// </summary>
-    private static readonly COSE.Algorithm[] _fedRampAlgorithms = WebAuthnCredentialAlgorithms.PreferenceOrder
+    private static readonly COSE.Algorithm[] _restrictedAlgorithms = WebAuthnCredentialAlgorithms.PreferenceOrder
         .Select(p => p.Alg)
         .Where(alg => alg is COSE.Algorithm.ES256 or COSE.Algorithm.RS256)
         .ToArray();
 
-    private readonly FedRampApiApplicationFactory _fedRampFactory;
+    private readonly RestrictedApiApplicationFactory _restrictedFactory;
     private readonly DefaultApiApplicationFactory _defaultFactory;
-    private readonly HttpClient _fedRampClient;
+    private readonly HttpClient _restrictedClient;
     private readonly HttpClient _defaultClient;
 
-    private string _fedRampEmail = null!;
+    private string _restrictedEmail = null!;
     private string _defaultEmail = null!;
 
     /// <summary>
-    /// An API host with the FedRAMP allowlist, set the same way as the environment variables
+    /// An API host with an ES256 and RS256 allowlist, set the same way as the environment variables
     /// <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c> and <c>globalSettings__fido2__allowedAlgorithms__1=RS256</c>.
     /// </summary>
-    public class FedRampApiApplicationFactory : ApiApplicationFactory
+    public class RestrictedApiApplicationFactory : ApiApplicationFactory
     {
-        public FedRampApiApplicationFactory()
+        public RestrictedApiApplicationFactory()
         {
             UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:0", "ES256");
             UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:1", "RS256");
@@ -74,20 +74,20 @@ public class WebAuthnAlgorithmPolicyTests :
     }
 
     public WebAuthnAlgorithmPolicyTests(
-        FedRampApiApplicationFactory fedRampFactory,
+        RestrictedApiApplicationFactory restrictedFactory,
         DefaultApiApplicationFactory defaultFactory)
     {
-        _fedRampFactory = fedRampFactory;
+        _restrictedFactory = restrictedFactory;
         _defaultFactory = defaultFactory;
-        _fedRampClient = fedRampFactory.CreateClient();
+        _restrictedClient = restrictedFactory.CreateClient();
         _defaultClient = defaultFactory.CreateClient();
     }
 
     public async Task InitializeAsync()
     {
-        _fedRampEmail = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
-        await _fedRampFactory.LoginWithNewAccount(_fedRampEmail, MasterPasswordHash);
-        await new LoginHelper(_fedRampFactory, _fedRampClient).LoginAsync(_fedRampEmail);
+        _restrictedEmail = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
+        await _restrictedFactory.LoginWithNewAccount(_restrictedEmail, MasterPasswordHash);
+        await new LoginHelper(_restrictedFactory, _restrictedClient).LoginAsync(_restrictedEmail);
 
         _defaultEmail = $"webauthn-algorithm-{Guid.NewGuid()}@bitwarden.com";
         await _defaultFactory.LoginWithNewAccount(_defaultEmail, MasterPasswordHash);
@@ -96,7 +96,7 @@ public class WebAuthnAlgorithmPolicyTests :
 
     public Task DisposeAsync()
     {
-        _fedRampClient.Dispose();
+        _restrictedClient.Dispose();
         _defaultClient.Dispose();
         return Task.CompletedTask;
     }
@@ -131,9 +131,9 @@ public class WebAuthnAlgorithmPolicyTests :
     [Fact]
     public async Task PasskeyRegistrationOptions_WithAllowlist_AdvertiseOnlyAllowedAlgorithms()
     {
-        var options = await PostPasskeyAttestationOptionsAsync(_fedRampClient);
+        var options = await PostPasskeyAttestationOptionsAsync(_restrictedClient);
 
-        Assert.Equal(_fedRampAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
+        Assert.Equal(_restrictedAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
     }
 
     [Fact]
@@ -150,10 +150,10 @@ public class WebAuthnAlgorithmPolicyTests :
     {
         using var authenticator = new FakeWebAuthnAuthenticator();
 
-        var response = await RegisterPasskeyAsync(_fedRampClient, authenticator);
+        var response = await RegisterPasskeyAsync(_restrictedClient, authenticator);
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.Single(await GetPasskeysAsync(_fedRampFactory, _fedRampEmail));
+        Assert.Single(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
     }
 
     [Fact]
@@ -161,10 +161,10 @@ public class WebAuthnAlgorithmPolicyTests :
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
-        var response = await RegisterPasskeyAsync(_fedRampClient, authenticator);
+        var response = await RegisterPasskeyAsync(_restrictedClient, authenticator);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Empty(await GetPasskeysAsync(_fedRampFactory, _fedRampEmail));
+        Assert.Empty(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
     }
 
     /// <summary>
@@ -184,7 +184,7 @@ public class WebAuthnAlgorithmPolicyTests :
 
     /// <summary>
     /// An authenticator that supports EdDSA and ES256 selects the first of them that the server offers. Without an
-    /// allowlist, EdDSA comes before ES256 in the preference order. With the FedRAMP allowlist, the server does not
+    /// allowlist, EdDSA comes before ES256 in the preference order. With the ES256 and RS256 allowlist, the server does not
     /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds.
     /// </summary>
     [Theory]
@@ -193,9 +193,9 @@ public class WebAuthnAlgorithmPolicyTests :
     public async Task PasskeyRegistration_AuthenticatorSupportsEdDsaAndEs256_SelectsFirstOfferedAlgorithm(
         bool withAllowlist, COSE.Algorithm expectedAlgorithm)
     {
-        var client = withAllowlist ? _fedRampClient : _defaultClient;
-        ApiApplicationFactory factory = withAllowlist ? _fedRampFactory : _defaultFactory;
-        var email = withAllowlist ? _fedRampEmail : _defaultEmail;
+        var client = withAllowlist ? _restrictedClient : _defaultClient;
+        ApiApplicationFactory factory = withAllowlist ? _restrictedFactory : _defaultFactory;
+        var email = withAllowlist ? _restrictedEmail : _defaultEmail;
         var options = await PostPasskeyAttestationOptionsAsync(client);
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.Options.PubKeyCredParams, COSE.Algorithm.EdDSA, COSE.Algorithm.ES256);
@@ -216,9 +216,9 @@ public class WebAuthnAlgorithmPolicyTests :
     [Fact]
     public async Task TwoFactorRegistrationOptions_WithAllowlist_AdvertiseOnlyAllowedAlgorithms()
     {
-        var (_, options) = await StartTwoFactorRegistrationAsync(_fedRampClient);
+        var (_, options) = await StartTwoFactorRegistrationAsync(_restrictedClient);
 
-        Assert.Equal(_fedRampAlgorithms, options.PubKeyCredParams.Select(p => p.Alg));
+        Assert.Equal(_restrictedAlgorithms, options.PubKeyCredParams.Select(p => p.Alg));
     }
 
     [Fact]
@@ -226,10 +226,10 @@ public class WebAuthnAlgorithmPolicyTests :
     {
         using var authenticator = new FakeWebAuthnAuthenticator();
 
-        var response = await RegisterTwoFactorKeyAsync(_fedRampClient, authenticator);
+        var response = await RegisterTwoFactorKeyAsync(_restrictedClient, authenticator);
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.True(await HasTwoFactorKeyAsync(_fedRampFactory, _fedRampEmail));
+        Assert.True(await HasTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail));
     }
 
     [Fact]
@@ -237,11 +237,11 @@ public class WebAuthnAlgorithmPolicyTests :
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
-        var response = await RegisterTwoFactorKeyAsync(_fedRampClient, authenticator);
+        var response = await RegisterTwoFactorKeyAsync(_restrictedClient, authenticator);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("WebAuthn credential algorithm is not allowed.", await response.Content.ReadAsStringAsync());
-        Assert.False(await HasTwoFactorKeyAsync(_fedRampFactory, _fedRampEmail));
+        Assert.False(await HasTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail));
     }
 
     /// <summary>

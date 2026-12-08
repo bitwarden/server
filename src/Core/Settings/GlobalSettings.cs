@@ -915,8 +915,9 @@ public class GlobalSettings : IGlobalSettings
         /// Set each algorithm with an indexed key, for example <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c>
         /// and <c>globalSettings__fido2__allowedAlgorithms__1=RS256</c>. One non-blank value, for example
         /// <c>globalSettings__fido2__allowedAlgorithms=ES256,RS256</c>, stops the server at startup.
-        /// A FedRAMP deployment removes "EdDSA", because fido2-net-lib verifies EdDSA through libsodium,
-        /// which is not a FIPS-validated cryptographic module.
+        /// Use this setting to limit the algorithms that a deployment, for example a self-hosted server, accepts.
+        /// A deployment that requires FIPS-validated cryptography, for example a FedRAMP deployment, removes "EdDSA",
+        /// because fido2-net-lib verifies EdDSA through libsodium, which is not a FIPS-validated cryptographic module.
         /// </remarks>
         public List<string> AllowedAlgorithms { get; set; }
     }

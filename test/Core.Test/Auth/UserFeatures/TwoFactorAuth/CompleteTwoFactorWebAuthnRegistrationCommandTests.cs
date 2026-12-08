@@ -205,8 +205,8 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
     /// </summary>
     [Theory]
     [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.ES256, true)]
-    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.FedRampAllowlist, COSE.Algorithm.EdDSA, false)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.ES256, true)]
+    [BitAutoData(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist, COSE.Algorithm.EdDSA, false)]
     public async Task CompleteWebAuthRegistrationAsync_AlgorithmAllowlist_SendsOnlyAllowedAttestationToFido2(
         string? allowedAlgorithms, COSE.Algorithm algorithm, bool expectAllowed,
         SutProvider<CompleteTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)

@@ -32,7 +32,7 @@ public class WebAuthnAlgorithmPolicyTests
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
 
-    private static readonly string[] _fedRampAllowlist = ["ES256", "RS256"];
+    private static readonly string[] _restrictedAllowlist = ["ES256", "RS256"];
 
     [Fact]
     public void ParseAllowedAlgorithms_NotConfigured_ReturnsNull()
@@ -167,7 +167,7 @@ public class WebAuthnAlgorithmPolicyTests
     {
         var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
 
-        CreatePolicy(_fedRampAllowlist, logger);
+        CreatePolicy(_restrictedAllowlist, logger);
 
         // The log lists the allowed algorithms in the order of WebAuthnCredentialAlgorithms.PreferenceOrder.
         logger.Received(1).Log(LogLevel.Information, Arg.Any<EventId>(),
@@ -214,7 +214,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsCredentialPublicKeyAllowed_AllowedAlgorithm_ReturnsTrue()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         Assert.True(policy.IsCredentialPublicKeyAllowed(authenticator.GetCosePublicKey()));
@@ -224,7 +224,7 @@ public class WebAuthnAlgorithmPolicyTests
     public void IsCredentialPublicKeyAllowed_DisallowedAlgorithm_ReturnsFalseAndLogsWarning()
     {
         var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
-        var policy = CreatePolicy(_fedRampAllowlist, logger);
+        var policy = CreatePolicy(_restrictedAllowlist, logger);
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
         Assert.False(policy.IsCredentialPublicKeyAllowed(authenticator.GetCosePublicKey()));
@@ -238,7 +238,7 @@ public class WebAuthnAlgorithmPolicyTests
     {
         // fido2-net-lib selects the key import from the key type, so an OKP key that claims ES256
         // still reaches libsodium.
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsCredentialPublicKeyAllowed(CoseKey(keyType: 1, algorithm: -7)));
     }
@@ -256,7 +256,7 @@ public class WebAuthnAlgorithmPolicyTests
     [MemberData(nameof(MalformedCoseKeys))]
     public void IsCredentialPublicKeyAllowed_MalformedKey_ReturnsFalse(byte[]? coseKey)
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsCredentialPublicKeyAllowed(coseKey));
     }
@@ -284,7 +284,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsCredentialPublicKeyAllowedForChallenge_AllowedAlgorithm_ReturnsTrue()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         Assert.True(policy.IsCredentialPublicKeyAllowedForChallenge(authenticator.GetCosePublicKey()));
@@ -294,7 +294,7 @@ public class WebAuthnAlgorithmPolicyTests
     public void IsCredentialPublicKeyAllowedForChallenge_DisallowedAlgorithm_ReturnsFalseAndLogsInformationOnly()
     {
         var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
-        var policy = CreatePolicy(_fedRampAllowlist, logger);
+        var policy = CreatePolicy(_restrictedAllowlist, logger);
         logger.ClearReceivedCalls();
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
@@ -310,7 +310,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsCredentialPublicKeyAllowedForChallenge_AllowedAlgorithmWithOkpKeyType_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsCredentialPublicKeyAllowedForChallenge(CoseKey(keyType: 1, algorithm: -7)));
     }
@@ -319,7 +319,7 @@ public class WebAuthnAlgorithmPolicyTests
     [MemberData(nameof(MalformedCoseKeys))]
     public void IsCredentialPublicKeyAllowedForChallenge_MalformedKey_ReturnsFalse(byte[]? coseKey)
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsCredentialPublicKeyAllowedForChallenge(coseKey));
     }
@@ -327,7 +327,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAssertionAllowed_NoAttestedCredentialData_ReturnsTrue()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         Assert.True(policy.IsAssertionAllowed(
@@ -340,7 +340,7 @@ public class WebAuthnAlgorithmPolicyTests
         // fido2-net-lib imports the key in the attested credential data of an assertion before it verifies the
         // signature, so an EdDSA key there reaches libsodium even when the stored key is ES256.
         var logger = Substitute.For<ILogger<WebAuthnAlgorithmPolicy>>();
-        var policy = CreatePolicy(_fedRampAllowlist, logger);
+        var policy = CreatePolicy(_restrictedAllowlist, logger);
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
         Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(AuthenticatorData(authenticator.GetCosePublicKey()))));
@@ -353,7 +353,7 @@ public class WebAuthnAlgorithmPolicyTests
     public void IsAssertionAllowed_AttestedCredentialDataWithAllowedKey_ReturnsFalse()
     {
         // Authenticators never send attested credential data in an assertion, so the policy rejects it for any key.
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(AuthenticatorData(authenticator.GetCosePublicKey()))));
@@ -363,7 +363,7 @@ public class WebAuthnAlgorithmPolicyTests
     [MemberData(nameof(MalformedAssertionAuthenticatorData))]
     public void IsAssertionAllowed_MalformedAuthenticatorData_ReturnsFalse(byte[]? authenticatorData)
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsAssertionAllowed(CreateAssertionResponse(authenticatorData)));
     }
@@ -379,7 +379,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAssertionAllowed_NullResponse_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsAssertionAllowed(null!));
     }
@@ -387,7 +387,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_AllowedAlgorithm_ReturnsTrue()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         Assert.True(policy.IsAttestationAllowed(authenticator.MakeAttestation(new byte[16], _rpId, _origin)));
@@ -396,7 +396,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_DisallowedAlgorithm_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
         Assert.False(policy.IsAttestationAllowed(authenticator.MakeAttestation(new byte[16], _rpId, _origin)));
@@ -405,7 +405,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_AttestationStatementWithDisallowedAlgorithm_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         var attestation = AttestationObject(
@@ -418,7 +418,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_EcdsaAttestationCertificate_ReturnsTrue()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         var attestation = AttestationObject(
@@ -434,7 +434,7 @@ public class WebAuthnAlgorithmPolicyTests
     {
         // The packed, tpm, and apple formats import the x5c certificate key through fido2-net-lib,
         // so an Ed25519 certificate reaches libsodium even when the credential key is ES256.
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         var attestation = AttestationObject(
@@ -448,7 +448,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_MalformedAttestationCertificate_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         var attestation = AttestationObject(
@@ -462,7 +462,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_NoAttestedCredentialData_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
         using var authenticator = new FakeWebAuthnAuthenticator();
 
         var attestation = AttestationObject(
@@ -475,7 +475,7 @@ public class WebAuthnAlgorithmPolicyTests
     [MemberData(nameof(MalformedAttestationObjects))]
     public void IsAttestationAllowed_MalformedAttestationObject_ReturnsFalse(byte[]? attestationObject)
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsAttestationAllowed(CreateAttestationResponse(attestationObject)));
     }
@@ -495,7 +495,7 @@ public class WebAuthnAlgorithmPolicyTests
     [Fact]
     public void IsAttestationAllowed_NullResponse_ReturnsFalse()
     {
-        var policy = CreatePolicy(_fedRampAllowlist);
+        var policy = CreatePolicy(_restrictedAllowlist);
 
         Assert.False(policy.IsAttestationAllowed(null!));
     }
