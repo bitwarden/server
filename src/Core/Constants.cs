@@ -256,6 +256,7 @@ public static partial class FeatureFlagKeys
     public const string PremiumUpgradePath = "pm-31697-premium-upgrade-path";
     public const string MobileCardScanner = "pm-34171-card-scanner";
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
+    public const string MobileAutofillImprovements = "pm-47903-mobile-autofill-improvements-v1";
 
     /* Platform Team */
     public const string WebPush = "web-push";
