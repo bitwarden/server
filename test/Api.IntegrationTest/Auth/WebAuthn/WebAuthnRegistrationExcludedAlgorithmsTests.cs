@@ -189,7 +189,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var response = await PostAttestationOptionsAsync(client);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        await AssertNoRegistrationAlgorithmMessageAsync(response);
+        await AssertNoRegistrationAlgorithmErrorAsync(response);
     }
 
     [Fact]
@@ -202,17 +202,17 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var response = await PostTwoFactorChallengeAsync(client, userVerificationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        await AssertNoRegistrationAlgorithmMessageAsync(response);
+        await AssertNoRegistrationAlgorithmErrorAsync(response);
     }
 
     /// <summary>
-    /// Clients match this message to show their own text, so the test checks the exact text.
+    /// Clients look for this validation error key to show their own text, so the test checks the exact key.
     /// </summary>
-    private static async Task AssertNoRegistrationAlgorithmMessageAsync(HttpResponseMessage response)
+    private static async Task AssertNoRegistrationAlgorithmErrorAsync(HttpResponseMessage response)
     {
         var root = await ReadJsonRootAsync(response);
-        Assert.Equal("No key algorithm is available for a new WebAuthn credential.",
-            root.GetProperty("message").GetString());
+        var errors = root.GetProperty("validationErrors").GetProperty("RegistrationAlgorithms");
+        Assert.Equal(1, errors.GetArrayLength());
     }
 
     private static string[] EveryAcceptedAlgorithm() =>

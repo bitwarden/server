@@ -146,7 +146,7 @@ public class WebAuthnCredentialAlgorithmsTests
     }
 
     [Fact]
-    public void GetRegistrationAlgorithms_EveryAlgorithmExcluded_ThrowsWithStableMessage()
+    public void GetRegistrationAlgorithms_EveryAlgorithmExcluded_ThrowsWithStableErrorKey()
     {
         var settings = new GlobalSettings.WebAuthnSettings
         {
@@ -156,7 +156,8 @@ public class WebAuthnCredentialAlgorithmsTests
         var exception = Assert.Throws<BadRequestException>(
             () => WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(settings));
 
-        Assert.Equal("No key algorithm is available for a new WebAuthn credential.", exception.Message);
+        Assert.NotNull(exception.ModelState);
+        Assert.True(exception.ModelState.ContainsKey("RegistrationAlgorithms"));
     }
 
     [Fact]

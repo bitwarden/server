@@ -10,10 +10,10 @@ namespace Bit.Core.Auth.Utilities;
 public static class WebAuthnCredentialAlgorithms
 {
     /// <summary>
-    /// The error message when the settings exclude every accepted algorithm. Clients match this text to show their
-    /// own message, so it must not change.
+    /// The validation error key when the settings exclude every accepted algorithm. Clients look for this key to show
+    /// their own message, so it must not change.
     /// </summary>
-    public const string NoRegistrationAlgorithmMessage = "No key algorithm is available for a new WebAuthn credential.";
+    public const string NoRegistrationAlgorithmErrorKey = "RegistrationAlgorithms";
 
     /// <summary>
     /// The accepted algorithms, from most to least preferred. An authenticator creates the credential with the first
@@ -46,7 +46,8 @@ public static class WebAuthnCredentialAlgorithms
         // WebAuthn treats an empty list as a request for its default algorithms, so an empty list must not be sent.
         if (algorithms.Count == 0)
         {
-            throw new BadRequestException(NoRegistrationAlgorithmMessage);
+            throw new BadRequestException(NoRegistrationAlgorithmErrorKey,
+                "No key algorithm is available for a new WebAuthn credential.");
         }
 
         return algorithms;
