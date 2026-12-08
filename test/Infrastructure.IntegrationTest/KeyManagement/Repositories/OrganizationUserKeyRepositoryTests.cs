@@ -123,6 +123,7 @@ public class OrganizationUserKeyRepositoryTests
         Assert.Equal([organizationUser.Id], updatedIds);
         var written = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.Equal(_v2AccountRecoveryKey, written!.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
         // Databases store fractions of a second with different precision
         Assert.Equal(revisionDate, written.RevisionDate, TimeSpan.FromSeconds(1));
@@ -520,7 +521,8 @@ public class OrganizationUserKeyRepositoryTests
         {
             OrganizationUserId = organizationUserId,
             UserKeyId = userKeyId,
-            AccountRecoveryKey = accountRecoveryKey
+            AccountRecoveryKey = accountRecoveryKey,
+            AccountRecoveryKeyContainedKeyId = accountRecoveryKey is null ? null : userKeyId
         };
 
     private static async Task<(User User, OrganizationUser OrganizationUser)> CreateMemberAsync(
