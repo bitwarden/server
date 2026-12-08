@@ -18,6 +18,8 @@ namespace Bit.Infrastructure.IntegrationTest.AdminConsole.Repositories.Organizat
 public class OrganizationUserRepositoryTests
 {
     private const string _resetPasswordKey = "4.reset-password-key";
+    private const string _resetPasswordKeyContainedKeyId = "0123456789abcdef0123456789abcdef";
+    private const string _newResetPasswordKeyContainedKeyId = "fedcba9876543210fedcba9876543210";
     private const string _v2UpgradeToken = """{"WrappedUserKey1":"7.key-one","WrappedUserKey2":"2.key-two"}""";
     private const string _otherV2UpgradeToken = """{"WrappedUserKey1":"7.key-three","WrappedUserKey2":"2.key-four"}""";
 
@@ -1927,6 +1929,174 @@ public class OrganizationUserRepositoryTests
         Assert.NotNull(updated);
         Assert.Equal(_v2UpgradeToken, updated.V2UpgradeToken);
     }
+
+    [Theory, DatabaseData]
+    public async Task UpdateForKeyRotation_WithNewResetPasswordKeyContainedKeyId_ReplacesStoredValue(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var user = await userRepository.CreateTestUserAsync();
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = await organizationUserRepository.CreateTestOrganizationUserAsync(organization, user);
+        organizationUser.ResetPasswordKey = _resetPasswordKey;
+        organizationUser.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        await organizationUserRepository.ReplaceAsync(organizationUser);
+
+        organizationUser.ResetPasswordKeyContainedKeyId = _newResetPasswordKeyContainedKeyId;
+
+        // Act
+        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
+            [organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser])]);
+
+        // Assert
+        var updated = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_newResetPasswordKeyContainedKeyId, updated!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithResetPasswordKeyContainedKeyId_StoresIt(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization);
+
+        // Act
+        await organizationUserRepository.CreateAsync(organizationUser);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_resetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateAsync_WithCollectionsAndResetPasswordKeyContainedKeyId_StoresIt(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization);
+
+        // Act
+        await organizationUserRepository.CreateAsync(organizationUser, []);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_resetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateManyAsync_WithResetPasswordKeyContainedKeyId_StoresIt(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization);
+
+        // Act
+        await organizationUserRepository.CreateManyAsync([organizationUser]);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_resetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task CreateManyAsync_WithCollectionsAndGroupsAndResetPasswordKeyContainedKeyId_StoresIt(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser = NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization);
+
+        // Act
+        await organizationUserRepository.CreateManyAsync(
+            [new CreateOrganizationUser { OrganizationUser = organizationUser }]);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_resetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_WithNewResetPasswordKeyContainedKeyId_ReplacesStoredValue(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser =
+            await organizationUserRepository.CreateAsync(NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization));
+        organizationUser.ResetPasswordKeyContainedKeyId = _newResetPasswordKeyContainedKeyId;
+
+        // Act
+        await organizationUserRepository.ReplaceAsync(organizationUser);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_newResetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceAsync_WithCollectionsAndNewResetPasswordKeyContainedKeyId_ReplacesStoredValue(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser =
+            await organizationUserRepository.CreateAsync(NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization));
+        organizationUser.ResetPasswordKeyContainedKeyId = _newResetPasswordKeyContainedKeyId;
+
+        // Act
+        await organizationUserRepository.ReplaceAsync(organizationUser, []);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_newResetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    [Theory, DatabaseData]
+    public async Task ReplaceManyAsync_WithNewResetPasswordKeyContainedKeyId_ReplacesStoredValue(
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var organizationUser =
+            await organizationUserRepository.CreateAsync(NewInvitedMemberWithResetPasswordKeyContainedKeyId(organization));
+
+        // EF can only update entities that it read from the database
+        var toUpdate = await organizationUserRepository.GetManyAsync([organizationUser.Id]);
+        foreach (var member in toUpdate)
+        {
+            member.ResetPasswordKeyContainedKeyId = _newResetPasswordKeyContainedKeyId;
+        }
+
+        // Act
+        await organizationUserRepository.ReplaceManyAsync(toUpdate);
+
+        // Assert
+        var stored = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
+        Assert.Equal(_newResetPasswordKeyContainedKeyId, stored!.ResetPasswordKeyContainedKeyId);
+    }
+
+    private static OrganizationUser NewInvitedMemberWithResetPasswordKeyContainedKeyId(Organization organization) => new()
+    {
+        Id = CoreHelpers.GenerateComb(),
+        OrganizationId = organization.Id,
+        Email = $"{Guid.NewGuid()}@example.com",
+        Status = OrganizationUserStatusType.Invited,
+        Type = OrganizationUserType.User,
+        ResetPasswordKey = _resetPasswordKey,
+        ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId,
+    };
 
     [Theory, DatabaseData]
     public async Task DeleteManyAsync_WithSsoUser_SsoUserIsDeleted(
