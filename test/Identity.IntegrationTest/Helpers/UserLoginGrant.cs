@@ -34,10 +34,32 @@ public sealed class UserLoginGrant(string grantType)
     /// <summary>
     /// The cases of a shared login test: one for each grant type in <see cref="GrantTypes"/>.
     /// </summary>
-    public static TheoryData<string> All()
+    public static TheoryData<string> All() => From(GrantTypes);
+
+    /// <summary>
+    /// The cases of a shared login test for a rule that does not apply to some grant types: one for each grant type in
+    /// <see cref="GrantTypes"/> except the exempt ones. Test each exemption in the rule folder too.
+    /// </summary>
+    /// <param name="exemptGrantTypes">
+    /// Grant types that run the user login pipeline. A name that is in neither <see cref="GrantTypes"/> nor
+    /// <see cref="Pending"/> throws, so that a misspelled name cannot exempt nothing.
+    /// </param>
+    public static TheoryData<string> AllExcept(params string[] exemptGrantTypes)
+    {
+        var unknown = exemptGrantTypes.Except(GrantTypes.Concat(Pending.Keys)).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new ArgumentException(
+                $"Not a user login grant type: {string.Join(", ", unknown)}.", nameof(exemptGrantTypes));
+        }
+
+        return From(GrantTypes.Except(exemptGrantTypes));
+    }
+
+    private static TheoryData<string> From(IEnumerable<string> grantTypes)
     {
         var cases = new TheoryData<string>();
-        foreach (var type in GrantTypes)
+        foreach (var type in grantTypes)
         {
             cases.Add(type);
         }
