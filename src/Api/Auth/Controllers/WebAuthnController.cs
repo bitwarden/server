@@ -10,6 +10,7 @@ using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
 using Bit.Core.Tokens;
@@ -77,7 +78,8 @@ public class WebAuthnController : Controller
         return new WebAuthnCredentialCreateOptionsResponseModel
         {
             Options = options,
-            Token = token
+            Token = token,
+            HasExcludedAlgorithms = WebAuthnCredentialAlgorithms.HasExcludedAlgorithms(options.PubKeyCredParams),
         };
     }
 

@@ -11,6 +11,7 @@ using Bit.Core.Auth.Identity.TokenProviders;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -314,7 +315,11 @@ public class TwoFactorController : Controller
     {
         var user = await ValidateUserVerificationTokenAsync(model.UserVerificationToken, TwoFactorProviderType.WebAuthn);
         var options = await _startTwoFactorWebAuthnRegistrationCommand.StartTwoFactorWebAuthnRegistrationAsync(user);
-        return new TwoFactorWebAuthnChallengeResponseModel { Options = options };
+        return new TwoFactorWebAuthnChallengeResponseModel
+        {
+            Options = options,
+            HasExcludedAlgorithms = WebAuthnCredentialAlgorithms.HasExcludedAlgorithms(options.PubKeyCredParams),
+        };
     }
 
     [HttpPut("webauthn")]

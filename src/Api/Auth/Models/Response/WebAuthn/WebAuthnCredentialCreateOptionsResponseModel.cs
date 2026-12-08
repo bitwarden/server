@@ -20,4 +20,10 @@ public class WebAuthnCredentialCreateOptionsResponseModel : ResponseModel
 
     [Required]
     public string Token { get; set; }
+
+    /// <summary>
+    /// Whether the server leaves out at least one key algorithm that it normally accepts. A client can use it to
+    /// explain why an authenticator could not create a credential.
+    /// </summary>
+    public bool HasExcludedAlgorithms { get; set; }
 }

@@ -131,6 +131,35 @@ public class WebAuthnCredentialAlgorithmsTests
     }
 
     [Fact]
+    public void HasExcludedAlgorithms_PreferenceOrderInOtherOrder_ReturnsFalse()
+    {
+        Assert.False(WebAuthnCredentialAlgorithms.HasExcludedAlgorithms(
+            WebAuthnCredentialAlgorithms.PreferenceOrder.Reverse()));
+    }
+
+    [Fact]
+    public void HasExcludedAlgorithms_AlgorithmLeftOut_ReturnsTrue()
+    {
+        var offered = WebAuthnCredentialAlgorithms.PreferenceOrder.Where(p => p.Alg != COSE.Algorithm.EdDSA);
+
+        Assert.True(WebAuthnCredentialAlgorithms.HasExcludedAlgorithms(offered));
+    }
+
+    [Fact]
+    public void GetRegistrationAlgorithms_EveryAlgorithmExcluded_ThrowsWithStableMessage()
+    {
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            ExcludedRegistrationAlgorithms = [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg.ToString())],
+        };
+
+        var exception = Assert.Throws<BadRequestException>(
+            () => WebAuthnCredentialAlgorithms.GetRegistrationAlgorithms(settings));
+
+        Assert.Equal("No key algorithm is available for a new WebAuthn credential.", exception.Message);
+    }
+
+    [Fact]
     public void RemoveExcluded_EveryOfferedAlgorithmExcluded_ReturnsEmptyList()
     {
         var settings = new GlobalSettings.WebAuthnSettings { ExcludedRegistrationAlgorithms = ["ES256"] };

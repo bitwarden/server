@@ -7,6 +7,7 @@ using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
@@ -85,17 +86,45 @@ public class WebAuthnControllerTests
     public async Task AttestationOptions_CanUsePasskeyLoginTrue_Succeeds(
         SecretVerificationRequestModel requestModel, User user, SutProvider<WebAuthnController> sutProvider)
     {
+        ArrangeAttestationOptions(sutProvider, user, WebAuthnCredentialAlgorithms.PreferenceOrder);
+
+        var result = await sutProvider.Sut.AttestationOptions(requestModel);
+
+        Assert.NotNull(result);
+        Assert.Equal("token", result.Token);
+        Assert.False(result.HasExcludedAlgorithms);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AttestationOptions_AlgorithmLeftOut_HasExcludedAlgorithms(
+        SecretVerificationRequestModel requestModel, User user, SutProvider<WebAuthnController> sutProvider)
+    {
+        ArrangeAttestationOptions(sutProvider, user, [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Skip(1)]);
+
+        var result = await sutProvider.Sut.AttestationOptions(requestModel);
+
+        Assert.True(result.HasExcludedAlgorithms);
+    }
+
+    private static void ArrangeAttestationOptions(SutProvider<WebAuthnController> sutProvider, User user,
+        IReadOnlyList<PubKeyCredParam> offeredAlgorithms)
+    {
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
         sutProvider.GetDependency<IUserService>().VerifySecretAsync(user, default).ReturnsForAnyArgs(true);
         sutProvider.GetDependency<IPolicyRequirementQuery>()
             .GetAsyncVNext<RequireSsoPolicyRequirement>(user.Id)
             .ReturnsForAnyArgs(new RequireSsoPolicyRequirement { CanUsePasskeyLogin = true });
+        sutProvider.GetDependency<IGetWebAuthnLoginCredentialCreateOptionsCommand>()
+            .GetWebAuthnLoginCredentialCreateOptionsAsync(user)
+            .Returns(new CredentialCreateOptions
+            {
+                Challenge = [1, 2, 3],
+                Rp = new PublicKeyCredentialRpEntity("example.com", "example.com", ""),
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
+                PubKeyCredParams = offeredAlgorithms,
+            });
         sutProvider.GetDependency<IDataProtectorTokenFactory<WebAuthnCredentialCreateOptionsTokenable>>()
             .Protect(Arg.Any<WebAuthnCredentialCreateOptionsTokenable>()).Returns("token");
-
-        var result = await sutProvider.Sut.AttestationOptions(requestModel);
-
-        Assert.NotNull(result);
     }
 
     #region Assertion Options

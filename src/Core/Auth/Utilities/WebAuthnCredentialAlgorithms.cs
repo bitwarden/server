@@ -10,6 +10,12 @@ namespace Bit.Core.Auth.Utilities;
 public static class WebAuthnCredentialAlgorithms
 {
     /// <summary>
+    /// The error message when the settings exclude every accepted algorithm. Clients match this text to show their
+    /// own message, so it must not change.
+    /// </summary>
+    public const string NoRegistrationAlgorithmMessage = "No key algorithm is available for a new WebAuthn credential.";
+
+    /// <summary>
     /// The accepted algorithms, from most to least preferred. An authenticator creates the credential with the first
     /// algorithm in the offered list that it supports, and the server rejects a credential whose algorithm it did not
     /// offer.
@@ -40,7 +46,7 @@ public static class WebAuthnCredentialAlgorithms
         // WebAuthn treats an empty list as a request for its default algorithms, so an empty list must not be sent.
         if (algorithms.Count == 0)
         {
-            throw new BadRequestException("No key algorithm is available for a new WebAuthn credential.");
+            throw new BadRequestException(NoRegistrationAlgorithmMessage);
         }
 
         return algorithms;
@@ -55,5 +61,14 @@ public static class WebAuthnCredentialAlgorithms
         IEnumerable<PubKeyCredParam> algorithms, GlobalSettings.WebAuthnSettings settings)
     {
         return algorithms.Where(p => !settings.ExcludedRegistrationCoseAlgorithms.Contains(p.Alg)).ToList();
+    }
+
+    /// <summary>
+    /// Returns whether <paramref name="offered"/> leaves out an algorithm of <see cref="PreferenceOrder"/>.
+    /// </summary>
+    public static bool HasExcludedAlgorithms(IEnumerable<PubKeyCredParam> offered)
+    {
+        var offeredAlgorithms = offered.Select(p => p.Alg).ToHashSet();
+        return PreferenceOrder.Any(p => !offeredAlgorithms.Contains(p.Alg));
     }
 }

@@ -4,6 +4,7 @@ using Bit.Api.Auth.Models.Response.TwoFactor;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
@@ -305,8 +306,11 @@ public class TwoFactorControllerWebAuthnTests
             .DisableTwoFactorProviderAsync(default, default);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task GetWebAuthnChallenge_ValidToken_ReturnsOptions(
+        bool algorithmLeftOut,
         User user,
         TwoFactorWebAuthnChallengeRequestModel model,
         SutProvider<TwoFactorController> sutProvider)
@@ -319,7 +323,9 @@ public class TwoFactorControllerWebAuthnTests
             Challenge = [1, 2, 3],
             Rp = new Fido2NetLib.PublicKeyCredentialRpEntity("example.com", "example.com", ""),
             User = new Fido2NetLib.Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
-            PubKeyCredParams = []
+            PubKeyCredParams = algorithmLeftOut
+                ? [.. WebAuthnCredentialAlgorithms.PreferenceOrder.Skip(1)]
+                : WebAuthnCredentialAlgorithms.PreferenceOrder
         };
         sutProvider.GetDependency<IStartTwoFactorWebAuthnRegistrationCommand>()
             .StartTwoFactorWebAuthnRegistrationAsync(user)
@@ -329,6 +335,7 @@ public class TwoFactorControllerWebAuthnTests
 
         Assert.IsType<TwoFactorWebAuthnChallengeResponseModel>(response);
         Assert.Same(options, response.Options);
+        Assert.Equal(algorithmLeftOut, response.HasExcludedAlgorithms);
     }
 
     [Theory, BitAutoData]

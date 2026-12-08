@@ -56,6 +56,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
         var options = (await optionsResponse.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>())!;
         Assert.Equal(ExpectedOfferedAlgorithms, options.Options.PubKeyCredParams.Select(p => p.Alg));
+        Assert.True(options.HasExcludedAlgorithms);
 
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.Options.PubKeyCredParams, _authenticatorAlgorithms);
@@ -89,6 +90,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var root = await ReadJsonRootAsync(challengeResponse);
         var options = CredentialCreateOptions.FromJson(root.GetProperty("options").GetRawText());
         Assert.Equal(ExpectedOfferedAlgorithms, options.PubKeyCredParams.Select(p => p.Alg));
+        Assert.True(root.GetProperty("hasExcludedAlgorithms").GetBoolean());
 
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.PubKeyCredParams, _authenticatorAlgorithms);
@@ -124,6 +126,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
         var options = (await optionsResponse.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>())!;
         Assert.Contains(options.Options.PubKeyCredParams, p => p.Alg == COSE.Algorithm.ES256);
+        Assert.False(options.HasExcludedAlgorithms);
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.Options.PubKeyCredParams, [COSE.Algorithm.ES256]);
         var attestation = authenticator.MakeAttestation(options.Options.Challenge, _rpId, _origin);
@@ -157,6 +160,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var root = await ReadJsonRootAsync(challengeResponse);
         var options = CredentialCreateOptions.FromJson(root.GetProperty("options").GetRawText());
         Assert.Contains(options.PubKeyCredParams, p => p.Alg == COSE.Algorithm.ES256);
+        Assert.False(root.GetProperty("hasExcludedAlgorithms").GetBoolean());
         using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
             options.PubKeyCredParams, [COSE.Algorithm.ES256]);
         var attestation = authenticator.MakeAttestation(options.Challenge, _rpId, _origin);
@@ -185,6 +189,7 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var response = await PostAttestationOptionsAsync(client);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await AssertNoRegistrationAlgorithmMessageAsync(response);
     }
 
     [Fact]
@@ -197,6 +202,17 @@ public class WebAuthnRegistrationExcludedAlgorithmsTests
         var response = await PostTwoFactorChallengeAsync(client, userVerificationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await AssertNoRegistrationAlgorithmMessageAsync(response);
+    }
+
+    /// <summary>
+    /// Clients match this message to show their own text, so the test checks the exact text.
+    /// </summary>
+    private static async Task AssertNoRegistrationAlgorithmMessageAsync(HttpResponseMessage response)
+    {
+        var root = await ReadJsonRootAsync(response);
+        Assert.Equal("No key algorithm is available for a new WebAuthn credential.",
+            root.GetProperty("message").GetString());
     }
 
     private static string[] EveryAcceptedAlgorithm() =>
