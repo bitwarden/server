@@ -19,7 +19,7 @@ public class DeviceRegistrationTests
     /// A login from a device that the user has not used before saves the device to the user.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_NewDevice_IsSavedToUser(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -42,7 +42,7 @@ public class DeviceRegistrationTests
     /// A login from a device that the user has used before does not save the device again.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_KnownDevice_IsNotSavedAgain(string grantType)
     {
         using var factory = new IdentityApplicationFactory();

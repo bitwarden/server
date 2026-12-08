@@ -26,7 +26,7 @@ public class LoginResponseTests
     /// A login tells the client when the user must change the master password.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_ForcePasswordReset_IsReturned(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -45,7 +45,7 @@ public class LoginResponseTests
     /// A login returns the KDF settings of the user, so the client can derive the master key.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_ReturnsUserKdfSettings(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -76,7 +76,7 @@ public class LoginResponseTests
     /// master password change at login.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_ReturnsOrganizationMasterPasswordPolicy(string grantType)
     {
         using var factory = new IdentityApplicationFactory();
@@ -108,7 +108,7 @@ public class LoginResponseTests
     /// requirements that have no value.
     /// </summary>
     [Theory]
-    [InlineData("password")]
+    [MemberData(nameof(UserLoginGrant.All), MemberType = typeof(UserLoginGrant))]
     public async Task Login_NoMasterPasswordPolicy_ReturnsPolicyWithoutRequirements(string grantType)
     {
         using var factory = new IdentityApplicationFactory();

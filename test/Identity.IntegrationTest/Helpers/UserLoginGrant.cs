@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.IntegrationTestCommon.Factories;
+using Xunit;
 using static Bit.Identity.IntegrationTest.Helpers.PasswordGrantTestHelpers;
 
 #nullable enable
@@ -9,11 +10,41 @@ namespace Bit.Identity.IntegrationTest.Helpers;
 
 /// <summary>
 /// Logs in the default user with one user login grant type. A test of a login rule that every user login grant type
-/// shares takes the grant type as a theory parameter, so that the test runs once for each grant type. Create one
-/// instance for each test.
+/// shares reads its cases from <see cref="All"/>, so that the test runs once for each grant type. Create one instance
+/// for each test.
 /// </summary>
 public sealed class UserLoginGrant(string grantType)
 {
+    /// <summary>
+    /// The grant types that run the user login pipeline and that this class can log in with.
+    /// </summary>
+    public static readonly string[] GrantTypes = ["password"];
+
+    /// <summary>
+    /// The grant types that run the user login pipeline but that this class cannot log in with yet, each with the
+    /// reason. A grant type moves to <see cref="GrantTypes"/> when this class gets its login setup.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> Pending = new Dictionary<string, string>
+    {
+        ["authorization_code"] = "The SSO login setup is not in this class yet.",
+        ["webauthn"] = "The passkey login setup is not in this class yet.",
+        ["client_credentials"] = "The user API key login setup is not in this class yet.",
+    };
+
+    /// <summary>
+    /// The cases of a shared login test: one for each grant type in <see cref="GrantTypes"/>.
+    /// </summary>
+    public static TheoryData<string> All()
+    {
+        var cases = new TheoryData<string>();
+        foreach (var type in GrantTypes)
+        {
+            cases.Add(type);
+        }
+
+        return cases;
+    }
+
     /// <summary>
     /// Registers the default user and everything that the grant type needs to log in that user.
     /// </summary>
