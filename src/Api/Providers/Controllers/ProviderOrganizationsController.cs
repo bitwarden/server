@@ -8,6 +8,7 @@ using Bit.Api.Providers.Models.Response;
 using Bit.Core.AdminConsole.Providers.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Context;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
@@ -21,6 +22,7 @@ namespace Bit.Api.Providers.Controllers;
 
 [Route("providers/{providerId:guid}/organizations")]
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class ProviderOrganizationsController : Controller
 {
     private readonly ICurrentContext _currentContext;
