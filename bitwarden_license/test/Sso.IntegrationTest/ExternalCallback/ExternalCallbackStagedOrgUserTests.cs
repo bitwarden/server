@@ -64,6 +64,30 @@ public class ExternalCallbackStagedOrgUserTests
             $"RevisionDate should be bumped after promotion. Before: {stagedRowInitialRevisionDate:O}, After: {refreshedOrgUser.RevisionDate:O}.");
     }
 
+    [Fact]
+    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_PromotesWithEmailKeptAndNoKey()
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithStagedOrganizationUser()
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+        Assert.NotNull(promotedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
+        Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
+        Assert.Null(promotedOrgUser.Key);
+    }
+
     /*
     * FAILURE PATH: Test to verify /Account/ExternalCallback rejects a Staged-against-JIT
     * SSO login when the org is at its seat cap on self-hosted. Staged rows do not count
@@ -311,6 +335,33 @@ public class ExternalCallbackStagedOrgUserTests
             r.InvitingUserId == null));
     }
 
+    [Fact]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_PromotesToValidInvitedShape()
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithUser()
+            .WithStagedOrganizationUser()
+            .WithMockedSendOrganizationInvitesCommand()
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        ExternalCallbackAssertions.AssertStagedInviteAcceptanceRequiredRedirect(response);
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+        Assert.NotNull(promotedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
+        Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
+        Assert.Null(promotedOrgUser.UserId);
+        Assert.Null(promotedOrgUser.Key);
+    }
+
     /*
     * FAILURE PATH: Test to verify /Account/ExternalCallback rejects an existing-user Staged
     * promotion when the org is at its seat cap on self-hosted. Also asserts we do NOT send
@@ -444,5 +495,38 @@ public class ExternalCallbackStagedOrgUserTests
         Assert.NotNull(refreshedOrgUser);
         Assert.Equal(OrganizationUserStatusType.Staged, refreshedOrgUser.Status);
         Assert.Null(refreshedOrgUser.UserId);
+    }
+
+    [Fact]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_WhenInviteSendFails_RestoresStagedShape()
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithUser()
+            .WithStagedOrganizationUser(ou => ou.ExternalId = "external-id")
+            .WithMockedSendOrganizationInvitesCommand()
+            .BuildAsync();
+
+        var inviteCommand = testData.Factory.Services.GetRequiredService<ISendOrganizationInvitesCommand>();
+        inviteCommand
+            .When(x => x.SendInvitesAsync(Arg.Any<SendInvitesRequest>()))
+            .Do(_ => throw new Exception("simulated invite send failure"));
+
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var stagedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+
+        var client = testData.Factory.CreateClient();
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var revertedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser.Id);
+        Assert.NotNull(revertedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Staged, revertedOrgUser.Status);
+        Assert.Equal(stagedOrgUser!.Email, revertedOrgUser.Email);
+        Assert.Equal("external-id", revertedOrgUser.ExternalId);
+        Assert.Null(revertedOrgUser.UserId);
+        Assert.Null(revertedOrgUser.Key);
+        Assert.Equal(stagedOrgUser.RevisionDate, revertedOrgUser.RevisionDate);
     }
 }
