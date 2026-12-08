@@ -1,4 +1,6 @@
 ﻿using Bit.Core.Settings;
+using Fido2NetLib.Objects;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Bit.Core.Test.Settings;
@@ -28,6 +30,129 @@ public class GlobalSettingsTests
         var settings = new GlobalSettings.SsoSettings { Rsa15DeprecationDate = "March 3, 2030" };
 
         Assert.Equal("March 3, 2030", settings.Rsa15DeprecationDate);
+    }
+
+    public class WebAuthnSettingsTests
+    {
+        private const string _weakAlgorithmsKey = "GlobalSettings:webAuthn:weakAlgorithms";
+
+        /// <summary>
+        /// Binds configuration the same way the server does at startup, so a binding failure here is a startup
+        /// failure.
+        /// </summary>
+        private static GlobalSettings Bind(params string[] weakAlgorithms)
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(weakAlgorithms.Select((value, i) =>
+                    new KeyValuePair<string, string?>($"{_weakAlgorithmsKey}:{i}", value)))
+                .Build();
+            return Bind(configuration);
+        }
+
+        private static GlobalSettings Bind(IConfiguration configuration)
+        {
+            var globalSettings = new GlobalSettings();
+            ConfigurationBinder.Bind(configuration.GetSection("GlobalSettings"), globalSettings);
+            return globalSettings;
+        }
+
+        [Fact]
+        public void WeakAlgorithms_NotConfigured_IsEmpty()
+        {
+            var settings = Bind().WebAuthn;
+
+            Assert.Empty(settings.WeakAlgorithms);
+            Assert.Empty(settings.WeakCoseAlgorithms);
+        }
+
+        [Fact]
+        public void WeakAlgorithms_ConfiguredByName_BindsAlgorithms()
+        {
+            var settings = Bind("RS256", "ES384").WebAuthn;
+
+            Assert.Equal(new[] { "RS256", "ES384" }, settings.WeakAlgorithms);
+            Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.WeakCoseAlgorithms);
+        }
+
+        [Theory]
+        [InlineData("rs256")]
+        [InlineData(" RS256 ")]
+        public void WeakAlgorithms_NameWithOtherCaseOrSpaces_BindsAlgorithm(string name)
+        {
+            Assert.Equal([COSE.Algorithm.RS256], Bind(name).WebAuthn.WeakCoseAlgorithms);
+        }
+
+        /// <summary>
+        /// Operators set the setting as environment variables, with <c>__</c> between the parts of the name and the
+        /// array index as the last part.
+        /// </summary>
+        [Fact]
+        public void WeakAlgorithms_ConfiguredAsEnvironmentVariables_BindsAlgorithms()
+        {
+            // A prefix that only this test uses, so that other tests do not read the variables.
+            var prefix = $"BitTest{Guid.NewGuid():N}_";
+            var variables = new[]
+            {
+                $"{prefix}globalSettings__webAuthn__weakAlgorithms__0",
+                $"{prefix}globalSettings__webAuthn__weakAlgorithms__1",
+            };
+            try
+            {
+                Environment.SetEnvironmentVariable(variables[0], "RS256");
+                Environment.SetEnvironmentVariable(variables[1], "es384");
+                var configuration = new ConfigurationBuilder().AddEnvironmentVariables(prefix).Build();
+
+                var settings = Bind(configuration).WebAuthn;
+
+                Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.WeakCoseAlgorithms);
+            }
+            finally
+            {
+                foreach (var variable in variables)
+                {
+                    Environment.SetEnvironmentVariable(variable, null);
+                }
+            }
+        }
+
+        /// <summary>
+        /// An entry that is not an algorithm name stops startup, so a mistake cannot leave an algorithm unmarked.
+        /// Numbers are not accepted, also the number of a known algorithm such as -257 (RS256).
+        /// </summary>
+        [Theory]
+        [InlineData("RS265")]
+        [InlineData("-257")]
+        [InlineData("-77")]
+        [InlineData("")]
+        public void WeakAlgorithms_EntryNotAnAlgorithmName_FailsToBind(string value)
+        {
+            var exception = Record.Exception(() => Bind("RS256", value));
+
+            var argumentException = Assert.IsType<ArgumentException>(exception?.GetBaseException());
+            Assert.Contains($"'{value}'", argumentException.Message);
+        }
+
+        [Fact]
+        public void WeakAlgorithms_SetNameThatIsNotAnAlgorithm_KeepsPreviousValue()
+        {
+            var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256"] };
+
+            Assert.Throws<ArgumentException>(() => settings.WeakAlgorithms = ["ES384", "RS265"]);
+
+            Assert.Equal(new[] { "RS256" }, settings.WeakAlgorithms);
+            Assert.Equal([COSE.Algorithm.RS256], settings.WeakCoseAlgorithms);
+        }
+
+        [Fact]
+        public void WeakAlgorithms_SetNull_IsEmpty()
+        {
+            var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256"] };
+
+            settings.WeakAlgorithms = null!;
+
+            Assert.Empty(settings.WeakAlgorithms);
+            Assert.Empty(settings.WeakCoseAlgorithms);
+        }
     }
 
     public class SqlSettingsTests

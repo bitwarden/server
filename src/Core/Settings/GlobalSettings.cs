@@ -4,6 +4,7 @@
 using System.Globalization;
 
 using Bit.Core.Auth.Settings;
+using Fido2NetLib.Objects;
 
 namespace Bit.Core.Settings;
 
@@ -731,6 +732,44 @@ public class GlobalSettings : IGlobalSettings
     {
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
+
+        private string[] _weakAlgorithms = [];
+
+        /// <summary>
+        /// Names of the COSE key algorithms, as in <see cref="COSE.Algorithm"/>, of the WebAuthn credentials that a
+        /// user must review. The names are case-insensitive.
+        /// </summary>
+        /// <exception cref="ArgumentException">A value is not a COSE algorithm name.</exception>
+        public string[] WeakAlgorithms
+        {
+            get => _weakAlgorithms;
+            set
+            {
+                // A value that is not an algorithm name throws here, which stops startup. Configuration binding skips
+                // an array entry that it cannot convert, so this check cannot rely on binding.
+                var names = value ?? [];
+                WeakCoseAlgorithms = names.Select(ParseCoseAlgorithmName).ToList();
+                _weakAlgorithms = names;
+            }
+        }
+
+        /// <summary>
+        /// The algorithms named in <see cref="WeakAlgorithms"/>.
+        /// </summary>
+        public IReadOnlyList<COSE.Algorithm> WeakCoseAlgorithms { get; private set; } = [];
+
+        private static COSE.Algorithm ParseCoseAlgorithmName(string name)
+        {
+            var match = Enum.GetNames<COSE.Algorithm>()
+                .FirstOrDefault(n => string.Equals(n, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                throw new ArgumentException(
+                    $"'{name}' in WebAuthn weak algorithms is not a COSE algorithm name.");
+            }
+
+            return Enum.Parse<COSE.Algorithm>(match);
+        }
     }
 
     public class BraintreeSettings
