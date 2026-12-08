@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Bit.Core.Auth.Services;
 using Bit.Core.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,13 +13,19 @@ public static class GlobalSettingsServiceCollectionExtensions
     private static GlobalSettings CreateGlobalSettings(IConfiguration configuration, IHostEnvironment environment)
     {
         var globalSettings = new GlobalSettings();
-        ConfigurationBinder.Bind(configuration.GetSection("GlobalSettings"), globalSettings);
+        var globalSettingsSection = configuration.GetSection("GlobalSettings");
+        // The binder ignores a non-indexed list value. Stop startup so that the server does not run without the
+        // WebAuthn algorithm allowlist.
+        WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(globalSettingsSection);
+        ConfigurationBinder.Bind(globalSettingsSection, globalSettings);
 
         if (environment.IsDevelopment() && configuration.GetValue<bool>("developSelfHosted")
             && !HasDevSelfHostOverrideProvider(configuration))
         {
             // Override settings with selfHostedOverride settings
-            ConfigurationBinder.Bind(configuration.GetSection("Dev:SelfHostOverride:GlobalSettings"), globalSettings);
+            var overrideSection = configuration.GetSection("Dev:SelfHostOverride:GlobalSettings");
+            WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(overrideSection);
+            ConfigurationBinder.Bind(overrideSection, globalSettings);
         }
 
         return globalSettings;

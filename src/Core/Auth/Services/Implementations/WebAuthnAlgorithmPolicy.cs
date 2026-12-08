@@ -6,6 +6,7 @@ using Bit.Core.Settings;
 using Fido2NetLib;
 using Fido2NetLib.Cbor;
 using Fido2NetLib.Objects;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Bit.Core.Auth.Services;
@@ -86,6 +87,32 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
     }
 
     public IReadOnlyList<PubKeyCredParam> PubKeyCredParams { get; }
+
+    /// <summary>
+    /// Makes sure that <c>globalSettings:fido2:allowedAlgorithms</c> uses only indexed keys, for example
+    /// <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c>.
+    /// </summary>
+    /// <remarks>
+    /// The configuration binder fills the list only from indexed keys. It ignores one value, for example
+    /// <c>globalSettings__fido2__allowedAlgorithms=ES256,RS256</c>, and the server then runs with no allowlist.
+    /// A blank value is permitted, because a JSON empty array also gives a blank value. Both mean "not set".
+    /// </remarks>
+    /// <param name="globalSettingsSection">The configuration section that binds to <see cref="GlobalSettings"/>.</param>
+    /// <exception cref="InvalidOperationException">The setting is malformed: its values are not indexed.</exception>
+    public static void ThrowIfAllowedAlgorithmsNotIndexed(IConfiguration globalSettingsSection)
+    {
+        var allowedAlgorithms = globalSettingsSection.GetSection("fido2:allowedAlgorithms");
+        if (string.IsNullOrWhiteSpace(allowedAlgorithms.Value))
+        {
+            return;
+        }
+
+        var path = allowedAlgorithms.Path;
+        throw new InvalidOperationException(
+            $"{path} is malformed: the values are not indexed, so the server cannot read the allowlist. " +
+            $"Set each algorithm with an indexed key, for example " +
+            $"{path}:0=ES256 and {path}:1=RS256 (environment variables: {path.Replace(":", "__")}__0=ES256).");
+    }
 
     /// <summary>
     /// Converts the configured algorithm names to COSE algorithms.

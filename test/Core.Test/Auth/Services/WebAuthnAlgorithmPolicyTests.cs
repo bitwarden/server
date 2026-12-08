@@ -2,12 +2,14 @@
 using System.Formats.Cbor;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Bit.Core.Auth.Services;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Settings;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
@@ -40,6 +42,15 @@ public class WebAuthnAlgorithmPolicyTests
     }
 
     [Fact]
+    public void ParseAllowedAlgorithms_OneName_ReturnsThatAlgorithm()
+    {
+        var result = WebAuthnAlgorithmPolicy.ParseAllowedAlgorithms(["ES256"]);
+
+        Assert.NotNull(result);
+        Assert.Equal(new HashSet<COSE.Algorithm> { COSE.Algorithm.ES256 }, result);
+    }
+
+    [Fact]
     public void ParseAllowedAlgorithms_KnownNames_IgnoresCaseAndSpaces()
     {
         var result = WebAuthnAlgorithmPolicy.ParseAllowedAlgorithms(["es256", " RS256 ", "EdDSA"]);
@@ -69,6 +80,68 @@ public class WebAuthnAlgorithmPolicyTests
     {
         Assert.Throws<InvalidOperationException>(
             () => WebAuthnAlgorithmPolicy.ParseAllowedAlgorithms(["ES256", null]));
+    }
+
+    [Theory]
+    [InlineData("ES256,RS256")]
+    [InlineData("ES256")]
+    [InlineData(" ES256 ")]
+    public void ThrowIfAllowedAlgorithmsNotIndexed_OneValue_Throws(string value)
+    {
+        var configuration = BuildGlobalSettingsSection(new() { ["globalSettings:fido2:allowedAlgorithms"] = value });
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(configuration));
+
+        Assert.Contains("globalSettings:fido2:allowedAlgorithms is malformed: the values are not indexed", exception.Message);
+        Assert.Contains("globalSettings__fido2__allowedAlgorithms__0=ES256", exception.Message);
+    }
+
+    [Fact]
+    public void ThrowIfAllowedAlgorithmsNotIndexed_OneValueAndIndexedValues_Throws()
+    {
+        var configuration = BuildGlobalSettingsSection(new()
+        {
+            ["globalSettings:fido2:allowedAlgorithms"] = "ES256",
+            ["globalSettings:fido2:allowedAlgorithms:0"] = "RS256",
+        });
+
+        Assert.Throws<InvalidOperationException>(
+            () => WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(configuration));
+    }
+
+    [Theory]
+    [InlineData("ES256")]
+    [InlineData("ES256", "RS256")]
+    [InlineData("ES512", "PS256", "RS256")]
+    public void ThrowIfAllowedAlgorithmsNotIndexed_IndexedValues_DoesNotThrow(params string[] algorithms)
+    {
+        var configuration = BuildGlobalSettingsSection(algorithms
+            .Select((algorithm, index) => (algorithm, index))
+            .ToDictionary(e => $"globalSettings:fido2:allowedAlgorithms:{e.index}", e => (string?)e.algorithm));
+
+        WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(configuration);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ThrowIfAllowedAlgorithmsNotIndexed_NotSetOrBlank_DoesNotThrow(string? value)
+    {
+        var configuration = BuildGlobalSettingsSection(new() { ["globalSettings:fido2:allowedAlgorithms"] = value });
+
+        WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(configuration);
+    }
+
+    [Fact]
+    public void ThrowIfAllowedAlgorithmsNotIndexed_JsonEmptyArray_DoesNotThrow()
+    {
+        using var json = new MemoryStream(
+            Encoding.UTF8.GetBytes("""{ "globalSettings": { "fido2": { "allowedAlgorithms": [] } } }"""));
+        var configuration = new ConfigurationBuilder().AddJsonStream(json).Build().GetSection("globalSettings");
+
+        WebAuthnAlgorithmPolicy.ThrowIfAllowedAlgorithmsNotIndexed(configuration);
     }
 
     [Fact]
@@ -426,6 +499,9 @@ public class WebAuthnAlgorithmPolicyTests
 
         Assert.False(policy.IsAttestationAllowed(null!));
     }
+
+    private static IConfigurationSection BuildGlobalSettingsSection(Dictionary<string, string?> values) =>
+        new ConfigurationBuilder().AddInMemoryCollection(values).Build().GetSection("globalSettings");
 
     private static WebAuthnAlgorithmPolicy CreatePolicy(
         string[]? allowedAlgorithms,

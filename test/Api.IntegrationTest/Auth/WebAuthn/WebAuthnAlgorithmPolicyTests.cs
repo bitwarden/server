@@ -115,6 +115,20 @@ public class WebAuthnAlgorithmPolicyTests :
     }
 
     [Fact]
+    public void Startup_NonIndexedAllowedAlgorithms_Fails()
+    {
+        // The same as the environment variable globalSettings__fido2__allowedAlgorithms=ES256,RS256.
+        using var factory = new ApiApplicationFactory();
+        factory.UpdateConfiguration("globalSettings:fido2:allowedAlgorithms", "ES256,RS256");
+
+        var exception = Record.Exception(() => factory.CreateClient());
+
+        Assert.NotNull(exception);
+        Assert.Contains(Flatten(exception), e =>
+            e is InvalidOperationException && e.Message.Contains("fido2:allowedAlgorithms is malformed: the values are not indexed"));
+    }
+
+    [Fact]
     public async Task PasskeyRegistrationOptions_WithAllowlist_AdvertiseOnlyAllowedAlgorithms()
     {
         var options = await PostPasskeyAttestationOptionsAsync(_fedRampClient);
