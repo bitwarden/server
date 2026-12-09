@@ -5,19 +5,14 @@ using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib.Objects;
 using Xunit;
+using static Bit.Api.Test.Auth.Models.Response.TwoFactor.WebAuthnTwoFactorTestData;
 
 namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 
 public class TwoFactorWebAuthnDetailsTests
 {
-    // WebAuthnData properties have internal setters not accessible from Api.Test, so
-    // these tests seed the provider data via raw JSON — the same shape the User entity's
-    // serializer produces in production. Mirrors the integration test's EnrollUserInWebAuthn.
-    private const string WebAuthnKeyJson =
-        "{\"Name\":\"{NAME}\",\"Descriptor\":{\"Id\":\"AAAA\",\"Type\":0,\"Transports\":null}," +
-        "\"PublicKey\":\"AAAA\",\"UserHandle\":\"AAAA\",\"SignatureCounter\":0," +
-        "\"RegDate\":\"2024-01-01T00:00:00\",\"Migrated\":{MIGRATED}," +
-        "\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}";
+    // Three zero bytes: a stored public key that is not a COSE_Key.
+    private static readonly byte[] _unreadablePublicKey = [0, 0, 0];
 
     private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
 
@@ -41,7 +36,7 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderWithEmptyMetaData_KeysEmpty(User user)
     {
-        user.TwoFactorProviders = "{\"7\":{\"Enabled\":false,\"MetaData\":{}}}";
+        SetKeys(user, enabled: false);
 
         var details = new TwoFactorWebAuthnDetails(user, _settings);
 
@@ -53,10 +48,9 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderWithKeys_PopulatesKeysCollection(User user)
     {
-        var key0 = WebAuthnKeyJson.Replace("{NAME}", "Yubikey 5").Replace("{MIGRATED}", "false");
-        var key1 = WebAuthnKeyJson.Replace("{NAME}", "Backup").Replace("{MIGRATED}", "true");
-        user.TwoFactorProviders =
-            $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key0\":{key0},\"Key1\":{key1}}}}}}}";
+        SetKeys(user, enabled: true,
+            ("Key0", Key("Yubikey 5", _unreadablePublicKey)),
+            ("Key1", Key("Backup", _unreadablePublicKey, migrated: true)));
 
         var details = new TwoFactorWebAuthnDetails(user, _settings);
 
@@ -71,9 +65,7 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderDisabledButHasKeys_EnabledFalse_KeysStillPopulated(User user)
     {
-        var key0 = WebAuthnKeyJson.Replace("{NAME}", "OldKey").Replace("{MIGRATED}", "false");
-        user.TwoFactorProviders =
-            $"{{\"7\":{{\"Enabled\":false,\"MetaData\":{{\"Key0\":{key0}}}}}}}";
+        SetKeys(user, enabled: false, ("Key0", Key("OldKey", _unreadablePublicKey)));
 
         var details = new TwoFactorWebAuthnDetails(user, _settings);
 
@@ -88,8 +80,9 @@ public class TwoFactorWebAuthnDetailsTests
     {
         using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
         using var notListed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.ES384);
-        user.TwoFactorProviders = $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{" +
-            $"\"Key1\":{KeyJson("Listed", listed)},\"Key2\":{KeyJson("Not listed", notListed)}}}}}}}";
+        SetKeys(user, enabled: true,
+            ("Key1", Key("Listed", listed.GetCosePublicKey())),
+            ("Key2", Key("Not listed", notListed.GetCosePublicKey())));
 
         var details = new TwoFactorWebAuthnDetails(user, _settings);
 
@@ -106,8 +99,7 @@ public class TwoFactorWebAuthnDetailsTests
     public void Ctor_SettingsEmpty_NoKeyNeedsReview(User user)
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
-        user.TwoFactorProviders =
-            $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key1\":{KeyJson("Key", authenticator)}}}}}}}";
+        SetKeys(user, enabled: true, ("Key1", Key("Key", authenticator.GetCosePublicKey())));
 
         var details = new TwoFactorWebAuthnDetails(user, new GlobalSettings.WebAuthnSettings());
 
@@ -123,8 +115,7 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_KeyWithUnreadablePublicKey_AlgorithmNullAndNoReview(User user)
     {
-        var key = WebAuthnKeyJson.Replace("{NAME}", "Key").Replace("{MIGRATED}", "false");
-        user.TwoFactorProviders = $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key1\":{key}}}}}}}";
+        SetKeys(user, enabled: true, ("Key1", Key("Key", _unreadablePublicKey)));
         var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
 
         var details = new TwoFactorWebAuthnDetails(user, settings);
@@ -137,9 +128,7 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_KeyWithoutPublicKey_AlgorithmNull(User user)
     {
-        var key = WebAuthnKeyJson.Replace("{NAME}", "Key").Replace("{MIGRATED}", "false")
-            .Replace("\"PublicKey\":\"AAAA\"", "\"PublicKey\":null");
-        user.TwoFactorProviders = $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key1\":{key}}}}}}}";
+        SetKeys(user, enabled: true, ("Key1", Key("Key", publicKey: null)));
 
         var details = new TwoFactorWebAuthnDetails(user, _settings);
 
@@ -168,9 +157,4 @@ public class TwoFactorWebAuthnDetailsTests
         Assert.True(key.Migrated);
         Assert.Equal(COSE.Algorithm.ES256, key.Algorithm);
     }
-
-    private static string KeyJson(string name, FakeWebAuthnAuthenticator authenticator) =>
-        WebAuthnKeyJson.Replace("{NAME}", name).Replace("{MIGRATED}", "false")
-            .Replace("\"PublicKey\":\"AAAA\"",
-                $"\"PublicKey\":\"{Convert.ToBase64String(authenticator.GetCosePublicKey())}\"");
 }

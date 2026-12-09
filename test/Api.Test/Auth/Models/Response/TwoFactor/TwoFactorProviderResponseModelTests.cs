@@ -6,18 +6,12 @@ using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib.Objects;
 using Xunit;
+using static Bit.Api.Test.Auth.Models.Response.TwoFactor.WebAuthnTwoFactorTestData;
 
 namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 
 public class TwoFactorProviderResponseModelTests
 {
-    // A stored WebAuthn key with the public key as {PUBLIC_KEY}, in the shape that the User entity's serializer writes.
-    private const string WebAuthnKeyJson = """
-        {"Name":"Key","Descriptor":{"Id":"AAAA","Type":0,"Transports":null},"PublicKey":{PUBLIC_KEY},
-        "UserHandle":"AAAA","SignatureCounter":0,"RegDate":"2024-01-01T00:00:00","Migrated":false,
-        "AaGuid":"00000000-0000-0000-0000-000000000000"}
-        """;
-
     private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
 
     [Theory]
@@ -27,7 +21,7 @@ public class TwoFactorProviderResponseModelTests
         COSE.Algorithm algorithm, bool expected, User user)
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
-        user.TwoFactorProviders = ProvidersJson(KeyJson(authenticator));
+        SetKeys(user, enabled: true, ("Key1", Key("Key", authenticator.GetCosePublicKey())));
 
         var model = CreateFromProvider(user, _settings);
 
@@ -40,7 +34,9 @@ public class TwoFactorProviderResponseModelTests
     {
         using var notListed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.ES384);
         using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
-        user.TwoFactorProviders = ProvidersJson(KeyJson(notListed), KeyJson(listed));
+        SetKeys(user, enabled: true,
+            ("Key1", Key("Not listed", notListed.GetCosePublicKey())),
+            ("Key2", Key("Listed", listed.GetCosePublicKey())));
 
         Assert.True(CreateFromProvider(user, _settings).WebAuthnKeysNeedReview);
     }
@@ -49,7 +45,7 @@ public class TwoFactorProviderResponseModelTests
     public void Ctor_SettingsEmpty_WebAuthnKeysNeedReviewFalse(User user)
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
-        user.TwoFactorProviders = ProvidersJson(KeyJson(authenticator));
+        SetKeys(user, enabled: true, ("Key1", Key("Key", authenticator.GetCosePublicKey())));
 
         Assert.False(CreateFromProvider(user, new GlobalSettings.WebAuthnSettings()).WebAuthnKeysNeedReview);
     }
@@ -58,12 +54,13 @@ public class TwoFactorProviderResponseModelTests
     /// A stored key that cannot be read does not need review, and the provider still loads.
     /// </summary>
     [Theory]
-    [BitAutoData("\"AAAA\"")]
-    [BitAutoData("null")]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
     public void Ctor_WebAuthnProviderWithUnreadablePublicKey_WebAuthnKeysNeedReviewFalse(
-        string publicKeyJson, User user)
+        bool publicKeyStored, User user)
     {
-        user.TwoFactorProviders = ProvidersJson(WebAuthnKeyJson.Replace("{PUBLIC_KEY}", publicKeyJson));
+        // Three zero bytes are not a COSE_Key.
+        SetKeys(user, enabled: true, ("Key1", Key("Key", publicKeyStored ? [0, 0, 0] : null)));
         var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
 
         var model = CreateFromProvider(user, settings);
@@ -78,7 +75,8 @@ public class TwoFactorProviderResponseModelTests
     [Theory, BitAutoData]
     public void Ctor_WebAuthnProviderWithMalformedKey_WebAuthnKeysNeedReviewFalse(User user)
     {
-        user.TwoFactorProviders = ProvidersJson("\"not a key\"");
+        // The serializer cannot write this shape, so the test writes the stored JSON directly.
+        user.TwoFactorProviders = """{"7":{"Enabled":true,"MetaData":{"Key1":"not a key"}}}""";
         var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
 
         Assert.False(CreateFromProvider(user, settings).WebAuthnKeysNeedReview);
@@ -87,7 +85,7 @@ public class TwoFactorProviderResponseModelTests
     [Theory, BitAutoData]
     public void Ctor_WebAuthnProviderWithoutKeys_WebAuthnKeysNeedReviewFalse(User user)
     {
-        user.TwoFactorProviders = """{"7":{"Enabled":false,"MetaData":{}}}""";
+        SetKeys(user, enabled: false);
 
         Assert.False(CreateFromProvider(user, _settings).WebAuthnKeysNeedReview);
     }
@@ -109,7 +107,7 @@ public class TwoFactorProviderResponseModelTests
     public void Ctor_User_WebAuthnKeysNeedReviewMatchesSettings(COSE.Algorithm algorithm, bool expected, User user)
     {
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
-        user.TwoFactorProviders = ProvidersJson(KeyJson(authenticator));
+        SetKeys(user, enabled: true, ("Key1", Key("Key", authenticator.GetCosePublicKey())));
 
         var model = new TwoFactorProviderResponseModel(TwoFactorProviderType.WebAuthn, user, _settings);
 
@@ -130,11 +128,4 @@ public class TwoFactorProviderResponseModelTests
     private static TwoFactorProviderResponseModel CreateFromProvider(User user,
         GlobalSettings.WebAuthnSettings settings) =>
         new(TwoFactorProviderType.WebAuthn, user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn)!, settings);
-
-    private static string KeyJson(FakeWebAuthnAuthenticator authenticator) =>
-        WebAuthnKeyJson.Replace("{PUBLIC_KEY}", $"\"{Convert.ToBase64String(authenticator.GetCosePublicKey())}\"");
-
-    private static string ProvidersJson(params string[] keys) =>
-        """{"7":{"Enabled":true,"MetaData":{""" +
-        string.Join(",", keys.Select((key, i) => $"\"Key{i + 1}\":{key}")) + "}}}";
 }

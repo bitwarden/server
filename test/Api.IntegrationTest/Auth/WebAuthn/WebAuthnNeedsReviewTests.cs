@@ -160,12 +160,25 @@ public class WebAuthnNeedsReviewTests
             AaGuid = Guid.Empty,
             SupportsPrf = false,
         });
-        await SetTwoFactorProvidersAsync(factory, user, """
-            {"7":{"Enabled":true,"MetaData":{"Key1":{"Name":"Unreadable passkey",
-            "Descriptor":{"Id":"AAAA","Type":0,"Transports":null},"PublicKey":"AAAA","UserHandle":"AAAA",
-            "SignatureCounter":0,"RegDate":"2024-01-01T00:00:00","Migrated":false,
-            "AaGuid":"00000000-0000-0000-0000-000000000000"}}}}
-            """);
+        user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        {
+            [TwoFactorProviderType.WebAuthn] = new()
+            {
+                Enabled = true,
+                MetaData = new Dictionary<string, object>
+                {
+                    ["Key1"] = new TwoFactorProvider.WebAuthnData
+                    {
+                        Name = "Unreadable passkey",
+                        Descriptor = new PublicKeyCredentialDescriptor([0]),
+                        // Three zero bytes are not a COSE_Key.
+                        PublicKey = [0, 0, 0],
+                        RegDate = DateTime.UtcNow,
+                    },
+                },
+            },
+        });
+        await factory.GetService<IUserRepository>().ReplaceAsync(user);
 
         var listResponse = await client.GetAsync("/webauthn");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
