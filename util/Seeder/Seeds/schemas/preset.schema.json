@@ -526,6 +526,12 @@
           "type": "string",
           "enum": ["oidc", "saml"],
           "description": "Identity provider protocol."
+        },
+        "keyConnectorUrl": {
+          "type": "string",
+          "minLength": 1,
+          "format": "uri",
+          "description": "Key Connector service URL. Required when encryptionType is 'keyConnector'; not allowed otherwise."
         }
       }
     },
@@ -855,6 +861,24 @@
               "minimum": 0.0,
               "maximum": 1.0,
               "description": "Weight for SSH Key ciphers."
+            },
+            "bankAccount": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Bank Account ciphers."
+            },
+            "driversLicense": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Driver's License ciphers."
+            },
+            "passport": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Passport ciphers."
             }
           }
         },

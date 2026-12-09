@@ -341,6 +341,82 @@ public class SeederRepositoryGuardExtensionsTests
         Assert.DoesNotContain(ungoverned.Id.ToString(), exception.Message);
     }
 
+    [Fact]
+    public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_Eligible_ReturnsOrganization()
+    {
+        var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(InviteLinkEligibleOrganization());
+
+        var organization = await organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(
+            inviteLinkRepository, _ownerId);
+
+        Assert.Equal(_ownerId, organization.Id);
+    }
+
+    [Fact]
+    public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_NotFound_Throws()
+    {
+        var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(null);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(inviteLinkRepository, _ownerId));
+
+        Assert.Contains("not found", exception.Message);
+        await inviteLinkRepository.DidNotReceiveWithAnyArgs().GetByOrganizationIdAsync(default);
+    }
+
+    [Fact]
+    public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_InviteLinksDisabled_Throws()
+    {
+        var organization = InviteLinkEligibleOrganization();
+        organization.UseInviteLinks = false;
+        var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(organization);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(inviteLinkRepository, _ownerId));
+
+        Assert.Contains("cannot use invite links", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_NoPrivateKey_Throws(string? privateKey)
+    {
+        var organization = InviteLinkEligibleOrganization();
+        organization.PrivateKey = privateKey;
+        var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(organization);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(inviteLinkRepository, _ownerId));
+
+        Assert.Contains("has no private key", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_ExistingLink_Throws()
+    {
+        var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(InviteLinkEligibleOrganization());
+        inviteLinkRepository.GetByOrganizationIdAsync(_ownerId)
+            .Returns(new OrganizationInviteLink { Id = Guid.NewGuid(), OrganizationId = _ownerId });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => organizationRepository.GetOrganizationForInviteLinkSeedOrThrowAsync(inviteLinkRepository, _ownerId));
+
+        Assert.Contains("already has an invite link", exception.Message);
+    }
+
+    private static Organization InviteLinkEligibleOrganization() =>
+        new() { Id = _ownerId, UseInviteLinks = true, PrivateKey = "private-key" };
+
+    private static (IOrganizationRepository, IOrganizationInviteLinkRepository) InviteLinkGuardRepositories(
+        Organization? stored)
+    {
+        var organizationRepository = Substitute.For<IOrganizationRepository>();
+        organizationRepository.GetByIdAsync(_ownerId).Returns(stored);
+        var inviteLinkRepository = Substitute.For<IOrganizationInviteLinkRepository>();
+        return (organizationRepository, inviteLinkRepository);
+    }
+
     private static (IOrganizationRepository, ICollectionRepository) CollectionGuardRepositories(
         params Collection[] stored)
     {

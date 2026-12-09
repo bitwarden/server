@@ -1,13 +1,12 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
-using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -25,8 +24,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
     public OrganizationSsoSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -34,7 +32,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
     public async Task DisposeAsync()
     {
         var deleteResponse = await _client.DeleteAsync($"/seed/{_playId}");
-        deleteResponse.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(deleteResponse);
         _client.Dispose();
     }
 
@@ -49,24 +47,19 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
             Enabled = false,
         };
         existingResetPassword.SetDataModel(new ResetPasswordDataModel { AutoEnrollEnabled = false });
-        using (var scope = _factory.Services.CreateScope())
+        await _factory.AddPolicyAsync(new Policy
         {
-            var policyRepository = scope.ServiceProvider.GetRequiredService<IPolicyRepository>();
-            await policyRepository.CreateAsync(new Policy
-            {
-                OrganizationId = organizationId,
-                Type = PolicyType.SingleOrg,
-                Enabled = false,
-            });
-            await policyRepository.CreateAsync(existingResetPassword);
-        }
+            OrganizationId = organizationId,
+            Type = PolicyType.SingleOrg,
+            Enabled = false,
+        });
+        await _factory.AddPolicyAsync(existingResetPassword);
         var request = Sso(organizationId, "tde-upsert");
         request.MemberDecryptionType = MemberDecryptionType.TrustedDeviceEncryption;
 
-        await _client.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
+        await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.QueryAsync(db => db.Policies
-            .Where(p => p.OrganizationId == organizationId).ToListAsync());
+        var policies = await _factory.GetPoliciesAsync(organizationId);
         Assert.Equal(3, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         var resetPassword = policies.Single(p => p.Type == PolicyType.ResetPassword);
@@ -82,10 +75,9 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
         var request = Sso(organizationId, "mp-policies");
         request.RequireSsoLoginPolicy = true;
 
-        await _client.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
+        await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.QueryAsync(db => db.Policies
-            .Where(p => p.OrganizationId == organizationId).ToListAsync());
+        var policies = await _factory.GetPoliciesAsync(organizationId);
         Assert.Equal(2, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         Assert.Single(policies, p => p.Type == PolicyType.SingleOrg);
@@ -94,8 +86,8 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
 
     private async Task<Guid> SeedOrganizationWithoutSsoAsync()
     {
-        var owner = await _client.SeedUserAsync(_playId);
-        var result = await _client.PostSceneAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
+        var owner = await _factory.SeedUserAsync(_playId);
+        var result = await _factory.PostSceneAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
         {
             OwnerUserId = owner.UserId,
             PlanType = PlanType.EnterpriseAnnually,

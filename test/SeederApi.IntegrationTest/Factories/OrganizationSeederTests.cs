@@ -1,4 +1,5 @@
-﻿using Bit.Core.Billing.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Seeder.Factories;
@@ -135,13 +136,13 @@ public class OrganizationSeederTests
     }
 
     [Theory]
-    [InlineData(OrganizationUserStatusType.Invited, false, false)]
-    [InlineData(OrganizationUserStatusType.Staged, false, false)]
-    [InlineData(OrganizationUserStatusType.Accepted, true, false)]
-    [InlineData(OrganizationUserStatusType.Confirmed, true, true)]
-    [InlineData(OrganizationUserStatusType.Revoked, true, true)]
+    [InlineData(OrganizationUserStatusType.Invited, false, false, false)]
+    [InlineData(OrganizationUserStatusType.Staged, false, false, true)]
+    [InlineData(OrganizationUserStatusType.Accepted, true, false, false)]
+    [InlineData(OrganizationUserStatusType.Confirmed, true, true, false)]
+    [InlineData(OrganizationUserStatusType.Revoked, true, true, false)]
     public void CreateOrganizationUserWithKey_ShapesRowByStatus(
-        OrganizationUserStatusType status, bool linksUserId, bool includesKey)
+        OrganizationUserStatusType status, bool linksUserId, bool includesKey, bool includesExternalId)
     {
         var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
         var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
@@ -155,6 +156,32 @@ public class OrganizationSeederTests
         Assert.Equal(linksUserId ? user.Id : null, member.UserId);
         Assert.Equal(linksUserId ? null : user.Email, member.Email);
         Assert.Equal(includesKey ? "orgKey" : null, member.Key);
+        Assert.Equal(includesExternalId ? user.Id.ToString() : null, member.ExternalId);
+    }
+
+    [Fact]
+    public void CreateOrganizationUserWithKey_Revoked_RevokesConfirmedMemberManually()
+    {
+        var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        var member = organization.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Revoked, "orgKey");
+
+        Assert.Equal(OrganizationUserStatusTypeNew.Confirmed, member.StatusNew);
+        Assert.Equal(RevocationReason.Manual, member.RevocationReason);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
+    public void CreateOrganizationUserWithKey_KeyedStatusWithoutKey_Throws(OrganizationUserStatusType status)
+    {
+        var organization = OrganizationSeeder.Create(Seed(), new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        Assert.Throws<ArgumentNullException>(() =>
+            organization.CreateOrganizationUserWithKey(user, OrganizationUserType.User, status, null));
     }
 
     [Fact]

@@ -16,7 +16,8 @@
     "permissions": { "readOnly": 0.55, "readWrite": 0.20, "manage": 0.15, "hidePasswords": 0.10 },
     "cipherAssignment": { "skew": "heavyRight", "orphanRate": 0.08, "multiCollectionRate": 0.20, "maxCollectionsPerCipher": 3, "deletedRate": 0.03, "archivedRate": 0.06, "archivedAndDeletedOverlapRate": 0.02 },
     "userCollections": { "min": 1, "max": 10, "shape": "powerLaw", "skew": 0.5 },
-    "personalCiphers": { "shape": "realistic" }
+    "personalCiphers": { "shape": "realistic" },
+    "cipherTypes": { "login": 0.57, "secureNote": 0.14, "card": 0.11, "identity": 0.09, "sshKey": 0.03, "bankAccount": 0.02, "driversLicense": 0.02, "passport": 0.02 }
   },
   "ciphers": { "count": 5000 }
 }

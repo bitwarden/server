@@ -217,11 +217,11 @@ public class RevokeAccessLeaseCommandTests
         await Assert.ThrowsAsync<ConflictException>(() => sutProvider.Sut.RevokeAsync(userId, lease.Id, null));
     }
 
-    // Ending by the holder and revocation by an operator are both LeaseRevoked.
+    // Ending by the holder is LeaseEndedByRequestor; revocation by an approver is LeaseRevoked.
     [Theory]
     [BitAutoData(true)]
     [BitAutoData(false)]
-    public async Task RevokeAsync_Active_EmitsRevokedAttemptThenOutcome(
+    public async Task RevokeAsync_Active_EmitsKindForWhoEndedItAttemptThenOutcome(
         bool isHolder, Guid operatorId, AccessLease lease)
     {
         var sutProvider = Setup();
@@ -238,7 +238,9 @@ public class RevokeAccessLeaseCommandTests
             outcome => Assert.Equal(AccessAuditEventPhase.Outcome, outcome.Phase));
         Assert.All(emitted, e =>
         {
-            Assert.Equal(AccessAuditEventKind.LeaseRevoked, e.Kind);
+            Assert.Equal(
+                isHolder ? AccessAuditEventKind.LeaseEndedByRequestor : AccessAuditEventKind.LeaseRevoked,
+                e.Kind);
             Assert.Equal(userId, e.ActorId);
             Assert.Equal(lease.Id, e.AccessLeaseId);
             Assert.Equal("policy change", e.Detail);

@@ -1,7 +1,7 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Vault.Entities;
@@ -30,7 +30,7 @@ public class BaseRotateUserAccountKeysData
     /// Rejects a rotation from a client that holds an out-of-date user key. The ids are compared only when
     /// both are present: the user may have no key id recorded yet, and the client may predate the field.
     /// </summary>
-    /// <exception cref="ConflictException">The client must sync to get the current user key.</exception>
+    /// <exception cref="AccountKeyRotationConflictException">The client must sync to get the current user key.</exception>
     public void ValidateOldUserKeyIdForUser(User user)
     {
         var currentUserKeyId = user.GetUserKeyId();
@@ -41,7 +41,8 @@ public class BaseRotateUserAccountKeysData
 
         if (!currentUserKeyId.Equals(OldUserKeyId))
         {
-            throw new ConflictException("The user key being rotated is not the current user key. Sync and try again.");
+            throw new AccountKeyRotationConflictException(AccountKeyRotationFailureReason.UserKeyNotCurrent,
+                "The user key being rotated is not the current user key. Sync and try again.");
         }
     }
 }
