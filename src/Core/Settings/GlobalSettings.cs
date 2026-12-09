@@ -736,17 +736,14 @@ public class GlobalSettings : IGlobalSettings
         private string[] _weakAlgorithms = [];
 
         /// <summary>
-        /// The configured names of the COSE key algorithms whose WebAuthn credentials a user must review. Each name
-        /// is a name of <see cref="COSE.Algorithm"/>, in any case. Code that compares algorithms reads
-        /// <see cref="WeakCoseAlgorithms"/>, not this list.
+        /// Case-insensitive <see cref="COSE.Algorithm"/> names of the key algorithms whose WebAuthn credentials need
+        /// user review. Read <see cref="WeakCoseAlgorithms"/> for the parsed values.
         /// </summary>
         /// <remarks>
-        /// The setter parses the names into <see cref="WeakCoseAlgorithms"/> and throws for a value that is not a
-        /// name, also a number. Because the server binds this setting at startup, a wrong name stops startup. The
-        /// property is a string array for this reason: when configuration binds an enum array, it skips an entry that
-        /// it cannot convert, and the wrong name would leave that algorithm out with no error.
+        /// A string array so that a wrong entry stops startup. Binding an enum array skips entries that it cannot
+        /// convert, with no error.
         /// </remarks>
-        /// <exception cref="ArgumentException">A value is not a COSE algorithm name.</exception>
+        /// <exception cref="ArgumentException">A value is not a COSE algorithm name, for example a number.</exception>
         public string[] WeakAlgorithms
         {
             get => _weakAlgorithms;
@@ -759,8 +756,7 @@ public class GlobalSettings : IGlobalSettings
         }
 
         /// <summary>
-        /// The algorithms named in <see cref="WeakAlgorithms"/>, parsed when that property is set. A credential needs
-        /// review when its algorithm is in this list.
+        /// The algorithms named in <see cref="WeakAlgorithms"/>.
         /// </summary>
         public IReadOnlyList<COSE.Algorithm> WeakCoseAlgorithms { get; private set; } = [];
 
