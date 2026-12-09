@@ -23,6 +23,12 @@ public class OrganizationUserInviteRequestModel
     public Permissions Permissions { get; set; }
     public IEnumerable<SelectionReadOnlyRequestModel> Collections { get; set; }
     public IEnumerable<Guid> Groups { get; set; }
+    /// <summary>
+    /// Optional language for the initial invitation email, chosen by the inviting member (e.g. "es").
+    /// Only honored when the localized-mailer-emails feature flag is enabled.
+    /// </summary>
+    [StringLength(35)]
+    public string EmailCulture { get; set; }
 
     public OrganizationUserInviteData ToData()
     {
@@ -34,6 +40,7 @@ public class OrganizationUserInviteRequestModel
             Collections = Collections?.Select(c => c.ToSelectionReadOnly()),
             Groups = Groups,
             Permissions = Permissions,
+            EmailCulture = EmailCulture,
         };
     }
 }

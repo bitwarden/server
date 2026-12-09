@@ -14,6 +14,10 @@ public class OrganizationUserInvite
     public Permissions Permissions { get; set; }
     public IEnumerable<CollectionAccessSelection> Collections { get; set; }
     public IEnumerable<Guid> Groups { get; set; }
+    /// <summary>
+    /// Language for the initial invitation email (a supported culture such as "es"), or null for the default.
+    /// </summary>
+    public string EmailCulture { get; set; }
 
     public OrganizationUserInvite() { }
 
@@ -25,5 +29,6 @@ public class OrganizationUserInvite
         Collections = requestModel.Collections;
         Groups = requestModel.Groups;
         Permissions = requestModel.Permissions;
+        EmailCulture = requestModel.EmailCulture;
     }
 }

@@ -10,4 +10,9 @@ public class MemberEmailChangedNotificationView : BaseMailView
 public class MemberEmailChangedNotificationMail : BaseMail<MemberEmailChangedNotificationView>
 {
     public override string Subject { get; set; } = "Your Bitwarden account email was updated";
+
+    public override IReadOnlyDictionary<string, string> LocalizedSubjects { get; } = new Dictionary<string, string>
+    {
+        ["es"] = "Se actualizó el correo electrónico de tu cuenta de Bitwarden",
+    };
 }

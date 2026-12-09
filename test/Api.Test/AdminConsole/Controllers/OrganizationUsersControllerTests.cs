@@ -398,6 +398,44 @@ public class OrganizationUsersControllerTests
     }
 
     [Theory]
+    [BitAutoData(true, "es_MX", "es")]
+    [BitAutoData(true, "pt_br", "pt-BR")]
+    [BitAutoData(true, "es", "es")]
+    [BitAutoData(true, null, null)]
+    [BitAutoData(false, "es", null)]
+    public async Task Invite_EmailCulture_IsNormalizedWhenFeatureEnabled(bool featureEnabled, string? emailCulture,
+        string? expectedCulture, Guid orgId, OrganizationUserInviteRequestModel model, Guid userId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        model.Collections = null;
+        model.EmailCulture = emailCulture;
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.LocalizedMailerEmails).Returns(featureEnabled);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+        await sutProvider.Sut.Invite(orgId, model);
+
+        await sutProvider.GetDependency<IOrganizationService>().Received(1).InviteUsersAsync(orgId,
+            userId, systemUser: null, Arg.Is<IEnumerable<(OrganizationUserInvite, string)>>(invites =>
+                invites.Single().Item1.EmailCulture == expectedCulture));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Invite_UnsupportedEmailCulture_ThrowsBadRequest(Guid orgId, OrganizationUserInviteRequestModel model,
+        Guid userId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        model.Collections = null;
+        model.EmailCulture = "xx-not-a-language";
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.LocalizedMailerEmails).Returns(true);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+        await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.Invite(orgId, model));
+
+        await sutProvider.GetDependency<IOrganizationService>().DidNotReceiveWithAnyArgs()
+            .InviteUsersAsync(default, default, default, default!);
+    }
+
+    [Theory]
     [BitAutoData]
     public async Task Invite_NotAuthorizedToGiveAccessToCollections_Throws(Guid orgId, OrganizationUserInviteRequestModel model,
         Guid userId, SutProvider<OrganizationUsersController> sutProvider)

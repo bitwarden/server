@@ -1,0 +1,63 @@
+<mjml lang="es">
+  <mj-head>
+    <mj-include path="../../../components/head.mjml" />
+  </mj-head>
+
+  <mj-body css-class="border-fix">
+    <!-- Blue Header Section -->
+    <mj-wrapper css-class="border-fix" padding="20px 20px 10px 20px">
+      <mj-bw-hero
+        img-src="https://assets.bitwarden.com/email/v1/account-fill.png"
+        title="¡Te damos la bienvenida a Bitwarden!"
+        sub-title="Te ayudamos a configurar el autocompletado."
+      />
+    </mj-wrapper>
+
+    <!-- Main Content -->
+    <mj-wrapper padding="5px 20px 10px 20px">
+      <mj-section background-color="#fff" padding="15px 10px 10px 10px">
+        <mj-column>
+          <mj-text font-size="16px" line-height="24px" padding="10px 15px">
+            Sigue estos sencillos pasos para empezar a usar Bitwarden Password
+            Manager:
+          </mj-text>
+        </mj-column>
+      </mj-section>
+      <mj-bw-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-browser-extension.png"
+        icon-alt="Icono de la extensión del navegador"
+        head-url-text="Instala la extensión del navegador"
+        head-url="https://bitwarden.com/download/"
+        text="Con la extensión de Bitwarden, puedes autocompletar tus contraseñas con un solo clic."
+      />
+      <mj-bw-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-install.png"
+        icon-alt="Icono de importación"
+        head-url-text="Añade contraseñas a tu caja fuerte"
+        head-url="https://bitwarden.com/help/import-data/"
+        text="Transfiere rápidamente tus contraseñas a Bitwarden con la herramienta de importación."
+      />
+      <mj-bw-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-devices.png"
+        icon-alt="Icono de dispositivos"
+        head-url-text="Descarga Bitwarden en todos tus dispositivos"
+        head-url="https://bitwarden.com/download/"
+        text="Lleva tus contraseñas contigo a donde vayas."
+      />
+      <mj-section background-color="#fff" padding="0 20px 20px 20px">
+      </mj-section>
+    </mj-wrapper>
+
+    <!-- Learn More Section -->
+    <mj-wrapper padding="5px 20px 10px 20px">
+      <mj-bw-learn-more-footer
+        title="Más información sobre Bitwarden"
+        description="Encuentra guías de usuario, documentación del producto y videos en el"
+        link-text="Centro de ayuda de Bitwarden"
+      />
+    </mj-wrapper>
+
+    <!-- Footer -->
+    <mj-include path="../../../components/footer.es.mjml" />
+  </mj-body>
+</mjml>

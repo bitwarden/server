@@ -1,4 +1,5 @@
-﻿using Bit.Core.Models.Mail;
+﻿using Bit.Core.AdminConsole.Models.Mail.Mailer.MemberEmailChanged;
+using Bit.Core.Models.Mail;
 using Bit.Core.Models.Mail.Billing.Renewal.BusinessPlanRenewal2020Migration;
 using Bit.Core.Platform.Mail.Delivery;
 using Bit.Core.Platform.Mail.Mailer;
@@ -244,6 +245,54 @@ public class MailerTest
 
         Assert.NotNull(sentMessage);
         Assert.Equal("support@bitwarden.com", sentMessage.ReplyToAddress);
+    }
+
+    [Theory]
+    [InlineData("es", "Correo de prueba", "Hola Juan")]
+    [InlineData("es-ES", "Correo de prueba", "Hola Juan")]
+    [InlineData("es-MX", "Correo de prueba (México)", "Hola Juan")]
+    [InlineData("fr-FR", "Test Email", "Hello Juan")]
+    [InlineData(null, "Test Email", "Hello Juan")]
+    public async Task SendEmail_WithCulture_LocalizesSubjectAndBody(string? culture, string expectedSubject,
+        string expectedText)
+    {
+        var mailer = BuildMailer(out var deliveryService);
+
+        MailMessage? sentMessage = null;
+        await deliveryService.SendEmailAsync(Arg.Do<MailMessage>(message => sentMessage = message));
+
+        await mailer.SendEmail(new TestMail.TestLocalizedMail
+        {
+            ToEmails = ["test@bw.com"],
+            Culture = culture,
+            View = new TestMailView { Name = "Juan" }
+        });
+
+        Assert.NotNull(sentMessage);
+        Assert.Equal(expectedSubject, sentMessage.Subject);
+        Assert.Equal(expectedText, sentMessage.TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task SendMemberEmailChangedNotification_WithSpanishCulture_UsesSpanishTemplates()
+    {
+        var mailer = BuildMailer(out var deliveryService);
+
+        MailMessage? sentMessage = null;
+        await deliveryService.SendEmailAsync(Arg.Do<MailMessage>(message => sentMessage = message));
+
+        await mailer.SendEmail(new MemberEmailChangedNotificationMail
+        {
+            ToEmails = ["old@example.com"],
+            Culture = "es-ES",
+            View = new MemberEmailChangedNotificationView { NewEmail = "new@example.com" }
+        });
+
+        Assert.NotNull(sentMessage);
+        Assert.Equal("Se actualizó el correo electrónico de tu cuenta de Bitwarden", sentMessage.Subject);
+        Assert.Contains("Tu nuevo correo electrónico", sentMessage.HtmlContent);
+        Assert.Contains("lang=\"es\"", sentMessage.HtmlContent);
+        Assert.Contains("Tu nuevo correo electrónico: new@example.com", sentMessage.TextContent);
     }
 
     private static Core.Platform.Mail.Mailer.Mailer BuildMailer(out IMailDeliveryService deliveryService)

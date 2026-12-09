@@ -50,7 +50,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
     }
 
     public async Task<string?> Run(string email, string? name, bool receiveMarketingEmails, string? fromMarketing,
-        RegisterStartOpenOrgInviteRequestModel? openOrgInvite = null)
+        RegisterStartOpenOrgInviteRequestModel? openOrgInvite = null, string? culture = null)
     {
         if (string.IsNullOrWhiteSpace(email))
         {
@@ -113,7 +113,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
             // an email with a link to verify their email address
             var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: true, fromMarketing);
             await _mailService.SendRegistrationVerificationEmailAsync(
-                email, token, fromMarketing, openOrgInvite?.SealedOpenOrgInviteData);
+                email, token, fromMarketing, openOrgInvite?.SealedOpenOrgInviteData, culture);
         }
 
         // User exists but we will return a 200 regardless of whether the email was sent or not; so return null

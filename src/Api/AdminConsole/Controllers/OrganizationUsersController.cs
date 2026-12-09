@@ -397,9 +397,34 @@ public class OrganizationUsersController : BaseAdminConsoleController
             }
         }
 
+        var invite = new OrganizationUserInvite(model.ToData())
+        {
+            EmailCulture = ResolveInviteEmailCulture(model.EmailCulture),
+        };
+
         var userId = _userService.GetProperUserId(User);
         await _organizationService.InviteUsersAsync(orgId, userId.Value, systemUser: null,
-            [(new OrganizationUserInvite(model.ToData()), null)]);
+            [(invite, null)]);
+    }
+
+    /// <summary>
+    /// Normalizes the language the inviting member chose for the invitation email. Returns null (default email)
+    /// when the feature is off or no language was chosen.
+    /// </summary>
+    private string ResolveInviteEmailCulture(string emailCulture)
+    {
+        if (string.IsNullOrWhiteSpace(emailCulture) ||
+            !_featureService.IsEnabled(FeatureFlagKeys.LocalizedMailerEmails))
+        {
+            return null;
+        }
+
+        if (!SupportedUserCultures.TryNormalize(emailCulture, out var culture))
+        {
+            throw new BadRequestException(nameof(OrganizationUserInviteRequestModel.EmailCulture), "Unsupported culture.");
+        }
+
+        return culture;
     }
 
     [HttpPost("reinvite")]

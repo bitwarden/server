@@ -118,6 +118,57 @@ public class AccountsControllerTests : IDisposable
         _sut?.Dispose();
     }
 
+    [Theory]
+    [InlineData("es", "es")]
+    [InlineData("es_ES", "es")]
+    [InlineData("pt-br", "pt-BR")]
+    public async Task PutCulture_WithSupportedCulture_SavesNormalizedCulture(string requested, string expected)
+    {
+        var user = new User { Culture = "en-US" };
+        _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(Task.FromResult(user));
+
+        await _sut.PutCulture(new UpdateCultureRequestModel { Culture = requested });
+
+        Assert.Equal(expected, user.Culture);
+        await _userService.Received(1).SaveUserAsync(user);
+    }
+
+    [Fact]
+    public async Task PutCulture_WhenCultureUnchanged_DoesNotSave()
+    {
+        var user = new User { Culture = "es" };
+        _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(Task.FromResult(user));
+
+        await _sut.PutCulture(new UpdateCultureRequestModel { Culture = "ES" });
+
+        await _userService.DidNotReceiveWithAnyArgs().SaveUserAsync(default!);
+    }
+
+    [Theory]
+    [InlineData("xx")]
+    [InlineData("../es")]
+    [InlineData("<script>")]
+    public async Task PutCulture_WithUnsupportedCulture_ThrowsBadRequest(string requested)
+    {
+        var user = new User { Culture = "en-US" };
+        _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(Task.FromResult(user));
+
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => _sut.PutCulture(new UpdateCultureRequestModel { Culture = requested }));
+
+        Assert.Equal("en-US", user.Culture);
+        await _userService.DidNotReceiveWithAnyArgs().SaveUserAsync(default!);
+    }
+
+    [Fact]
+    public async Task PutCulture_WhenUserNotFound_ThrowsUnauthorized()
+    {
+        _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(Task.FromResult((User)null));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => _sut.PutCulture(new UpdateCultureRequestModel { Culture = "es" }));
+    }
+
     [Fact]
     public async Task PostPasswordHint_ShouldNotifyUserService()
     {

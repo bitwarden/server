@@ -519,6 +519,34 @@ public class AccountsController : Controller
         return response;
     }
 
+    /// <summary>
+    /// Stores the user's language so emails can be sent in it. Kept separate from <c>PUT profile</c> on purpose:
+    /// existing clients send a hardcoded "en-US" culture on profile updates, which would overwrite the real value.
+    /// </summary>
+    [HttpPut("culture")]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.LocalizedMailerEmails)]
+    public async Task PutCulture([FromBody] UpdateCultureRequestModel model)
+    {
+        var user = await _userService.GetUserByPrincipalAsync(User);
+        if (user == null)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        if (!SupportedUserCultures.TryNormalize(model.Culture, out var culture))
+        {
+            throw new BadRequestException(nameof(model.Culture), "Unsupported culture.");
+        }
+
+        if (user.Culture == culture)
+        {
+            return;
+        }
+
+        user.Culture = culture;
+        await _userService.SaveUserAsync(user);
+    }
+
     [HttpPut("avatar")]
     public async Task<ProfileResponseModel> PutAvatar([FromBody] UpdateAvatarRequestModel model)
     {

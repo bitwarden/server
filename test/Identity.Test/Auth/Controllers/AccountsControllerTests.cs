@@ -19,7 +19,9 @@ using Bit.Core.Utilities;
 using Bit.Identity.Controllers;
 using Bit.Identity.Models.Request.Accounts;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Bit.Test.Common.Helpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -40,6 +42,7 @@ public class AccountsControllerTests : IDisposable
     private readonly ISendVerificationEmailForRegistrationCommand _sendVerificationEmailForRegistrationCommand;
     private readonly IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> _registrationEmailVerificationTokenDataFactory;
     private readonly GlobalSettings _globalSettings;
+    private readonly IFeatureService _featureService;
 
 
     public AccountsControllerTests()
@@ -52,6 +55,7 @@ public class AccountsControllerTests : IDisposable
         _registrationEmailVerificationTokenDataFactory = Substitute.For<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>();
         _globalSettings = Substitute.For<GlobalSettings>();
 
+        _featureService = Substitute.For<IFeatureService>();
         _sut = new AccountsController(
             _userRepository,
             _registerUserCommand,
@@ -59,7 +63,8 @@ public class AccountsControllerTests : IDisposable
             _getWebAuthnLoginCredentialAssertionOptionsCommand,
             _sendVerificationEmailForRegistrationCommand,
             _registrationEmailVerificationTokenDataFactory,
-            _globalSettings
+            _globalSettings,
+            _featureService
         );
     }
 
@@ -301,6 +306,36 @@ public class AccountsControllerTests : IDisposable
     }
 
     [Theory]
+    [BitAutoData(true, "es", "en-US,en;q=0.9", "es")]
+    [BitAutoData(true, null, "es-ES,es;q=0.9", "es")]
+    [BitAutoData(true, "xx", "pt-BR", "pt-BR")]
+    [BitAutoData(true, null, null, null)]
+    [BitAutoData(false, "es", "es-ES", null)]
+    public async Task PostRegisterSendEmailVerification_PassesResolvedCultureToCommand(
+        bool flagEnabled, string? clientCulture, string? acceptLanguage, string? expectedCulture,
+        string email, string name)
+    {
+        var model = new RegisterSendVerificationEmailRequestModel
+        {
+            Email = email,
+            Name = name,
+            Culture = clientCulture,
+        };
+        var httpContext = new DefaultHttpContext();
+        if (acceptLanguage != null)
+        {
+            httpContext.Request.Headers.AcceptLanguage = acceptLanguage;
+        }
+        _sut.ControllerContext = new ControllerContext { HttpContext = httpContext };
+        _featureService.IsEnabled(Bit.Core.FeatureFlagKeys.LocalizedMailerEmails).Returns(flagEnabled);
+
+        await _sut.PostRegisterSendVerificationEmail(model);
+
+        await _sendVerificationEmailForRegistrationCommand.Received(1)
+            .Run(email, name, false, null, null, expectedCulture);
+    }
+
+    [Theory]
     [BitAutoData]
     public async Task PostRegisterSendEmailVerification_PassesFromMarketingToCommandAsync(
         string email, string name, bool receiveMarketingEmails)
@@ -530,6 +565,45 @@ public class AccountsControllerTests : IDisposable
         Assert.NotNull(newModelStateEntry);
         var newModelError = newModelStateEntry.Errors.First();
         Assert.Equal(duplicateUserEmailErrorDesc, newModelError.ErrorMessage);
+    }
+
+    [Theory]
+    [BitAutoData(true, "es-ES,es;q=0.9,en;q=0.8", "es")]
+    [BitAutoData(true, "en;q=0.5, pt-BR", "pt-BR")]
+    [BitAutoData(true, "xx-YY, de;q=0.7", "de")]
+    [BitAutoData(true, "xx-YY", "en-US")]
+    [BitAutoData(true, null, "en-US")]
+    [BitAutoData(false, "es-ES", "en-US")]
+    public async Task PostRegisterFinish_SetsCultureFromAcceptLanguage_OnlyWhenFlagEnabled(
+        bool flagEnabled, string? acceptLanguage, string expectedCulture,
+        string email, string masterPasswordHash, string emailVerificationToken, string userSymmetricKey,
+        KeysRequestModel userAsymmetricKeys)
+    {
+        var model = new RegisterFinishRequestModel
+        {
+            Email = email,
+            MasterPasswordHash = masterPasswordHash,
+            EmailVerificationToken = emailVerificationToken,
+            Kdf = KdfType.PBKDF2_SHA256,
+            KdfIterations = KdfConstants.PBKDF2_ITERATIONS.Default,
+            UserSymmetricKey = userSymmetricKey,
+            UserAsymmetricKeys = userAsymmetricKeys
+        };
+
+        var httpContext = new DefaultHttpContext();
+        if (acceptLanguage != null)
+        {
+            httpContext.Request.Headers.AcceptLanguage = acceptLanguage;
+        }
+        _sut.ControllerContext = new ControllerContext { HttpContext = httpContext };
+        _featureService.IsEnabled(Bit.Core.FeatureFlagKeys.LocalizedMailerEmails).Returns(flagEnabled);
+        _registerUserCommand.RegisterUserViaEmailVerificationToken(Arg.Any<User>(), Arg.Any<RegisterFinishData>(), emailVerificationToken)
+            .Returns(Task.FromResult(IdentityResult.Success));
+
+        await _sut.PostRegisterFinish(model);
+
+        await _registerUserCommand.Received(1).RegisterUserViaEmailVerificationToken(
+            Arg.Is<User>(u => u.Culture == expectedCulture), Arg.Any<RegisterFinishData>(), emailVerificationToken);
     }
 
     [Theory, BitAutoData, SignatureKeyPairRequestModelCustomize]

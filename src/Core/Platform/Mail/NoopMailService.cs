@@ -27,7 +27,7 @@ public class NoopMailService : IMailService
     }
 
     public Task SendRegistrationVerificationEmailAsync(string email, string hint, string? fromMarketing,
-        string? sealedOpenOrgInviteData = null)
+        string? sealedOpenOrgInviteData = null, string? culture = null)
     {
         return Task.FromResult(0);
     }

@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using Bit.Core;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Api.Response.Accounts;
@@ -17,6 +18,8 @@ using Bit.Core.Utilities;
 using Bit.Identity.Models.Request.Accounts;
 using Bit.Identity.Models.Response.Accounts;
 using Bit.SharedWeb.Utilities;
+using Bitwarden.Server.Sdk.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
@@ -32,6 +35,7 @@ public class AccountsController : Controller
     private readonly IGetWebAuthnLoginCredentialAssertionOptionsCommand _getWebAuthnLoginCredentialAssertionOptionsCommand;
     private readonly ISendVerificationEmailForRegistrationCommand _sendVerificationEmailForRegistrationCommand;
     private readonly IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> _registrationEmailVerificationTokenDataFactory;
+    private readonly IFeatureService _featureService;
 
     private readonly byte[]? _defaultKdfHmacKey = null;
     internal static readonly List<UserKdfInformation> _defaultKdfResults =
@@ -83,7 +87,8 @@ public class AccountsController : Controller
         IGetWebAuthnLoginCredentialAssertionOptionsCommand getWebAuthnLoginCredentialAssertionOptionsCommand,
         ISendVerificationEmailForRegistrationCommand sendVerificationEmailForRegistrationCommand,
         IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> registrationEmailVerificationTokenDataFactory,
-        GlobalSettings globalSettings
+        GlobalSettings globalSettings,
+        IFeatureService featureService
         )
     {
         _userRepository = userRepository;
@@ -92,6 +97,7 @@ public class AccountsController : Controller
         _getWebAuthnLoginCredentialAssertionOptionsCommand = getWebAuthnLoginCredentialAssertionOptionsCommand;
         _sendVerificationEmailForRegistrationCommand = sendVerificationEmailForRegistrationCommand;
         _registrationEmailVerificationTokenDataFactory = registrationEmailVerificationTokenDataFactory;
+        _featureService = featureService;
 
         if (CoreHelpers.SettingHasValue(globalSettings.KdfDefaultHashKey))
         {
@@ -103,7 +109,7 @@ public class AccountsController : Controller
     public async Task<IActionResult> PostRegisterSendVerificationEmail([FromBody] RegisterSendVerificationEmailRequestModel model)
     {
         var token = await _sendVerificationEmailForRegistrationCommand.Run(model.Email, model.Name,
-            model.ReceiveMarketingEmails, model.FromMarketing, model.OpenOrgInvite);
+            model.ReceiveMarketingEmails, model.FromMarketing, model.OpenOrgInvite, ResolveRequestCulture(model.Culture));
 
         if (token != null)
         {
@@ -136,6 +142,7 @@ public class AccountsController : Controller
     {
         var registerFinishData = model.ToData();
         var user = model.ToUser(registerFinishData.IsV2Encryption());
+        SetCultureFromAcceptLanguage(user);
 
         // Users will either have an emailed token or an email verification token - not both.
         IdentityResult? identityResult = null;
@@ -211,6 +218,43 @@ public class AccountsController : Controller
         }
 
         throw new BadRequestException(ModelState);
+    }
+
+    /// <summary>
+    /// New accounts have no language yet: use the browser's Accept-Language as a first guess so emails sent before
+    /// the first login can already be localized. Clients replace it with the language selected in the app.
+    /// </summary>
+    private void SetCultureFromAcceptLanguage(User user)
+    {
+        var culture = ResolveRequestCulture(null);
+        if (culture != null)
+        {
+            user.Culture = culture;
+        }
+    }
+
+    /// <summary>
+    /// Resolves the language for a not-yet-authenticated request: the culture the client sent (the language the
+    /// app is displayed in) when supported, otherwise the first supported Accept-Language entry.
+    /// Returns null when the localized emails feature is disabled or nothing is supported.
+    /// </summary>
+    private string? ResolveRequestCulture(string? clientCulture)
+    {
+        if (!_featureService.IsEnabled(FeatureFlagKeys.LocalizedMailerEmails))
+        {
+            return null;
+        }
+
+        if (SupportedUserCultures.TryNormalize(clientCulture, out var culture))
+        {
+            return culture;
+        }
+
+        var preferredLanguages = Request.GetTypedHeaders().AcceptLanguage
+            .OrderByDescending(language => language.Quality ?? 1)
+            .Select(language => language.Value.Value);
+
+        return SupportedUserCultures.FirstSupported(preferredLanguages);
     }
 
     [HttpPost("prelogin")]

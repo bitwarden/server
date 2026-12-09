@@ -18,6 +18,7 @@ using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.Extensions.Logging;
 using OneOf.Types;
 using CommandError = Bit.Core.AdminConsole.Utilities.v2.Error;
@@ -39,6 +40,7 @@ public class UpdateOrganizationUserCommand(
     IChangeEmailCommand changeEmailCommand,
     IPushNotificationService pushNotificationService,
     IMailer mailer,
+    IFeatureService featureService,
     TimeProvider timeProvider,
     ILogger<UpdateOrganizationUserCommand> logger)
     : IUpdateOrganizationUserCommand
@@ -166,6 +168,9 @@ public class UpdateOrganizationUserCommand(
             await mailer.SendEmail(new MemberEmailChangedNotificationMail
             {
                 ToEmails = [previousEmail],
+                Culture = featureService.IsEnabled(FeatureFlagKeys.LocalizedMailerEmails)
+                    ? request.UserToUpdate?.Culture
+                    : null,
                 View = new MemberEmailChangedNotificationView { NewEmail = request.NewEmail! }
             });
         }

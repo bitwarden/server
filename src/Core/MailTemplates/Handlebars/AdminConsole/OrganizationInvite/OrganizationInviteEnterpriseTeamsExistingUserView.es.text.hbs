@@ -1,0 +1,19 @@
+{{#>TitleContactUsTextLayoutEs}}
+{{OrganizationName}} está implementando Bitwarden para aumentar la seguridad y proteger tus datos confidenciales. Cuando aceptes esta invitación, podrás:
+
+- Guarda tus inicios de sesión de forma segura para que nunca olvides tus contraseñas.
+- Inicia sesión rápidamente en tus cuentas autocompletando las contraseñas con un solo clic.
+- Comparte inicios de sesión fácilmente con tu equipo.
+
+{{#if InviterEmail}}
+Esta invitación la envió {{InviterEmail}} y vence el {{ExpirationDate}}.
+{{else}}
+Esta invitación vence el {{ExpirationDate}}.
+{{/if}}
+
+La propiedad de tu cuenta existente pasará a {{OrganizationName}}
+
+Al aceptar esta invitación, la propiedad de tu cuenta ({{Email}}) pasará a {{OrganizationName}} y estará sujeta a sus políticas de seguridad y administración. Comunícate con tu administrador si tienes preguntas o inquietudes.
+
+Aceptar invitación: {{Url}}
+{{/TitleContactUsTextLayoutEs}}

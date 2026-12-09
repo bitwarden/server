@@ -1,0 +1,59 @@
+<mjml lang="es">
+  <mj-head>
+    <mj-include path="../../../components/head.mjml" />
+    <mj-include path="../components/admin-console-head.mjml" />
+  </mj-head>
+
+  <mj-body>
+    <!-- Blue Header Section -->
+    <mj-wrapper css-class="border-fix" padding="20px 20px 10px 20px">
+      <mj-bw-ac-hero
+        title="Un administrador actualizó el correo electrónico de tu cuenta de Bitwarden"
+        img-src="https://assets.bitwarden.com/email/v1/spot-enterprise-gear.svg"
+      />
+    </mj-wrapper>
+
+    <!-- Main Content -->
+    <mj-wrapper padding="5px 20px 8px 20px">
+      <mj-section background-color="#fff" padding="10px 10px 16px 10px">
+        <mj-column>
+          <mj-text
+            font-size="16px"
+            line-height="24px"
+            padding="15px 15px 0px 15px"
+          >
+            Usa el nuevo correo electrónico para iniciar sesión en tu cuenta.
+          </mj-text>
+          <mj-text
+            font-size="16px"
+            line-height="24px"
+            padding="16px 15px 0px 15px"
+          >
+            <b>Tu nuevo correo electrónico</b><br />
+            {{ NewEmail }}
+          </mj-text>
+          <mj-text
+            font-size="16px"
+            line-height="24px"
+            padding="16px 15px 0px 15px"
+          >
+            Si este cambio no te parece correcto, comunícate con tu
+            administrador.
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+
+    <!-- Learn More Section -->
+    <mj-wrapper padding="8px 20px 10px 20px">
+      <mj-bw-ac-learn-more-footer
+        title="Más información sobre Bitwarden"
+        description="Encuentra guías de usuario, documentación del producto y videos en el"
+        link-text="Centro de ayuda de Bitwarden"
+      />
+    </mj-wrapper>
+
+    <!-- Footer -->
+    <mj-include path="../../../components/footer.es.mjml" />
+  </mj-body>
+</mjml>

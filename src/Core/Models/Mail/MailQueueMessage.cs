@@ -17,6 +17,11 @@ public class MailQueueMessage : IMailQueueMessage
     [JsonConverter(typeof(HandlebarsObjectJsonConverter))]
     public object Model { get; set; }
 
+    /// <summary>
+    /// Language used to pick a localized template (e.g. "es"); null renders the default template.
+    /// </summary>
+    public string Culture { get; set; }
+
     public MailQueueMessage() { }
 
     public MailQueueMessage(MailMessage message, string templateName, object model)

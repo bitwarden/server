@@ -9,7 +9,7 @@ public class Mailer(IMailRenderer renderer, IMailDeliveryService mailDeliverySer
 {
     public async Task SendEmail<T>(BaseMail<T> message) where T : BaseMailView
     {
-        var content = await renderer.RenderAsync(message.View);
+        var content = await renderer.RenderAsync(message.View, message.Culture);
 
         var metadata = new Dictionary<string, object>();
         if (message.IgnoreSuppressList)
@@ -21,7 +21,7 @@ public class Mailer(IMailRenderer renderer, IMailDeliveryService mailDeliverySer
         {
             ToEmails = message.ToEmails,
             ReplyToAddress = message.ReplyToAddress,
-            Subject = message.Subject,
+            Subject = message.GetLocalizedSubject(),
             MetaData = metadata,
             HtmlContent = content.html,
             TextContent = content.txt,

@@ -485,6 +485,94 @@ public class OrganizationServiceTests
         InviteeUserType = OrganizationUserType.User,
         InvitorUserType = OrganizationUserType.Custom
     ), OrganizationCustomize, BitAutoData]
+    public async Task InviteUsers_SharedEmailCulture_IsPassedToSendInvites(Organization organization,
+        OrganizationUserInvite invite, OrganizationUserInvite otherInvite, OrganizationUser invitor,
+        SutProvider<OrganizationService> sutProvider)
+    {
+        organization.Seats = 100;
+        invite.Emails = [invite.Emails.First()];
+        otherInvite.Emails = [otherInvite.Emails.First()];
+        otherInvite.Type = invite.Type;
+        otherInvite.Permissions = invite.Permissions;
+        invite.EmailCulture = "es";
+        otherInvite.EmailCulture = "es";
+
+        sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
+        sutProvider.Create();
+
+        InviteUser_ArrangeCurrentContextPermissions(organization, sutProvider);
+
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
+            .HasConfirmedOwnersExceptAsync(organization.Id, Arg.Any<IEnumerable<Guid>>())
+            .Returns(true);
+        SetupOrgUserRepositoryCreateManyAsyncMock(organizationUserRepository);
+        SetupOrgUserRepositoryCreateAsyncMock(organizationUserRepository);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id).Returns(new OrganizationSeatCounts
+            {
+                Sponsored = 0,
+                Users = 1
+            });
+
+        await sutProvider.Sut.InviteUsersAsync(organization.Id, invitor.UserId, systemUser: null,
+            [(invite, null), (otherInvite, null)]);
+
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>().Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(request =>
+                request.Users.Length == 2 &&
+                request.Culture == "es"));
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(
+        InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Custom
+    ), OrganizationCustomize, BitAutoData]
+    public async Task InviteUsers_DifferentEmailCultures_SendsDefaultLanguage(Organization organization,
+        OrganizationUserInvite invite, OrganizationUserInvite otherInvite, OrganizationUser invitor,
+        SutProvider<OrganizationService> sutProvider)
+    {
+        organization.Seats = 100;
+        invite.Emails = [invite.Emails.First()];
+        otherInvite.Emails = [otherInvite.Emails.First()];
+        otherInvite.Type = invite.Type;
+        otherInvite.Permissions = invite.Permissions;
+        invite.EmailCulture = "es";
+        otherInvite.EmailCulture = "fr";
+
+        sutProvider.SetDependency(_orgUserInviteTokenDataFactory, "orgUserInviteTokenDataFactory");
+        sutProvider.Create();
+
+        InviteUser_ArrangeCurrentContextPermissions(organization, sutProvider);
+
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IHasConfirmedOwnersExceptQuery>()
+            .HasConfirmedOwnersExceptAsync(organization.Id, Arg.Any<IEnumerable<Guid>>())
+            .Returns(true);
+        SetupOrgUserRepositoryCreateManyAsyncMock(organizationUserRepository);
+        SetupOrgUserRepositoryCreateAsyncMock(organizationUserRepository);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id).Returns(new OrganizationSeatCounts
+            {
+                Sponsored = 0,
+                Users = 1
+            });
+
+        await sutProvider.Sut.InviteUsersAsync(organization.Id, invitor.UserId, systemUser: null,
+            [(invite, null), (otherInvite, null)]);
+
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>().Received(1)
+            .SendInvitesAsync(Arg.Is<SendInvitesRequest>(request => request.Culture == null));
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(
+        InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Custom
+    ), OrganizationCustomize, BitAutoData]
     public async Task InviteUser_InvitingMoreThanOneUser_Throws(Organization organization, OrganizationUserInvite invite, string externalId,
         OrganizationUser invitor,
         SutProvider<OrganizationService> sutProvider)

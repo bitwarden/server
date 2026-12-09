@@ -8,9 +8,19 @@ class MjBwLearnMoreFooter extends BodyComponent {
     "mj-bw-learn-more-footer": [],
   };
 
-  static allowedAttributes = {};
+  // All attributes are optional and default to the English copy, so existing templates are unchanged.
+  // Localized templates (e.g. `*.es.mjml`) override them with translated text.
+  static allowedAttributes = {
+    title: "string", // OPTIONAL: heading text
+    description: "string", // OPTIONAL: text before the Help Center link
+    "link-text": "string", // OPTIONAL: text of the Help Center link
+  };
 
-  static defaultAttributes = {};
+  static defaultAttributes = {
+    title: "Learn more about Bitwarden",
+    description: "Find user guides, product documentation, and videos on the",
+    "link-text": "Bitwarden Help Center",
+  };
 
   componentHeadStyle = (breakpoint) => {
     return `
@@ -29,10 +39,10 @@ class MjBwLearnMoreFooter extends BodyComponent {
         <mj-column width="70%">
           <mj-text line-height="24px">
             <p style="font-size: 18px; line-height: 28px; font-weight: 500; margin-top: 0px;">
-              Learn more about Bitwarden
+              ${this.getAttribute("title")}
             </p>
-            Find user guides, product documentation, and videos on the
-            <a href="https://bitwarden.com/help/" class="link"> Bitwarden Help Center</a>.
+            ${this.getAttribute("description")}
+            <a href="https://bitwarden.com/help/" class="link"> ${this.getAttribute("link-text")}</a>.
           </mj-text>
         </mj-column>
         <mj-column width="30%">

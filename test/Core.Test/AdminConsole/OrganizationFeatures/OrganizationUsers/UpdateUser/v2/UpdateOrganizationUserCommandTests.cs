@@ -22,6 +22,7 @@ using Bit.Core.Services;
 using Bit.Core.Test.AutoFixture.OrganizationUserFixtures;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Xunit;
@@ -352,6 +353,40 @@ public class UpdateOrganizationUserCommandTests
             .SendEmail(Arg.Is<MemberEmailChangedNotificationMail>(mail =>
                 mail.ToEmails.Contains("old@claimed.example.com")
                 && mail.View.NewEmail == "new@claimed.example.com"));
+    }
+
+    [Theory]
+    [BitAutoData(true, "es-ES")]
+    [BitAutoData(false, null)]
+    public async Task UpdateUserAsync_WhenEmailChanged_SetsMailCultureOnlyWhenLocalizedMailFlagEnabled(
+        bool flagEnabled,
+        string? expectedCulture,
+        SutProvider<UpdateOrganizationUserCommand> sutProvider,
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.User)] OrganizationUser organizationUser)
+    {
+        organizationUser.UserId = Guid.NewGuid();
+        var userToUpdate = new User
+        {
+            Id = organizationUser.UserId!.Value,
+            Email = "old@claimed.example.com",
+            Culture = "es-ES"
+        };
+        var request = Setup(sutProvider, organization, organizationUser, newEmail: "new@claimed.example.com");
+
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByIdAsync(organizationUser.UserId!.Value)
+            .Returns(userToUpdate);
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.LocalizedMailerEmails)
+            .Returns(flagEnabled);
+
+        var result = await sutProvider.Sut.UpdateUserAsync(request);
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IMailer>()
+            .Received(1)
+            .SendEmail(Arg.Is<MemberEmailChangedNotificationMail>(mail => mail.Culture == expectedCulture));
     }
 
     [Theory]

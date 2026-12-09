@@ -1,0 +1,81 @@
+<mjml lang="es">
+  <mj-head>
+    <mj-include path="../../../components/head.mjml" />
+  </mj-head>
+
+  <mj-body css-class="border-fix">
+    <!-- Blue Header Section -->
+    <mj-wrapper css-class="border-fix" padding="20px 20px 10px 20px">
+      <mj-bw-ac-hero
+        img-src="https://assets.bitwarden.com/email/v1/spot-family-homes.png"
+        title="<b>{{OrganizationName}}</b> configuró una cuenta del administrador de contraseñas Bitwarden para ti."
+        button-text="<b>{{ButtonText}}</b>"
+        button-url="{{Url}}"
+      />
+    </mj-wrapper>
+
+    <!-- Main Content -->
+    <mj-wrapper padding="5px 20px 8px 20px">
+      <mj-section background-color="#fff" padding="10px 10px 16px 10px">
+        <mj-column>
+          <mj-text
+            font-size="16px"
+            line-height="24px"
+            padding="15px 15px 0px 15px"
+          >
+            <b>{{ OrganizationName }}</b> usa Bitwarden para simplificar el uso compartido de contraseñas y proteger tus datos confidenciales. Cuando termines de configurar tu cuenta, podrás:
+          </mj-text>
+        </mj-column>
+      </mj-section>
+      <mj-bw-ac-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-item-type.png"
+        icon-alt="Store Icon"
+        text="Guarda tus inicios de sesión de forma segura para que nunca olvides tus contraseñas."
+      />
+      <mj-bw-ac-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-autofill.png"
+        icon-alt="Autofill Icon"
+        text="Inicia sesión rápidamente en tus cuentas autocompletando las contraseñas con un solo clic."
+      />
+      <mj-bw-ac-icon-row
+        icon-src="https://assets.bitwarden.com/email/v1/icon-account-switching-new.png"
+        icon-alt="Share Icon"
+        text="Comparte inicios de sesión fácilmente con tus amigos, familiares o compañeros de trabajo."
+      />
+      <mj-section background-color="#fff" padding="0px 10px 12px 10px">
+        <mj-column>
+          <mj-text
+            font-size="12px"
+            line-height="16px"
+            color="#1B2029"
+            padding="0px 15px 15px 15px"
+          >
+            {{#if InviterEmail}}
+            Esta invitación la envió
+            <a
+              href="mailto:{{InviterEmail}}"
+              style="color: #175ddc; text-decoration: none"
+              >{{ InviterEmail }}</a
+            >
+            y vence el {{ ExpirationDate }}
+            {{else}}
+            Esta invitación vence el {{ ExpirationDate }}
+            {{/if}}
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+
+    <!-- Learn More Section -->
+    <mj-wrapper padding="8px 20px 10px 20px">
+      <mj-bw-ac-learn-more-footer
+        title="Más información sobre Bitwarden"
+        description="Encuentra guías de usuario, documentación del producto y videos en el"
+        link-text="Centro de ayuda de Bitwarden"
+      />
+    </mj-wrapper>
+
+    <!-- Footer -->
+    <mj-include path="../../../components/footer.es.mjml" />
+  </mj-body>
+</mjml>
