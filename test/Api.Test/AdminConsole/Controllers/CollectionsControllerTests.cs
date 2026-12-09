@@ -4,6 +4,7 @@ using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request;
 using Bit.Api.AdminConsole.Models.Response;
 using Bit.Api.Models.Request;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Collections.Interfaces;
 using Bit.Core.AdminConsole.Services;
@@ -266,6 +267,47 @@ public class CollectionsControllerTests
                 collection,
                 Arg.Is<IEnumerable<IAuthorizationRequirement>>(r => r.Contains(BulkCollectionOperations.Update)))
             .Returns(AuthorizationResult.Failed());
+
+        _ = await Assert.ThrowsAsync<NotFoundException>(async () => await sutProvider.Sut.Put(collection.OrganizationId, collection, collectionRequest));
+    }
+
+    [Theory, BitAutoData]
+    public async Task Put_WithNewAuthorizationEnabled_Success(Collection collection, UpdateCollectionRequestModel collectionRequest,
+        SutProvider<CollectionsController> sutProvider)
+    {
+        collection.DefaultUserCollectionEmail = null;
+        Collection ExpectedCollection() => Arg.Is<Collection>(c => c.Id == collection.Id &&
+            c.Name == collectionRequest.Name && c.ExternalId == collectionRequest.ExternalId &&
+            c.OrganizationId == collection.OrganizationId);
+
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.AuthorizationServices)
+            .Returns(true);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeUpdateAsync(collection.OrganizationId, collection.Id)
+            .Returns(true);
+
+        _ = await sutProvider.Sut.Put(collection.OrganizationId, collection, collectionRequest);
+
+        await sutProvider.GetDependency<IUpdateCollectionCommand>()
+            .Received(1)
+            .UpdateAsync(ExpectedCollection(), Arg.Any<IEnumerable<CollectionAccessSelection>>(),
+                Arg.Any<IEnumerable<CollectionAccessSelection>>());
+        await sutProvider.GetDependency<IAuthorizationService>()
+            .DidNotReceive()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Collection>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task Put_WithNewAuthorizationEnabled_WithNoCollectionPermission_ThrowsNotFound(Collection collection,
+        UpdateCollectionRequestModel collectionRequest, SutProvider<CollectionsController> sutProvider)
+    {
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.AuthorizationServices)
+            .Returns(true);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeUpdateAsync(collection.OrganizationId, collection.Id)
+            .Returns(false);
 
         _ = await Assert.ThrowsAsync<NotFoundException>(async () => await sutProvider.Sut.Put(collection.OrganizationId, collection, collectionRequest));
     }
@@ -867,57 +909,6 @@ public class CollectionsControllerTests
             .Returns(AuthorizationResult.Success());
 
         await sutProvider.Sut.GetManyWithDetails(organization.Id);
-
-        await sutProvider.GetDependency<IProviderService>()
-            .DidNotReceive()
-            .LogProviderAccessToOrganizationAsync(Arg.Any<Guid>());
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_ReturnsAllCollections(
-        Organization organization, Guid userId, List<CollectionAdminDetails> collections,
-        SutProvider<CollectionsController> sutProvider)
-    {
-        // Mix of shared and My Items collections — all should be returned without filtering
-        collections.ForEach(c => c.OrganizationId = organization.Id);
-
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
-
-        sutProvider.GetDependency<ICollectionRepository>()
-            .GetManyOrganizationCollectionsWithPermissionsAsync(organization.Id, userId)
-            .Returns(collections);
-
-        var response = await sutProvider.Sut.GetAllWithAccess(organization.Id);
-
-        await sutProvider.GetDependency<ICollectionRepository>()
-            .Received(1)
-            .GetManyOrganizationCollectionsWithPermissionsAsync(organization.Id, userId);
-
-        Assert.Equal(collections.Count, response.Data.Count());
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_ProviderUser_LogsProviderAccess(
-        Organization organization, Guid userId, SutProvider<CollectionsController> sutProvider)
-    {
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
-        sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(true);
-
-        await sutProvider.Sut.GetAllWithAccess(organization.Id);
-
-        await sutProvider.GetDependency<IProviderService>()
-            .Received(1)
-            .LogProviderAccessToOrganizationAsync(organization.Id);
-    }
-
-    [Theory, BitAutoData]
-    public async Task GetAllWithAccess_NonProviderUser_DoesNotLogProviderAccess(
-        Organization organization, Guid userId, SutProvider<CollectionsController> sutProvider)
-    {
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(userId);
-        sutProvider.GetDependency<ICurrentContext>().ProviderUserForOrgAsync(organization.Id).Returns(false);
-
-        await sutProvider.Sut.GetAllWithAccess(organization.Id);
 
         await sutProvider.GetDependency<IProviderService>()
             .DidNotReceive()

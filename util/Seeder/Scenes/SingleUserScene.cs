@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Security.Cryptography;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
@@ -32,9 +31,6 @@ public struct SingleUserSceneResult
     public bool PremiumLicenseWritten { get; init; }
     public string? PremiumLicenseWarning { get; init; }
     public string? TwoFactorRecoveryCode { get; init; }
-    /// <summary>
-    /// Base32 TOTP secret for the authenticator app provider, so tests can generate login codes.
-    /// </summary>
     public string? AuthenticatorKey { get; init; }
     public string? YubiKeyId { get; init; }
 }
@@ -85,10 +81,14 @@ public class SingleUserScene(
         /// Stores an undecryptable private key, the state the web Data Recovery tool detects and replaces.
         /// </summary>
         public bool CorruptPrivateKey { get; set; } = false;
+        /// <summary>
+        /// Backdates the account by this many days (CreationDate = now - N). 0 (default) seeds a present-day account.
+        /// Accounts under 24 hours old skip new device verification, so use 1 or more to exercise it.
+        /// </summary>
+        public int AccountAgeDays { get; set; } = 0;
     }
 
     private const int MinKdfIterations = 5_000;
-    private const string YubiKeyModhexAlphabet = "cbdefghijklnrtuv";
 
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
@@ -97,6 +97,12 @@ public class SingleUserScene(
         {
             throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
                 $"KdfIterations must be between {MinKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
+        }
+
+        if (request.AccountAgeDays < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request.AccountAgeDays), request.AccountAgeDays,
+                "AccountAgeDays must be 0 or greater.");
         }
 
         if (request.SelfHosted && request.Premium)
@@ -117,7 +123,8 @@ public class SingleUserScene(
                 Gateway = request.Gateway,
                 GatewayCustomerId = request.GatewayCustomerId,
                 GatewaySubscriptionId = request.GatewaySubscriptionId,
-                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations
+                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations,
+                CreationDate = request.AccountAgeDays > 0 ? DateTime.UtcNow.AddDays(-request.AccountAgeDays) : null
             },
             passwordHasher,
             manglerService);
@@ -165,7 +172,6 @@ public class SingleUserScene(
             mangleMap: manglerService.GetMangleMap());
     }
 
-    // Metadata shapes mirror the Api TwoFactor*UpdateRequestModel.ToUser methods.
     private static Dictionary<TwoFactorProviderType, TwoFactorProvider> BuildTwoFactorProviders(
         Request request, string email)
     {
@@ -182,12 +188,11 @@ public class SingleUserScene(
 
         if (request.EnrollInAuthenticator2Fa)
         {
-            // 20 bytes encodes to the 32-char Base32 key the clients generate.
             providers[TwoFactorProviderType.Authenticator] = new TwoFactorProvider
             {
                 MetaData = new Dictionary<string, object>
                 {
-                    ["Key"] = Base32Encoding.ToString(RandomNumberGenerator.GetBytes(20))
+                    ["Key"] = Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20))
                 },
                 Enabled = true
             };
@@ -199,7 +204,7 @@ public class SingleUserScene(
             {
                 MetaData = new Dictionary<string, object?>
                 {
-                    ["Key1"] = new string(RandomNumberGenerator.GetItems<char>(YubiKeyModhexAlphabet, 12)),
+                    ["Key1"] = CoreHelpers.SecureRandomString(12, upper: false, numeric: false),
                     ["Key2"] = null,
                     ["Key3"] = null,
                     ["Key4"] = null,

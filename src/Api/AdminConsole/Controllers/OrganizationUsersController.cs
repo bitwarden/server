@@ -19,6 +19,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -87,6 +88,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IBulkAutomaticallyConfirmOrganizationUsersCommand _bulkAutomaticallyConfirmOrganizationUsersCommand;
     private readonly IBulkEnablePamCommand _bulkEnablePamCommand;
     private readonly V2_BulkEnablePamCommand.IBulkEnablePamCommand _bulkEnablePamCommandVNext;
+    private readonly IBulkEnableSecretsManagerCommand _bulkEnableSecretsManagerCommand;
     private readonly V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand _revokeOrganizationUserCommandVNext;
     private readonly IConfirmOrganizationUserCommand _confirmOrganizationUserCommand;
     private readonly IRestoreOrganizationUserCommand _restoreOrganizationUserCommand;
@@ -132,6 +134,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         IBulkAutomaticallyConfirmOrganizationUsersCommand bulkAutomaticallyConfirmOrganizationUsersCommand,
         IBulkEnablePamCommand bulkEnablePamCommand,
         V2_BulkEnablePamCommand.IBulkEnablePamCommand bulkEnablePamCommandVNext,
+        IBulkEnableSecretsManagerCommand bulkEnableSecretsManagerCommand,
         V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand revokeOrganizationUserCommandVNext,
         ISelfRevokeOrganizationUserCommand selfRevokeOrganizationUserCommand,
         IUpdateUserResetPasswordEnrollmentCommand updateUserResetPasswordEnrollmentCommand,
@@ -169,6 +172,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _bulkAutomaticallyConfirmOrganizationUsersCommand = bulkAutomaticallyConfirmOrganizationUsersCommand;
         _bulkEnablePamCommand = bulkEnablePamCommand;
         _bulkEnablePamCommandVNext = bulkEnablePamCommandVNext;
+        _bulkEnableSecretsManagerCommand = bulkEnableSecretsManagerCommand;
         _revokeOrganizationUserCommandVNext = revokeOrganizationUserCommandVNext;
         _confirmOrganizationUserCommand = confirmOrganizationUserCommand;
         _restoreOrganizationUserCommand = restoreOrganizationUserCommand;
@@ -846,6 +850,31 @@ public class OrganizationUsersController : BaseAdminConsoleController
         }
 
         await _organizationUserRepository.ReplaceManyAsync(orgUsers);
+    }
+
+    /// <summary>
+    /// Grants Secrets Manager access to the specified members, returning a result per member. See
+    /// <see cref="IBulkEnableSecretsManagerCommand"/>.
+    /// </summary>
+    [HttpPut("enable-secrets-manager/vnext")]
+    [Authorize<ManageUsersRequirement>]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.MembersTableV2)]
+    [ProducesResponseType(typeof(ListResponseModel<OrganizationUserBulkResponseModel>), (int)HttpStatusCode.OK)]
+    public async Task<IResult> BulkEnableSecretsManagerVNextAsync([BindOrganization] Organization organization,
+        [FromBody] OrganizationUserBulkRequestModel model)
+    {
+        var organizationUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
+            .ToDictionary(organizationUser => organizationUser.Id);
+
+        var result = await _bulkEnableSecretsManagerCommand.BulkEnableSecretsManagerAsync(
+            new BulkEnableSecretsManagerRequest(organization,
+                model.Ids.Distinct().ToDictionary(id => id, id => organizationUsers.GetValueOrDefault(id))));
+
+        return Handle(result, results => TypedResults.Ok(
+            new ListResponseModel<OrganizationUserBulkResponseModel>(results.Select(r =>
+                new OrganizationUserBulkResponseModel(r.Id, r.Result.Match(
+                    error => error.Message,
+                    _ => string.Empty))))));
     }
 
     /// <summary>

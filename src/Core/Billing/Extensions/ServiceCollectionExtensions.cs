@@ -13,9 +13,11 @@ using Bit.Core.Billing.Payment;
 using Bit.Core.Billing.Portal.Commands;
 using Bit.Core.Billing.Premium.Commands;
 using Bit.Core.Billing.Premium.Queries;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Billing.Subscriptions.Commands;
 using Bit.Core.Billing.Subscriptions.Queries;
 using Bit.Core.Billing.Subscriptions.Schedules;
@@ -26,20 +28,25 @@ using Bit.Core.Services.Implementations;
 
 namespace Bit.Core.Billing.Extensions;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 public static class ServiceCollectionExtensions
 {
-    public static void AddBillingOperations(this IServiceCollection services)
+    public static void AddBillingOperations(this IServiceCollection services, IConfiguration configuration)
     {
+        var capability = BillingCapabilitySettings.FromConfiguration(configuration);
+        services.AddBillingCapability(capability);
+
         services.AddSingleton<ITaxService, TaxService>();
         services.AddTransient<IOrganizationBillingService, OrganizationBillingService>();
         services.AddTransient<IPremiumUserBillingService, PremiumUserBillingService>();
         services.AddTransient<ISubscriberService, SubscriberService>();
         services.AddLicenseServices();
         services.AddLicenseOperations();
-        services.AddPricingClient();
+        services.AddPricingClient(capability);
         services.AddTransient<ISubscriptionScheduleCreator, SubscriptionScheduleCreator>();
         services.AddTransient<IPriceIncreaseScheduler, PriceIncreaseScheduler>();
         services.AddTransient<IBusinessPlanRenewalNotificationService, BusinessPlanRenewalNotificationService>();
@@ -74,6 +81,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBulkSyncCohortAssignmentsCommand, BulkSyncCohortAssignmentsCommand>();
     }
 
+    private static void AddBillingCapability(this IServiceCollection services, BillingCapabilitySettings capability)
+    {
+        services.AddOptions<BillingCapabilitySettings>()
+            .Configure(options => options.HasPaymentProcessor = capability.HasPaymentProcessor);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BillingCapabilityStartupLogger>());
+    }
+
     private static void AddOrganizationLicenseCommandsQueries(this IServiceCollection services)
     {
         services.AddScoped<IGetCloudOrganizationLicenseQuery, GetCloudOrganizationLicenseQuery>();
@@ -91,6 +105,9 @@ public static class ServiceCollectionExtensions
 
     private static void AddPremiumQueries(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IHasPremiumAccessQuery, HasPremiumAccessQuery>();
+        services.TryAddSingleton<ReversePremiumTrialEnrollmentMetrics>();
+        services.TryAddScoped<IReversePremiumTrialEnrollment, ReversePremiumTrialEnrollment>();
     }
 }

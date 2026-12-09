@@ -169,13 +169,8 @@ public class RequireSsoLoginTests
         await organizationRepository.CreateAsync(organization);
 
         var user = await userRepository.GetByEmailAsync(username);
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = organizationUserType
-        };
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, "test-key",
+            organizationUserType);
         await organizationUserRepository.CreateAsync(organizationUser);
 
         var ssoPolicy = new Policy { OrganizationId = organization.Id, Type = PolicyType.RequireSso, Enabled = ssoPolicyEnabled };

@@ -16,6 +16,7 @@ using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Auth.UserFeatures.UserVerification;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin.Implementations;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.KeyManagement.UserKey;
 using Bit.Core.KeyManagement.UserKey.Implementations;
 using Bit.Core.Services;
@@ -98,6 +99,9 @@ public static class UserServiceCollectionExtensions
     {
         services.AddScoped<ISendVerificationEmailForRegistrationCommand, SendVerificationEmailForRegistrationCommand>();
         services.AddScoped<IRegisterUserCommand, RegisterUserCommand>();
+        // RegisterUserCommand depends on it, so it is registered wherever the command is.
+        services.TryAddSingleton<ReversePremiumTrialEnrollmentMetrics>();
+        services.TryAddScoped<IReversePremiumTrialEnrollment, ReversePremiumTrialEnrollment>();
     }
 
     private static void AddWebAuthnLoginCommands(this IServiceCollection services)

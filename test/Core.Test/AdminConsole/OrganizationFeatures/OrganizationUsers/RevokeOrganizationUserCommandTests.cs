@@ -54,10 +54,9 @@ public class RevokeOrganizationUserCommandTests
         OrganizationUserStatusTypeNew expectedStatusNew,
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser] OrganizationUser organizationUser,
         SutProvider<RevokeOrganizationUserCommand> sutProvider)
     {
-        organizationUser.Status = priorStatus;
+        var organizationUser = OrganizationUserCustomization.Create(priorStatus);
         RestoreRevokeUser_Setup(organization, owner, organizationUser, sutProvider);
 
         await sutProvider.Sut.RevokeUserAsync(organizationUser, owner.Id, RevocationReason.Manual);
@@ -71,10 +70,9 @@ public class RevokeOrganizationUserCommandTests
     public async Task RevokeUser_AlreadyRevoked_ThrowsBadRequest(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Accepted)] OrganizationUser organizationUser,
         SutProvider<RevokeOrganizationUserCommand> sutProvider)
     {
-        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Accepted;
         organizationUser.RevocationReason = RevocationReason.Manual;
         RestoreRevokeUser_Setup(organization, owner, organizationUser, sutProvider);
 

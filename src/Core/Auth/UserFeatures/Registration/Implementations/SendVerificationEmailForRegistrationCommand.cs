@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Exceptions;
@@ -24,6 +25,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
     private readonly GlobalSettings _globalSettings;
     private readonly IMailService _mailService;
     private readonly IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> _tokenDataFactory;
+    private readonly IRegistrationEmailVerificationTokenableFactory _tokenableFactory;
     private readonly IOrganizationDomainRepository _organizationDomainRepository;
     private readonly IValidateOrganizationInviteLinkQuery _validateOrganizationInviteLinkQuery;
 
@@ -33,6 +35,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
         GlobalSettings globalSettings,
         IMailService mailService,
         IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> tokenDataFactory,
+        IRegistrationEmailVerificationTokenableFactory tokenableFactory,
         IOrganizationDomainRepository organizationDomainRepository,
         IValidateOrganizationInviteLinkQuery validateOrganizationInviteLinkQuery)
     {
@@ -41,6 +44,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
         _globalSettings = globalSettings;
         _mailService = mailService;
         _tokenDataFactory = tokenDataFactory;
+        _tokenableFactory = tokenableFactory;
         _organizationDomainRepository = organizationDomainRepository;
         _validateOrganizationInviteLinkQuery = validateOrganizationInviteLinkQuery;
     }
@@ -98,7 +102,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
             }
 
             // if user doesn't exist, return a EmailVerificationTokenable in the response body.
-            var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: false);
+            var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: false, fromMarketing);
 
             return token;
         }
@@ -107,7 +111,7 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
         {
             // If the user doesn't exist, create a new EmailVerificationTokenable and send the user
             // an email with a link to verify their email address
-            var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: true);
+            var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: true, fromMarketing);
             await _mailService.SendRegistrationVerificationEmailAsync(
                 email, token, fromMarketing, openOrgInvite?.SealedOpenOrgInviteData);
         }
@@ -116,9 +120,16 @@ public class SendVerificationEmailForRegistrationCommand : ISendVerificationEmai
         return null;
     }
 
-    private string GenerateToken(string email, string? name, bool receiveMarketingEmails, bool emailSent)
+    private string GenerateToken(string email, string? name, bool receiveMarketingEmails, bool emailSent,
+        string? fromMarketing)
     {
-        var registrationEmailVerificationTokenable = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails, emailSent);
+        // Recorded here, on the server, so register-finish can tell a marketing Premium signup from a
+        // standard one without trusting a client-supplied field.
+        var registrationSource = fromMarketing == MarketingInitiativeConstants.Premium
+            ? RegistrationSource.PremiumIntent
+            : RegistrationSource.Standard;
+        var registrationEmailVerificationTokenable = _tokenableFactory.CreateToken(
+            email, name, receiveMarketingEmails, emailSent, registrationSource);
         return _tokenDataFactory.Protect(registrationEmailVerificationTokenable);
     }
 }

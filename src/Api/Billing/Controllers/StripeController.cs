@@ -1,4 +1,5 @@
-﻿using Bit.Core.Billing.Services;
+﻿using Bit.Core.Billing.Filters;
+using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Tax.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -8,6 +9,7 @@ using Stripe;
 namespace Bit.Api.Billing.Controllers;
 
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class StripeController(
     IStripeAdapter stripeAdapter) : Controller
 {

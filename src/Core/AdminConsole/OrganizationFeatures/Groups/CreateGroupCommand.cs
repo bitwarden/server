@@ -4,6 +4,7 @@
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Groups.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
@@ -18,6 +19,7 @@ public class CreateGroupCommand : ICreateGroupCommand
     private readonly IGroupRepository _groupRepository;
     private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly IGroupCollectionAccessValidator _groupCollectionAccessValidator;
+    private readonly IGroupMemberAccessValidator _groupMemberAccessValidator;
     private readonly TimeProvider _timeProvider;
 
     public CreateGroupCommand(
@@ -25,6 +27,7 @@ public class CreateGroupCommand : ICreateGroupCommand
         IGroupRepository groupRepository,
         IOrganizationUserRepository organizationUserRepository,
         IGroupCollectionAccessValidator groupCollectionAccessValidator,
+        IGroupMemberAccessValidator groupMemberAccessValidator,
         TimeProvider timeProvider
         )
     {
@@ -32,6 +35,7 @@ public class CreateGroupCommand : ICreateGroupCommand
         _groupRepository = groupRepository;
         _organizationUserRepository = organizationUserRepository;
         _groupCollectionAccessValidator = groupCollectionAccessValidator;
+        _groupMemberAccessValidator = groupMemberAccessValidator;
         _timeProvider = timeProvider;
     }
 
@@ -39,12 +43,14 @@ public class CreateGroupCommand : ICreateGroupCommand
         ICollection<CollectionAccessSelection> collections = null,
         IEnumerable<Guid> users = null)
     {
+        var userIds = users?.ToList();
         await ValidateAsync(organization, group, collections);
-        await GroupRepositoryCreateGroupAsync(group, organization, collections);
+        var members = await GetValidatedMembersAsync(group, userIds);
+        await GroupRepositoryCreateGroupAsync(group, collections);
 
-        if (users != null)
+        if (userIds != null)
         {
-            await GroupRepositoryUpdateUsersAsync(group, users);
+            await GroupRepositoryUpdateUsersAsync(group, members);
         }
 
         await _eventService.LogGroupEventAsync(group, Core.Enums.EventType.Group_Created);
@@ -54,18 +60,20 @@ public class CreateGroupCommand : ICreateGroupCommand
         ICollection<CollectionAccessSelection> collections = null,
         IEnumerable<Guid> users = null)
     {
+        var userIds = users?.ToList();
         await ValidateAsync(organization, group, collections);
-        await GroupRepositoryCreateGroupAsync(group, organization, collections);
+        var members = await GetValidatedMembersAsync(group, userIds);
+        await GroupRepositoryCreateGroupAsync(group, collections);
 
-        if (users != null)
+        if (userIds != null)
         {
-            await GroupRepositoryUpdateUsersAsync(group, users, systemUser);
+            await GroupRepositoryUpdateUsersAsync(group, members, systemUser);
         }
 
         await _eventService.LogGroupEventAsync(group, Core.Enums.EventType.Group_Created, systemUser);
     }
 
-    private async Task GroupRepositoryCreateGroupAsync(Group group, Organization organization, IEnumerable<CollectionAccessSelection> collections = null)
+    private async Task GroupRepositoryCreateGroupAsync(Group group, IEnumerable<CollectionAccessSelection> collections = null)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         group.CreationDate = group.RevisionDate = now;
@@ -80,26 +88,35 @@ public class CreateGroupCommand : ICreateGroupCommand
         }
     }
 
-    private async Task GroupRepositoryUpdateUsersAsync(Group group, IEnumerable<Guid> userIds,
+    private async Task GroupRepositoryUpdateUsersAsync(Group group, ICollection<OrganizationUser> members,
         EventSystemUser? systemUser = null)
     {
-        var usersToAddToGroup = userIds as Guid[] ?? userIds.ToArray();
+        await _groupRepository.UpdateUsersAsync(group.Id, members.Select(m => m.Id).ToList(), group.RevisionDate);
 
-        await _groupRepository.UpdateUsersAsync(group.Id, usersToAddToGroup, group.RevisionDate);
-
-        var users = await _organizationUserRepository.GetManyAsync(usersToAddToGroup);
         var eventDate = group.RevisionDate;
 
         if (systemUser.HasValue)
         {
-            await _eventService.LogOrganizationUserEventsAsync(users.Select(u =>
-                (u, EventType.OrganizationUser_UpdatedGroups, systemUser.Value, (DateTime?)eventDate)));
+            await _eventService.LogOrganizationUserEventsAsync(members.Select(m =>
+                (m, EventType.OrganizationUser_UpdatedGroups, systemUser.Value, (DateTime?)eventDate)));
         }
         else
         {
-            await _eventService.LogOrganizationUserEventsAsync(users.Select(u =>
-                (u, EventType.OrganizationUser_UpdatedGroups, (DateTime?)eventDate)));
+            await _eventService.LogOrganizationUserEventsAsync(members.Select(m =>
+                (m, EventType.OrganizationUser_UpdatedGroups, (DateTime?)eventDate)));
         }
+    }
+
+    private async Task<ICollection<OrganizationUser>> GetValidatedMembersAsync(Group group, ICollection<Guid> userIds)
+    {
+        if (userIds is not { Count: > 0 })
+        {
+            return [];
+        }
+
+        var members = await _organizationUserRepository.GetManyAsync(userIds);
+        var error = _groupMemberAccessValidator.Validate(group.OrganizationId, userIds, members);
+        return error is not null ? throw error.ToException() : members;
     }
 
     private async Task ValidateAsync(Organization organization, Group group, ICollection<CollectionAccessSelection> collections)
