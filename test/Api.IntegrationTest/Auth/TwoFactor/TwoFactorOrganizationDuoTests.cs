@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
@@ -51,6 +52,28 @@ public class TwoFactorOrganizationDuoTests : IClassFixture<ApiApplicationFactory
     {
         _client.Dispose();
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The organization provider list returns no passkey review value. Only a user's passkey provider can hold
+    /// passkeys that need review, and an organization cannot have one.
+    /// </summary>
+    [Fact]
+    public async Task GetOrganizationProviders_Duo_WebAuthnKeysNeedReviewNull()
+    {
+        var (org, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
+            plan: PlanType.EnterpriseAnnually, ownerEmail: _userEmail, passwordManagerSeats: 1);
+        // Refresh the user's JWT so org-membership claims are present for the organization admin check.
+        await _loginHelper.LoginAsync(_userEmail);
+        await EnrollOrganizationInDuo(org.Id);
+
+        var response = await _client.GetAsync($"/organizations/{org.Id}/two-factor");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var provider = Assert.Single((await ReadJsonRootAsync(response)).GetProperty("data").EnumerateArray());
+        Assert.Equal((int)TwoFactorProviderType.OrganizationDuo, provider.GetProperty("type").GetInt32());
+        Assert.True(provider.GetProperty("enabled").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, provider.GetProperty("webAuthnKeysNeedReview").ValueKind);
     }
 
     [Fact]

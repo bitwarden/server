@@ -143,6 +143,19 @@ public class GlobalSettingsTests
             Assert.Equal([COSE.Algorithm.RS256], settings.WeakCoseAlgorithms);
         }
 
+        /// <summary>
+        /// A <c>null</c> entry can only come from code that sets the property, and it fails like any other entry
+        /// that is not an algorithm name.
+        /// </summary>
+        [Fact]
+        public void WeakAlgorithms_SetNullEntry_Throws()
+        {
+            var settings = new GlobalSettings.WebAuthnSettings();
+
+            Assert.Throws<ArgumentException>(() => settings.WeakAlgorithms = [null!]);
+            Assert.Empty(settings.WeakCoseAlgorithms);
+        }
+
         [Fact]
         public void WeakAlgorithms_SetNull_IsEmpty()
         {
