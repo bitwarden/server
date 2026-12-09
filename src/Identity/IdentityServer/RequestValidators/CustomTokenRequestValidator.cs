@@ -2,8 +2,11 @@
 using System.Security.Claims;
 using Bit.Core;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
+using Bit.Core.Auth.Entities;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Auth.IdentityServer;
+using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.Devices.Interfaces;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
@@ -26,6 +29,7 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
 {
     private readonly UserManager<User> _userManager;
     private readonly IUpdateInstallationCommand _updateInstallationCommand;
+    private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly Version _denyLegacyUserMinimumVersion = new(Constants.DenyLegacyUserMinimumVersion);
 
     public CustomTokenRequestValidator(
@@ -49,7 +53,8 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
         IUserAccountKeysQuery userAccountKeysQuery,
         IClientVersionValidator clientVersionValidator,
         IUpdateDeviceLastActivityCommand updateDeviceLastActivityCommand,
-        IIssueTwoFactorRememberTokenCommand issueTwoFactorRememberTokenCommand)
+        IIssueTwoFactorRememberTokenCommand issueTwoFactorRememberTokenCommand,
+        IOrganizationUserRepository organizationUserRepository)
         : base(
             userManager,
             userService,
@@ -74,6 +79,7 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
     {
         _userManager = userManager;
         _updateInstallationCommand = updateInstallationCommand;
+        _organizationUserRepository = organizationUserRepository;
     }
 
     // NOTE: Feature flags with progressive rollout (device-keyed or user-keyed) cannot be
@@ -167,6 +173,71 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <remarks>
+    /// A user API key (client_credentials) login has no <c>organizationId</c> claim, so the base resolution finds no
+    /// SSO configuration. Behind <see cref="FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions"/> a Key Connector user's
+    /// configuration is resolved from their organization membership instead, so the response carries the same
+    /// <c>KeyConnectorOption</c> an SSO login would.
+    /// </remarks>
+    protected override async Task<SsoConfig?> GetDecryptionSsoConfigAsync(
+        CustomTokenRequestValidationContext context, User user)
+    {
+        Debug.Assert(context.Result is not null);
+        var ssoConfig = await base.GetDecryptionSsoConfigAsync(context, user);
+        if (ssoConfig != null ||
+            context.Result.ValidatedRequest.GrantType != "client_credentials" ||
+            !user.UsesKeyConnector ||
+            !_featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions))
+        {
+            return ssoConfig;
+        }
+
+        return await GetKeyConnectorSsoConfigAsync(user);
+    }
+
+    /// <remarks>
+    /// The user API key must never release device-encrypted keys: trusted device encryption orgs gate key release on
+    /// their IdP, and an API key login bypasses it.
+    /// </remarks>
+    protected override bool AllowsTrustedDeviceDecryption(CustomTokenRequestValidationContext context)
+    {
+        Debug.Assert(context.Result is not null);
+        return context.Result.ValidatedRequest.GrantType != "client_credentials";
+    }
+
+    /// <summary>
+    /// Finds the SSO configuration of the user's Key Connector organization.
+    /// </summary>
+    private async Task<SsoConfig?> GetKeyConnectorSsoConfigAsync(User user)
+    {
+        var memberships = await _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id);
+        var organizationIds = memberships
+            .Where(m => m is { Enabled: true, UseSso: true, SsoEnabled: true } && !string.IsNullOrWhiteSpace(m.SsoConfig))
+            .Select(m => (m.OrganizationId, Data: SsoConfigurationData.Deserialize(m.SsoConfig!)))
+            .Where(m => m.Data.MemberDecryptionType == MemberDecryptionType.KeyConnector &&
+                        !string.IsNullOrEmpty(m.Data.KeyConnectorUrl))
+            .Select(m => m.OrganizationId)
+            .Distinct()
+            .ToList();
+
+        // Key Connector requires the single organization policy, so more than one match means the memberships are
+        // inconsistent; returning nothing avoids choosing a Key Connector URL arbitrarily.
+        if (organizationIds.Count != 1)
+        {
+            if (organizationIds.Count > 1)
+            {
+                _logger.LogWarning(
+                    "User {UserId} has {Count} Key Connector organizations; omitting decryption options for API key login.",
+                    user.Id, organizationIds.Count);
+            }
+
+            return null;
+        }
+
+        var ssoConfig = await SsoConfigRepository.GetByOrganizationIdAsync(organizationIds[0]);
+        return ssoConfig is { Enabled: true } ? ssoConfig : null;
     }
 
     /// <summary>
