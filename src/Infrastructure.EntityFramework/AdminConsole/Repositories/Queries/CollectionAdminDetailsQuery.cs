@@ -14,14 +14,12 @@ public class CollectionAdminDetailsQuery : IQuery<CollectionAdminDetails>
     private readonly Guid? _userId;
     private readonly Guid? _organizationId;
     private readonly Guid? _collectionId;
-    private readonly bool _includeAllTypes;
 
-    private CollectionAdminDetailsQuery(Guid? userId, Guid? organizationId, Guid? collectionId, bool includeAllTypes = false)
+    private CollectionAdminDetailsQuery(Guid? userId, Guid? organizationId, Guid? collectionId)
     {
         _userId = userId;
         _organizationId = organizationId;
         _collectionId = collectionId;
-        _includeAllTypes = includeAllTypes;
     }
 
     public virtual IQueryable<CollectionAdminDetails> Run(DatabaseContext dbContext)
@@ -69,13 +67,9 @@ public class CollectionAdminDetailsQuery : IQuery<CollectionAdminDetails>
 
         if (_organizationId.HasValue)
         {
-            baseCollectionQuery = _includeAllTypes
-                ? baseCollectionQuery.Where(x =>
-                    x.c.OrganizationId == _organizationId &&
-                    (x.c.Type == CollectionType.SharedCollection || x.c.Type == CollectionType.DefaultUserCollection))
-                : baseCollectionQuery.Where(x =>
-                    x.c.OrganizationId == _organizationId &&
-                    x.c.Type == CollectionType.SharedCollection);
+            baseCollectionQuery = baseCollectionQuery.Where(x =>
+                x.c.OrganizationId == _organizationId &&
+                x.c.Type == CollectionType.SharedCollection);
         }
         else if (_collectionId.HasValue)
         {
@@ -118,14 +112,4 @@ public class CollectionAdminDetailsQuery : IQuery<CollectionAdminDetails>
     {
         return new CollectionAdminDetailsQuery(userId, organizationId, null);
     }
-
-    /// <summary>
-    /// Returns all shared and default collections for the organization, always including access relationships.
-    /// Purpose-built for reporting surfaces that need complete member attribution.
-    /// </summary>
-    public static CollectionAdminDetailsQuery ByOrganizationIdAllTypes(Guid organizationId, Guid? userId)
-    {
-        return new CollectionAdminDetailsQuery(userId, organizationId, null, includeAllTypes: true);
-    }
-
 }

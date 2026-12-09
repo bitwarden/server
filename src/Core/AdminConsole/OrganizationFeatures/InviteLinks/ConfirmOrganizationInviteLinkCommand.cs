@@ -139,11 +139,17 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var memberEmail = existingOrganizationUser.Email ?? user.Email;
-        existingOrganizationUser.Status = OrganizationUserStatusType.Confirmed;
-        existingOrganizationUser.UserId = user.Id;
-        existingOrganizationUser.Email = null;
-        existingOrganizationUser.Key = orgUserKey;
-        existingOrganizationUser.ClearInviteReminders();
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Staged)
+        {
+            existingOrganizationUser.Invite();
+        }
+
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Invited)
+        {
+            existingOrganizationUser.Accept(user.Id);
+        }
+
+        existingOrganizationUser.Confirm(orgUserKey);
 
         await organizationUserRepository.ReplaceAsync(existingOrganizationUser);
 
@@ -170,16 +176,9 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var accessSecretsManager = await stripePaymentService.HasSecretsManagerStandalone(organization);
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-            AccessSecretsManager = accessSecretsManager,
-            Key = orgUserKey,
-        };
-        organizationUser.SetNewId();
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, orgUserKey,
+            OrganizationUserType.User);
+        organizationUser.AccessSecretsManager = accessSecretsManager;
 
         await organizationUserRepository.CreateAsync(organizationUser);
 

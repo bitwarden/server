@@ -176,6 +176,7 @@ public static partial class FeatureFlagKeys
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";
     public const string FillAssistRuleFallback = "fill-assist-rule-fallback";
+    public const string FillAssistDefaultOn = "fill-assist-default-on";
     public const string NotificationUndeterminedCipherScenarioLogic = "undetermined-cipher-scenario-logic";
     public const string EnableAutofillTriage = "enable-autofill-triage";
     public const string PM39071_DefaultPasswordManagerPrompt = "pm-39071-default-password-manager-prompt";
@@ -254,8 +255,10 @@ public static partial class FeatureFlagKeys
     public const string CxpExportMobile = "cxp-export-mobile";
     public const string DeviceAuthKey = "pm-27581-device-auth-key";
     public const string PremiumUpgradePath = "pm-31697-premium-upgrade-path";
+    public const string MobileAttachmentUpdates = "pm-34224-mobile-attachment-updates";
     public const string MobileCardScanner = "pm-34171-card-scanner";
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
+    public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
 
     /* Platform Team */
     public const string WebPush = "web-push";
@@ -273,6 +276,7 @@ public static partial class FeatureFlagKeys
     public const string SendControlsExistingSends = "pm-31885-send-controls-existing-sends";
     public const string TemporaryItemSharing = "pm-34203-temporary-item-sharing";
     public const string ImportRefresh = "pm-35053-import-upgrade";
+    public const string ImportPreview = "pm-42210-import-preview";
 
     /* Vault Team */
     public const string CipherKeyEncryption = "cipher-key-encryption";

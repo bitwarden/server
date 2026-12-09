@@ -1806,6 +1806,10 @@ namespace Bit.MySqlMigrations.Migrations
                     b.Property<string>("ResetPasswordKey")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("ResetPasswordKeyContainedKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");
 

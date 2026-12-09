@@ -155,8 +155,6 @@ public class DeleteClaimedOrganizationUserAccountValidatorTests
         Guid deletingUserId,
         [OrganizationUser(OrganizationUserStatusType.Invited)] OrganizationUser organizationUser)
     {
-        organizationUser.UserId = user.Id;
-
         var request = new DeleteUserValidationRequest
         {
             OrganizationId = organizationId,
@@ -436,8 +434,6 @@ public class DeleteClaimedOrganizationUserAccountValidatorTests
         [OrganizationUser(OrganizationUserStatusType.Invited)] OrganizationUser invalidOrgUser)
     {
         validOrgUser.UserId = validUser.Id;
-
-        invalidOrgUser.UserId = invalidUser.Id;
 
         var validRequest = new DeleteUserValidationRequest
         {

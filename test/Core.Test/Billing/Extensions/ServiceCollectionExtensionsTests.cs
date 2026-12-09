@@ -1,4 +1,6 @@
 ﻿using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Billing.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,6 +61,24 @@ public class ServiceCollectionExtensionsTests
         Assert.Single(services, descriptor =>
             descriptor.ServiceType == typeof(IHostedService) &&
             descriptor.ImplementationType == typeof(BillingCapabilityStartupLogger));
+    }
+
+    [Fact]
+    public void AddBillingOperations_KeyFalse_RegistersStaticPricingClient()
+    {
+        var services = Build(new Dictionary<string, string?> { { HasPaymentProcessorKey, "false" } });
+
+        Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IPricingClient) &&
+            descriptor.ImplementationType == typeof(StaticPricingClient));
+    }
+
+    [Fact]
+    public void AddBillingOperations_KeyAbsent_DoesNotRegisterStaticPricingClient()
+    {
+        var services = Build(new Dictionary<string, string?>());
+
+        Assert.DoesNotContain(services, descriptor => descriptor.ImplementationType == typeof(StaticPricingClient));
     }
 
     private static ServiceCollection Build(Dictionary<string, string?> values)
