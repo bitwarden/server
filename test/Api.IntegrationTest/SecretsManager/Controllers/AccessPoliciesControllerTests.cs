@@ -5,10 +5,13 @@ using Bit.Api.IntegrationTest.SecretsManager.Helpers;
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Models.Data;
+using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
 using Xunit;
@@ -1121,6 +1124,205 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
         Assert.Equal(currentOrgUser.Id, result.UserAccessPolicies.First().OrganizationUserId);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task PutSecretAccessPoliciesAsync_SmAccessDenied_ReturnsNotFound(bool useSecrets,
+        bool accessSecrets, bool organizationEnabled)
+    {
+        var (org, orgAdmin) = await _organizationHelper.Initialize(useSecrets, accessSecrets, organizationEnabled);
+        await _loginHelper.LoginAsync(_email);
+        var secret = await _secretRepository.CreateWithInitialVersionAsync(new Secret
+        {
+            OrganizationId = org.Id,
+            Key = _mockEncryptedString,
+            Value = _mockEncryptedString,
+            Note = _mockEncryptedString
+        });
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secret.Id}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [orgAdmin.Id]));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_UserWithoutAccess_ReturnsNotFound()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsUserWithPermission);
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id]));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, currentOrgUser.UserId!.Value));
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_UserWithReadOnlyAccess_ReturnsNotFound()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsUserWithPermission);
+        await _accessPolicyRepository.CreateManyAsync(
+        [
+            new UserSecretAccessPolicy
+            {
+                GrantedSecretId = secretId, OrganizationUserId = currentOrgUser.Id, Read = true, Write = false
+            }
+        ]);
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id]));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var policies = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, currentOrgUser.UserId!.Value);
+        Assert.NotNull(policies);
+        Assert.False(Assert.Single(policies.UserAccessPolicies).Write);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_UserWithWriteAccess_ReplacesPolicies()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsUserWithPermission);
+        await _accessPolicyRepository.CreateManyAsync(
+        [
+            new UserSecretAccessPolicy
+            {
+                GrantedSecretId = secretId, OrganizationUserId = currentOrgUser.Id, Read = true, Write = true
+            }
+        ]);
+        var group = await _groupRepository.CreateAsync(new Group
+        {
+            OrganizationId = currentOrgUser.OrganizationId,
+            Name = "integration-test-group"
+        });
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id], groups: [group.Id]));
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
+        Assert.NotNull(result);
+        Assert.Equal(currentOrgUser.Id, Assert.Single(result.UserAccessPolicies).OrganizationUserId);
+        Assert.Equal(group.Id, Assert.Single(result.GroupAccessPolicies).GroupId);
+        Assert.Empty(result.ServiceAccountAccessPolicies);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_Admin_ReplacesPoliciesWithoutChangingSecret()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsAdmin);
+        var (_, removedServiceAccountId) = await CreateProjectAndServiceAccountAsync(currentOrgUser.OrganizationId);
+        var (_, addedServiceAccountId) = await CreateProjectAndServiceAccountAsync(currentOrgUser.OrganizationId);
+        await _accessPolicyRepository.CreateManyAsync(
+        [
+            new ServiceAccountSecretAccessPolicy
+            {
+                GrantedSecretId = secretId, ServiceAccountId = removedServiceAccountId, Read = true, Write = false
+            }
+        ]);
+        var secretBefore = await _secretRepository.GetByIdAsync(secretId);
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id], serviceAccounts: [addedServiceAccountId]));
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
+        Assert.NotNull(result);
+        Assert.Equal(currentOrgUser.Id, Assert.Single(result.UserAccessPolicies).OrganizationUserId);
+        Assert.Empty(result.GroupAccessPolicies);
+        Assert.Equal(addedServiceAccountId, Assert.Single(result.ServiceAccountAccessPolicies).ServiceAccountId);
+
+        var secretAfter = await _secretRepository.GetByIdAsync(secretId);
+        Assert.NotNull(secretAfter);
+        Assert.Equal(secretBefore!.Key, secretAfter.Key);
+        Assert.Equal(secretBefore.Value, secretAfter.Value);
+        Assert.Equal(secretBefore.Note, secretAfter.Note);
+        Assert.Equal(secretBefore.RevisionDate, secretAfter.RevisionDate);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_EmptyRequest_RemovesAllPolicies()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsAdmin);
+        await _accessPolicyRepository.CreateManyAsync(
+        [
+            new UserSecretAccessPolicy
+            {
+                GrantedSecretId = secretId, OrganizationUserId = currentOrgUser.Id, Read = true, Write = true
+            }
+        ]);
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest());
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
+        Assert.NotNull(result);
+        Assert.Empty(result.UserAccessPolicies);
+        Assert.Empty(result.GroupAccessPolicies);
+        Assert.Empty(result.ServiceAccountAccessPolicies);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_ServiceAccountGrantedAndRevoked_BumpsServiceAccountRevisionDates()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsAdmin);
+        var (_, removedServiceAccountId) = await CreateProjectAndServiceAccountAsync(currentOrgUser.OrganizationId);
+        var (_, addedServiceAccountId) = await CreateProjectAndServiceAccountAsync(currentOrgUser.OrganizationId);
+        var (_, untouchedServiceAccountId) = await CreateProjectAndServiceAccountAsync(currentOrgUser.OrganizationId);
+        await _accessPolicyRepository.CreateManyAsync(
+        [
+            new ServiceAccountSecretAccessPolicy
+            {
+                GrantedSecretId = secretId, ServiceAccountId = removedServiceAccountId, Read = true, Write = false
+            }
+        ]);
+        var removedBefore = (await _serviceAccountRepository.GetByIdAsync(removedServiceAccountId))!.RevisionDate;
+        var addedBefore = (await _serviceAccountRepository.GetByIdAsync(addedServiceAccountId))!.RevisionDate;
+        var untouchedBefore = (await _serviceAccountRepository.GetByIdAsync(untouchedServiceAccountId))!.RevisionDate;
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(serviceAccounts: [addedServiceAccountId]));
+        response.EnsureSuccessStatusCode();
+
+        Assert.True((await _serviceAccountRepository.GetByIdAsync(removedServiceAccountId))!.RevisionDate > removedBefore);
+        Assert.True((await _serviceAccountRepository.GetByIdAsync(addedServiceAccountId))!.RevisionDate > addedBefore);
+        Assert.Equal(untouchedBefore,
+            (await _serviceAccountRepository.GetByIdAsync(untouchedServiceAccountId))!.RevisionDate);
+    }
+
+    [Fact]
+    public async Task PutSecretAccessPoliciesAsync_PoliciesChanged_LogsSecretEditedEvent()
+    {
+        var (secretId, currentOrgUser) = await SetupSecretAccessPoliciesTest(PermissionType.RunAsAdmin);
+        await EnableEventsAsync(currentOrgUser.OrganizationId);
+        var secret = (await _secretRepository.GetByIdAsync(secretId))!;
+
+        var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
+            BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id]));
+        response.EnsureSuccessStatusCode();
+
+        var events = await _factory.GetService<IEventRepository>().GetManyBySecretAsync(secret,
+            DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1), new PageOptions { PageSize = 100 });
+        var edited = Assert.Single(events.Data, e => e.Type == EventType.Secret_Edited);
+        Assert.Equal(currentOrgUser.UserId, edited.UserId);
+        Assert.Equal(secretId, edited.SecretId);
+    }
+
+    private async Task EnableEventsAsync(Guid organizationId)
+    {
+        var organizationRepository = _factory.GetService<IOrganizationRepository>();
+        var organization = (await organizationRepository.GetByIdAsync(organizationId))!;
+        organization.UseEvents = true;
+        await organizationRepository.ReplaceAsync(organization);
+        await _factory.GetService<IOrganizationAbilityCacheService>().UpsertOrganizationAbilityAsync(organization);
+    }
+
     private async Task<(Guid ProjectId, Guid ServiceAccountId)> CreateServiceAccountProjectAccessPolicyAsync(
         Guid organizationId)
     {
@@ -1372,6 +1574,20 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
         await _accessPolicyRepository.CreateManyAsync(accessPolicies);
 
         return (project, request);
+    }
+
+    private static SecretAccessPoliciesRequestsModel BuildSecretAccessPoliciesRequest(
+        IEnumerable<Guid>? users = null, IEnumerable<Guid>? groups = null, IEnumerable<Guid>? serviceAccounts = null)
+    {
+        static List<AccessPolicyRequest> ToRequests(IEnumerable<Guid>? ids) =>
+            (ids ?? []).Select(id => new AccessPolicyRequest { GranteeId = id, Read = true, Write = true }).ToList();
+
+        return new SecretAccessPoliciesRequestsModel
+        {
+            UserAccessPolicyRequests = ToRequests(users),
+            GroupAccessPolicyRequests = ToRequests(groups),
+            ServiceAccountAccessPolicyRequests = ToRequests(serviceAccounts)
+        };
     }
 
     private async Task<(Guid SecretId, OrganizationUser currentOrgUser)> SetupSecretAccessPoliciesTest(

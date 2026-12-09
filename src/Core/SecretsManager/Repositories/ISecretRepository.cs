@@ -41,6 +41,11 @@ public interface ISecretRepository
     /// </summary>
     Task<Secret> UpdateAsync(Secret secret, SecretAccessPoliciesUpdates accessPoliciesUpdates = null,
         SecretVersion newVersion = null);
+    /// <summary>
+    /// Applies <paramref name="accessPoliciesUpdates"/> to the secret's access policies, leaving the
+    /// secret's own fields, projects and version history unchanged.
+    /// </summary>
+    Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates);
     Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task HardDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task RestoreManyByIdAsync(IEnumerable<Guid> ids);

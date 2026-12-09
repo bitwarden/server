@@ -251,6 +251,23 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
         return Mapper.Map<Core.SecretsManager.Entities.Secret>(entity);
     }
 
+    public async Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    {
+        await using var scope = ServiceScopeFactory.CreateAsyncScope();
+        var dbContext = GetDatabaseContext(scope);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        var entity = await dbContext.Secret
+            .Include(s => s.UserAccessPolicies)
+            .Include(s => s.GroupAccessPolicies)
+            .Include(s => s.ServiceAccountAccessPolicies)
+            .FirstAsync(s => s.Id == accessPoliciesUpdates.SecretId);
+
+        await UpdateSecretAccessPoliciesAsync(dbContext, entity, accessPoliciesUpdates);
+        await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
 
     public async Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids)
     {
