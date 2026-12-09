@@ -14,6 +14,7 @@ public class GlobalSettings : IGlobalSettings
 
     private string _mailTemplateDirectory;
     private string _licenseDirectory;
+    private bool _selfHosted;
 
     public GlobalSettings()
     {
@@ -24,7 +25,22 @@ public class GlobalSettings : IGlobalSettings
         DataProtection = new DataProtectionSettings(this);
     }
 
-    public bool SelfHosted { get; set; }
+    /// <summary>
+    /// Bound from <c>globalSettings:selfHosted</c>. Inject <c>IBitwardenEnvironment</c> and read its
+    /// <c>SelfHosted</c> property instead. SharedWeb's <c>AddGlobalSettings</c> and
+    /// <c>AddGlobalSettingsServices</c> derive <c>SelfHostDetails</c> from this value and fail at startup
+    /// if anything configures it to disagree.
+    /// </summary>
+    [Obsolete(SelfHostedDeprecation, DiagnosticId = "BWP0002")]
+    public bool SelfHosted
+    {
+        get => _selfHosted;
+        set => _selfHosted = value;
+    }
+
+    internal const string SelfHostedDeprecation =
+        "Inject IBitwardenEnvironment and read IBitwardenEnvironment.SelfHosted instead.";
+
     public bool LiteDeployment { get; set; }
     public virtual string KnownProxies { get; set; }
     public virtual string KnownNetworks { get; set; }
@@ -129,7 +145,7 @@ public class GlobalSettings : IGlobalSettings
         {
             return explicitValue;
         }
-        if (!SelfHosted)
+        if (!_selfHosted)
         {
             return null;
         }
@@ -142,7 +158,7 @@ public class GlobalSettings : IGlobalSettings
         {
             return explicitValue;
         }
-        if (!SelfHosted)
+        if (!_selfHosted)
         {
             return null;
         }
@@ -155,7 +171,7 @@ public class GlobalSettings : IGlobalSettings
         {
             return explicitValue;
         }
-        if (!SelfHosted)
+        if (!_selfHosted)
         {
             return null;
         }

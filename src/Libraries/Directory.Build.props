@@ -5,4 +5,13 @@
     <!-- Pinned for libraries to avoid packages.lock.json churn when a service version bump happens. -->
     <Version>0.0.1</Version>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <!--
+        BWP0002 (GlobalSettings.SelfHosted is deprecated) is a warning repo-wide so existing call sites still build.
+        No library uses it, so keep it that way: inject IBitwardenEnvironment instead.
+    -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors.Replace(';BWP0002', ''))</WarningsNotAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);BWP0002</WarningsAsErrors>
+  </PropertyGroup>
 </Project>
