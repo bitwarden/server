@@ -26,7 +26,7 @@ public static class IconSanitizer
     /// Largest width or height accepted from upstream. Checked against the image header before any
     /// pixel buffer is allocated to guard against decompression bombs.
     /// </summary>
-    internal const int MaxSourceDimension = 2048;
+    internal const int MaxSourceDimension = 1024;
 
     private static readonly HashSet<SKEncodedImageFormat> _allowedFormats =
     [
