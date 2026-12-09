@@ -246,7 +246,7 @@ public class TwoFactorController : Controller
         var user = await ValidateUserBySecretAsync(model);
 
         var orgIdGuid = new Guid(id);
-        if (!await _currentContext.ManagePolicies(orgIdGuid))
+        if (!await _currentContext.OrganizationOwner(orgIdGuid))
         {
             throw new NotFoundException();
         }
@@ -264,7 +264,7 @@ public class TwoFactorController : Controller
         await ValidateUserVerificationTokenAsync(model.UserVerificationToken, TwoFactorProviderType.OrganizationDuo);
 
         var orgIdGuid = new Guid(id);
-        if (!await _currentContext.ManagePolicies(orgIdGuid))
+        if (!await _currentContext.OrganizationOwner(orgIdGuid))
         {
             throw new NotFoundException();
         }
@@ -281,7 +281,7 @@ public class TwoFactorController : Controller
         await ValidateUserVerificationTokenAsync(model.UserVerificationToken, TwoFactorProviderType.OrganizationDuo);
 
         var orgIdGuid = new Guid(id);
-        if (!await _currentContext.ManagePolicies(orgIdGuid))
+        if (!await _currentContext.OrganizationOwner(orgIdGuid))
         {
             throw new NotFoundException();
         }
