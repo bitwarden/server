@@ -61,6 +61,11 @@ public class NoopSecretRepository : ISecretRepository
         return Task.FromResult(null as Secret);
     }
 
+    public Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    {
+        return Task.FromResult(0);
+    }
+
     public Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids)
     {
         return Task.FromResult(0);

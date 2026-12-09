@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using Bit.Api.SecretsManager.Controllers;
 using Bit.Api.SecretsManager.Models.Request;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -9,6 +10,7 @@ using Bit.Core.SecretsManager.Commands.AccessPolicies.Interfaces;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
+using Bit.Core.SecretsManager.Queries.AccessPolicies.Interfaces;
 using Bit.Core.SecretsManager.Queries.Interfaces;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Services;
@@ -1015,6 +1017,211 @@ public class AccessPoliciesControllerTests
         Assert.NotEmpty(result.ServiceAccountAccessPolicies);
     }
 
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_SecretDoesNotExist_ThrowsNotFound(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request)
+    {
+        sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(data.Id).ReturnsNull();
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
+
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_DuplicatePolicyRequest_ThrowsBadRequestException(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request)
+    {
+        request = SetupValidRequest(request);
+        var dup = new AccessPolicyRequest { GranteeId = Guid.NewGuid(), Read = true, Write = true };
+        request.UserAccessPolicyRequests = [dup, dup];
+        SetupPutSecretAccessPoliciesTest(sutProvider, data);
+
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
+
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_WriteWithoutRead_ThrowsBadRequestException(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request)
+    {
+        request = SetupValidRequest(request);
+        request.ServiceAccountAccessPolicyRequests =
+            [new AccessPolicyRequest { GranteeId = Guid.NewGuid(), Read = false, Write = true }];
+        SetupPutSecretAccessPoliciesTest(sutProvider, data);
+
+        await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
+
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_AuthorizationFails_ThrowsNotFound(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request)
+    {
+        request = SetupValidRequest(request);
+        SetupPutSecretAccessPoliciesTest(sutProvider, data);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<SecretAccessPoliciesUpdates>(),
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).Returns(AuthorizationResult.Failed());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
+
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_Authorized_UpdatesPoliciesAndReturnsCurrentPolicies(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request,
+        SecretAccessPoliciesUpdates updates,
+        SecretAccessPolicies currentPolicies)
+    {
+        request = SetupValidRequest(request);
+        SetupPutSecretAccessPoliciesTest(sutProvider, data);
+        sutProvider.GetDependency<ISecretAccessPoliciesUpdatesQuery>()
+            .GetAsync(Arg.Any<SecretAccessPolicies>(), Arg.Any<Guid>())
+            .Returns(updates);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), updates,
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).Returns(AuthorizationResult.Success());
+        sutProvider.GetDependency<IAccessPolicyRepository>()
+            .GetSecretAccessPoliciesAsync(data.Id, Arg.Any<Guid>())
+            .Returns(currentPolicies);
+
+        var result = await sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request);
+
+        await sutProvider.GetDependency<ISecretAccessPoliciesUpdatesQuery>().Received(1)
+            .GetAsync(Arg.Is<SecretAccessPolicies>(p =>
+                p.SecretId == data.Id && p.OrganizationId == data.OrganizationId), Arg.Any<Guid>());
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().Received(1).UpdateAsync(updates);
+        Assert.Equal(currentPolicies.UserAccessPolicies.Count(), result.UserAccessPolicies.Count);
+        Assert.Equal(currentPolicies.GroupAccessPolicies.Count(), result.GroupAccessPolicies.Count);
+        Assert.Equal(currentPolicies.ServiceAccountAccessPolicies.Count(), result.ServiceAccountAccessPolicies.Count);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_UserCaller_LogsSecretEditedUserEvent(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request,
+        SecretAccessPoliciesUpdates updates,
+        Guid userId)
+    {
+        request = SetupValidRequest(request);
+        SetupAuthorizedPutSecretAccessPoliciesTest(sutProvider, data, updates, userId, IdentityClientType.User);
+
+        await sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request);
+
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogUserSecretsEventAsync(userId, Arg.Is<IEnumerable<Secret>>(s => s.Single().Id == data.Id),
+                EventType.Secret_Edited);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogServiceAccountSecretsEventAsync(default, default!, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_ServiceAccountCaller_LogsSecretEditedServiceAccountEvent(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request,
+        SecretAccessPoliciesUpdates updates,
+        Guid serviceAccountId)
+    {
+        request = SetupValidRequest(request);
+        SetupAuthorizedPutSecretAccessPoliciesTest(sutProvider, data, updates, serviceAccountId,
+            IdentityClientType.ServiceAccount);
+
+        await sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request);
+
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogServiceAccountSecretsEventAsync(serviceAccountId,
+                Arg.Is<IEnumerable<Secret>>(s => s.Single().Id == data.Id), EventType.Secret_Edited);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogUserSecretsEventAsync(default, default!, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_NoPolicyChanges_DoesNotLogEvent(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request,
+        Guid userId)
+    {
+        request = SetupValidRequest(request);
+        var noUpdates = new SecretAccessPoliciesUpdates { SecretId = data.Id, OrganizationId = data.OrganizationId };
+        SetupAuthorizedPutSecretAccessPoliciesTest(sutProvider, data, noUpdates, userId, IdentityClientType.User);
+
+        await sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogUserSecretsEventAsync(default, default!, default);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogServiceAccountSecretsEventAsync(default, default!, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PutSecretAccessPoliciesAsync_AuthorizationFails_DoesNotLogEvent(
+        SutProvider<AccessPoliciesController> sutProvider,
+        Secret data,
+        SecretAccessPoliciesRequestsModel request)
+    {
+        request = SetupValidRequest(request);
+        SetupPutSecretAccessPoliciesTest(sutProvider, data);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<SecretAccessPoliciesUpdates>(),
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).Returns(AuthorizationResult.Failed());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogUserSecretsEventAsync(default, default!, default);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogServiceAccountSecretsEventAsync(default, default!, default);
+    }
+
+    private static void SetupAuthorizedPutSecretAccessPoliciesTest(SutProvider<AccessPoliciesController> sutProvider,
+        Secret data, SecretAccessPoliciesUpdates updates, Guid callerId, IdentityClientType identityClientType)
+    {
+        sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(data.Id).Returns(data);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(callerId);
+        sutProvider.GetDependency<ICurrentContext>().IdentityClientType.Returns(identityClientType);
+        sutProvider.GetDependency<ISecretAccessPoliciesUpdatesQuery>()
+            .GetAsync(Arg.Any<SecretAccessPolicies>(), callerId)
+            .Returns(updates);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), updates,
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).Returns(AuthorizationResult.Success());
+    }
+
     private static PeopleAccessPoliciesRequestModel SetRequestToCanReadWrite(PeopleAccessPoliciesRequestModel request)
     {
         foreach (var ap in request.UserAccessPolicyRequests)
@@ -1052,6 +1259,25 @@ public class AccessPoliciesControllerTests
         }
 
         return request;
+    }
+
+    private static SecretAccessPoliciesRequestsModel SetupValidRequest(SecretAccessPoliciesRequestsModel request)
+    {
+        foreach (var policyRequest in request.UserAccessPolicyRequests
+                     .Concat(request.GroupAccessPolicyRequests)
+                     .Concat(request.ServiceAccountAccessPolicyRequests))
+        {
+            policyRequest.Read = true;
+        }
+
+        return request;
+    }
+
+    private static void SetupPutSecretAccessPoliciesTest(SutProvider<AccessPoliciesController> sutProvider,
+        Secret data)
+    {
+        sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(data.Id).Returns(data);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(Guid.NewGuid());
     }
 
     private static void SetupProjectAccessPoliciesTest(SutProvider<AccessPoliciesController> sutProvider, Project data,
