@@ -37,6 +37,11 @@ public class WebAuthnNeedsReviewTests
 
     private static readonly string[] _weakAlgorithms = ["RS256"];
 
+    /// <summary>
+    /// A login passkey needs review when the server configuration lists its algorithm, and a passkey of another
+    /// algorithm does not. The settings page shows the indicator from this value both right after the user adds a
+    /// passkey and when it lists the passkeys later, so both responses must carry it.
+    /// </summary>
     [Fact]
     public async Task LoginPasskeys_AlgorithmListed_NeedsReview()
     {
@@ -59,6 +64,12 @@ public class WebAuthnNeedsReviewTests
             COSE.Algorithm.ES384, needsReview: false);
     }
 
+    /// <summary>
+    /// A two-step login passkey needs review when the server configuration lists its algorithm, and a passkey of
+    /// another algorithm does not. The two-step login settings show each passkey's status both after the user adds a
+    /// passkey and when the user opens the passkey settings later, and the provider list tells the client that one or
+    /// more passkeys need review without loading each one.
+    /// </summary>
     [Fact]
     public async Task TwoFactorPasskeys_AlgorithmListed_NeedsReview()
     {
@@ -80,6 +91,11 @@ public class WebAuthnNeedsReviewTests
         Assert.True(await GetWebAuthnKeysNeedReviewAsync(client));
     }
 
+    /// <summary>
+    /// The provider list reports that no passkey needs review when no stored passkey uses a listed algorithm, and it
+    /// reports no value for providers that have no passkeys. A client can then tell "nothing to review" apart from
+    /// "does not apply".
+    /// </summary>
     [Fact]
     public async Task TwoFactorProviders_NoPasskeyOfListedAlgorithm_WebAuthnFalseAndOtherProvidersNull()
     {
@@ -101,6 +117,10 @@ public class WebAuthnNeedsReviewTests
         Assert.Equal(JsonValueKind.Null, emailProvider.GetProperty("webAuthnKeysNeedReview").ValueKind);
     }
 
+    /// <summary>
+    /// After the user deletes one two-step login passkey, the response lists the remaining passkeys with their review
+    /// status. The client replaces its list with this response, so the indicator stays correct without another request.
+    /// </summary>
     [Fact]
     public async Task TwoFactorPasskeys_DeleteOnePasskey_RemainingPasskeysNeedReview()
     {
@@ -120,7 +140,8 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// Stored passkeys whose public key cannot be read have no algorithm and do not need review, and every response
-    /// still loads.
+    /// still loads. One stored record that the server cannot read must not stop the user from opening their passkey
+    /// settings.
     /// </summary>
     [Fact]
     public async Task UnreadablePublicKeys_AlgorithmNullAndNoReview()
@@ -161,7 +182,8 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// A two-step login passkey that was migrated from U2F returns its algorithm, both in the record that the migration
-    /// wrote and after a two-step login saved the passkey again.
+    /// wrote and after a two-step login saved the passkey again. The migration stored these keys in an older record
+    /// format, and the review status must also apply to them.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -188,7 +210,8 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
-    /// An entry that is not an algorithm name stops the server when it starts.
+    /// An entry that is not an algorithm name stops the server when it starts. A wrong entry that the server ignored
+    /// would leave the passkeys of that algorithm unmarked, and no operator would see the mistake.
     /// </summary>
     [Fact]
     public async Task Startup_EntryNotAnAlgorithmName_Fails()
