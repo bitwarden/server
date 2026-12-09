@@ -96,8 +96,7 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
 
     /// <summary>
     /// A two-step login passkey whose algorithm the server configuration lists as needing review still works for
-    /// login. The review status asks the user to replace the passkey and does not block it, so the user can log in and
-    /// replace it.
+    /// login. Marking a passkey for review must not block it, so that the user can still log in and replace it.
     /// </summary>
     [Fact]
     public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithmNeedsReview_Success()

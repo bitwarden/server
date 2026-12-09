@@ -39,8 +39,8 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// A login passkey needs review when the server configuration lists its algorithm, and a passkey of another
-    /// algorithm does not. The settings page shows the indicator from this value both right after the user adds a
-    /// passkey and when it lists the passkeys later, so both responses must carry it.
+    /// algorithm does not. Both the add response and the list carry the status, so that clients can show which
+    /// passkeys need review.
     /// </summary>
     [Fact]
     public async Task LoginPasskeys_AlgorithmListed_NeedsReview()
@@ -66,9 +66,8 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// A two-step login passkey needs review when the server configuration lists its algorithm, and a passkey of
-    /// another algorithm does not. The two-step login settings show each passkey's status both after the user adds a
-    /// passkey and when the user opens the passkey settings later, and the provider list tells the client that one or
-    /// more passkeys need review without loading each one.
+    /// another algorithm does not. The add and read responses carry each passkey's status, and the provider list
+    /// carries one flag for all passkeys, so that clients can show which passkeys need review.
     /// </summary>
     [Fact]
     public async Task TwoFactorPasskeys_AlgorithmListed_NeedsReview()
@@ -93,7 +92,7 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// The provider list reports that no passkey needs review when no stored passkey uses a listed algorithm, and it
-    /// reports no value for providers that have no passkeys. A client can then tell "nothing to review" apart from
+    /// reports no value for providers that have no passkeys, so that clients can tell "nothing to review" apart from
     /// "does not apply".
     /// </summary>
     [Fact]
@@ -119,7 +118,7 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// After the user deletes one two-step login passkey, the response lists the remaining passkeys with their review
-    /// status. The client replaces its list with this response, so the indicator stays correct without another request.
+    /// status, so that clients can update which passkeys need review without another request.
     /// </summary>
     [Fact]
     public async Task TwoFactorPasskeys_DeleteOnePasskey_RemainingPasskeysNeedReview()
@@ -140,8 +139,8 @@ public class WebAuthnNeedsReviewTests
 
     /// <summary>
     /// Stored passkeys whose public key cannot be read have no algorithm and do not need review, and every response
-    /// still loads. One stored record that the server cannot read must not stop the user from opening their passkey
-    /// settings.
+    /// still loads. One stored record that the server cannot read must not fail the responses that list the user's
+    /// passkeys.
     /// </summary>
     [Fact]
     public async Task UnreadablePublicKeys_AlgorithmNullAndNoReview()

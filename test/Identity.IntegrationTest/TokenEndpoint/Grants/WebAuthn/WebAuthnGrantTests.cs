@@ -84,8 +84,8 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     }
 
     /// <summary>
-    /// A login passkey whose algorithm the server configuration lists as needing review still works for login. The
-    /// review status asks the user to replace the passkey and does not block it, so the user can log in and replace it.
+    /// A login passkey whose algorithm the server configuration lists as needing review still works for login.
+    /// Marking a passkey for review must not block it, so that the user can still log in and replace it.
     /// </summary>
     [Theory, BitAutoData, RegisterFinishRequestModelCustomize]
     public async Task WebAuthnGrant_KeyAlgorithmNeedsReview_Succeeds(RegisterFinishRequestModel requestModel)
