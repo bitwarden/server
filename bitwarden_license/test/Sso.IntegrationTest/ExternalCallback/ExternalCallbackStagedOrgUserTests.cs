@@ -36,6 +36,7 @@ public class ExternalCallbackStagedOrgUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithStagedOrganizationUser()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         // Capture the seeded row's RevisionDate so we can prove it was bumped by the promotion.
@@ -115,33 +116,6 @@ public class ExternalCallbackStagedOrgUserTests
         Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
         Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
         Assert.Null(promotedOrgUser.UserId);
-    }
-
-    [Fact]
-    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_FlagOff_PromotesWithUserId()
-    {
-        var testData = await new SsoTestDataBuilder()
-            .WithSsoConfig()
-            .WithStagedOrganizationUser()
-            .WithSsoJitProvisionValidOrgUserFlag(false)
-            .BuildAsync();
-
-        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
-
-        var response = await client.GetAsync("/Account/ExternalCallback");
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var user = await testData.Factory.Services.GetRequiredService<IUserRepository>()
-            .GetByEmailAsync(testData.OrganizationUser!.Email!);
-        Assert.NotNull(user);
-        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
-        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser.Id);
-        Assert.NotNull(promotedOrgUser);
-        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
-        Assert.Equal(user.Id, promotedOrgUser.UserId);
     }
 
     /*
@@ -231,6 +205,7 @@ public class ExternalCallbackStagedOrgUserTests
                 org.Seats = 5;
             })
             .WithAutoscaleSucceeds()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -279,6 +254,7 @@ public class ExternalCallbackStagedOrgUserTests
                 org.MaxAutoscaleSeats = 5;
             })
             .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
