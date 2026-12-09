@@ -3,6 +3,7 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Stripe;
@@ -18,7 +19,8 @@ public class GetOrganizationMetadataQuery(
     IGlobalSettings globalSettings,
     IOrganizationRepository organizationRepository,
     IPricingClient pricingClient,
-    ISubscriberService subscriberService) : IGetOrganizationMetadataQuery
+    ISubscriberService subscriberService,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : IGetOrganizationMetadataQuery
 {
     public async Task<OrganizationMetadata?> Run(Organization organization)
     {
@@ -41,7 +43,7 @@ public class GetOrganizationMetadataQuery(
 
         var subscription = await subscriberService.GetSubscription(organization, new SubscriptionGetOptions
         {
-            Expand = ["discounts.source.coupon.applies_to"]
+            Expand = ["discounts.source.coupon.applies_to", "schedule"]
         });
 
         if (customer == null || subscription == null)
@@ -54,9 +56,12 @@ public class GetOrganizationMetadataQuery(
 
         var isOnSecretsManagerStandalone = await IsOnSecretsManagerStandalone(organization, customer, subscription);
 
+        var subscriptionChangesBlocked = await subscriptionChangesBlockedQuery.Run(organization, subscription);
+
         return new OrganizationMetadata(
             isOnSecretsManagerStandalone,
-            orgOccupiedSeats.Total);
+            orgOccupiedSeats.Total,
+            subscriptionChangesBlocked);
     }
 
     private async Task<bool> IsOnSecretsManagerStandalone(
