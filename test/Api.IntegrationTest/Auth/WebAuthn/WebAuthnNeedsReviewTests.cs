@@ -25,7 +25,7 @@ using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorTestHelpers;
 namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
 
 /// <summary>
-/// Lists login passkeys and two-step login passkeys while the server configuration lists RS256 as an algorithm whose
+/// Lists login passkeys and 2FA passkeys while the server configuration lists RS256 as an algorithm whose
 /// credentials need review. Each test builds its own factory, because the algorithms are read from configuration when
 /// the factory starts.
 /// </summary>
@@ -65,7 +65,7 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
-    /// A two-step login passkey needs review when the server configuration lists its algorithm, and a passkey of
+    /// A 2FA passkey needs review when the server configuration lists its algorithm, and a passkey of
     /// another algorithm does not. The add and read responses carry each passkey's status, and the provider list
     /// carries one flag for all passkeys, so that clients can show which passkeys need review.
     /// </summary>
@@ -117,7 +117,7 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
-    /// After the user deletes one two-step login passkey, the response lists the remaining passkeys with their review
+    /// After the user deletes one 2FA passkey, the response lists the remaining passkeys with their review
     /// status, so that clients can update which passkeys need review without another request.
     /// </summary>
     [Fact]
@@ -194,8 +194,8 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
-    /// A two-step login passkey that was migrated from U2F returns its algorithm, both in the record that the migration
-    /// wrote and after a two-step login saved the passkey again. The migration stored these keys in an older record
+    /// A 2FA passkey that was migrated from U2F returns its algorithm, both in the record that the migration
+    /// wrote and after a 2FA login saved the passkey again. The migration stored these keys in an older record
     /// format, and the review status must also apply to them.
     /// </summary>
     [Theory]
@@ -319,7 +319,7 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
-    /// Adds an enabled email provider next to the user's two-step login passkeys.
+    /// Adds an enabled email provider next to the user's 2FA passkeys.
     /// </summary>
     private static async Task EnableEmailProviderAsync(ApiApplicationFactory factory, string email)
     {

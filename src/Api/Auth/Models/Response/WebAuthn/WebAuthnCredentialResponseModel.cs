@@ -34,7 +34,8 @@ public class WebAuthnCredentialResponseModel : ResponseModel
     /// </summary>
     public COSE.Algorithm? Algorithm { get; set; }
     /// <summary>
-    /// Whether the user must review the credential, because the server configuration lists its algorithm.
+    /// Whether the credential's algorithm is in <see cref="GlobalSettings.WebAuthnSettings.WeakAlgorithms"/>.
+    /// Informative only: the credential still works for login.
     /// </summary>
     public bool NeedsReview { get; set; }
     [EncryptedString]

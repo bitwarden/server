@@ -6,7 +6,7 @@ using Fido2NetLib.Objects;
 namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 
 /// <summary>
-/// Builds a user's two-step login passkeys from objects and saves them with
+/// Builds a user's 2FA passkeys from objects and saves them with
 /// <see cref="User.SetTwoFactorProviders"/>, the serializer that passkey registration uses.
 /// </summary>
 internal static class WebAuthnTwoFactorTestData

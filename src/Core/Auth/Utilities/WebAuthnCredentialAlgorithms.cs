@@ -98,7 +98,7 @@ public static class WebAuthnCredentialAlgorithms
     }
 
     /// <summary>
-    /// Returns whether the user must review a credential with <paramref name="algorithm"/>: the algorithm is in
+    /// Returns whether the user should review a credential with <paramref name="algorithm"/>: the algorithm is in
     /// <see cref="GlobalSettings.WebAuthnSettings.WeakCoseAlgorithms"/>. A credential without a readable algorithm
     /// does not need review.
     /// </summary>

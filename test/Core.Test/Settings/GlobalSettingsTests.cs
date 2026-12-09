@@ -130,6 +130,7 @@ public class GlobalSettingsTests
 
             var argumentException = Assert.IsType<ArgumentException>(exception?.GetBaseException());
             Assert.Contains($"'{value}'", argumentException.Message);
+            Assert.Contains("GlobalSettings:WebAuthn:WeakAlgorithms", argumentException.Message);
         }
 
         [Fact]

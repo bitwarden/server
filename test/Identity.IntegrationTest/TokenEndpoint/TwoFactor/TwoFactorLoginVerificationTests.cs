@@ -95,7 +95,7 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
     }
 
     /// <summary>
-    /// A two-step login passkey whose algorithm the server configuration lists as needing review still works for
+    /// A 2FA passkey whose algorithm the server configuration lists as needing review still works for
     /// login. Marking a passkey for review must not block it, so that the user can still log in and replace it.
     /// </summary>
     [Fact]

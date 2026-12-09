@@ -50,7 +50,8 @@ public class TwoFactorWebAuthnDetails
         public COSE.Algorithm? Algorithm { get; set; }
 
         /// <summary>
-        /// Whether the user must review the key, because the server configuration lists its algorithm.
+        /// Whether the key's algorithm is in <see cref="GlobalSettings.WebAuthnSettings.WeakAlgorithms"/>.
+        /// Informative only: the key still works for login.
         /// </summary>
         public bool NeedsReview { get; set; }
     }

@@ -139,7 +139,7 @@ public class TwoFactorWebAuthnDetailsTests
 
     /// <summary>
     /// A key that was converted from a FIDO U2F key gives ES256, both in the record that the conversion wrote and
-    /// after a two-step login saved the key again.
+    /// after a 2FA login saved the key again.
     /// </summary>
     [Theory]
     [BitAutoData(false)]

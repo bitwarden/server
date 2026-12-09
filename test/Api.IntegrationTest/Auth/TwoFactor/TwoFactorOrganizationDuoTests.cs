@@ -55,8 +55,8 @@ public class TwoFactorOrganizationDuoTests : IClassFixture<ApiApplicationFactory
     }
 
     /// <summary>
-    /// The organization provider list returns no passkey review value. Only a user's passkey provider can hold
-    /// passkeys that need review, and an organization cannot have one.
+    /// The organization two-factor provider list returns <c>null</c> for the passkey review flag. Organizations can
+    /// use only Duo for two-factor authentication, so they have no passkeys to review.
     /// </summary>
     [Fact]
     public async Task GetOrganizationProviders_Duo_WebAuthnKeysNeedReviewNull()

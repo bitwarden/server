@@ -733,6 +733,8 @@ public class GlobalSettings : IGlobalSettings
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
 
+        private const string _weakAlgorithmsKey =
+            $"{nameof(GlobalSettings)}:{nameof(GlobalSettings.WebAuthn)}:{nameof(WeakAlgorithms)}";
         private string[] _weakAlgorithms = [];
 
         /// <summary>
@@ -740,8 +742,8 @@ public class GlobalSettings : IGlobalSettings
         /// user review. Read <see cref="WeakCoseAlgorithms"/> for the parsed values.
         /// </summary>
         /// <remarks>
-        /// A string array so that a wrong entry stops startup. Binding an enum array skips entries that it cannot
-        /// convert, with no error.
+        /// A string array so that a wrong entry stops startup of every service that binds <see cref="GlobalSettings"/>.
+        /// Binding an enum array skips entries that it cannot convert, with no error.
         /// </remarks>
         /// <exception cref="ArgumentException">A value is not a COSE algorithm name, for example a number.</exception>
         public string[] WeakAlgorithms
@@ -769,7 +771,7 @@ public class GlobalSettings : IGlobalSettings
             if (match is null)
             {
                 throw new ArgumentException(
-                    $"'{name}' in WebAuthn weak algorithms is not a COSE algorithm name.");
+                    $"'{name}' in {_weakAlgorithmsKey} is not a COSE algorithm name. Use a name such as RS256.");
             }
 
             return Enum.Parse<COSE.Algorithm>(match);

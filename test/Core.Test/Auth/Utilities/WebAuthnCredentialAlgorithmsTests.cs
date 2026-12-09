@@ -73,7 +73,7 @@ public class WebAuthnCredentialAlgorithmsTests
     }
 
     /// <summary>
-    /// A two-step login key that was converted from a FIDO U2F key has an ES256 public key.
+    /// A 2FA passkey that was converted from a FIDO U2F key has an ES256 public key.
     /// </summary>
     [Fact]
     public void GetAlgorithm_MigratedU2fKey_ReturnsES256()
