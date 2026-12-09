@@ -71,9 +71,14 @@ public class TwoFactorProviderResponseModel : ResponseModel
             return null;
         }
 
-        return provider?.MetaData?
+        if (provider?.MetaData is null)
+        {
+            return false;
+        }
+
+        return provider.MetaData
             .Where(k => k.Key.StartsWith("Key"))
-            .Any(k => KeyNeedsReview(k.Value, settings)) ?? false;
+            .Any(k => KeyNeedsReview(k.Value, settings));
     }
 
     private static bool KeyNeedsReview(object storedKey, GlobalSettings.WebAuthnSettings settings)
@@ -81,7 +86,7 @@ public class TwoFactorProviderResponseModel : ResponseModel
         try
         {
             var key = new TwoFactorProvider.WebAuthnData((dynamic)storedKey);
-            var algorithm = key.PublicKey is null ? null : WebAuthnCredentialAlgorithms.GetAlgorithm(key.PublicKey);
+            var algorithm = WebAuthnCredentialAlgorithms.GetAlgorithm(key.PublicKey);
             return WebAuthnCredentialAlgorithms.NeedsReview(algorithm, settings);
         }
         // The provider list loads every provider of the user, so one stored key that cannot be read must not fail it.

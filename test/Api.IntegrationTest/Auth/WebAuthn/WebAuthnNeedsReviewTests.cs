@@ -160,11 +160,12 @@ public class WebAuthnNeedsReviewTests
             AaGuid = Guid.Empty,
             SupportsPrf = false,
         });
-        await SetTwoFactorProvidersAsync(factory, user,
-            "{\"7\":{\"Enabled\":true,\"MetaData\":{\"Key1\":{\"Name\":\"Unreadable passkey\"," +
-            "\"Descriptor\":{\"Id\":\"AAAA\",\"Type\":0,\"Transports\":null},\"PublicKey\":\"AAAA\"," +
-            "\"UserHandle\":\"AAAA\",\"SignatureCounter\":0,\"RegDate\":\"2024-01-01T00:00:00\"," +
-            "\"Migrated\":false,\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}}}}");
+        await SetTwoFactorProvidersAsync(factory, user, """
+            {"7":{"Enabled":true,"MetaData":{"Key1":{"Name":"Unreadable passkey",
+            "Descriptor":{"Id":"AAAA","Type":0,"Transports":null},"PublicKey":"AAAA","UserHandle":"AAAA",
+            "SignatureCounter":0,"RegDate":"2024-01-01T00:00:00","Migrated":false,
+            "AaGuid":"00000000-0000-0000-0000-000000000000"}}}}
+            """);
 
         var listResponse = await client.GetAsync("/webauthn");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);

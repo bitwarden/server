@@ -266,9 +266,13 @@ public class WebAuthnCredentialAlgorithmsTests
             fields.Add((reader.ReadInt32(), reader.ReadEncodedValue().ToArray()));
         }
 
+        const int algorithmLabel = (int)COSE.KeyCommonParameter.Alg;
+        var algorithmField = fields.Single(f => f.Label == algorithmLabel);
+        var reorderedFields = fields.Where(f => f.Label != algorithmLabel).Append(algorithmField);
+
         var writer = new CborWriter(CborConformanceMode.Lax);
         writer.WriteStartMap(fieldCount);
-        foreach (var (label, value) in fields.OrderBy(f => f.Label == (int)COSE.KeyCommonParameter.Alg))
+        foreach (var (label, value) in reorderedFields)
         {
             writer.WriteInt32(label);
             writer.WriteEncodedValue(value);

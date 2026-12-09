@@ -13,7 +13,7 @@ namespace Bit.Api.Auth.Models.Response.TwoFactor;
 /// </summary>
 public class TwoFactorWebAuthnDetails
 {
-    public TwoFactorWebAuthnDetails(User user, GlobalSettings.WebAuthnSettings settings)
+    public TwoFactorWebAuthnDetails(User user, GlobalSettings.WebAuthnSettings webAuthnSettings)
     {
         ArgumentNullException.ThrowIfNull(user);
 
@@ -21,7 +21,7 @@ public class TwoFactorWebAuthnDetails
         Enabled = provider?.Enabled ?? false;
         Keys = provider?.MetaData?
             .Where(k => k.Key.StartsWith("Key"))
-            .Select(k => new KeyModel(k.Key, new TwoFactorProvider.WebAuthnData((dynamic)k.Value), settings));
+            .Select(k => new KeyModel(k.Key, new TwoFactorProvider.WebAuthnData((dynamic)k.Value), webAuthnSettings));
     }
 
     public bool Enabled { get; set; }
@@ -29,13 +29,14 @@ public class TwoFactorWebAuthnDetails
 
     public class KeyModel
     {
-        public KeyModel(string id, TwoFactorProvider.WebAuthnData data, GlobalSettings.WebAuthnSettings settings)
+        public KeyModel(string id, TwoFactorProvider.WebAuthnData data,
+            GlobalSettings.WebAuthnSettings webAuthnSettings)
         {
             Name = data.Name;
             Id = Convert.ToInt32(id.Replace("Key", string.Empty));
             Migrated = data.Migrated;
-            Algorithm = data.PublicKey is null ? null : WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
-            NeedsReview = WebAuthnCredentialAlgorithms.NeedsReview(Algorithm, settings);
+            Algorithm = WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
+            NeedsReview = WebAuthnCredentialAlgorithms.NeedsReview(Algorithm, webAuthnSettings);
         }
 
         public string? Name { get; set; }

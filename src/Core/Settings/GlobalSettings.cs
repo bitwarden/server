@@ -762,8 +762,10 @@ public class GlobalSettings : IGlobalSettings
 
         private static COSE.Algorithm ParseCoseAlgorithmName(string name)
         {
+            // Enum.TryParse also accepts numbers, so match against the names.
+            var trimmedName = name?.Trim();
             var match = Enum.GetNames<COSE.Algorithm>()
-                .FirstOrDefault(n => string.Equals(n, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(n => string.Equals(n, trimmedName, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
                 throw new ArgumentException(

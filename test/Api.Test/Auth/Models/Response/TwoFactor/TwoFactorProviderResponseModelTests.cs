@@ -12,11 +12,11 @@ namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 public class TwoFactorProviderResponseModelTests
 {
     // A stored WebAuthn key with the public key as {PUBLIC_KEY}, in the shape that the User entity's serializer writes.
-    private const string WebAuthnKeyJson =
-        "{\"Name\":\"Key\",\"Descriptor\":{\"Id\":\"AAAA\",\"Type\":0,\"Transports\":null}," +
-        "\"PublicKey\":{PUBLIC_KEY},\"UserHandle\":\"AAAA\",\"SignatureCounter\":0," +
-        "\"RegDate\":\"2024-01-01T00:00:00\",\"Migrated\":false," +
-        "\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}";
+    private const string WebAuthnKeyJson = """
+        {"Name":"Key","Descriptor":{"Id":"AAAA","Type":0,"Transports":null},"PublicKey":{PUBLIC_KEY},
+        "UserHandle":"AAAA","SignatureCounter":0,"RegDate":"2024-01-01T00:00:00","Migrated":false,
+        "AaGuid":"00000000-0000-0000-0000-000000000000"}
+        """;
 
     private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
 
@@ -87,7 +87,7 @@ public class TwoFactorProviderResponseModelTests
     [Theory, BitAutoData]
     public void Ctor_WebAuthnProviderWithoutKeys_WebAuthnKeysNeedReviewFalse(User user)
     {
-        user.TwoFactorProviders = "{\"7\":{\"Enabled\":false,\"MetaData\":{}}}";
+        user.TwoFactorProviders = """{"7":{"Enabled":false,"MetaData":{}}}""";
 
         Assert.False(CreateFromProvider(user, _settings).WebAuthnKeysNeedReview);
     }
@@ -95,7 +95,7 @@ public class TwoFactorProviderResponseModelTests
     [Theory, BitAutoData]
     public void Ctor_OtherProvider_WebAuthnKeysNeedReviewNull(User user)
     {
-        user.TwoFactorProviders = "{\"1\":{\"Enabled\":true,\"MetaData\":{\"Email\":\"user@example.com\"}}}";
+        user.TwoFactorProviders = """{"1":{"Enabled":true,"MetaData":{"Email":"user@example.com"}}}""";
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.Email)!;
 
         var model = new TwoFactorProviderResponseModel(TwoFactorProviderType.Email, provider, _settings);
@@ -135,6 +135,6 @@ public class TwoFactorProviderResponseModelTests
         WebAuthnKeyJson.Replace("{PUBLIC_KEY}", $"\"{Convert.ToBase64String(authenticator.GetCosePublicKey())}\"");
 
     private static string ProvidersJson(params string[] keys) =>
-        "{\"7\":{\"Enabled\":true,\"MetaData\":{" +
+        """{"7":{"Enabled":true,"MetaData":{""" +
         string.Join(",", keys.Select((key, i) => $"\"Key{i + 1}\":{key}")) + "}}}";
 }

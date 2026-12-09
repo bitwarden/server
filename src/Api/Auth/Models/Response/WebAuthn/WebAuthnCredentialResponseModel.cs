@@ -12,14 +12,15 @@ public class WebAuthnCredentialResponseModel : ResponseModel
 {
     private const string ResponseObj = "webauthnCredential";
 
-    public WebAuthnCredentialResponseModel(WebAuthnCredential credential, GlobalSettings.WebAuthnSettings settings)
+    public WebAuthnCredentialResponseModel(WebAuthnCredential credential,
+        GlobalSettings.WebAuthnSettings webAuthnSettings)
         : base(ResponseObj)
     {
         Id = credential.Id.ToString();
         Name = credential.Name;
         PrfStatus = credential.GetPrfStatus();
         Algorithm = WebAuthnCredentialAlgorithms.GetAlgorithm(credential.PublicKey);
-        NeedsReview = WebAuthnCredentialAlgorithms.NeedsReview(Algorithm, settings);
+        NeedsReview = WebAuthnCredentialAlgorithms.NeedsReview(Algorithm, webAuthnSettings);
         EncryptedUserKey = credential.EncryptedUserKey;
         EncryptedPublicKey = credential.EncryptedPublicKey;
     }

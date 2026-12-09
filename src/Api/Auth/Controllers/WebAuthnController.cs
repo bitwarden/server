@@ -64,7 +64,8 @@ public class WebAuthnController : Controller
         var user = await GetUserAsync();
         var credentials = await _credentialRepository.GetManyByUserIdAsync(user.Id);
 
-        return new ListResponseModel<WebAuthnCredentialResponseModel>(credentials.Select(c => new WebAuthnCredentialResponseModel(c, _globalSettings.WebAuthn)));
+        return new ListResponseModel<WebAuthnCredentialResponseModel>(
+            credentials.Select(c => new WebAuthnCredentialResponseModel(c, _globalSettings.WebAuthn)));
     }
 
     [Authorize(Policies.Application)]
