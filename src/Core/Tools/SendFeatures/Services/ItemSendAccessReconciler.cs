@@ -5,7 +5,7 @@ using Bit.Core.Tools.Models.Data;
 using Bit.Core.Tools.Repositories;
 using Bit.Core.Tools.SendFeatures.Commands.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
-using Bit.Core.Vault.Enums;
+using Bit.Core.Tools.Services;
 using Bit.Core.Vault.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -136,22 +136,11 @@ public class ItemSendAccessReconciler : IItemSendAccessReconciler
     }
 
     /// <summary>
-    /// Mirrors the sharing rule in <c>SendValidationService.ValidateItemAsync</c>: the owner must still be able to
-    /// share the cipher, which requires ownership or edit and view-password rights on an organization cipher, and
-    /// the cipher must not be archived, deleted, or an SSH key.
+    /// The owner must still be able to share the cipher, as checked by <see cref="SendValidationService.CanShareItem"/>.
     /// </summary>
     private async Task<bool> OwnerCanShareCipherAsync(Guid userId, Guid cipherId)
     {
         var cipher = await _cipherRepository.GetByIdAsync(cipherId, userId);
-        if (cipher == null)
-        {
-            return false;
-        }
-
-        var userOwned = cipher.UserId == userId;
-        var orgSharedWithPermissions = cipher.OrganizationId.HasValue && cipher.Edit && cipher.ViewPassword;
-        var shareable = !cipher.ArchivedDate.HasValue && !cipher.DeletedDate.HasValue && cipher.Type != CipherType.SSHKey;
-
-        return shareable && (userOwned || orgSharedWithPermissions);
+        return cipher != null && SendValidationService.CanShareItem(cipher, userId);
     }
 }

@@ -540,6 +540,63 @@ public class SendValidationServiceTests
             .Returns(new SendControlsPolicyRequirement { WhoCanAccess = SendWhoCanAccessType.Any });
     }
 
+    [Fact]
+    public void CanShareItem_OwnerOfPersonalCipher_ReturnsTrue()
+    {
+        var userId = Guid.NewGuid();
+        var cipher = new CipherDetails { UserId = userId, Type = Core.Vault.Enums.CipherType.Login };
+
+        Assert.True(SendValidationService.CanShareItem(cipher, userId));
+    }
+
+    [Fact]
+    public void CanShareItem_OrganizationCipherWithEditAndViewPassword_ReturnsTrue()
+    {
+        var cipher = new CipherDetails
+        {
+            OrganizationId = Guid.NewGuid(),
+            Edit = true,
+            ViewPassword = true,
+            Type = Core.Vault.Enums.CipherType.Login,
+        };
+
+        Assert.True(SendValidationService.CanShareItem(cipher, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void CanShareItem_OrganizationCipherWithoutViewPassword_ReturnsFalse()
+    {
+        var cipher = new CipherDetails
+        {
+            OrganizationId = Guid.NewGuid(),
+            Edit = true,
+            ViewPassword = false,
+            Type = Core.Vault.Enums.CipherType.Login,
+        };
+
+        Assert.False(SendValidationService.CanShareItem(cipher, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void CanShareItem_ArchivedOrDeletedCipher_ReturnsFalse()
+    {
+        var userId = Guid.NewGuid();
+        var archived = new CipherDetails { UserId = userId, ArchivedDate = DateTime.UtcNow, Type = Core.Vault.Enums.CipherType.Login };
+        var deleted = new CipherDetails { UserId = userId, DeletedDate = DateTime.UtcNow, Type = Core.Vault.Enums.CipherType.Login };
+
+        Assert.False(SendValidationService.CanShareItem(archived, userId));
+        Assert.False(SendValidationService.CanShareItem(deleted, userId));
+    }
+
+    [Fact]
+    public void CanShareItem_SshKeyCipher_ReturnsFalse()
+    {
+        var userId = Guid.NewGuid();
+        var cipher = new CipherDetails { UserId = userId, Type = Core.Vault.Enums.CipherType.SSHKey };
+
+        Assert.False(SendValidationService.CanShareItem(cipher, userId));
+    }
+
     private static void SetItemMetadata(Send send, Guid itemId)
     {
         send.Type = SendType.Item;
