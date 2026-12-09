@@ -96,4 +96,220 @@ public class SendControlsPolicyRequirementFactoryTests
         Assert.True(actual.DisableSend);
         Assert.True(actual.DisableHideEmail);
     }
+
+    [Theory, BitAutoData]
+    public void WhoCanAccess_IsNull_IfNoPolicies(SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        var actual = sutProvider.Sut.Create([]);
+
+        Assert.Null(actual.WhoCanAccess);
+    }
+
+    [Theory, BitAutoData]
+    public void WhoCanAccess_IsNull_WhenNoPolicySpecifiesIt(
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails[] policies,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        foreach (var policy in policies)
+        {
+            policy.SetDataModel(new SendControlsPolicyData { DisableSend = false });
+        }
+
+        var actual = sutProvider.Sut.Create(policies);
+
+        Assert.Null(actual.WhoCanAccess);
+    }
+
+    [Theory]
+    [BitAutoData(SendWhoCanAccessType.Any)]
+    [BitAutoData(SendWhoCanAccessType.PasswordProtected)]
+    [BitAutoData(SendWhoCanAccessType.SpecificPeople)]
+    public void WhoCanAccess_UsesValue_FromSinglePolicy(
+        SendWhoCanAccessType whoCanAccess,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policy.SetDataModel(new SendControlsPolicyData { WhoCanAccess = whoCanAccess });
+
+        var actual = sutProvider.Sut.Create([policy]);
+
+        Assert.Equal(whoCanAccess, actual.WhoCanAccess);
+    }
+
+    [Theory]
+    [BitAutoData(SendWhoCanAccessType.Any, SendWhoCanAccessType.PasswordProtected, SendWhoCanAccessType.PasswordProtected, false)]
+    [BitAutoData(SendWhoCanAccessType.Any, SendWhoCanAccessType.PasswordProtected, SendWhoCanAccessType.PasswordProtected, true)]
+    [BitAutoData(SendWhoCanAccessType.Any, SendWhoCanAccessType.SpecificPeople, SendWhoCanAccessType.SpecificPeople, false)]
+    [BitAutoData(SendWhoCanAccessType.Any, SendWhoCanAccessType.SpecificPeople, SendWhoCanAccessType.SpecificPeople, true)]
+    [BitAutoData(SendWhoCanAccessType.PasswordProtected, SendWhoCanAccessType.SpecificPeople, SendWhoCanAccessType.SpecificPeople, false)]
+    [BitAutoData(SendWhoCanAccessType.PasswordProtected, SendWhoCanAccessType.SpecificPeople, SendWhoCanAccessType.SpecificPeople, true)]
+    [BitAutoData(SendWhoCanAccessType.Any, SendWhoCanAccessType.Any, SendWhoCanAccessType.Any, false)]
+    public void WhoCanAccess_IsMostRestrictive_AcrossMultiplePolicies(
+        SendWhoCanAccessType first,
+        SendWhoCanAccessType second,
+        SendWhoCanAccessType expected,
+        bool reverseOrder,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy1,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy2,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policy1.SetDataModel(new SendControlsPolicyData { WhoCanAccess = first });
+        policy2.SetDataModel(new SendControlsPolicyData { WhoCanAccess = second });
+
+        var actual = sutProvider.Sut.Create(InOrder(reverseOrder, policy1, policy2));
+
+        Assert.Equal(expected, actual.WhoCanAccess);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void WhoCanAccess_IgnoresPoliciesThatDoNotSpecifyIt(
+        bool reverseOrder,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails specifying,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails notSpecifying,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails missingData,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        specifying.SetDataModel(new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.PasswordProtected });
+        notSpecifying.SetDataModel(new SendControlsPolicyData { DisableHideEmail = true });
+        missingData.PolicyData = null;
+
+        var actual = sutProvider.Sut.Create(InOrder(reverseOrder, specifying, notSpecifying, missingData));
+
+        Assert.Equal(SendWhoCanAccessType.PasswordProtected, actual.WhoCanAccess);
+    }
+
+    [Theory, BitAutoData]
+    public void AllowedDomains_IsNull_IfNoPolicies(SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        var actual = sutProvider.Sut.Create([]);
+
+        Assert.Null(actual.AllowedDomains);
+    }
+
+    [Theory, BitAutoData]
+    public void AllowedDomains_IsNull_WhenNoPolicySpecifiesIt(
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails[] policies,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policies[0].SetDataModel(new SendControlsPolicyData { AllowedDomains = null });
+        policies[1].SetDataModel(new SendControlsPolicyData { AllowedDomains = " , " });
+        policies[2].PolicyData = null;
+
+        var actual = sutProvider.Sut.Create(policies);
+
+        Assert.Null(actual.AllowedDomains);
+    }
+
+    [Theory, BitAutoData]
+    public void AllowedDomains_NormalizesValue_FromSinglePolicy(
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policy.SetDataModel(new SendControlsPolicyData { AllowedDomains = " Example.com,,bitwarden.com " });
+
+        var actual = sutProvider.Sut.Create([policy]);
+
+        Assert.Equal("bitwarden.com, example.com", actual.AllowedDomains);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void AllowedDomains_IsUnionOfAllPolicies_DeduplicatedCaseInsensitively(
+        bool reverseOrder,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy1,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy2,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policy1.SetDataModel(new SendControlsPolicyData
+        {
+            WhoCanAccess = SendWhoCanAccessType.SpecificPeople,
+            AllowedDomains = "example.com, Bitwarden.com",
+        });
+        policy2.SetDataModel(new SendControlsPolicyData
+        {
+            WhoCanAccess = SendWhoCanAccessType.PasswordProtected,
+            AllowedDomains = "BITWARDEN.COM,contoso.com,example.com",
+        });
+
+        var actual = sutProvider.Sut.Create(InOrder(reverseOrder, policy1, policy2));
+
+        Assert.Equal("bitwarden.com, contoso.com, example.com", actual.AllowedDomains);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void AllowedDomains_IgnoresPoliciesThatDoNotSpecifyIt(
+        bool reverseOrder,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails specifying,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails notSpecifying,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails missingData,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        specifying.SetDataModel(new SendControlsPolicyData { AllowedDomains = "example.com" });
+        notSpecifying.SetDataModel(new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.SpecificPeople });
+        missingData.PolicyData = null;
+
+        var actual = sutProvider.Sut.Create(InOrder(reverseOrder, specifying, notSpecifying, missingData));
+
+        Assert.Equal("example.com", actual.AllowedDomains);
+    }
+
+    [Theory, BitAutoData]
+    public void DeletionHours_IsNull_IfNoPolicies(SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        var actual = sutProvider.Sut.Create([]);
+
+        Assert.Null(actual.DeletionHours);
+    }
+
+    [Theory, BitAutoData]
+    public void DeletionHours_IsNull_WhenNoPolicySpecifiesIt(
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails[] policies,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policies[0].SetDataModel(new SendControlsPolicyData { DisableSend = false });
+        policies[1].PolicyData = null;
+
+        var actual = sutProvider.Sut.Create(policies);
+
+        Assert.Null(actual.DeletionHours);
+    }
+
+    [Theory, BitAutoData]
+    public void DeletionHours_UsesValue_FromSinglePolicy(
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails policy,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        policy.SetDataModel(new SendControlsPolicyData { DeletionHours = 48 });
+
+        var actual = sutProvider.Sut.Create([policy]);
+
+        Assert.Equal(48, actual.DeletionHours);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void DeletionHours_IsMinimum_AcrossMultiplePolicies(
+        bool reverseOrder,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails longer,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails shorter,
+        [PolicyDetails(PolicyType.SendControls)] PolicyDetails notSpecifying,
+        SutProvider<SendControlsPolicyRequirementFactory> sutProvider)
+    {
+        longer.SetDataModel(new SendControlsPolicyData { DeletionHours = 168 });
+        shorter.SetDataModel(new SendControlsPolicyData { DeletionHours = 24 });
+        notSpecifying.PolicyData = null;
+
+        var actual = sutProvider.Sut.Create(InOrder(reverseOrder, longer, notSpecifying, shorter));
+
+        Assert.Equal(24, actual.DeletionHours);
+    }
+
+    private static PolicyDetails[] InOrder(bool reverseOrder, params PolicyDetails[] policies)
+        => reverseOrder ? Enumerable.Reverse(policies).ToArray() : policies;
 }
