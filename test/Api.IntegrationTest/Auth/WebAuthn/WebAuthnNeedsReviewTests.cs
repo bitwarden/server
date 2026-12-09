@@ -6,12 +6,16 @@ using Bit.Api.Auth.Models.Request.WebAuthn;
 using Bit.Api.Auth.Models.Response.WebAuthn;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
+using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Services;
+using Bit.Core.Entities;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
+using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
@@ -37,7 +41,7 @@ public class WebAuthnNeedsReviewTests
     public async Task LoginPasskeys_AlgorithmListed_NeedsReview()
     {
         await using var factory = CreateFactory(_weakAlgorithms);
-        var client = await LoginWithNewAccountAsync(factory);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
 
         var listedResponse = await RegisterLoginPasskeyAsync(client, COSE.Algorithm.RS256);
         var notListedResponse = await RegisterLoginPasskeyAsync(client, COSE.Algorithm.ES384);
@@ -59,7 +63,7 @@ public class WebAuthnNeedsReviewTests
     public async Task TwoFactorPasskeys_AlgorithmListed_NeedsReview()
     {
         await using var factory = CreateFactory(_weakAlgorithms);
-        var client = await LoginWithNewAccountAsync(factory);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
         var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
 
         await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
@@ -80,10 +84,10 @@ public class WebAuthnNeedsReviewTests
     public async Task TwoFactorProviders_NoPasskeyOfListedAlgorithm_WebAuthnFalseAndOtherProvidersNull()
     {
         await using var factory = CreateFactory(_weakAlgorithms);
-        var client = await LoginWithNewAccountAsync(factory);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
         var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
         await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
-        await EnableEmailProviderAsync(factory, client);
+        await EnableEmailProviderAsync(factory, email);
 
         var response = await client.GetAsync("/two-factor");
 
@@ -92,9 +96,95 @@ public class WebAuthnNeedsReviewTests
         var webAuthn = Assert.Single(providers,
             p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.WebAuthn);
         Assert.False(webAuthn.GetProperty("webAuthnKeysNeedReview").GetBoolean());
-        var email = Assert.Single(providers,
+        var emailProvider = Assert.Single(providers,
             p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.Email);
-        Assert.Equal(JsonValueKind.Null, email.GetProperty("webAuthnKeysNeedReview").ValueKind);
+        Assert.Equal(JsonValueKind.Null, emailProvider.GetProperty("webAuthnKeysNeedReview").ValueKind);
+    }
+
+    [Fact]
+    public async Task TwoFactorPasskeys_DeleteOnePasskey_RemainingPasskeysNeedReview()
+    {
+        await using var factory = CreateFactory(_weakAlgorithms);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 2, COSE.Algorithm.RS256);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 3, COSE.Algorithm.ES384);
+
+        var response = await SendJsonAsync(client, HttpMethod.Delete, "/two-factor/webauthn",
+            new TwoFactorWebAuthnDeleteRequestModel { Id = 3, UserVerificationToken = userVerificationToken });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertTwoFactorKeys(await ReadJsonRootAsync(response));
+    }
+
+    /// <summary>
+    /// Stored passkeys whose public key cannot be read have no algorithm and do not need review, and every response
+    /// still loads.
+    /// </summary>
+    [Fact]
+    public async Task UnreadablePublicKeys_AlgorithmNullAndNoReview()
+    {
+        await using var factory = CreateFactory(_weakAlgorithms);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
+        var user = (await factory.GetService<IUserRepository>().GetByEmailAsync(email))!;
+        await factory.GetService<IWebAuthnCredentialRepository>().CreateAsync(new WebAuthnCredential
+        {
+            UserId = user.Id,
+            Name = "Unreadable passkey",
+            CredentialId = CoreHelpers.Base64UrlEncode(Guid.NewGuid().ToByteArray()),
+            PublicKey = "AAAA",
+            Counter = 0,
+            Type = "public-key",
+            AaGuid = Guid.Empty,
+            SupportsPrf = false,
+        });
+        await SetTwoFactorProvidersAsync(factory, user,
+            "{\"7\":{\"Enabled\":true,\"MetaData\":{\"Key1\":{\"Name\":\"Unreadable passkey\"," +
+            "\"Descriptor\":{\"Id\":\"AAAA\",\"Type\":0,\"Transports\":null},\"PublicKey\":\"AAAA\"," +
+            "\"UserHandle\":\"AAAA\",\"SignatureCounter\":0,\"RegDate\":\"2024-01-01T00:00:00\"," +
+            "\"Migrated\":false,\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}}}}");
+
+        var listResponse = await client.GetAsync("/webauthn");
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var credential = Assert.Single((await ReadJsonRootAsync(listResponse)).GetProperty("data").EnumerateArray());
+        AssertNoAlgorithm(credential);
+
+        var getResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn",
+            new SecretVerificationRequestModel { MasterPasswordHash = MasterPasswordHash });
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        AssertNoAlgorithm(Assert.Single(
+            (await ReadJsonRootAsync(getResponse)).GetProperty("webAuthn").GetProperty("keys").EnumerateArray()));
+
+        Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
+    }
+
+    /// <summary>
+    /// A two-step login passkey that was migrated from U2F returns its algorithm, both in the record that the migration
+    /// wrote and after a two-step login saved the passkey again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFactorPasskeys_MigratedFromU2f_ReturnsAlgorithm(bool savedAgain)
+    {
+        await using var factory = CreateFactory(_weakAlgorithms);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
+        using var authenticator = new FakeWebAuthnAuthenticator(FakeWebAuthnAuthenticator.GetLegacyU2fKeyHandle());
+        var user = (await factory.GetService<IUserRepository>().GetByEmailAsync(email))!;
+        await SetTwoFactorProvidersAsync(factory, user, savedAgain
+            ? authenticator.GetResavedMigratedU2fTwoFactorProvidersJson("Migrated passkey", 1)
+            : authenticator.GetMigratedU2fTwoFactorProvidersJson("Migrated passkey", 1));
+
+        var getResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn",
+            new SecretVerificationRequestModel { MasterPasswordHash = MasterPasswordHash });
+
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        var key = Assert.Single(
+            (await ReadJsonRootAsync(getResponse)).GetProperty("webAuthn").GetProperty("keys").EnumerateArray());
+        Assert.True(key.GetProperty("migrated").GetBoolean());
+        AssertCredential(key, COSE.Algorithm.ES256, needsReview: false);
+        Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
     }
 
     /// <summary>
@@ -124,7 +214,8 @@ public class WebAuthnNeedsReviewTests
         return factory;
     }
 
-    private static async Task<HttpClient> LoginWithNewAccountAsync(ApiApplicationFactory factory)
+    private static async Task<(HttpClient Client, string Email)> LoginWithNewAccountAsync(
+        ApiApplicationFactory factory)
     {
         var email = $"webauthn-review-{Guid.NewGuid()}@bitwarden.com";
         await factory.LoginWithNewAccount(email, MasterPasswordHash);
@@ -133,7 +224,7 @@ public class WebAuthnNeedsReviewTests
 
         // The factory must have read the setting, or the tests that expect no review would pass for the wrong reason.
         Assert.Equal([COSE.Algorithm.RS256], factory.GetService<GlobalSettings>().WebAuthn.WeakCoseAlgorithms);
-        return client;
+        return (client, email);
     }
 
     private static async Task<JsonElement> RegisterLoginPasskeyAsync(HttpClient client, COSE.Algorithm algorithm)
@@ -194,13 +285,9 @@ public class WebAuthnNeedsReviewTests
     /// <summary>
     /// Adds an enabled email provider next to the user's two-step login passkeys.
     /// </summary>
-    private static async Task EnableEmailProviderAsync(ApiApplicationFactory factory, HttpClient client)
+    private static async Task EnableEmailProviderAsync(ApiApplicationFactory factory, string email)
     {
-        var profileResponse = await client.GetAsync("/accounts/profile");
-        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
-        var userId = Guid.Parse((await ReadJsonRootAsync(profileResponse)).GetProperty("id").GetString()!);
-        var userRepository = factory.GetService<IUserRepository>();
-        var user = (await userRepository.GetByIdAsync(userId))!;
+        var user = (await factory.GetService<IUserRepository>().GetByEmailAsync(email))!;
         var providers = user.GetTwoFactorProviders()!;
         providers[TwoFactorProviderType.Email] = new TwoFactorProvider
         {
@@ -208,7 +295,14 @@ public class WebAuthnNeedsReviewTests
             MetaData = new Dictionary<string, object> { ["Email"] = user.Email },
         };
         user.SetTwoFactorProviders(providers);
-        await userRepository.ReplaceAsync(user);
+        await factory.GetService<IUserRepository>().ReplaceAsync(user);
+    }
+
+    private static async Task SetTwoFactorProvidersAsync(ApiApplicationFactory factory, User user,
+        string twoFactorProvidersJson)
+    {
+        user.TwoFactorProviders = twoFactorProvidersJson;
+        await factory.GetService<IUserRepository>().ReplaceAsync(user);
     }
 
     private static async Task<bool> GetWebAuthnKeysNeedReviewAsync(HttpClient client)
@@ -234,6 +328,12 @@ public class WebAuthnNeedsReviewTests
     {
         Assert.Equal((int)algorithm, credential.GetProperty("algorithm").GetInt32());
         Assert.Equal(needsReview, credential.GetProperty("needsReview").GetBoolean());
+    }
+
+    private static void AssertNoAlgorithm(JsonElement credential)
+    {
+        Assert.Equal(JsonValueKind.Null, credential.GetProperty("algorithm").ValueKind);
+        Assert.False(credential.GetProperty("needsReview").GetBoolean());
     }
 
     private static string? Id(JsonElement credential) => credential.GetProperty("id").GetString();

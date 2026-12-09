@@ -97,6 +97,14 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
         Assert.Equal((int)expectedAlgorithm, listedKey.GetProperty("algorithm").GetInt32());
         Assert.False(listedKey.GetProperty("needsReview").GetBoolean());
 
+        var getResponse = await _client.PostAsJsonAsync("/two-factor/get-webauthn",
+            new { MasterPasswordHash = MasterPasswordHash });
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        var readKey = Assert.Single(
+            (await ReadJsonRootAsync(getResponse)).GetProperty("webAuthn").GetProperty("keys").EnumerateArray());
+        Assert.Equal((int)expectedAlgorithm, readKey.GetProperty("algorithm").GetInt32());
+        Assert.False(readKey.GetProperty("needsReview").GetBoolean());
+
         var providersResponse = await _client.GetAsync("/two-factor");
         var providersContent = await providersResponse.Content.ReadAsStringAsync();
         Assert.True(providersResponse.IsSuccessStatusCode, providersContent);
