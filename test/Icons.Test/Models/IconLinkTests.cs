@@ -4,6 +4,7 @@ using System.Text;
 using AngleSharp.Dom;
 using Bit.Icons.Models;
 using Bit.Icons.Services;
+using Bit.Icons.Test.Util;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using SkiaSharp;

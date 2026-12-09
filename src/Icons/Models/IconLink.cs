@@ -3,6 +3,7 @@
 using AngleSharp.Dom;
 using Bit.Icons.Extensions;
 using Bit.Icons.Services;
+using Bit.Icons.Util;
 
 namespace Bit.Icons.Models;
 

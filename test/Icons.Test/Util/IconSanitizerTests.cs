@@ -1,11 +1,11 @@
 ﻿using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Text;
-using Bit.Icons.Models;
+using Bit.Icons.Util;
 using SkiaSharp;
 using Xunit;
 
-namespace Bit.Icons.Test.Models;
+namespace Bit.Icons.Test.Util;
 
 public class IconSanitizerTests
 {
@@ -132,15 +132,27 @@ public class IconSanitizerTests
         AssertCleanPng(result, IconSanitizer.MaxOutputDimension, IconSanitizer.MaxOutputDimension / 2);
     }
 
-    [Fact]
-    public void Sanitize_SourceLargerThanMaxSourceDimension_ReturnsNull()
+    [Theory]
+    [InlineData(IconSanitizer.MaxSourceDimension + 1, 1)]
+    [InlineData(1, IconSanitizer.MaxSourceDimension + 1)]
+    public void Sanitize_SourceLargerThanMaxSourceDimension_ReturnsNull(int width, int height)
     {
-        var png = BuildPng(
-            ("IHDR", BuildIhdr(IconSanitizer.MaxSourceDimension + 1, 1)),
-            ("IDAT", []),
-            ("IEND", []));
+        // A valid, fully decodable image, so only the dimension check can reject it.
+        var png = Encode(SolidBitmap(width, height, SKColors.Red), SKEncodedImageFormat.Png);
 
         Assert.Null(IconSanitizer.Sanitize(png));
+    }
+
+    [Theory]
+    [InlineData(IconSanitizer.MaxSourceDimension, 1)]
+    [InlineData(1, IconSanitizer.MaxSourceDimension)]
+    public void Sanitize_SourceAtMaxSourceDimension_ReturnsPng(int width, int height)
+    {
+        var png = Encode(SolidBitmap(width, height, SKColors.Red), SKEncodedImageFormat.Png);
+
+        var result = IconSanitizer.Sanitize(png);
+
+        Assert.NotNull(result);
     }
 
     internal static SKBitmap SolidBitmap(int width, int height, SKColor color)

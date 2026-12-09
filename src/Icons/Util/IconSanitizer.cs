@@ -2,7 +2,7 @@
 
 using SkiaSharp;
 
-namespace Bit.Icons.Models;
+namespace Bit.Icons.Util;
 
 /// <summary>
 /// Turns an untrusted upstream icon into a freshly encoded PNG.
