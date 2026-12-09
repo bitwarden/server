@@ -18,6 +18,7 @@ using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using OneOf.Types;
 using CommandError = Bit.Core.AdminConsole.Utilities.v2.Error;
@@ -40,7 +41,8 @@ public class UpdateOrganizationUserCommand(
     IPushNotificationService pushNotificationService,
     IMailer mailer,
     TimeProvider timeProvider,
-    ILogger<UpdateOrganizationUserCommand> logger)
+    ILogger<UpdateOrganizationUserCommand> logger,
+    IItemSendAccessReconciler itemSendAccessReconciler)
     : IUpdateOrganizationUserCommand
 {
     public async Task<CommandResult> UpdateUserAsync(UpdateOrganizationUserRequest request)
@@ -94,6 +96,8 @@ public class UpdateOrganizationUserCommand(
             await organizationUserRepository.UpdateGroupsAsync(organizationUser.Id, request.NewGroups,
                 timeProvider.GetUtcNow().UtcDateTime);
         }
+
+        await itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(new[] { organizationUser.Id });
 
         if (await ShouldCreateDefaultCollectionAsync(request))
         {

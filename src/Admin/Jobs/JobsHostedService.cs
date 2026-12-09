@@ -35,6 +35,11 @@ public class JobsHostedService : BaseJobsHostedService
             .StartNow()
             .WithCronSchedule("0 0 * * * ?")
             .Build();
+        var everyHourTrigger = TriggerBuilder.Create()
+            .WithIdentity("EveryHourTrigger")
+            .StartNow()
+            .WithCronSchedule("0 0 * ? * *")
+            .Build();
         var everyFiveMinutesTrigger = TriggerBuilder.Create()
             .WithIdentity("EveryFiveMinutesTrigger")
             .StartNow()
@@ -98,6 +103,7 @@ public class JobsHostedService : BaseJobsHostedService
         var jobs = new List<Tuple<Type, ITrigger>>
         {
             new Tuple<Type, ITrigger>(typeof(DeleteSendsJob), everyFiveMinutesTrigger),
+            new Tuple<Type, ITrigger>(typeof(ReconcileItemSendsJob), everyHourTrigger),
             new Tuple<Type, ITrigger>(typeof(DatabaseExpiredGrantsJob), everyFridayAt10pmTrigger),
             new Tuple<Type, ITrigger>(typeof(DeleteExpiredTwoFactorRememberTokensJob), everySaturdayAt430amTrigger),
             new Tuple<Type, ITrigger>(typeof(DeleteCiphersJob), everyDayAtMidnightUtc),
@@ -138,6 +144,7 @@ public class JobsHostedService : BaseJobsHostedService
         services.AddTransient<DeleteExpiredTwoFactorRememberTokensJob>();
         services.AddTransient<DatabaseExpiredSponsorshipsJob>();
         services.AddTransient<DeleteSendsJob>();
+        services.AddTransient<ReconcileItemSendsJob>();
         services.AddTransient<DeleteCiphersJob>();
         services.AddTransient<DeleteAuthRequestsJob>();
         services.AddTransient<DeleteUnverifiedOrganizationDomainsJob>();

@@ -9,6 +9,7 @@ using Bit.Core.Billing.Services;
 using Bit.Core.Dirt.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Vault.Services;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,7 @@ public class OrganizationDeleteCommand : IOrganizationDeleteCommand
     private readonly ISubscriberService _subscriberService;
     private readonly ISendFileStorageService _sendFileStorageService;
     private readonly ILogger<OrganizationDeleteCommand> _logger;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     public OrganizationDeleteCommand(
         IOrganizationAbilityCacheService organizationAbilityCacheService,
@@ -32,8 +34,10 @@ public class OrganizationDeleteCommand : IOrganizationDeleteCommand
         ICipherService cipherService,
         ISubscriberService subscriberService,
         ISendFileStorageService sendFileStorageService,
-        ILogger<OrganizationDeleteCommand> logger)
+        ILogger<OrganizationDeleteCommand> logger,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
+        _itemSendAccessReconciler = itemSendAccessReconciler;
         _organizationAbilityCacheService = organizationAbilityCacheService;
         _organizationRepository = organizationRepository;
         _ssoConfigRepository = ssoConfigRepository;
@@ -46,6 +50,8 @@ public class OrganizationDeleteCommand : IOrganizationDeleteCommand
     public async Task DeleteAsync(Organization organization)
     {
         await ValidateDeleteOrganizationAsync(organization);
+
+        var userIds = await _itemSendAccessReconciler.GetUserIdsInOrganizationAsync(organization.Id);
 
         if (!string.IsNullOrWhiteSpace(organization.GatewaySubscriptionId))
         {
@@ -66,6 +72,7 @@ public class OrganizationDeleteCommand : IOrganizationDeleteCommand
         await _sendFileStorageService.DeleteFilesForOrganizationAsync(organization.Id);
         await _cipherService.DeleteAttachmentsForOrganizationAsync(organization.Id);
         await _organizationRepository.DeleteAndCreateDeleteTasksAsync(organization, [OrganizationDeleteTaskType.EventsCleanup]);
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
         await _organizationAbilityCacheService.DeleteOrganizationAbilityAsync(organization.Id);
     }
 

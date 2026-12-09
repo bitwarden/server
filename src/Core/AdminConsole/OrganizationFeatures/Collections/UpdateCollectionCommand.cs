@@ -6,6 +6,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 
@@ -17,20 +18,26 @@ public class UpdateCollectionCommand : IUpdateCollectionCommand
     private readonly IOrganizationRepository _organizationRepository;
     private readonly ICollectionRepository _collectionRepository;
     private readonly ICollectionAccessValidator _collectionAccessValidator;
+    private readonly ICollectionCipherRepository _collectionCipherRepository;
     private readonly TimeProvider _timeProvider;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     public UpdateCollectionCommand(
         IEventService eventService,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         ICollectionAccessValidator collectionAccessValidator,
-        TimeProvider timeProvider)
+        ICollectionCipherRepository collectionCipherRepository,
+        TimeProvider timeProvider,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _eventService = eventService;
         _organizationRepository = organizationRepository;
         _collectionRepository = collectionRepository;
         _collectionAccessValidator = collectionAccessValidator;
+        _collectionCipherRepository = collectionCipherRepository;
         _timeProvider = timeProvider;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
     }
 
     public async Task<Collection> UpdateAsync(Collection collection, IEnumerable<CollectionAccessSelection> groups = null,
@@ -83,8 +90,12 @@ public class UpdateCollectionCommand : IUpdateCollectionCommand
             }
         }
 
+        // Users who had access before the change are the only ones whose item Sends can lose access, so capture them first.
+        var previousUserIds = await _collectionCipherRepository.GetUserIdsByCollectionIdsAsync(new[] { collection.Id });
+
         collection.RevisionDate = _timeProvider.GetUtcNow().UtcDateTime;
         await _collectionRepository.ReplaceAsync(collection, groupsToSave, usersList);
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(previousUserIds);
         await _eventService.LogCollectionEventAsync(collection, EventType.Collection_Updated);
 
         return collection;

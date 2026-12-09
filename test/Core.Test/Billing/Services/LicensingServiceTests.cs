@@ -9,8 +9,10 @@ using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Test.Billing.AutoFixture;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -144,6 +146,16 @@ public class LicensingServiceTests
         organization.Enabled = true;
         sutProvider.GetDependency<IOrganizationRepository>().GetManyByEnabledAsync().Returns([organization]);
 
+        // The service is a singleton, so the scoped reconciler is resolved from a scope.
+        var userId = Guid.NewGuid();
+        var reconciler = Substitute.For<IItemSendAccessReconciler>();
+        reconciler.GetUserIdsInOrganizationAsync(organization.Id).Returns(new List<Guid> { userId });
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        serviceProvider.GetService(typeof(IItemSendAccessReconciler)).Returns(reconciler);
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(serviceProvider);
+        sutProvider.GetDependency<IServiceScopeFactory>().CreateScope().Returns(scope);
+
         // Act
         await sutProvider.Sut.ValidateOrganizationsAsync();
 
@@ -152,5 +164,6 @@ public class LicensingServiceTests
             .ReplaceAsync(Arg.Is<Organization>(o => o.Id == organization.Id && !o.Enabled));
         await sutProvider.GetDependency<IOrganizationAbilityCacheService>().Received(1)
             .UpsertOrganizationAbilityAsync(Arg.Is<Organization>(o => o.Id == organization.Id && !o.Enabled));
+        await reconciler.Received(1).ReconcileForUsersAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { userId })));
     }
 }

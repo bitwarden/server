@@ -6,6 +6,7 @@ using Bit.Core.Exceptions;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v1;
 
@@ -14,7 +15,8 @@ public class RevokeOrganizationUserCommand(
     IPushNotificationService pushNotificationService,
     IOrganizationUserRepository organizationUserRepository,
     ICurrentContext currentContext,
-    IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery)
+    IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery,
+    IItemSendAccessReconciler itemSendAccessReconciler)
     : IRevokeOrganizationUserCommand
 {
     public async Task RevokeUserAsync(OrganizationUser organizationUser, Guid? revokingUserId, RevocationReason reason)
@@ -73,5 +75,6 @@ public class RevokeOrganizationUserCommand(
 
         await organizationUserRepository.RevokeAsync(organizationUser.Id, reason);
         organizationUser.Revoke(reason);
+        await itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(new[] { organizationUser.Id });
     }
 }

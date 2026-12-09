@@ -228,6 +228,19 @@ public class SendRepository : Repository<Send, Guid>, ISendRepository
         return results.Where(UnprotectData).ToList();
     }
 
+    /// <inheritdoc />
+    public async Task<ICollection<Send>> GetManyItemSendsPageAsync(Guid? afterId, int take)
+    {
+        using var connection = new SqlConnection(ConnectionString);
+        var results = await connection.QueryAsync<Send>(
+            $"[{Schema}].[Send_ReadItemSendsPage]",
+            new { AfterId = afterId, Take = take },
+            commandType: CommandType.StoredProcedure);
+
+        // Don't unprotect here: the reconciler only reads Id, UserId and Data, and must see every row.
+        return results.ToList();
+    }
+
     private async Task ProtectDataAndSaveAsync(Send send, Func<Task> saveTask)
     {
         if (send == null)

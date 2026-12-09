@@ -97,4 +97,21 @@ public interface ISendRepository : IRepository<Send, Guid>
     /// <param name="ids">The IDs of the <see cref="Send"/>ss to load</param>
     /// <returns></returns>
     Task<ICollection<Send>> GetManyByIdsAsync(IEnumerable<Guid> ids);
+
+    /// <summary>
+    /// Loads a page of item-type <see cref="Send"/>s that have an owner, ordered by ID.
+    /// </summary>
+    /// <param name="afterId">
+    /// Only load <see cref="Send"/>s whose ID is greater than this value. Pass <see langword="null"/> for the first page.
+    /// </param>
+    /// <param name="take">The maximum number of <see cref="Send"/>s to load.</param>
+    /// <returns>
+    /// A task that completes once the <see cref="Send"/>s have been loaded.
+    /// The task's result contains the loaded <see cref="Send"/>s in ascending ID order.
+    /// </returns>
+    /// <remarks>
+    /// Returned <see cref="Send"/>s are not decrypted. Callers should read only <see cref="Send.Id"/>,
+    /// <see cref="Send.UserId"/>, and <see cref="Send.Data"/> from them.
+    /// </remarks>
+    Task<ICollection<Send>> GetManyItemSendsPageAsync(Guid? afterId, int take);
 }

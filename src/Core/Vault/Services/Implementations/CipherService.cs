@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using Bit.Core.Tools.SendFeatures.Services.Interfaces;
+using System.Text.Json;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
@@ -26,6 +27,7 @@ public class CipherService : ICipherService
     public const long MAX_FILE_SIZE = Constants.FileSize501mb;
     public const string MAX_FILE_SIZE_READABLE = "500 MB";
     private readonly ICipherRepository _cipherRepository;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
     private readonly IFolderRepository _folderRepository;
     private readonly ICollectionRepository _collectionRepository;
     private readonly IUserRepository _userRepository;
@@ -67,9 +69,11 @@ public class CipherService : ICipherService
         IPricingClient pricingClient,
         ICipherLeaseGate cipherLeaseGate,
         IPartialCipherWriteGuard partialCipherWriteGuard,
-        ILeasingBypassAudit leasingBypassAudit)
+        ILeasingBypassAudit leasingBypassAudit,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _cipherRepository = cipherRepository;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
         _folderRepository = folderRepository;
         _collectionRepository = collectionRepository;
         _userRepository = userRepository;
@@ -719,6 +723,8 @@ public class CipherService : ICipherService
             throw;
         }
 
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(new[] { sharingUserId });
+
         // push
         await _cipherSyncPushService.PushSyncCipherUpdateAsync(cipher, collectionIds);
     }
@@ -740,6 +746,7 @@ public class CipherService : ICipherService
         await _cipherRepository.UpdateCiphersAsync(sharingUserId, cipherInfos.Select(c => c.cipher));
         await _collectionCipherRepository.UpdateCollectionsForCiphersAsync(cipherIds, sharingUserId,
             organizationId, collectionIds);
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(new[] { sharingUserId });
 
         var events = cipherInfos.Select(c =>
             new Tuple<Cipher, EventType, DateTime?>(c.cipher, EventType.Cipher_Shared, null));
@@ -779,6 +786,9 @@ public class CipherService : ICipherService
 
         await ValidateChangeInCollectionsAsync(cipher, collectionIds, savingUserId);
 
+        // Capture who could see this cipher before the collections change, so removals can be reconciled.
+        var previousUserIds = await _itemSendAccessReconciler.GetUserIdsWithCipherAccessAsync(new[] { cipher.Id });
+
         cipher.RevisionDate = DateTime.UtcNow;
 
         // The sprocs will validate that all collections belong to this org/user and that they have
@@ -801,6 +811,8 @@ public class CipherService : ICipherService
                 [cipher.Id], () => _collectionCipherRepository.UpdateCollectionsAsync(cipher.Id, savingUserId,
                     collectionIds));
         }
+
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(previousUserIds);
 
         await _eventService.LogCipherEventAsync(cipher, EventType.Cipher_UpdatedCollections);
 

@@ -10,6 +10,7 @@ using Bit.Core.Exceptions;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 
@@ -25,6 +26,7 @@ public class RemoveOrganizationUserCommand : IRemoveOrganizationUserCommand
     private readonly IGetOrganizationUsersClaimedStatusQuery _getOrganizationUsersClaimedStatusQuery;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly TimeProvider _timeProvider;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     public const string UserNotFoundErrorMessage = "User not found.";
     public static readonly string UsersInvalidErrorMessage = new UsersInvalid().Message;
@@ -44,7 +46,8 @@ public class RemoveOrganizationUserCommand : IRemoveOrganizationUserCommand
         IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery,
         IGetOrganizationUsersClaimedStatusQuery getOrganizationUsersClaimedStatusQuery,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _deviceRepository = deviceRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -56,6 +59,7 @@ public class RemoveOrganizationUserCommand : IRemoveOrganizationUserCommand
         _getOrganizationUsersClaimedStatusQuery = getOrganizationUsersClaimedStatusQuery;
         _featureService = featureService;
         _timeProvider = timeProvider;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
     }
 
     public async Task RemoveUserAsync(Guid organizationId, Guid userId)
@@ -177,6 +181,7 @@ public class RemoveOrganizationUserCommand : IRemoveOrganizationUserCommand
         if (orgUser.UserId.HasValue)
         {
             await DeleteAndPushUserRegistrationAsync(orgUser.OrganizationId, orgUser.UserId.Value);
+            await _itemSendAccessReconciler.ReconcileForUsersAsync(new[] { orgUser.UserId.Value });
         }
     }
 
