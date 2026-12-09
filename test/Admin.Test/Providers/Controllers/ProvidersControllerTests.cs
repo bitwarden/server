@@ -323,6 +323,8 @@ public class ProvidersControllerTests
     {
         provider.Type = ProviderType.Reseller;
         provider.Enabled = true;
+        provider.GatewayCustomerId = null;
+        provider.GatewaySubscriptionId = null;
         StubNoPaymentProcessor(sutProvider);
         sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
         sutProvider.GetDependency<IAccessControlService>()
@@ -332,6 +334,7 @@ public class ProvidersControllerTests
 
         await sutProvider.Sut.Edit(provider.Id, model);
 
+        await sutProvider.GetDependency<IProviderService>().Received(1).UpdateAsync(provider);
         Assert.Empty(sutProvider.GetDependency<ISubscriberService>().ReceivedCalls());
     }
 
