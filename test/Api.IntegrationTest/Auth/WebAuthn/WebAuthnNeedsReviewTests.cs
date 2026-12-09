@@ -33,9 +33,9 @@ public class WebAuthnNeedsReviewTests
 {
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
-    private const string _weakAlgorithmsKey = "globalSettings:webAuthn:weakAlgorithms";
+    private const string _algorithmsNeedingReviewKey = "globalSettings:webAuthn:algorithmsNeedingReview";
 
-    private static readonly string[] _weakAlgorithms = ["RS256"];
+    private static readonly string[] _algorithmsNeedingReview = ["RS256"];
 
     /// <summary>
     /// A login passkey needs review when the server configuration lists its algorithm, and a passkey of another
@@ -45,7 +45,7 @@ public class WebAuthnNeedsReviewTests
     [Fact]
     public async Task LoginPasskeys_AlgorithmListed_NeedsReview()
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, _) = await LoginWithNewAccountAsync(factory);
 
         var listedResponse = await RegisterLoginPasskeyAsync(client, COSE.Algorithm.RS256);
@@ -72,7 +72,7 @@ public class WebAuthnNeedsReviewTests
     [Fact]
     public async Task TwoFactorPasskeys_AlgorithmListed_NeedsReview()
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, _) = await LoginWithNewAccountAsync(factory);
         var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
 
@@ -98,7 +98,7 @@ public class WebAuthnNeedsReviewTests
     [Fact]
     public async Task TwoFactorProviders_NoPasskeyOfListedAlgorithm_WebAuthnFalseAndOtherProvidersNull()
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, email) = await LoginWithNewAccountAsync(factory);
         var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
         await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
@@ -123,7 +123,7 @@ public class WebAuthnNeedsReviewTests
     [Fact]
     public async Task TwoFactorPasskeys_DeleteOnePasskey_RemainingPasskeysNeedReview()
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, _) = await LoginWithNewAccountAsync(factory);
         var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
         await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
@@ -145,7 +145,7 @@ public class WebAuthnNeedsReviewTests
     [Fact]
     public async Task UnreadablePublicKeys_AlgorithmNullAndNoReview()
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, email) = await LoginWithNewAccountAsync(factory);
         var user = (await factory.GetService<IUserRepository>().GetByEmailAsync(email))!;
         await factory.GetService<IWebAuthnCredentialRepository>().CreateAsync(new WebAuthnCredential
@@ -203,7 +203,7 @@ public class WebAuthnNeedsReviewTests
     [InlineData(true)]
     public async Task TwoFactorPasskeys_MigratedFromU2f_ReturnsAlgorithm(bool savedAgain)
     {
-        await using var factory = CreateFactory(_weakAlgorithms);
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
         var (client, email) = await LoginWithNewAccountAsync(factory);
         using var authenticator = new FakeWebAuthnAuthenticator(FakeWebAuthnAuthenticator.GetLegacyU2fKeyHandle());
         var user = (await factory.GetService<IUserRepository>().GetByEmailAsync(email))!;
@@ -237,14 +237,14 @@ public class WebAuthnNeedsReviewTests
         Assert.Contains("'RS265'", argumentException.Message);
     }
 
-    private static ApiApplicationFactory CreateFactory(IReadOnlyList<string> weakAlgorithms)
+    private static ApiApplicationFactory CreateFactory(IReadOnlyList<string> algorithmsNeedingReview)
     {
         var factory = new ApiApplicationFactory();
         factory.SubstituteService<IPushNotificationService>(_ => { });
         factory.SubstituteService<ITwoFactorEmailService>(_ => { });
-        for (var i = 0; i < weakAlgorithms.Count; i++)
+        for (var i = 0; i < algorithmsNeedingReview.Count; i++)
         {
-            factory.UpdateConfiguration($"{_weakAlgorithmsKey}:{i}", weakAlgorithms[i]);
+            factory.UpdateConfiguration($"{_algorithmsNeedingReviewKey}:{i}", algorithmsNeedingReview[i]);
         }
 
         return factory;
@@ -259,7 +259,7 @@ public class WebAuthnNeedsReviewTests
         await new LoginHelper(factory, client).LoginAsync(email);
 
         // The factory must have read the setting, or the tests that expect no review would pass for the wrong reason.
-        Assert.Equal([COSE.Algorithm.RS256], factory.GetService<GlobalSettings>().WebAuthn.WeakCoseAlgorithms);
+        Assert.Equal([COSE.Algorithm.RS256], factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
         return (client, email);
     }
 

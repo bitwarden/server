@@ -221,7 +221,7 @@ public class WebAuthnCredentialAlgorithmsTests
     [InlineData(COSE.Algorithm.ES384)]
     public void NeedsReview_AlgorithmInSettings_ReturnsTrue(COSE.Algorithm algorithm)
     {
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256", "ES384"] };
+        var settings = new GlobalSettings.WebAuthnSettings { AlgorithmsNeedingReview = ["RS256", "ES384"] };
 
         Assert.True(WebAuthnCredentialAlgorithms.NeedsReview(algorithm, settings));
     }
@@ -237,7 +237,7 @@ public class WebAuthnCredentialAlgorithmsTests
     [Fact]
     public void NeedsReview_AlgorithmNotInSettings_ReturnsFalse()
     {
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256"] };
+        var settings = new GlobalSettings.WebAuthnSettings { AlgorithmsNeedingReview = ["RS256"] };
 
         Assert.False(WebAuthnCredentialAlgorithms.NeedsReview(COSE.Algorithm.ES384, settings));
     }
@@ -248,7 +248,10 @@ public class WebAuthnCredentialAlgorithmsTests
     [Fact]
     public void NeedsReview_NoAlgorithm_ReturnsFalse()
     {
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
 
         Assert.False(WebAuthnCredentialAlgorithms.NeedsReview(null, settings));
     }

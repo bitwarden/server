@@ -34,17 +34,17 @@ public class GlobalSettingsTests
 
     public class WebAuthnSettingsTests
     {
-        private const string _weakAlgorithmsKey = "GlobalSettings:webAuthn:weakAlgorithms";
+        private const string _algorithmsNeedingReviewKey = "GlobalSettings:webAuthn:algorithmsNeedingReview";
 
         /// <summary>
         /// Binds configuration the same way the server does at startup, so a binding failure here is a startup
         /// failure.
         /// </summary>
-        private static GlobalSettings Bind(params string[] weakAlgorithms)
+        private static GlobalSettings Bind(params string[] algorithmsNeedingReview)
         {
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(weakAlgorithms.Select((value, i) =>
-                    new KeyValuePair<string, string?>($"{_weakAlgorithmsKey}:{i}", value)))
+                .AddInMemoryCollection(algorithmsNeedingReview.Select((value, i) =>
+                    new KeyValuePair<string, string?>($"{_algorithmsNeedingReviewKey}:{i}", value)))
                 .Build();
             return Bind(configuration);
         }
@@ -57,29 +57,29 @@ public class GlobalSettingsTests
         }
 
         [Fact]
-        public void WeakAlgorithms_NotConfigured_IsEmpty()
+        public void AlgorithmsNeedingReview_NotConfigured_IsEmpty()
         {
             var settings = Bind().WebAuthn;
 
-            Assert.Empty(settings.WeakAlgorithms);
-            Assert.Empty(settings.WeakCoseAlgorithms);
+            Assert.Empty(settings.AlgorithmsNeedingReview);
+            Assert.Empty(settings.CoseAlgorithmsNeedingReview);
         }
 
         [Fact]
-        public void WeakAlgorithms_ConfiguredByName_BindsAlgorithms()
+        public void AlgorithmsNeedingReview_ConfiguredByName_BindsAlgorithms()
         {
             var settings = Bind("RS256", "ES384").WebAuthn;
 
-            Assert.Equal(new[] { "RS256", "ES384" }, settings.WeakAlgorithms);
-            Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.WeakCoseAlgorithms);
+            Assert.Equal(new[] { "RS256", "ES384" }, settings.AlgorithmsNeedingReview);
+            Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.CoseAlgorithmsNeedingReview);
         }
 
         [Theory]
         [InlineData("rs256")]
         [InlineData(" RS256 ")]
-        public void WeakAlgorithms_NameWithOtherCaseOrSpaces_BindsAlgorithm(string name)
+        public void AlgorithmsNeedingReview_NameWithOtherCaseOrSpaces_BindsAlgorithm(string name)
         {
-            Assert.Equal([COSE.Algorithm.RS256], Bind(name).WebAuthn.WeakCoseAlgorithms);
+            Assert.Equal([COSE.Algorithm.RS256], Bind(name).WebAuthn.CoseAlgorithmsNeedingReview);
         }
 
         /// <summary>
@@ -87,14 +87,14 @@ public class GlobalSettingsTests
         /// array index as the last part.
         /// </summary>
         [Fact]
-        public void WeakAlgorithms_ConfiguredAsEnvironmentVariables_BindsAlgorithms()
+        public void AlgorithmsNeedingReview_ConfiguredAsEnvironmentVariables_BindsAlgorithms()
         {
             // A prefix that only this test uses, so that other tests do not read the variables.
             var prefix = $"BitTest{Guid.NewGuid():N}_";
             var variables = new[]
             {
-                $"{prefix}globalSettings__webAuthn__weakAlgorithms__0",
-                $"{prefix}globalSettings__webAuthn__weakAlgorithms__1",
+                $"{prefix}globalSettings__webAuthn__algorithmsNeedingReview__0",
+                $"{prefix}globalSettings__webAuthn__algorithmsNeedingReview__1",
             };
             try
             {
@@ -104,7 +104,7 @@ public class GlobalSettingsTests
 
                 var settings = Bind(configuration).WebAuthn;
 
-                Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.WeakCoseAlgorithms);
+                Assert.Equal([COSE.Algorithm.RS256, COSE.Algorithm.ES384], settings.CoseAlgorithmsNeedingReview);
             }
             finally
             {
@@ -124,24 +124,24 @@ public class GlobalSettingsTests
         [InlineData("-257")]
         [InlineData("-77")]
         [InlineData("")]
-        public void WeakAlgorithms_EntryNotAnAlgorithmName_FailsToBind(string value)
+        public void AlgorithmsNeedingReview_EntryNotAnAlgorithmName_FailsToBind(string value)
         {
             var exception = Record.Exception(() => Bind("RS256", value));
 
             var argumentException = Assert.IsType<ArgumentException>(exception?.GetBaseException());
             Assert.Contains($"'{value}'", argumentException.Message);
-            Assert.Contains("GlobalSettings:WebAuthn:WeakAlgorithms", argumentException.Message);
+            Assert.Contains("GlobalSettings:WebAuthn:AlgorithmsNeedingReview", argumentException.Message);
         }
 
         [Fact]
-        public void WeakAlgorithms_SetNameThatIsNotAnAlgorithm_KeepsPreviousValue()
+        public void AlgorithmsNeedingReview_SetNameThatIsNotAnAlgorithm_KeepsPreviousValue()
         {
-            var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256"] };
+            var settings = new GlobalSettings.WebAuthnSettings { AlgorithmsNeedingReview = ["RS256"] };
 
-            Assert.Throws<ArgumentException>(() => settings.WeakAlgorithms = ["ES384", "RS265"]);
+            Assert.Throws<ArgumentException>(() => settings.AlgorithmsNeedingReview = ["ES384", "RS265"]);
 
-            Assert.Equal(new[] { "RS256" }, settings.WeakAlgorithms);
-            Assert.Equal([COSE.Algorithm.RS256], settings.WeakCoseAlgorithms);
+            Assert.Equal(new[] { "RS256" }, settings.AlgorithmsNeedingReview);
+            Assert.Equal([COSE.Algorithm.RS256], settings.CoseAlgorithmsNeedingReview);
         }
 
         /// <summary>
@@ -149,23 +149,23 @@ public class GlobalSettingsTests
         /// that is not an algorithm name.
         /// </summary>
         [Fact]
-        public void WeakAlgorithms_SetNullEntry_Throws()
+        public void AlgorithmsNeedingReview_SetNullEntry_Throws()
         {
             var settings = new GlobalSettings.WebAuthnSettings();
 
-            Assert.Throws<ArgumentException>(() => settings.WeakAlgorithms = [null!]);
-            Assert.Empty(settings.WeakCoseAlgorithms);
+            Assert.Throws<ArgumentException>(() => settings.AlgorithmsNeedingReview = [null!]);
+            Assert.Empty(settings.CoseAlgorithmsNeedingReview);
         }
 
         [Fact]
-        public void WeakAlgorithms_SetNull_IsEmpty()
+        public void AlgorithmsNeedingReview_SetNull_IsEmpty()
         {
-            var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = ["RS256"] };
+            var settings = new GlobalSettings.WebAuthnSettings { AlgorithmsNeedingReview = ["RS256"] };
 
-            settings.WeakAlgorithms = null!;
+            settings.AlgorithmsNeedingReview = null!;
 
-            Assert.Empty(settings.WeakAlgorithms);
-            Assert.Empty(settings.WeakCoseAlgorithms);
+            Assert.Empty(settings.AlgorithmsNeedingReview);
+            Assert.Empty(settings.CoseAlgorithmsNeedingReview);
         }
     }
 

@@ -14,7 +14,7 @@ public class TwoFactorWebAuthnDetailsTests
     // Three zero bytes: a stored public key that is not a COSE_Key.
     private static readonly byte[] _unreadablePublicKey = [0, 0, 0];
 
-    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
+    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { AlgorithmsNeedingReview = ["RS256"] };
 
     [Fact]
     public void Ctor_NullUser_ThrowsArgumentNullException()
@@ -116,7 +116,10 @@ public class TwoFactorWebAuthnDetailsTests
     public void Ctor_KeyWithUnreadablePublicKey_AlgorithmNullAndNoReview(User user)
     {
         SetKeys(user, enabled: true, ("Key1", Key("Key", _unreadablePublicKey)));
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
 
         var details = new TwoFactorWebAuthnDetails(user, settings);
 

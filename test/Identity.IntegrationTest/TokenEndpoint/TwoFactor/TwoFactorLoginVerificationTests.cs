@@ -103,10 +103,12 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
     {
         // Arrange
         var localFactory = new IdentityApplicationFactory();
-        localFactory.UpdateConfiguration("globalSettings:webAuthn:weakAlgorithms:0", nameof(COSE.Algorithm.RS256));
+        localFactory.UpdateConfiguration(
+            "globalSettings:webAuthn:algorithmsNeedingReview:0", nameof(COSE.Algorithm.RS256));
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
         await CreateUserAsync(localFactory, TestEmail, BuildWebAuthnTwoFactorProvidersJson(authenticator, "Key"));
-        Assert.Equal([COSE.Algorithm.RS256], localFactory.GetService<GlobalSettings>().WebAuthn.WeakCoseAlgorithms);
+        Assert.Equal([COSE.Algorithm.RS256],
+            localFactory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
 
         // Act: password login returns the WebAuthn challenge
         var challengeContext = await localFactory.ContextFromPasswordAsync(TestEmail, TestPassword);

@@ -92,9 +92,9 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     {
         // Arrange
         using var context = await SetupWebAuthnLoginAsync(requestModel, COSE.Algorithm.RS256,
-            weakAlgorithms: [nameof(COSE.Algorithm.RS256)]);
+            algorithmsNeedingReview: [nameof(COSE.Algorithm.RS256)]);
         Assert.Equal([COSE.Algorithm.RS256],
-            context.Factory.GetService<GlobalSettings>().WebAuthn.WeakCoseAlgorithms);
+            context.Factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
 
         // Act
         var response = await context.PostTokenAsync();
@@ -177,13 +177,14 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     /// </summary>
     private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(
         RegisterFinishRequestModel requestModel, COSE.Algorithm algorithm = COSE.Algorithm.ES256,
-        string[]? weakAlgorithms = null)
+        string[]? algorithmsNeedingReview = null)
     {
         requestModel.UserAsymmetricKeys = _testAccountKeys;
         var factory = new IdentityApplicationFactory();
-        for (var i = 0; i < (weakAlgorithms?.Length ?? 0); i++)
+        for (var i = 0; i < (algorithmsNeedingReview?.Length ?? 0); i++)
         {
-            factory.UpdateConfiguration($"globalSettings:webAuthn:weakAlgorithms:{i}", weakAlgorithms![i]);
+            factory.UpdateConfiguration(
+                $"globalSettings:webAuthn:algorithmsNeedingReview:{i}", algorithmsNeedingReview![i]);
         }
 
         var user = await factory.RegisterNewIdentityFactoryUserAsync(requestModel);

@@ -59,8 +59,8 @@ public class TwoFactorProviderResponseModel : ResponseModel
 
     /// <summary>
     /// Whether one or more of the provider's WebAuthn keys use an algorithm in
-    /// <see cref="GlobalSettings.WebAuthnSettings.WeakAlgorithms"/>. Informative only: the keys still work for login.
-    /// <c>null</c> for providers other than WebAuthn.
+    /// <see cref="GlobalSettings.WebAuthnSettings.AlgorithmsNeedingReview"/>. Informative only: the keys still work
+    /// for login. <c>null</c> for providers other than WebAuthn.
     /// </summary>
     public bool? WebAuthnKeysNeedReview { get; set; }
 

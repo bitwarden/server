@@ -11,7 +11,7 @@ namespace Bit.Api.Test.Auth.Models.Response.WebAuthn;
 
 public class WebAuthnCredentialResponseModelTests
 {
-    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
+    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { AlgorithmsNeedingReview = ["RS256"] };
 
     [Theory]
     [BitAutoData(COSE.Algorithm.RS256, true)]
@@ -50,7 +50,10 @@ public class WebAuthnCredentialResponseModelTests
     public void Ctor_UnreadablePublicKey_AlgorithmNullAndNoReview(string publicKey, WebAuthnCredential credential)
     {
         credential.PublicKey = publicKey;
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
 
         var model = new WebAuthnCredentialResponseModel(credential, settings);
 

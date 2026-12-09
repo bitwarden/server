@@ -99,11 +99,11 @@ public static class WebAuthnCredentialAlgorithms
 
     /// <summary>
     /// Returns whether the user should review a credential with <paramref name="algorithm"/>: the algorithm is in
-    /// <see cref="GlobalSettings.WebAuthnSettings.WeakCoseAlgorithms"/>. A credential without a readable algorithm
-    /// does not need review.
+    /// <see cref="GlobalSettings.WebAuthnSettings.CoseAlgorithmsNeedingReview"/>. A credential without a readable
+    /// algorithm does not need review.
     /// </summary>
     public static bool NeedsReview(COSE.Algorithm? algorithm, GlobalSettings.WebAuthnSettings settings)
     {
-        return algorithm.HasValue && settings.WeakCoseAlgorithms.Contains(algorithm.Value);
+        return algorithm.HasValue && settings.CoseAlgorithmsNeedingReview.Contains(algorithm.Value);
     }
 }

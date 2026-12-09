@@ -12,7 +12,7 @@ namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 
 public class TwoFactorProviderResponseModelTests
 {
-    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { WeakAlgorithms = ["RS256"] };
+    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { AlgorithmsNeedingReview = ["RS256"] };
 
     [Theory]
     [BitAutoData(COSE.Algorithm.RS256, true)]
@@ -61,7 +61,10 @@ public class TwoFactorProviderResponseModelTests
     {
         // Three zero bytes are not a COSE_Key.
         SetKeys(user, enabled: true, ("Key1", Key("Key", publicKeyStored ? [0, 0, 0] : null)));
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
 
         var model = CreateFromProvider(user, settings);
 
@@ -77,7 +80,10 @@ public class TwoFactorProviderResponseModelTests
     {
         // The serializer cannot write this shape, so the test writes the stored JSON directly.
         user.TwoFactorProviders = """{"7":{"Enabled":true,"MetaData":{"Key1":"not a key"}}}""";
-        var settings = new GlobalSettings.WebAuthnSettings { WeakAlgorithms = Enum.GetNames<COSE.Algorithm>() };
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
 
         Assert.False(CreateFromProvider(user, settings).WebAuthnKeysNeedReview);
     }

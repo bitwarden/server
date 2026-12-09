@@ -733,34 +733,34 @@ public class GlobalSettings : IGlobalSettings
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
 
-        private const string _weakAlgorithmsKey =
-            $"{nameof(GlobalSettings)}:{nameof(GlobalSettings.WebAuthn)}:{nameof(WeakAlgorithms)}";
-        private string[] _weakAlgorithms = [];
+        private const string _algorithmsNeedingReviewKey =
+            $"{nameof(GlobalSettings)}:{nameof(GlobalSettings.WebAuthn)}:{nameof(AlgorithmsNeedingReview)}";
+        private string[] _algorithmsNeedingReview = [];
 
         /// <summary>
         /// Case-insensitive <see cref="COSE.Algorithm"/> names of the key algorithms whose WebAuthn credentials need
-        /// user review. Read <see cref="WeakCoseAlgorithms"/> for the parsed values.
+        /// user review. Read <see cref="CoseAlgorithmsNeedingReview"/> for the parsed values.
         /// </summary>
         /// <remarks>
         /// A string array so that a wrong entry stops startup of every service that binds <see cref="GlobalSettings"/>.
         /// Binding an enum array skips entries that it cannot convert, with no error.
         /// </remarks>
         /// <exception cref="ArgumentException">A value is not a COSE algorithm name, for example a number.</exception>
-        public string[] WeakAlgorithms
+        public string[] AlgorithmsNeedingReview
         {
-            get => _weakAlgorithms;
+            get => _algorithmsNeedingReview;
             set
             {
                 var names = value ?? [];
-                WeakCoseAlgorithms = names.Select(ParseCoseAlgorithmName).ToList();
-                _weakAlgorithms = names;
+                CoseAlgorithmsNeedingReview = names.Select(ParseCoseAlgorithmName).ToList();
+                _algorithmsNeedingReview = names;
             }
         }
 
         /// <summary>
-        /// The algorithms named in <see cref="WeakAlgorithms"/>.
+        /// The algorithms named in <see cref="AlgorithmsNeedingReview"/>.
         /// </summary>
-        public IReadOnlyList<COSE.Algorithm> WeakCoseAlgorithms { get; private set; } = [];
+        public IReadOnlyList<COSE.Algorithm> CoseAlgorithmsNeedingReview { get; private set; } = [];
 
         private static COSE.Algorithm ParseCoseAlgorithmName(string name)
         {
@@ -771,7 +771,8 @@ public class GlobalSettings : IGlobalSettings
             if (match is null)
             {
                 throw new ArgumentException(
-                    $"'{name}' in {_weakAlgorithmsKey} is not a COSE algorithm name. Use a name such as RS256.");
+                    $"'{name}' in {_algorithmsNeedingReviewKey} is not a COSE algorithm name. " +
+                    "Use a name such as RS256.");
             }
 
             return Enum.Parse<COSE.Algorithm>(match);

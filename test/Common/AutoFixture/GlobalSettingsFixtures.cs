@@ -14,6 +14,6 @@ public class GlobalSettings : ICustomization
             .Without(s => s.DataProtection));
         // Random strings are not algorithm names, and the setter rejects them.
         fixture.Customize<Bit.Core.Settings.GlobalSettings.WebAuthnSettings>(composer => composer
-            .Without(s => s.WeakAlgorithms));
+            .Without(s => s.AlgorithmsNeedingReview));
     }
 }
