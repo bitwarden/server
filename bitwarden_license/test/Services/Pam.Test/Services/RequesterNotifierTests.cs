@@ -22,4 +22,15 @@ public class RequesterNotifierTests
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(p =>
                 p.Type == PushType.RefreshAccessRequest && p.TargetId == requesterId));
     }
+
+    [Theory, BitAutoData]
+    public async Task NotifyRequesterAsync_PushFails_DoesNotThrow(
+        SutProvider<RequesterNotifier> sutProvider, Guid requesterId)
+    {
+        sutProvider.GetDependency<IPushNotificationService>()
+            .PushAsync(Arg.Any<PushNotification<UserPushNotification>>())
+            .Returns<Task>(_ => throw new InvalidOperationException("QueueNotFound"));
+
+        await sutProvider.Sut.NotifyRequesterAsync(requesterId);
+    }
 }
