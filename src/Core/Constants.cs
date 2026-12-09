@@ -254,6 +254,7 @@ public static partial class FeatureFlagKeys
     public const string CxpExportMobile = "cxp-export-mobile";
     public const string DeviceAuthKey = "pm-27581-device-auth-key";
     public const string PremiumUpgradePath = "pm-31697-premium-upgrade-path";
+    public const string MobileAttachmentUpdates = "pm-34224-mobile-attachment-updates";
     public const string MobileCardScanner = "pm-34171-card-scanner";
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
 
