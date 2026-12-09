@@ -317,6 +317,9 @@ public class ProvidersController : Controller
 
         var hasPaymentProcessor = _billingCapabilitySettings.Value.HasPaymentProcessor;
 
+        // Without a payment processor, refuse to save a provider that is billable or carries gateway IDs, since either
+        // leads to Stripe. The unpaid-cancellation calls below are also gated so they don't rely on SubscriberService
+        // skipping Stripe for empty gateway IDs.
         if (!hasPaymentProcessor &&
             (provider.IsBillable() ||
              !string.IsNullOrEmpty(provider.GatewayCustomerId) ||
