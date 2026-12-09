@@ -38,7 +38,9 @@ endpoints to an empty group; the host owns the route prefix and mounts it at
 `/organizations/{organizationId:guid}/billing/subscription`. The chain applies the
 `OrganizationSubscriptions` tag, the `internal` group name (keeps these endpoints out of the public
 API spec), the authenticated `Application` policy, the `OrganizationBillingRequirement`, basic
-exception handling (from `Bit.ExceptionHandling`), `StripeCardErrorEndpointFilter` (turns a declined
+exception handling (from `Bit.ExceptionHandling`), `RequirePaymentProcessorEndpointFilter` (from `Core`; it sits inside the basic exception handling and answers
+400 `Not available without a payment processor.` before the handler runs when the deployment has no payment
+processor, `globalSettings:billing:hasPaymentProcessor=false`), `StripeCardErrorEndpointFilter` (turns a declined
 card into a 400 carrying Stripe's message; it sits inside the basic exception handling, which does not
 handle Stripe errors and would answer a declined card with a 500, so every charging endpoint added to
 the group gets the mapping), and a `Cache-Control: no-store` filter (the responses are per-organization
@@ -48,15 +50,15 @@ gates another: each endpoint declares its own. The Privileged Controls purchase 
 
 `MapOrganizationSubscriptionPurchaseEndpoints()` attaches a second group, which the host mounts at
 `/organizations/billing/subscription`. Its chain applies the `OrganizationSubscriptions` tag, the
-`internal` group name, the `Application` policy, basic exception handling, and an endpoint filter that
-sends `Cache-Control: no-store`. It has no `OrganizationBillingRequirement` and no organization id in its route, because the caller
+`internal` group name, the `Application` policy, basic exception handling, the
+`RequirePaymentProcessorEndpointFilter` guard, and an endpoint filter that sends `Cache-Control: no-store`. It has no `OrganizationBillingRequirement` and no organization id in its route, because the caller
 is buying an organization and doesn't have one yet. It lives here rather than in
 `Subscriptions.User` because libraries group endpoints by what they operate on, not by who calls
 them.
 
 `MapOrganizationPrivilegedControlsEndpoints()` attaches a third group, mounted at the same
 `/organizations/{organizationId:guid}/billing/subscription` prefix. It shares the organization-scoped chain
-(`OrganizationScopedEndpointGroup.MapOrganizationScopedGroup()`) and gates the whole group on
+(`OrganizationScopedEndpointGroup.MapOrganizationScopedGroup()`, payment processor guard included) and gates the whole group on
 `FeatureFlagKeys.PM39883_Pam_Billing_Support`. It maps the Privileged Controls seat change and removal endpoints; the Privileged
 Controls purchase endpoint is in the organization-scoped subscription group above, carrying the same flag on the
 endpoint itself. Like the other subscription groups, the host maps it on cloud only.
@@ -317,6 +319,7 @@ This library depends on `Core` as a documented deviation from the rule restricti
 | From Core | Used for |
 | --- | --- |
 | `Policies.Application` (`Bit.Core.Auth.Identity`) | Requiring the standard user authorization policy on the group |
+| `RequirePaymentProcessorEndpointFilter` (`Bit.Core.Billing.Filters`) | Refusing every endpoint in all three groups with a 400 when the deployment has no payment processor |
 | `FeatureFlagKeys` (`Bit.Core`) | Gating the Privileged Controls group, the Privileged Controls purchase endpoint, and cloud Privileged Controls seat reservations on `PM39883_Pam_Billing_Support` |
 | `BillingExtensions.IsOnPrivilegedControlsSalesInitiatedTrial`, `PrivilegedControlsAutoscaleLimitFits`, `SubscriptionExtensions.HasPrivilegedControlsSeats` (`Bit.Core.Billing.Extensions`) | The trial definition shared with the Api subscription response, the autoscale-limit rule shared with `OrganizationService` and the Admin Portal, and detecting the Stripe Privileged Controls seat line |
 | `IOrganizationRepository` (`Bit.Core.Repositories`) | Resolving the organization the preview is for |

@@ -1,6 +1,6 @@
 ﻿using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
-using Microsoft.EntityFrameworkCore;
+using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -14,8 +14,7 @@ public class SingleUserNoMasterPasswordSceneTests : IClassFixture<InPlaySeederAp
     public SingleUserNoMasterPasswordSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -23,14 +22,14 @@ public class SingleUserNoMasterPasswordSceneTests : IClassFixture<InPlaySeederAp
     public async Task DisposeAsync()
     {
         var deleteResponse = await _client.DeleteAsync($"/seed/{_playId}");
-        deleteResponse.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(deleteResponse);
         _client.Dispose();
     }
 
     [Fact]
     public async Task SeedAsync_PersistsUserWithoutMasterPasswordButWithKeyPair()
     {
-        var result = await _client.PostSceneAsync(_playId, nameof(SingleUserNoMasterPasswordScene),
+        var result = await _factory.PostSceneAsync(_playId, nameof(SingleUserNoMasterPasswordScene),
             new SingleUserNoMasterPasswordScene.Request
             {
                 Email = $"nomp-{Guid.NewGuid():N}@example.com",
@@ -38,7 +37,7 @@ public class SingleUserNoMasterPasswordSceneTests : IClassFixture<InPlaySeederAp
             });
 
         var userId = result.GetProperty("userId").GetGuid();
-        var user = await _factory.QueryAsync(db => db.Users.SingleAsync(u => u.Id == userId));
+        var user = await _factory.GetUserAsync(userId);
         Assert.Null(user.MasterPassword);
         Assert.Null(user.Key);
         Assert.NotNull(user.PublicKey);

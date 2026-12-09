@@ -5,6 +5,7 @@ using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.DiscountAudienceFilters;
 using Bit.Core.Billing.Services.Implementations;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Billing.Tax.Services.Implementations;
@@ -46,7 +47,8 @@ public static class StripeBillingServiceCollectionExtensions
     /// </remarks>
     public static IServiceCollection AddStripeBilling(this IServiceCollection services, GlobalSettings globalSettings)
     {
-        services.AddPricingClient();
+        // Stripe seeding always needs a payment processor, so it ignores the deployment's billing capability setting.
+        services.AddPricingClient(new BillingCapabilitySettings { HasPaymentProcessor = true });
         services.AddOrganizationAbilityCache(globalSettings);
         services.AddSingleton<ITaxService, TaxService>();
         services.AddTransient<ISubscriptionScheduleCreator, SubscriptionScheduleCreator>();

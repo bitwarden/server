@@ -26,19 +26,9 @@ public class CreateStagedOrganizationUsersCommand(
 
         var organizationUsersToCreate = requestedUsers
             .Where(w => existingEmails.Add(w.Email))
-            .Select(s => new OrganizationUser
-            {
-                OrganizationId = request.Organization.Id,
-                UserId = null,
-                Email = s.Email.ToLowerInvariant(),
-                Key = null,
-                Type = OrganizationUserType.User,
-                Status = OrganizationUserStatusType.Staged,
-                // StatusNew is intentionally left null - it is only populated by the revoke flow
-                ExternalId = s.ExternalId,
-                CreationDate = creationDate,
-                RevisionDate = creationDate,
-            }).ToList();
+            .Select(s => OrganizationUser.CreateStaged(request.Organization.Id, s.Email, s.ExternalId,
+                OrganizationUserType.User, creationDate))
+            .ToList();
 
         if (organizationUsersToCreate.Count == 0)
         {

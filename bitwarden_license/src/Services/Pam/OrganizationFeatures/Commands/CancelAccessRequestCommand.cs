@@ -54,16 +54,23 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
             throw new NotFoundException();
         }
 
-        // An extension applied itself at approval by extending the parent lease; revoke that lease instead.
-        if (request.ExtensionOfLeaseId is not null)
-        {
-            throw new BadRequestException(
-                "This request extended an existing lease and cannot be revoked; revoke the lease instead.");
-        }
-
         if (request.Action is not (AccessRequestAction.None or AccessRequestAction.Approved))
         {
             throw new ConflictException("This request has already been resolved.");
+        }
+
+        // An approved extension applied itself by extending the parent lease; revoke that lease instead.
+        if (request.ExtensionOfLeaseId is not null)
+        {
+            throw new ConflictException(
+                "This request extended an existing lease and cannot be revoked; revoke the lease instead.");
+        }
+
+        // A manager decides a pending request (Decide: required reason, RequestDenied, requester mailed); only an
+        // approval can be retracted here. The requester may still withdraw their own pending request.
+        if (isManager && request.Action == AccessRequestAction.None)
+        {
+            throw new ConflictException("This request is pending; decide it instead.");
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -89,7 +96,7 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
             throw new BadRequestException("A reason is required when revoking a request.");
         }
 
-        // Withdrawal by the requester and retraction by a manager are both RequestCancelled.
+        // Withdrawal by the requester and a manager's retraction of an approval are both RequestCancelled.
         var audit = new AccessAuditEventData
         {
             Kind = AccessAuditEventKind.RequestCancelled,
@@ -112,7 +119,7 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
         }
         else
         {
-            // A managing approver retracts the request: Denied, with a human Deny decision naming the approver.
+            // A managing approver retracts an approval: Denied, with a human Deny decision naming the approver.
             var decision = new AccessDecision
             {
                 AccessRequestId = request.Id,

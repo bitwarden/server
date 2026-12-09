@@ -241,8 +241,7 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
         await _factory.LoginWithNewAccount(ssoUserEmail);
         await _loginHelper.LoginAsync(ssoUserEmail);
 
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
-            OrganizationUserType.User, userStatusType: OrganizationUserStatusType.Invited);
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, ssoUserEmail);
 
         await SimulateJitProvisionedUserAsync(ssoUserEmail);
 

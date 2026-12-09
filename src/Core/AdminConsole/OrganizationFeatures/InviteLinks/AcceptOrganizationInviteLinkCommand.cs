@@ -93,10 +93,12 @@ public class AcceptOrganizationInviteLinkCommand(
         }
 
         var memberEmail = existingOrganizationUser.Email ?? user.Email;
-        existingOrganizationUser.Status = OrganizationUserStatusType.Accepted;
-        existingOrganizationUser.UserId = user.Id;
-        existingOrganizationUser.Email = null;
-        existingOrganizationUser.ClearInviteReminders();
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Staged)
+        {
+            existingOrganizationUser.Invite();
+        }
+
+        existingOrganizationUser.Accept(user.Id);
 
         if (validationResult.AutoConfirmPolicyEnabled)
         {
@@ -124,16 +126,8 @@ public class AcceptOrganizationInviteLinkCommand(
             return seatReservationError;
         }
 
-        var accessSecretsManager = await stripePaymentService.HasSecretsManagerStandalone(organization);
-        var newOrganizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Status = OrganizationUserStatusType.Accepted,
-            Type = OrganizationUserType.User,
-            AccessSecretsManager = accessSecretsManager,
-        };
-        newOrganizationUser.SetNewId();
+        var newOrganizationUser = OrganizationUser.CreateAccepted(organization.Id, user.Id, OrganizationUserType.User);
+        newOrganizationUser.AccessSecretsManager = await stripePaymentService.HasSecretsManagerStandalone(organization);
 
         if (validationResult.AutoConfirmPolicyEnabled)
         {

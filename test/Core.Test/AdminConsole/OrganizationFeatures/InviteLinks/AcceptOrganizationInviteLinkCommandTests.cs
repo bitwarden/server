@@ -595,10 +595,13 @@ public class AcceptOrganizationInviteLinkCommandTests
         // Assert
         Assert.True(result.IsSuccess);
         var organizationUser = result.AsSuccess;
+        Assert.NotEqual(Guid.Empty, organizationUser.Id);
         Assert.Equal(organization.Id, organizationUser.OrganizationId);
         Assert.Equal(user.Id, organizationUser.UserId);
         Assert.Equal(OrganizationUserStatusType.Accepted, organizationUser.Status);
         Assert.Equal(OrganizationUserType.User, organizationUser.Type);
+        Assert.Null(organizationUser.Email);
+        Assert.Null(organizationUser.Key);
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
@@ -624,6 +627,38 @@ public class AcceptOrganizationInviteLinkCommandTests
             .LogOrganizationUserEventAsync(
                 Arg.Is<OrganizationUser>(ou => ou.OrganizationId == organization.Id && ou.UserId == user.Id),
                 EventType.OrganizationUser_InviteLinkAccepted);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task AcceptAsync_WithNewMember_SetsSecretsManagerAccessFromStandaloneSubscription(
+        bool hasSecretsManagerStandalone,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        sutProvider.GetDependency<IStripePaymentService>()
+            .HasSecretsManagerStandalone(organization)
+            .Returns(hasSecretsManagerStandalone);
+
+        var request = new AcceptOrganizationInviteLinkRequest
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user
+        };
+
+        var result = await sutProvider.Sut.AcceptAsync(request);
+
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .CreateAsync(Arg.Is<OrganizationUser>(ou =>
+                ou.UserId == user.Id &&
+                ou.AccessSecretsManager == hasSecretsManagerStandalone));
     }
 
     [Theory, BitAutoData]

@@ -1,7 +1,7 @@
 ﻿using Bit.Api.KeyManagement.Models.Requests;
 using Bit.Api.KeyManagement.Validators;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -133,8 +133,9 @@ public class OrganizationUserRotationValidatorTests
             .Returns(existingUserResetPassword);
 
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, Rotation(accountRecoveryKeys)));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingAccountRecoveryKey, exception.Reason);
     }
 
     [Theory]
@@ -178,8 +179,9 @@ public class OrganizationUserRotationValidatorTests
             .Returns(existingUserResetPassword);
         accountRecoveryKeys.First().ResetPasswordKey = null;
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, Rotation(accountRecoveryKeys)));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidAccountRecoveryKey, exception.Reason);
     }
 
     [Theory]
@@ -199,9 +201,10 @@ public class OrganizationUserRotationValidatorTests
         sutProvider.GetDependency<IOrganizationUserRepository>().GetManyByUserAsync(user.Id)
             .Returns(existingUserResetPassword);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user,
                 Rotation(Enumerable.Empty<OrganizationUserAccountRecoveryRequestModel>())));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingAccountRecoveryKey, exception.Reason);
     }
 
     [Theory]
@@ -228,8 +231,9 @@ public class OrganizationUserRotationValidatorTests
         validAccountRecoveryKey.ResetPasswordKey = emptyKey;
 
         // Act & Assert - An empty key leaves the organization unable to recover the account
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, Rotation([validAccountRecoveryKey])));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidAccountRecoveryKey, exception.Reason);
     }
 
     [Theory]
@@ -304,9 +308,10 @@ public class OrganizationUserRotationValidatorTests
         SetupEnrolledMembership(sutProvider, user, accountRecoveryKey.OrganizationId);
 
         // Act & Assert - A client cannot re-encapsulate the key during an upgrade, so sending one is a bug
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user,
                 Rotation([accountRecoveryKey], hasV2UpgradeToken: true)));
+        Assert.Equal(AccountKeyRotationFailureReason.AccountRecoveryKeyRotatedDuringV2Upgrade, exception.Reason);
     }
 
     [Theory]
@@ -319,10 +324,11 @@ public class OrganizationUserRotationValidatorTests
         SetupEnrolledMembership(sutProvider, user, Guid.NewGuid());
 
         // Act & Assert - An enrolled organization must still be included, so it cannot be silently skipped
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user,
                 Rotation(Enumerable.Empty<OrganizationUserAccountRecoveryRequestModel>(),
                     hasV2UpgradeToken: true)));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingAccountRecoveryKey, exception.Reason);
     }
 
     [Theory]
@@ -337,9 +343,10 @@ public class OrganizationUserRotationValidatorTests
         accountRecoveryKey.ResetPasswordKey = null;
 
         // Act & Assert
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user,
                 Rotation([accountRecoveryKey], hasV2UpgradeToken: true)));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidAccountRecoveryKey, exception.Reason);
     }
 
     private static OrganizationUser SetupEnrolledMembership(

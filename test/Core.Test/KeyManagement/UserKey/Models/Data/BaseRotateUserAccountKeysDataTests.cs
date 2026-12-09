@@ -1,5 +1,5 @@
 ﻿using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -54,12 +54,13 @@ public class BaseRotateUserAccountKeysDataTests
 
     [Theory]
     [BitAutoData]
-    public void ValidateOldUserKeyIdForUser_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsConflictException(User user)
+    public void ValidateOldUserKeyIdForUser_OldUserKeyIdDoesNotMatchStoredKeyId_ThrowsAccountKeyRotationConflictException(User user)
     {
         user.SetUserKeyId(KeyId.FromHexEncodedString(_storedUserKeyId));
         var model = CreateModel(_otherUserKeyId);
 
-        Assert.Throws<ConflictException>(() => model.ValidateOldUserKeyIdForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationConflictException>(() => model.ValidateOldUserKeyIdForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.UserKeyNotCurrent, exception.Reason);
     }
 
     private static BaseRotateUserAccountKeysData CreateModel(string? oldUserKeyId) =>
