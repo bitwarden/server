@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Enums;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -35,8 +36,10 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         var organizationUserId = result.GetProperty("organizationUserId").GetGuid();
-        var memberEmail = await _factory.Users.GetUserEmailAsync(member.UserId);
-        var organizationUser = await _factory.Organizations.GetOrganizationUserAsync(organizationUserId);
+        var memberEmail = await _factory.Data.ReadAsync(db =>
+            db.Users.Where(u => u.Id == member.UserId).Select(u => u.Email).SingleAsync());
+        var organizationUser = await _factory.Data.ReadAsync(db =>
+            db.OrganizationUsers.SingleAsync(ou => ou.Id == organizationUserId));
 
         Assert.Equal(organization.OrganizationId, organizationUser.OrganizationId);
         Assert.Equal(OrganizationUserStatusType.Staged, organizationUser.Status);

@@ -2,6 +2,7 @@
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -28,7 +29,7 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
         var fragment = result.GetProperty("inviteUrlFragment").GetString()!;
         var url = result.GetProperty("inviteUrl").GetString()!;
 
-        var link = await _factory.Organizations.GetOrganizationInviteLinkAsync(organization.OrganizationId);
+        var link = await _factory.Data.GetOrganizationInviteLinkAsync(organization.OrganizationId);
         Assert.NotNull(link);
         Assert.Equal(result.GetProperty("inviteLinkId").GetGuid(), link.Id);
         Assert.Equal(code, link.Code);
@@ -61,7 +62,8 @@ public class OrganizationInviteLinkSceneTests : IClassFixture<InPlaySeederApiApp
             });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(await _factory.Organizations.OrganizationInviteLinkExistsAsync(organization.OrganizationId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.OrganizationInviteLinks.AnyAsync(l => l.OrganizationId == organization.OrganizationId)));
     }
 
     private static OrganizationInviteLinkScene.Request InviteLink(

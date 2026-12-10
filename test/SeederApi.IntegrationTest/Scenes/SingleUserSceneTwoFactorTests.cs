@@ -1,8 +1,10 @@
 ﻿using System.Text.Json;
 using Bit.Core.Auth.Enums;
+using Bit.Infrastructure.EntityFramework.Models;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using OtpNet;
 using Xunit;
 
@@ -52,7 +54,7 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
         Assert.Equal(12, yubiKeyId.Length);
         Assert.False(string.IsNullOrEmpty(recoveryCode));
 
-        var user = await _factory.Users.GetUserAsync(userId);
+        var user = await GetUserAsync(userId);
         Assert.False(user.Premium);
         Assert.Equal(recoveryCode, user.TwoFactorRecoveryCode);
 
@@ -83,8 +85,11 @@ public class SingleUserSceneTwoFactorTests : IClassFixture<InPlaySeederApiApplic
         Assert.Equal(JsonValueKind.Null, result.GetProperty("authenticatorKey").ValueKind);
         Assert.Equal(JsonValueKind.Null, result.GetProperty("yubiKeyId").ValueKind);
 
-        var user = await _factory.Users.GetUserAsync(userId);
+        var user = await GetUserAsync(userId);
         Assert.Null(user.TwoFactorProviders);
         Assert.Null(user.TwoFactorRecoveryCode);
     }
+
+    private Task<User> GetUserAsync(Guid userId) =>
+        _factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Id == userId));
 }

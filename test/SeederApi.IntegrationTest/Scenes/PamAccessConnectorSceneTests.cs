@@ -2,11 +2,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using Bit.Core.Vault.Enums;
+using Bit.Infrastructure.EntityFramework.Pam.Models;
 using Bit.Pam.Enums;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -58,7 +60,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
             new PamTargetSystemScene.Request { OrganizationId = organization.OrganizationId, Name = "Target" });
         var targetSystemId = target.GetProperty("targetSystemId").GetGuid();
 
-        var pending = await _factory.Pam.GetPamTargetSystemAsync(targetSystemId);
+        var pending = await GetPamTargetSystemAsync(targetSystemId);
         Assert.Equal(PamTargetSystemStatus.PendingSeal, pending.Status);
         Assert.Equal(PamTargetSystemMethod.Automatic, pending.Method);
         Assert.Null(pending.SealedData);
@@ -107,7 +109,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
         });
         var jobId = job.GetProperty("jobId").GetGuid();
 
-        var apiKey = await _factory.SecretsManager.GetApiKeyAsync(apiKeyId);
+        var apiKey = await _factory.Data.ReadAsync(db => db.ApiKeys.SingleAsync(k => k.Id == apiKeyId));
         Assert.Null(apiKey.ServiceAccountId);
         Assert.Equal("[\"api.pam.rotation\"]", apiKey.Scope);
         Assert.Equal("2.payload", apiKey.EncryptedPayload);
@@ -116,39 +118,44 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
             Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(clientSecret))),
             apiKey.ClientSecretHash);
 
-        var storedConnector = await _factory.Pam.GetPamAccessConnectorAsync(accessConnectorId);
+        var storedConnector = await _factory.Data.ReadAsync(db =>
+            db.PamAccessConnectors.SingleAsync(c => c.Id == accessConnectorId));
         Assert.Equal(apiKeyId, storedConnector.ApiKeyId);
         Assert.Equal(organization.OrganizationId, storedConnector.OrganizationId);
         Assert.Equal(PamAccessConnectorStatus.Enabled, storedConnector.Status);
 
-        var sealedTarget = await _factory.Pam.GetPamTargetSystemAsync(targetSystemId);
+        var sealedTarget = await GetPamTargetSystemAsync(targetSystemId);
         Assert.Equal(PamTargetSystemStatus.Active, sealedTarget.Status);
         Assert.Equal("sealed", sealedTarget.SealedData);
         Assert.Equal("wrapped", sealedTarget.WrappedKey);
 
-        Assert.True(await _factory.Pam.PamAssignmentExistsAsync(assignmentId, accessConnectorId, targetSystemId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.PamAccessConnectorTargetAssignments.AnyAsync(a =>
+                a.Id == assignmentId &&
+                a.AccessConnectorId == accessConnectorId &&
+                a.TargetSystemId == targetSystemId)));
 
-        var storedConfig = await _factory.Pam.GetPamRotationConfigAsync(rotationConfigId);
+        var storedConfig = await GetPamRotationConfigAsync(rotationConfigId);
         Assert.True(storedConfig.Enabled);
         Assert.Null(storedConfig.ScheduleCron);
         Assert.True(storedConfig.NextRotationDate > DateTime.UtcNow.AddYears(1));
 
-        var storedJob = await _factory.Pam.GetPamRotationJobAsync(jobId);
+        var storedJob = await GetPamRotationJobAsync(jobId);
         Assert.Equal(PamRotationJobAction.None, storedJob.Action);
         Assert.Equal(PamRotationSource.OnDemand, storedJob.Source);
         Assert.True(storedJob.ExpirationDate > DateTime.UtcNow);
 
-        var jobState = await _factory.Pam.GetPamRotationJobStateAsync(jobId);
+        var jobState = await _factory.Data.GetPamRotationJobStateAsync(jobId);
         Assert.Equal(jobId, jobState.JobId);
         Assert.Equal((int)PamRotationJobAction.None, jobState.Action);
         Assert.Null(jobState.ClaimedByAccessConnectorId);
         Assert.Empty(jobState.Attempts);
 
-        var connectorState = await _factory.Pam.GetPamAccessConnectorStateAsync(accessConnectorId);
+        var connectorState = await _factory.Data.GetPamAccessConnectorStateAsync(accessConnectorId);
         Assert.Equal((int)PamAccessConnectorStatus.Enabled, connectorState.Status);
         Assert.Null(connectorState.LastHeartbeatDate);
 
-        var cipherState = await _factory.Organizations.GetOrganizationCipherStateAsync(cipherId);
+        var cipherState = await _factory.Data.GetOrganizationCipherStateAsync(cipherId);
         Assert.Equal((int)CipherType.Login, cipherState.Type);
         Assert.Contains("\"Password\"", cipherState.Data);
         Assert.Null(cipherState.Key);
@@ -179,8 +186,8 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
         await _factory.PostSceneAsync(playId, nameof(PamRotationConfigUpdateScene),
             new PamRotationConfigUpdateScene.Request { RotationConfigId = rotationConfigId, Enabled = false });
 
-        Assert.False((await _factory.Pam.GetPamRotationConfigAsync(rotationConfigId)).Enabled);
-        Assert.True((await _factory.Pam.GetPamRotationJobAsync(jobId)).ExpirationDate < DateTime.UtcNow);
+        Assert.False((await GetPamRotationConfigAsync(rotationConfigId)).Enabled);
+        Assert.True((await GetPamRotationJobAsync(jobId)).ExpirationDate < DateTime.UtcNow);
     }
 
     [Fact]
@@ -230,7 +237,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
             });
         var cipherId = result.GetProperty("cipherId").GetGuid();
 
-        var cipherState = await _factory.Organizations.GetOrganizationCipherStateAsync(cipherId);
+        var cipherState = await _factory.Data.GetOrganizationCipherStateAsync(cipherId);
         Assert.False(string.IsNullOrEmpty(cipherState.Key));
     }
 
@@ -251,7 +258,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
         var response = await _client.DeleteAsync($"/seed/{playId}");
         await Assert.SuccessResponseAsync(response);
 
-        var remaining = await _factory.SecretsManager.CountApiKeysAsync(apiKeyId);
+        var remaining = await _factory.Data.ReadAsync(db => db.ApiKeys.CountAsync(k => k.Id == apiKeyId));
         Assert.Equal(0, remaining);
     }
 
@@ -285,4 +292,13 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
             Enabled = enabled
         })).GetProperty("rotationConfigId").GetGuid();
     }
+
+    private Task<PamTargetSystem> GetPamTargetSystemAsync(Guid targetSystemId) =>
+        _factory.Data.ReadAsync(db => db.PamTargetSystems.SingleAsync(t => t.Id == targetSystemId));
+
+    private Task<PamRotationConfig> GetPamRotationConfigAsync(Guid rotationConfigId) =>
+        _factory.Data.ReadAsync(db => db.PamRotationConfigs.SingleAsync(c => c.Id == rotationConfigId));
+
+    private Task<PamRotationJob> GetPamRotationJobAsync(Guid jobId) =>
+        _factory.Data.ReadAsync(db => db.PamRotationJobs.SingleAsync(j => j.Id == jobId));
 }

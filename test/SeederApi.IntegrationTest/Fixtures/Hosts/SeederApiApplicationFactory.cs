@@ -12,7 +12,6 @@ using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.Fixtures.Reads;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
@@ -36,8 +35,8 @@ namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 /// Runs the SeederApi host in process over an in-memory SQLite database that this factory owns.
 /// </summary>
 /// <remarks>
-/// The SeederApi has no endpoints for the rows the read and write intent methods touch, so those methods use the
-/// host's services directly. A host outside the test process would need endpoints for them.
+/// The SeederApi has no endpoints for the rows the write intent methods touch, so those methods use the host's
+/// services directly. A host outside the test process would need endpoints for them.
 /// </remarks>
 public class SeederApiApplicationFactory : IAsyncLifetime
 {
@@ -91,12 +90,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
         _seedClient = new Lazy<HttpClient>(CreateAuthenticatedClient);
 
-        var dataSource = new SeededDataSource(_factory.Services, _seedClient);
-        Users = new UserReads(dataSource);
-        Organizations = new OrganizationReads(dataSource);
-        Providers = new ProviderReads(dataSource);
-        SecretsManager = new SecretsManagerReads(dataSource);
-        Pam = new PamReads(dataSource);
+        Data = new SeededDataSource(_factory.Services, _seedClient);
     }
 
     private protected static SeederApiApplicationFactoryOptions DefaultOptions => new()
@@ -113,15 +107,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
     private protected IServiceProvider Services => _factory.Services;
 
-    internal UserReads Users { get; }
-
-    internal OrganizationReads Organizations { get; }
-
-    internal ProviderReads Providers { get; }
-
-    internal SecretsManagerReads SecretsManager { get; }
-
-    internal PamReads Pam { get; }
+    internal SeededDataSource Data { get; }
 
     /// <inheritdoc />
     public Task InitializeAsync() => Task.CompletedTask;

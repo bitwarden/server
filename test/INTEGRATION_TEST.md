@@ -230,6 +230,7 @@ For an example of a working multi-app composition (in legacy shape — useful as
 ## Anti-patterns
 
 - **Exposing `Services`, `Server`, or `DatabaseContext` on the application factory.** Bypasses the abstraction and couples the test to the in-process host. Add an intent method that names what the test wants done — even if it uses DI internally.
+  - **Exception:** A harness host whose output is database state and which exposes no read API, such as the SeederApi, may read the database from tests through a single query callback on the factory. Writes stay intent methods.
 - **Tests touching `factory.Services` or building their own `WebApplicationFactory<T>`.** The test ends up depending on the host shape rather than the application factory's API. Route through an intent method on the factory instead — wrapping a DI call in a named method is fine; calling DI directly from the test isn't.
 - **Inheriting from `WebApplicationFactoryBase` or using `ITestDatabase`/`SqliteTestDatabase`.** Both belong to the legacy shared infrastructure. Use `WebApplicationFactory<TProgram>` plus `WithWebHostBuilder` directly and set up SQLite inline.
 - **Mutating application-factory state after the host has been built.** `WithWebHostBuilder` is consumed once when the host is created (first `Services` access). Late mutations silently no-op and the bug looks like "my override didn't apply." Set everything in the constructor or fixture.

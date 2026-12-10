@@ -1,9 +1,10 @@
 ﻿using System.Net;
-using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
+using Bit.Infrastructure.EntityFramework.Auth.Models;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -58,7 +59,7 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
         });
 
         var authRequestId = result.GetProperty("authRequestId").GetGuid();
-        var stored = await _factory.Users.GetAuthRequestAsync(authRequestId);
+        var stored = await GetAuthRequestAsync(authRequestId);
         Assert.Equal(user.UserId, stored.UserId);
         Assert.Equal(AuthRequestType.AuthenticateAndUnlock, stored.Type);
         Assert.Null(stored.OrganizationId);
@@ -79,7 +80,7 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
         });
 
         var authRequestId = result.GetProperty("authRequestId").GetGuid();
-        var stored = await _factory.Users.GetAuthRequestAsync(authRequestId);
+        var stored = await GetAuthRequestAsync(authRequestId);
         Assert.Equal(owner.UserId, stored.UserId);
         Assert.Equal(AuthRequestType.AdminApproval, stored.Type);
         Assert.Equal(organization.OrganizationId, stored.OrganizationId);
@@ -95,5 +96,8 @@ public class UserAuthRequestSceneTests : IClassFixture<InPlaySeederApiApplicatio
     }
 
     private Task<bool> AnyAuthRequestForUserAsync(Guid userId) =>
-        _factory.Users.AuthRequestExistsForUserAsync(userId);
+        _factory.Data.ReadAsync(db => db.AuthRequests.AnyAsync(ar => ar.UserId == userId));
+
+    private Task<AuthRequest> GetAuthRequestAsync(Guid authRequestId) =>
+        _factory.Data.ReadAsync(db => db.AuthRequests.SingleAsync(ar => ar.Id == authRequestId));
 }

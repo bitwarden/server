@@ -3,6 +3,7 @@ using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -41,8 +42,8 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Providers");
-        Assert.False(await _factory.Providers.ProviderExistsWithNameEndingWithAsync(name));
-        Assert.False(await _factory.Providers.UserIsProviderUserAsync(ownerUserId));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name!.EndsWith(name))));
+        Assert.False(await _factory.Data.ReadAsync(db => db.ProviderUsers.AnyAsync(pu => pu.UserId == ownerUserId)));
     }
 
     [Fact]
@@ -59,8 +60,9 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Plan migration cohorts");
-        Assert.False(await _factory.Organizations.PlanMigrationCohortExistsAsync(cohortName));
-        Assert.False(await _factory.Organizations.OrganizationExistsWithNameContainingAsync(namePrefix));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.OrganizationPlanMigrationCohorts.AnyAsync(c => c.Name == cohortName)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Name.Contains(namePrefix))));
     }
 
     [Fact]
@@ -80,7 +82,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(await _factory.Organizations.OrganizationExistsWithNameEndingWithAsync(name));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Name.EndsWith(name))));
     }
 
     [Fact]
@@ -98,7 +100,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         var organizationId = result.GetProperty("organizationId").GetGuid();
-        Assert.True(await _factory.Organizations.OrganizationExistsAsync(organizationId));
+        Assert.True(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Id == organizationId)));
     }
 
     private static async Task AssertSelfHostRejectionAsync(HttpResponseMessage response, string subject)

@@ -7,7 +7,9 @@ using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
+using EfPolicy = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Policy;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
@@ -59,7 +61,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
 
         await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.Organizations.GetPoliciesAsync(organizationId);
+        var policies = await GetPoliciesAsync(organizationId);
         Assert.Equal(3, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         var resetPassword = policies.Single(p => p.Type == PolicyType.ResetPassword);
@@ -77,7 +79,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
 
         await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.Organizations.GetPoliciesAsync(organizationId);
+        var policies = await GetPoliciesAsync(organizationId);
         Assert.Equal(2, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         Assert.Single(policies, p => p.Type == PolicyType.SingleOrg);
@@ -108,4 +110,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
         ClientId = _clientId,
         ClientSecret = _clientSecret,
     };
+
+    private Task<List<EfPolicy>> GetPoliciesAsync(Guid organizationId) =>
+        _factory.Data.ReadAsync(db => db.Policies.Where(p => p.OrganizationId == organizationId).ToListAsync());
 }

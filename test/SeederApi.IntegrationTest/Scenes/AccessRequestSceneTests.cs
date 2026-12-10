@@ -1,9 +1,11 @@
 ﻿using Bit.Core.Enums;
+using Bit.Infrastructure.EntityFramework.Pam.Models;
 using Bit.Pam.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using AutoState = Bit.Seeder.Scenes.OrganizationAutoApprovedAccessRequestScene.ApprovalRequestState;
 using HumanState = Bit.Seeder.Scenes.OrganizationHumanApprovalAccessRequestScene.ApprovalRequestState;
@@ -49,8 +51,8 @@ public class AccessRequestSceneTests : IClassFixture<InPlaySeederApiApplicationF
             });
 
         var requestId = result.GetProperty("accessRequestId").GetGuid();
-        Assert.Equal((expectedStatus, expectedLeaseStatus), await _factory.Pam.GetAccessRequestStatusAsync(requestId));
-        var decisions = await _factory.Pam.GetAccessDecisionsAsync(requestId);
+        Assert.Equal((expectedStatus, expectedLeaseStatus), await _factory.Data.GetAccessRequestStatusAsync(requestId));
+        var decisions = await GetAccessDecisionsAsync(requestId);
         Assert.Equal(expectedDecisions, decisions.Count);
         Assert.All(decisions, d => Assert.Equal(AccessDeciderKind.Human, d.DeciderKind));
     }
@@ -79,8 +81,8 @@ public class AccessRequestSceneTests : IClassFixture<InPlaySeederApiApplicationF
             });
 
         var requestId = result.GetProperty("accessRequestId").GetGuid();
-        Assert.Equal((expectedStatus, expectedLeaseStatus), await _factory.Pam.GetAccessRequestStatusAsync(requestId));
-        var decisions = await _factory.Pam.GetAccessDecisionsAsync(requestId);
+        Assert.Equal((expectedStatus, expectedLeaseStatus), await _factory.Data.GetAccessRequestStatusAsync(requestId));
+        var decisions = await GetAccessDecisionsAsync(requestId);
         Assert.Equal(expectedDecisions, decisions.Count);
         Assert.Single(decisions, d => d.DeciderKind == AccessDeciderKind.Automatic);
     }
@@ -147,4 +149,8 @@ public class AccessRequestSceneTests : IClassFixture<InPlaySeederApiApplicationF
 
         return new GovernedCipher(organization, requester, collectionId, cipher.GetProperty("cipherId").GetGuid());
     }
+
+    private Task<List<AccessDecision>> GetAccessDecisionsAsync(Guid accessRequestId) =>
+        _factory.Data.ReadAsync(db =>
+            db.AccessDecisions.Where(d => d.AccessRequestId == accessRequestId).ToListAsync());
 }

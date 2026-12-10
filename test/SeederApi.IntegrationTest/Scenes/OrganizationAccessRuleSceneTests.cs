@@ -1,5 +1,6 @@
 ﻿using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -32,8 +33,10 @@ public class OrganizationAccessRuleSceneTests : IClassFixture<InPlaySeederApiApp
         var result = await _factory.PostSceneAsync(playId, nameof(OrganizationAccessRuleScene), request);
 
         var accessRuleId = result.GetProperty("accessRuleId").GetGuid();
-        Assert.True(await _factory.Pam.AccessRuleExistsAsync(accessRuleId, org.OrganizationId));
-        Assert.True(await _factory.Pam.CollectionIsGovernedByAccessRuleAsync(collectionId, accessRuleId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.AccessRules.AnyAsync(r => r.Id == accessRuleId && r.OrganizationId == org.OrganizationId)));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.Collections.AnyAsync(c => c.Id == collectionId && c.AccessRuleId == accessRuleId)));
     }
 
     private static OrganizationAccessRuleScene.Request Rule(Guid organizationId, string name) =>

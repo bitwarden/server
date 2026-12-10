@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Controllers;
@@ -33,7 +34,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         var deleteResponse = await _client.DeleteAsync($"/seed/{playId}");
 
         await Assert.SuccessResponseAsync(deleteResponse);
-        Assert.False(await _factory.Users.UserExistsAsync(user.UserId));
+        Assert.False(await UserExistsAsync(user.UserId));
     }
 
     [Fact]
@@ -56,7 +57,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal("Batch delete completed successfully", result.Message);
         foreach (var userId in userIds)
         {
-            Assert.False(await _factory.Users.UserExistsAsync(userId));
+            Assert.False(await UserExistsAsync(userId));
         }
     }
 
@@ -73,7 +74,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         var result = await deleteResponse.Content.ReadFromJsonAsync<BatchDeleteResponse>();
         Assert.NotNull(result);
         Assert.Equal("Batch delete completed successfully", result.Message);
-        Assert.False(await _factory.Users.UserExistsAsync(user.UserId));
+        Assert.False(await UserExistsAsync(user.UserId));
     }
 
     [Fact]
@@ -93,7 +94,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
         foreach (var userId in userIds)
         {
-            Assert.False(await _factory.Users.UserExistsAsync(userId));
+            Assert.False(await UserExistsAsync(userId));
         }
     }
 
@@ -107,4 +108,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
     {
         public string? Message { get; set; }
     }
+
+    private Task<bool> UserExistsAsync(Guid userId) =>
+        _factory.Data.ReadAsync(db => db.Users.AnyAsync(u => u.Id == userId));
 }

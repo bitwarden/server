@@ -29,10 +29,23 @@ A rejection test is allowed in three cases, and it must assert what was left unt
 
 - A test that sends requests to the SeederApi takes a fixture from `Fixtures/Hosts/` through `IClassFixture<T>`.
 - A host with different configuration gets a new parameterless fixture there.
-- A read the API doesn't expose becomes a method on the read class for its domain in `Fixtures/Reads/` (`factory.Providers`, `factory.Pam`, and so on). A write becomes an intent method on `SeederApiApplicationFactory`. Use `POST /query` when an `IQuery` already covers the read.
+- A write becomes an intent method on `SeederApiApplicationFactory`. Reads follow the next section.
 - Seed and post scenes through the fixture's methods (`PostSceneAsync`, `PostSceneRequestAsync`). A test class creates its own `HttpClient` only for a request the fixture has no method for, such as `DELETE /seed/{playId}`.
 - A fixture implements `IAsyncLifetime`. xUnit 2.6.6 never disposes a class fixture that implements only `IAsyncDisposable`, which is what the samples in `test/INTEGRATION_TEST.md` show.
 - Keep the hand-built `DbContextOptions` registration in `SeederApiApplicationFactory`. The `AddDbContext` recipe in `test/INTEGRATION_TEST.md` fails about a tenth of this suite with "Value could not be protected."
+
+## Reading seeded rows
+
+The SeederApi writes database rows and has almost no read API, so its tests read the database. This is a written exception to the `DbContext` rule in `test/INTEGRATION_TEST.md`.
+
+- Read through `factory.Data.ReadAsync(db => …)`. Write the query inline, and extract a private method in the test class when the class uses the same read twice.
+- Return loaded results. Materialize inside the callback (`SingleAsync`, `AnyAsync`, `ToListAsync`) and `Include` any navigation the test asserts on, because the context is gone when the callback returns.
+- Do not add a read to the fixture. `SeededDataSource` holds a named read only when it has logic or goes through `POST /query`. Use `POST /query` when an `IQuery` already covers the read.
+- Never write through `ReadAsync`. A write is an intent method on `SeederApiApplicationFactory`. `SaveChanges` throws inside the callback, but `ExecuteUpdate`, `ExecuteDelete` and raw SQL bypass that guard, so do not call them.
+
+```csharp
+var provider = await _factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == providerId));
+```
 
 ## Style
 
