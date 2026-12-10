@@ -9,6 +9,7 @@ using Bit.Core.Auth.Identity;
 using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.UserFeatures.WebAuthnCredentialReview;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
@@ -32,6 +33,7 @@ public class WebAuthnController : Controller
     private readonly IGetWebAuthnLoginCredentialAssertionOptionsCommand _getWebAuthnLoginCredentialAssertionOptionsCommand;
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
     private readonly IGlobalSettings _globalSettings;
+    private readonly IGetWebAuthnCredentialReviewStatusQuery _getWebAuthnCredentialReviewStatusQuery;
 
     public WebAuthnController(
         IUserService userService,
@@ -43,7 +45,8 @@ public class WebAuthnController : Controller
         IAssertWebAuthnLoginCredentialCommand assertWebAuthnLoginCredentialCommand,
         IGetWebAuthnLoginCredentialAssertionOptionsCommand getWebAuthnLoginCredentialAssertionOptionsCommand,
         IPolicyRequirementQuery policyRequirementQuery,
-        IGlobalSettings globalSettings)
+        IGlobalSettings globalSettings,
+        IGetWebAuthnCredentialReviewStatusQuery getWebAuthnCredentialReviewStatusQuery)
     {
         _userService = userService;
         _credentialRepository = credentialRepository;
@@ -55,6 +58,7 @@ public class WebAuthnController : Controller
         _getWebAuthnLoginCredentialAssertionOptionsCommand = getWebAuthnLoginCredentialAssertionOptionsCommand;
         _policyRequirementQuery = policyRequirementQuery;
         _globalSettings = globalSettings;
+        _getWebAuthnCredentialReviewStatusQuery = getWebAuthnCredentialReviewStatusQuery;
     }
 
     [Authorize(Policies.Application)]
@@ -66,6 +70,16 @@ public class WebAuthnController : Controller
 
         return new ListResponseModel<WebAuthnCredentialResponseModel>(
             credentials.Select(c => new WebAuthnCredentialResponseModel(c, _globalSettings.WebAuthn)));
+    }
+
+    [Authorize(Policies.Application)]
+    [HttpGet("review-status")]
+    public async Task<WebAuthnCredentialReviewStatusResponseModel> GetReviewStatus()
+    {
+        var user = await GetUserAsync();
+        var status = await _getWebAuthnCredentialReviewStatusQuery.GetReviewStatusAsync(user);
+
+        return new WebAuthnCredentialReviewStatusResponseModel(status);
     }
 
     [Authorize(Policies.Application)]

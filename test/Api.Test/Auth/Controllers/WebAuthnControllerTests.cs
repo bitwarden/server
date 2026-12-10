@@ -6,6 +6,7 @@ using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.UserFeatures.WebAuthnCredentialReview;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -35,6 +36,44 @@ public class WebAuthnControllerTests
 
         // Assert
         await Assert.ThrowsAsync<UnauthorizedAccessException>(result);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetReviewStatus_UserNotFound_ThrowsUnauthorizedAccessException(
+        SutProvider<WebAuthnController> sutProvider)
+    {
+        // Arrange
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsNullForAnyArgs();
+
+        // Act
+        var result = () => sutProvider.Sut.GetReviewStatus();
+
+        // Assert
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(result);
+        await sutProvider.GetDependency<IGetWebAuthnCredentialReviewStatusQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .GetReviewStatusAsync(default!);
+    }
+
+    [Theory]
+    [BitAutoData(true, false)]
+    [BitAutoData(false, true)]
+    public async Task GetReviewStatus_UserFound_ReturnsQueryResult(
+        bool loginCredentialsNeedReview, bool twoFactorCredentialsNeedReview, User user,
+        SutProvider<WebAuthnController> sutProvider)
+    {
+        // Arrange
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        sutProvider.GetDependency<IGetWebAuthnCredentialReviewStatusQuery>()
+            .GetReviewStatusAsync(user)
+            .Returns(new WebAuthnCredentialReviewStatus(loginCredentialsNeedReview, twoFactorCredentialsNeedReview));
+
+        // Act
+        var result = await sutProvider.Sut.GetReviewStatus();
+
+        // Assert
+        Assert.Equal(loginCredentialsNeedReview, result.LoginCredentialsNeedReview);
+        Assert.Equal(twoFactorCredentialsNeedReview, result.TwoFactorCredentialsNeedReview);
     }
 
     [Theory, BitAutoData]
