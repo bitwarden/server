@@ -1,4 +1,4 @@
-using Bit.Api.IntegrationTest.Factories;
+﻿using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.SecretsManager.Helpers;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Entities;
