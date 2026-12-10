@@ -69,7 +69,7 @@ export default function (token: { accessToken: string }): void {
       "sync status is 200": (r) => r.status === 200,
     })
   ) {
-    console.error(`Sync failed with status ${syncRes.status}: ${syncRes.body}`);
+    console.error(`Sync failed with status ${syncRes.status}`);
     fail("sync status code was *not* 200");
   }
 

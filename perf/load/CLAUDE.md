@@ -24,7 +24,7 @@ Import local files with the `.ts` extension. tsc accepts an import without it, b
 
 ## Adding a scenario
 
-Follow the "Add a scenario" list in `README.md`. Its last two steps fail silently when skipped: a file missing from `suites.json` never runs in CI, and a variable missing from the "Run k6 tests" env block makes the k6 action drop that file without failing the job.
+Follow the "Add a scenario" list in `README.md`. Two mistakes there don't fail CI: a file missing from `suites.json` never runs, and a variable added to the "Check every suite file starts" env block but not to "Run k6 tests" makes the k6 action drop that file without failing the job. A variable missing from both blocks fails the startup check.
 
 ## Tests
 
@@ -33,7 +33,7 @@ Follow the "Add a scenario" list in `README.md`. Its last two steps fail silentl
 ## Secrets and data leaking
 
 - Never use `--http-debug`. It prints bearer tokens.
-- Never log a token, a credential or a response body. `scenarios/sync.ts` already logs the response body on a non-200 status; that is a known data leak, so don't copy it.
+- Never log a token, a credential or a response body.
 - `setup()` returns only the fields the requests use, because k6 writes setup data into `--summary-export` files. Remove `setup_data` from a summary export before keeping it.
 - `requireEnv` errors name the missing variables and never print values.
 - Treat the Seeder's `--output json` as secret. It prints password hashes and an organization API key.
