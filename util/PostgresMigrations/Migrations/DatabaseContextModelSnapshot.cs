@@ -791,8 +791,7 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasColumnType("character varying(2000)");
 
                     b.Property<string>("EncryptedUserKey")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
+                        .HasColumnType("text");
 
                     b.Property<string>("Name")
                         .HasMaxLength(50)

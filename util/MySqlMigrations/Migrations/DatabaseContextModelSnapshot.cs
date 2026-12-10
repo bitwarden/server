@@ -786,8 +786,7 @@ namespace Bit.MySqlMigrations.Migrations
                         .HasColumnType("varchar(2000)");
 
                     b.Property<string>("EncryptedUserKey")
-                        .HasMaxLength(2000)
-                        .HasColumnType("varchar(2000)");
+                        .HasColumnType("longtext");
 
                     b.Property<string>("Name")
                         .HasMaxLength(50)
