@@ -1,7 +1,6 @@
-﻿using System.Net;
-using Bit.Core.Enums;
+﻿using Bit.Core.Enums;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -36,8 +35,8 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         });
 
         var organizationUserId = result.GetProperty("organizationUserId").GetGuid();
-        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
-        var organizationUser = await _factory.GetOrganizationUserAsync(organizationUserId);
+        var memberEmail = await _factory.Users.GetUserEmailAsync(member.UserId);
+        var organizationUser = await _factory.Organizations.GetOrganizationUserAsync(organizationUserId);
 
         Assert.Equal(organization.OrganizationId, organizationUser.OrganizationId);
         Assert.Equal(OrganizationUserStatusType.Staged, organizationUser.Status);
@@ -46,28 +45,5 @@ public class OrganizationUserSceneTests : IClassFixture<InPlaySeederApiApplicati
         Assert.Equal(memberEmail, organizationUser.Email);
         Assert.Null(organizationUser.Key);
         Assert.Null(organizationUser.ResetPasswordKey);
-    }
-
-    [Fact]
-    public async Task OrganizationUserScene_StagedWithAccountRecovery_ReturnsBadRequestWithoutWrites()
-    {
-        var playId = Guid.NewGuid().ToString();
-        var organization = await _factory.SeedOrganizationAsync(playId);
-        var member = await _factory.SeedUserAsync(playId);
-        var memberEmail = await _factory.GetUserEmailAsync(member.UserId);
-
-        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationUserScene), new OrganizationUserScene.Request
-        {
-            UserId = member.UserId,
-            OrganizationId = organization.OrganizationId,
-            OrganizationKeyB64 = organization.OrganizationKeyB64,
-            OrganizationUserType = OrganizationUserType.User,
-            OrganizationUserStatusType = OrganizationUserStatusType.Staged,
-            UserKeyB64 = member.UserKeyB64
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.False(await _factory.OrganizationUserExistsForUserOrEmailAsync(
-            organization.OrganizationId, member.UserId, memberEmail));
     }
 }

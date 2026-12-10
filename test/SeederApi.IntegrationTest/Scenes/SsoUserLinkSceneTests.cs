@@ -1,6 +1,6 @@
 ﻿using System.Net;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
 using Xunit;
 
@@ -41,7 +41,7 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var linked = await _factory.SsoUserLinkExistsAsync(user.UserId, organization.OrganizationId);
+        var linked = await _factory.Users.SsoUserLinkExistsAsync(user.UserId, organization.OrganizationId);
         Assert.False(linked);
     }
 
@@ -59,7 +59,7 @@ public class SsoUserLinkSceneTests : IClassFixture<InPlaySeederApiApplicationFac
         });
 
         var ssoUserId = result.GetProperty("ssoUserId").GetInt64();
-        var stored = await _factory.GetSsoUserAsync(organization.OrganizationId, owner.UserId);
+        var stored = await _factory.Users.GetSsoUserAsync(organization.OrganizationId, owner.UserId);
         Assert.Equal(ssoUserId, stored.Id);
     }
 }

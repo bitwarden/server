@@ -5,7 +5,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
 using Xunit;
 
@@ -59,7 +59,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
 
         await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.GetPoliciesAsync(organizationId);
+        var policies = await _factory.Organizations.GetPoliciesAsync(organizationId);
         Assert.Equal(3, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         var resetPassword = policies.Single(p => p.Type == PolicyType.ResetPassword);
@@ -77,7 +77,7 @@ public class OrganizationSsoSceneTests : IClassFixture<InPlaySeederApiApplicatio
 
         await _factory.PostSceneAsync(_playId, nameof(OrganizationSsoScene), request);
 
-        var policies = await _factory.GetPoliciesAsync(organizationId);
+        var policies = await _factory.Organizations.GetPoliciesAsync(organizationId);
         Assert.Equal(2, policies.Count);
         Assert.All(policies, p => Assert.True(p.Enabled));
         Assert.Single(policies, p => p.Type == PolicyType.SingleOrg);

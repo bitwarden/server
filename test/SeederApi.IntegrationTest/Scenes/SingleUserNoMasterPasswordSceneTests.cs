@@ -1,5 +1,5 @@
 ﻿using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
 using Xunit;
 
@@ -37,7 +37,7 @@ public class SingleUserNoMasterPasswordSceneTests : IClassFixture<InPlaySeederAp
             });
 
         var userId = result.GetProperty("userId").GetGuid();
-        var user = await _factory.GetUserAsync(userId);
+        var user = await _factory.Users.GetUserAsync(userId);
         Assert.Null(user.MasterPassword);
         Assert.Null(user.Key);
         Assert.NotNull(user.PublicKey);

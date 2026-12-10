@@ -1,4 +1,4 @@
-﻿namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+﻿namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// A self-hosted SeederApi host that records plays, has no license certificate, and has one basic-auth account.

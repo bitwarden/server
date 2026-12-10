@@ -1,4 +1,4 @@
-﻿namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+﻿namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// The default SeederApi host with five basic-auth accounts, including a blank password, a blank username and a

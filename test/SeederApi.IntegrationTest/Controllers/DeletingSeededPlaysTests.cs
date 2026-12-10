@@ -1,5 +1,5 @@
 ﻿using System.Net;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
 using Xunit;
 
@@ -33,7 +33,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         var deleteResponse = await _client.DeleteAsync($"/seed/{playId}");
 
         await Assert.SuccessResponseAsync(deleteResponse);
-        Assert.False(await _factory.UserExistsAsync(user.UserId));
+        Assert.False(await _factory.Users.UserExistsAsync(user.UserId));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal("Batch delete completed successfully", result.Message);
         foreach (var userId in userIds)
         {
-            Assert.False(await _factory.UserExistsAsync(userId));
+            Assert.False(await _factory.Users.UserExistsAsync(userId));
         }
     }
 
@@ -73,7 +73,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         var result = await deleteResponse.Content.ReadFromJsonAsync<BatchDeleteResponse>();
         Assert.NotNull(result);
         Assert.Equal("Batch delete completed successfully", result.Message);
-        Assert.False(await _factory.UserExistsAsync(user.UserId));
+        Assert.False(await _factory.Users.UserExistsAsync(user.UserId));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class DeletingSeededPlaysTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
         foreach (var userId in userIds)
         {
-            Assert.False(await _factory.UserExistsAsync(userId));
+            Assert.False(await _factory.Users.UserExistsAsync(userId));
         }
     }
 

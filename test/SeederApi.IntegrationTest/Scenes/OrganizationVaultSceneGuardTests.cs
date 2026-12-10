@@ -1,5 +1,6 @@
 ﻿using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -30,7 +31,7 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         var collectionId = result.GetProperty("collectionId").GetGuid();
-        Assert.True(await _factory.CollectionExistsAsync(collectionId, org.OrganizationId));
+        Assert.True(await _factory.Organizations.CollectionExistsAsync(collectionId, org.OrganizationId));
     }
 
     [Fact]
@@ -49,7 +50,7 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         var groupId = result.GetProperty("groupId").GetGuid();
-        Assert.True(await _factory.GroupExistsAsync(groupId, org.OrganizationId));
+        Assert.True(await _factory.Organizations.GroupExistsAsync(groupId, org.OrganizationId));
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
             OrganizationLoginRequest(org, [collectionId], org.Owner.UserId, folderId));
 
         var cipherId = result.GetProperty("cipherId").GetGuid();
-        Assert.True(await _factory.OrganizationCipherExistsAsync(cipherId, org.OrganizationId));
+        Assert.True(await _factory.Organizations.OrganizationCipherExistsAsync(cipherId, org.OrganizationId));
     }
 
     [Theory]
@@ -83,7 +84,7 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         Assert.Equal(2, result.GetProperty("seededCount").GetInt32());
-        Assert.Equal(2, await _factory.CountEventsAsync(org.OrganizationId, actingUserId));
+        Assert.Equal(2, await _factory.Organizations.CountEventsAsync(org.OrganizationId, actingUserId));
     }
 
     private static OrganizationCollectionScene.AccessSelectionRequest Access(Guid id) =>
