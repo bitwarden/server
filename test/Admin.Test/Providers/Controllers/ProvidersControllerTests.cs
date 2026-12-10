@@ -314,15 +314,17 @@ public class ProvidersControllerTests
         await AssertRefusedWithoutSavingAsync(result, sutProvider);
     }
 
-    [BitAutoData]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
     [SutProviderCustomize]
     [Theory]
     public async Task Edit_Post_NoPaymentProcessor_TogglingEnabled_SkipsUnpaidCancellationCalls(
+        bool originallyEnabled,
         Provider provider,
         SutProvider<ProvidersController> sutProvider)
     {
         provider.Type = ProviderType.Reseller;
-        provider.Enabled = true;
+        provider.Enabled = originallyEnabled;
         provider.GatewayCustomerId = null;
         provider.GatewaySubscriptionId = null;
         StubNoPaymentProcessor(sutProvider);
@@ -330,7 +332,7 @@ public class ProvidersControllerTests
         sutProvider.GetDependency<IAccessControlService>()
             .UserHasPermission(Permission.Provider_CheckEnabledBox)
             .Returns(true);
-        var model = new ProviderEditModel(provider, [], [], [], false) { Enabled = false };
+        var model = new ProviderEditModel(provider, [], [], [], false) { Enabled = !originallyEnabled };
 
         await sutProvider.Sut.Edit(provider.Id, model);
 
