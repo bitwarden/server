@@ -39,7 +39,7 @@ public class WebAuthnCredentialResponseModel : ResponseModel
     /// </summary>
     public bool NeedsReview { get; set; }
     [UnsignedSharedKey]
-    [EncryptedStringLength(2000)]
+    [EncryptedStringLength(10000)]
     public string EncryptedUserKey { get; set; }
     [EncryptedString]
     [EncryptedStringLength(2000)]

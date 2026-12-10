@@ -57,7 +57,7 @@ public class OrganizationUserAcceptRequestModel
     public string Token { get; set; }
     // Used to auto-enroll in master password reset
     [UnsignedSharedKey]
-    [EncryptedStringLength(1000)]
+    [EncryptedStringLength(10000)]
     public string ResetPasswordKey { get; set; }
     /// <summary>
     /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
@@ -137,7 +137,7 @@ public class OrganizationUserUpdateRequestModel
 
 public class OrganizationUserResetPasswordEnrollmentRequestModel
 {
-    [EncryptedStringLength(1000)]
+    [EncryptedStringLength(10000)]
     public string ResetPasswordKey { get; set; }
     /// <summary>
     /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.

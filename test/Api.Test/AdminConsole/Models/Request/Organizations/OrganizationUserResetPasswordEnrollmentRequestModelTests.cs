@@ -42,7 +42,7 @@ public class OrganizationUserResetPasswordEnrollmentRequestModelTests
     {
         var model = new OrganizationUserResetPasswordEnrollmentRequestModel
         {
-            ResetPasswordKey = "4." + new string('A', 1000),
+            ResetPasswordKey = "4." + new string('A', 10000),
         };
 
         var results = Validate(model);
