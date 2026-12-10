@@ -650,7 +650,7 @@ public abstract class BaseRequestValidator<T> where T : class
         customResponse.Add("KdfMemory", user.KdfMemory);
         customResponse.Add("KdfParallelism", user.KdfParallelism);
         customResponse.Add("UserDecryptionOptions",
-            await CreateUserDecryptionOptionsAsync(user, device, GetSubject(context)));
+            await CreateUserDecryptionOptionsAsync(user, device, context));
 
         if (sendRememberToken)
         {
@@ -666,18 +666,36 @@ public abstract class BaseRequestValidator<T> where T : class
     /// <summary>
     /// Used to create a list of all possible ways the newly authenticated user can decrypt their vault contents
     /// </summary>
-    private async Task<UserDecryptionOptions> CreateUserDecryptionOptionsAsync(User user, Device device,
-        ClaimsPrincipal subject)
+    private async Task<UserDecryptionOptions> CreateUserDecryptionOptionsAsync(User user, Device device, T context)
     {
-        var ssoConfig = await GetSsoConfigurationDataAsync(subject);
-        return await UserDecryptionOptionsBuilder
-            .ForUser(user)
-            .WithDevice(device)
+        var ssoConfig = await GetDecryptionSsoConfigAsync(context, user);
+        var builder = UserDecryptionOptionsBuilder.ForUser(user);
+        if (AllowsTrustedDeviceDecryption(context))
+        {
+            builder = builder.WithDevice(device);
+        }
+
+        return await builder
             .WithSso(ssoConfig)
             .BuildAsync();
     }
 
-    private async Task<SsoConfig?> GetSsoConfigurationDataAsync(ClaimsPrincipal subject)
+    /// <summary>
+    /// Resolves the SSO configuration whose member decryption type determines the Key Connector and trusted device
+    /// decryption options. By default it is the organization in the SSO login's <c>organizationId</c> claim.
+    /// </summary>
+    protected virtual Task<SsoConfig?> GetDecryptionSsoConfigAsync(T context, User user)
+    {
+        return GetSsoConfigurationDataAsync(GetSubject(context));
+    }
+
+    /// <summary>
+    /// Whether the request's device is passed to the decryption options, which lets a trusted device receive its
+    /// device-encrypted user key. Grants whose first factor must not release those keys return false.
+    /// </summary>
+    protected virtual bool AllowsTrustedDeviceDecryption(T context) => true;
+
+    private async Task<SsoConfig?> GetSsoConfigurationDataAsync(ClaimsPrincipal? subject)
     {
         var organizationClaim = subject?.FindFirstValue("organizationId");
 

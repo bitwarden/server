@@ -26,6 +26,8 @@ public class ClientVersionValidator(
     ICurrentContext currentContext)
     : IClientVersionValidator
 {
+    // Bitwarden clients have used calendar versions since 2022; SDK releases are semantic versions far below that.
+    private static readonly Version _lowestCalendarVersion = new(2022, 1, 0);
     private const string _upgradeMessage = "Please update your app to continue using Bitwarden";
     private const string _noUserMessage = "No user found while trying to validate client version";
     private const string _versionHeaderMissing = "No client version header found, required to prevent encryption errors. Please confirm your client is supplying the header: \"Bitwarden-Client-Version\"";
@@ -55,7 +57,7 @@ public class ClientVersionValidator(
 
         // Determine the minimum version client that a user needs. If no V2 encryption detected then
         // no validation needs to occur, which is why min version number can be null.
-        Version? minVersion = user.HasV2Encryption() ? GetMinimumClientVersionForV2Encryption() : null;
+        Version? minVersion = user.HasV2Encryption() ? GetMinimumClientVersionForV2Encryption(clientVersion) : null;
 
         // If min version is null then we know that the user had an encryption
         // configuration that doesn't require a minimum version. Allowing through.
@@ -73,10 +75,20 @@ public class ClientVersionValidator(
         return true;
     }
 
-    private Version GetMinimumClientVersionForV2Encryption() =>
-        DeviceTypes.ToClientType(currentContext.DeviceType) == ClientType.Desktop
+    private Version GetMinimumClientVersionForV2Encryption(Version clientVersion)
+    {
+        // An SDK-typed client reporting a calendar version is held to the regular minimum, so the SDK minimum cannot
+        // lower the bar for a calendar-versioned client that sends the SDK device type.
+        if (currentContext.DeviceType == DeviceType.SDK &&
+            clientVersion < _lowestCalendarVersion)
+        {
+            return Constants.MinimumSdkClientVersionForV2Encryption;
+        }
+
+        return DeviceTypes.ToClientType(currentContext.DeviceType) == ClientType.Desktop
             ? Constants.MinimumDesktopClientVersionForV2Encryption
             : Constants.MinimumClientVersionForV2Encryption;
+    }
 
     private void FillRequestContextWithErrorData(
         CustomValidatorRequestContext requestContext,

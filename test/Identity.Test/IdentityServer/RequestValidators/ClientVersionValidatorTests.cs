@@ -84,6 +84,47 @@ public class ClientVersionValidatorTests
     }
 
     [Theory]
+    [InlineData("2.2.0")] // First SDK release that supports V2 encryption
+    [InlineData("2.10.1")] // Later SDK release
+    [InlineData("2026.10.1")] // Calendar version at the regular minimum
+    public void Allows_When_EncryptionV2UserOnSdkClientMeetsMinimumVersion(string clientVersion)
+    {
+        // Arrange
+        var sut = new ClientVersionValidator(MakeContext(new Version(clientVersion), DeviceType.SDK));
+        var ctx = new Bit.Identity.IdentityServer.CustomValidatorRequestContext();
+        var user = MakeValidV2User();
+
+        // Act
+        var ok = sut.Validate(user, ctx);
+
+        // Assert
+        Assert.True(ok);
+    }
+
+    [Theory]
+    [InlineData(DeviceType.SDK, "2.1.0")] // SDK release before V2 encryption support
+    [InlineData(DeviceType.SDK, "1.0.0")] // Older SDK major
+    [InlineData(DeviceType.SDK, "2026.10.0")] // Calendar version is held to the regular minimum
+    [InlineData(DeviceType.LinuxCLI, "2.2.0")] // SDK minimum does not apply to other clients
+    [InlineData(null, "2.2.0")] // SDK minimum does not apply without the SDK device type
+    public void Blocks_When_EncryptionV2UserOnSdkVersionBelowMinimumForClient(DeviceType? deviceType,
+        string clientVersion)
+    {
+        // Arrange
+        var sut = new ClientVersionValidator(MakeContext(new Version(clientVersion), deviceType));
+        var ctx = new Bit.Identity.IdentityServer.CustomValidatorRequestContext();
+        var user = MakeValidV2User();
+
+        // Act
+        var ok = sut.Validate(user, ctx);
+
+        // Assert
+        Assert.False(ok);
+        Assert.NotNull(ctx.ValidationErrorResult);
+        Assert.Equal("invalid_client_version", ctx.ValidationErrorResult.Error);
+    }
+
+    [Theory]
     [InlineData(DeviceType.WindowsDesktop, "2026.10.2")]
     [InlineData(DeviceType.MacOsDesktop, "2026.10.2")]
     [InlineData(DeviceType.LinuxDesktop, "2026.10.2")]

@@ -138,6 +138,68 @@ public class ClientVersionLoginGateTests : IClassFixture<IdentityApplicationFact
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
     }
 
+    [Theory, RegisterFinishRequestModelCustomize]
+    [BitAutoData("2.2.0", StatusCodes.Status200OK)] // First SDK release with V2 support
+    [BitAutoData("2.1.0", StatusCodes.Status400BadRequest)] // Older SDK release
+    public async Task TokenEndpoint_GrantTypeClientCredentials_V2User_OnSdkClient_UsesSdkMinimumVersion(
+        string clientVersion, int expectedStatusCode, RegisterFinishRequestModel requestModel)
+    {
+        NormalizeEncryptedStrings(requestModel);
+        var localFactory = new IdentityApplicationFactory
+        {
+            UseMockClientVersionValidator = false
+        };
+        var server = localFactory.Server;
+        var user = await localFactory.RegisterNewIdentityFactoryUserAsync(requestModel);
+        await MakeUserV2Async(localFactory, user.Email);
+
+        var context = await server.PostAsync("/connect/token",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                { "scope", "api" },
+                { "client_id", $"user.{user.Id}" },
+                { "client_secret", user.ApiKey },
+                { "grant_type", "client_credentials" },
+                { "deviceType", "21" },
+                { "deviceIdentifier", IdentityApplicationFactory.DefaultDeviceIdentifier },
+                { "deviceName", "sdk" },
+            }),
+            http =>
+            {
+                http.Request.Headers.Append("Device-Type", "21");
+                http.Request.Headers.Append("Bitwarden-Client-Version", clientVersion);
+            });
+
+        Assert.Equal(expectedStatusCode, context.Response.StatusCode);
+    }
+
+    private static async Task MakeUserV2Async(IdentityApplicationFactory factory, string email)
+    {
+        var db = factory.GetDatabaseContext();
+        var efUser = await db.Users.FirstAsync(u => u.Email == email);
+        efUser.PrivateKey = TestEncryptionConstants.V2PrivateKey;
+        efUser.SecurityVersion = 2;
+        var preExistingKeyPair = await db.UserSignatureKeyPairs.Where(x => x.UserId == efUser.Id).FirstOrDefaultAsync();
+        if (preExistingKeyPair != null)
+        {
+            preExistingKeyPair.SignatureAlgorithm = SignatureAlgorithm.Ed25519;
+            preExistingKeyPair.SigningKey = TestEncryptionConstants.V2WrappedSigningKey;
+            preExistingKeyPair.VerifyingKey = TestEncryptionConstants.V2VerifyingKey;
+        }
+        else
+        {
+            db.UserSignatureKeyPairs.Add(new Bit.Infrastructure.EntityFramework.Models.UserSignatureKeyPair
+            {
+                Id = Core.Utilities.CoreHelpers.GenerateComb(),
+                UserId = efUser.Id,
+                SignatureAlgorithm = SignatureAlgorithm.Ed25519,
+                SigningKey = TestEncryptionConstants.V2WrappedSigningKey,
+                VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
     private static void NormalizeEncryptedStrings(RegisterFinishRequestModel requestModel)
     {
         var accountKeys = requestModel.UserAsymmetricKeys.AccountKeys;

@@ -1,6 +1,7 @@
 ﻿using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -34,6 +35,8 @@ public class AccessPoliciesController : Controller
         _projectServiceAccountsAccessPoliciesUpdatesQuery;
     private readonly IUpdateProjectServiceAccountsAccessPoliciesCommand
         _updateProjectServiceAccountsAccessPoliciesCommand;
+    private readonly ISecretAccessPoliciesUpdatesQuery _secretAccessPoliciesUpdatesQuery;
+    private readonly IUpdateSecretAccessPoliciesCommand _updateSecretAccessPoliciesCommand;
 
 
     public AccessPoliciesController(
@@ -49,6 +52,8 @@ public class AccessPoliciesController : Controller
         IProjectServiceAccountsAccessPoliciesUpdatesQuery projectServiceAccountsAccessPoliciesUpdatesQuery,
         IUpdateServiceAccountGrantedPoliciesCommand updateServiceAccountGrantedPoliciesCommand,
         IUpdateProjectServiceAccountsAccessPoliciesCommand updateProjectServiceAccountsAccessPoliciesCommand,
+        ISecretAccessPoliciesUpdatesQuery secretAccessPoliciesUpdatesQuery,
+        IUpdateSecretAccessPoliciesCommand updateSecretAccessPoliciesCommand,
         IEventService eventService)
     {
         _authorizationService = authorizationService;
@@ -63,6 +68,8 @@ public class AccessPoliciesController : Controller
         _serviceAccountGrantedPolicyUpdatesQuery = serviceAccountGrantedPolicyUpdatesQuery;
         _projectServiceAccountsAccessPoliciesUpdatesQuery = projectServiceAccountsAccessPoliciesUpdatesQuery;
         _updateProjectServiceAccountsAccessPoliciesCommand = updateProjectServiceAccountsAccessPoliciesCommand;
+        _secretAccessPoliciesUpdatesQuery = secretAccessPoliciesUpdatesQuery;
+        _updateSecretAccessPoliciesCommand = updateSecretAccessPoliciesCommand;
         _eventService = eventService;
     }
 
@@ -70,7 +77,8 @@ public class AccessPoliciesController : Controller
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetPeoplePotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!_currentContext.AccessSecretsManager(id) ||
+            _currentContext.IdentityClientType != IdentityClientType.User)
         {
             throw new NotFoundException();
         }
@@ -87,7 +95,8 @@ public class AccessPoliciesController : Controller
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetServiceAccountsPotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!_currentContext.AccessSecretsManager(id) ||
+            _currentContext.IdentityClientType != IdentityClientType.User)
         {
             throw new NotFoundException();
         }
@@ -108,7 +117,8 @@ public class AccessPoliciesController : Controller
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetProjectPotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!_currentContext.AccessSecretsManager(id) ||
+            _currentContext.IdentityClientType != IdentityClientType.User)
         {
             throw new NotFoundException();
         }
@@ -281,6 +291,47 @@ public class AccessPoliciesController : Controller
         var userId = _userService.GetProperUserId(User)!.Value;
         var accessPolicies = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, userId);
         return new SecretAccessPoliciesResponseModel(accessPolicies, userId);
+    }
+
+    [HttpPut("/secrets/{secretId}/access-policies")]
+    public async Task<SecretAccessPoliciesResponseModel> PutSecretAccessPoliciesAsync([FromRoute] Guid secretId,
+        [FromBody] SecretAccessPoliciesRequestsModel request)
+    {
+        var secret = await _secretRepository.GetByIdAsync(secretId) ?? throw new NotFoundException();
+        var userId = _userService.GetProperUserId(User)!.Value;
+        var accessPoliciesUpdates = await _secretAccessPoliciesUpdatesQuery.GetAsync(
+            request.ToSecretAccessPolicies(secretId, secret.OrganizationId), userId);
+
+        var authorizationResult = await _authorizationService.AuthorizeAsync(User, accessPoliciesUpdates,
+            SecretAccessPoliciesOperations.Updates);
+        if (!authorizationResult.Succeeded)
+        {
+            throw new NotFoundException();
+        }
+
+        await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates);
+
+        // Matches the audit trail of PUT /secrets/{id}, which logs Secret_Edited when it changes access policies.
+        if (accessPoliciesUpdates.HasUpdates())
+        {
+            await LogSecretEditedAsync(secret, userId);
+        }
+
+        var results = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, userId);
+        return new SecretAccessPoliciesResponseModel(results, userId);
+    }
+
+    private async Task LogSecretEditedAsync(Secret secret, Guid userId)
+    {
+        switch (_currentContext.IdentityClientType)
+        {
+            case IdentityClientType.ServiceAccount:
+                await _eventService.LogServiceAccountSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
+                break;
+            case IdentityClientType.User:
+                await _eventService.LogUserSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
+                break;
+        }
     }
 
     private async Task<(AccessClientType AccessClientType, Guid UserId)> CheckUserHasWriteAccessToProjectAsync(

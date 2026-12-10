@@ -1,6 +1,7 @@
 ﻿using System.Linq.Expressions;
 using AutoMapper;
 using Bit.Core.Enums;
+using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Enums.AccessPolicies;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
@@ -249,6 +250,58 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
 
         await transaction.CommitAsync();
         return Mapper.Map<Core.SecretsManager.Entities.Secret>(entity);
+    }
+
+    public async Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    {
+        await using var scope = ServiceScopeFactory.CreateAsyncScope();
+        var dbContext = GetDatabaseContext(scope);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        // A no-op update takes the row's write lock, so concurrent policy updates for the same secret
+        // run one after another and each diffs against committed state.
+        var lockedRows = await dbContext.Secret
+            .Where(s => s.Id == accessPoliciesUpdates.SecretId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevisionDate, s => s.RevisionDate));
+        if (lockedRows == 0)
+        {
+            throw new NotFoundException();
+        }
+
+        var entity = await dbContext.Secret
+            .Include(s => s.UserAccessPolicies)
+            .Include(s => s.GroupAccessPolicies)
+            .Include(s => s.ServiceAccountAccessPolicies)
+            .FirstAsync(s => s.Id == accessPoliciesUpdates.SecretId);
+
+        EnsureUpdatesMatchCurrentPolicies(entity, accessPoliciesUpdates);
+
+        await UpdateSecretAccessPoliciesAsync(dbContext, entity, accessPoliciesUpdates);
+        await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    // The diff was computed before the lock was taken; a Create for an existing grant or an
+    // Update/Delete for a missing one means another request changed the policies in between.
+    private static void EnsureUpdatesMatchCurrentPolicies(Secret entity,
+        SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    {
+        var currentUsers = entity.UserAccessPolicies.Select(p => p.OrganizationUserId!.Value).ToHashSet();
+        var currentGroups = entity.GroupAccessPolicies.Select(p => p.GroupId!.Value).ToHashSet();
+        var currentServiceAccounts = entity.ServiceAccountAccessPolicies.Select(p => p.ServiceAccountId!.Value).ToHashSet();
+
+        var stale =
+            accessPoliciesUpdates.UserAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentUsers.Contains(u.AccessPolicy.OrganizationUserId!.Value)) ||
+            accessPoliciesUpdates.GroupAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentGroups.Contains(u.AccessPolicy.GroupId!.Value)) ||
+            accessPoliciesUpdates.ServiceAccountAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentServiceAccounts.Contains(u.AccessPolicy.ServiceAccountId!.Value));
+
+        if (stale)
+        {
+            throw new ConflictException("Access policies were modified by another request. Reload and try again.");
+        }
     }
 
 
@@ -597,23 +650,19 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
     }
 
     private static async Task UpsertSecretAccessPolicyAsync(DatabaseContext dbContext, BaseAccessPolicy updatedEntity,
-        AccessPolicyOperation accessPolicyOperation, AccessPolicy? currentEntity, DateTime currentDate)
+        AccessPolicy? currentEntity, DateTime currentDate)
     {
-        switch (accessPolicyOperation)
+        if (currentEntity == null)
         {
-            case AccessPolicyOperation.Create when currentEntity == null:
-                updatedEntity.SetNewId();
-                await dbContext.AddAsync(updatedEntity);
-                break;
-
-            case AccessPolicyOperation.Update when currentEntity != null:
-                dbContext.AccessPolicies.Attach(currentEntity);
-                currentEntity.Read = updatedEntity.Read;
-                currentEntity.Write = updatedEntity.Write;
-                currentEntity.RevisionDate = currentDate;
-                break;
-            default:
-                throw new InvalidOperationException("Policy updates failed due to unexpected state.");
+            updatedEntity.SetNewId();
+            await dbContext.AddAsync(updatedEntity);
+        }
+        else
+        {
+            dbContext.AccessPolicies.Attach(currentEntity);
+            currentEntity.Read = updatedEntity.Read;
+            currentEntity.Write = updatedEntity.Write;
+            currentEntity.RevisionDate = currentDate;
         }
     }
 
@@ -630,7 +679,6 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.OrganizationUserId == policyUpdate.AccessPolicy.OrganizationUserId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
-                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }
@@ -642,7 +690,6 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.GroupId == policyUpdate.AccessPolicy.GroupId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
-                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }
@@ -654,7 +701,6 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.ServiceAccountId == policyUpdate.AccessPolicy.ServiceAccountId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
-                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }
