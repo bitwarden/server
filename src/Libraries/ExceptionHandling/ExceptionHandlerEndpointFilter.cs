@@ -76,6 +76,10 @@ internal sealed class ExceptionHandlerEndpointFilter : IEndpointFilter
                 message = exception.Message;
                 statusCode = StatusCodes.Status409Conflict;
                 break;
+            case UnprocessableEntityException:
+                message = exception.Message;
+                statusCode = StatusCodes.Status422UnprocessableEntity;
+                break;
             default:
                 _logger.LogError(0, exception, "Unhandled exception");
                 message = "An unhandled server error has occurred.";

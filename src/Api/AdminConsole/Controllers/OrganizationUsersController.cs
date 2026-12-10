@@ -19,6 +19,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -37,6 +38,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data;
@@ -53,6 +55,7 @@ using Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Requests;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using V1_RevokeOrganizationUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v1.IRevokeOrganizationUserCommand;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_RevokeOrganizationUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RevokeUser.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
@@ -85,6 +88,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IBulkResendOrganizationInvitesCommand _bulkResendOrganizationInvitesCommand;
     private readonly IBulkAutomaticallyConfirmOrganizationUsersCommand _bulkAutomaticallyConfirmOrganizationUsersCommand;
     private readonly IBulkEnablePamCommand _bulkEnablePamCommand;
+    private readonly V2_BulkEnablePamCommand.IBulkEnablePamCommand _bulkEnablePamCommandVNext;
+    private readonly IBulkEnableSecretsManagerCommand _bulkEnableSecretsManagerCommand;
     private readonly V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand _revokeOrganizationUserCommandVNext;
     private readonly IConfirmOrganizationUserCommand _confirmOrganizationUserCommand;
     private readonly IRestoreOrganizationUserCommand _restoreOrganizationUserCommand;
@@ -129,6 +134,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
         IAdminRecoverAccountCommand adminRecoverAccountCommand,
         IBulkAutomaticallyConfirmOrganizationUsersCommand bulkAutomaticallyConfirmOrganizationUsersCommand,
         IBulkEnablePamCommand bulkEnablePamCommand,
+        V2_BulkEnablePamCommand.IBulkEnablePamCommand bulkEnablePamCommandVNext,
+        IBulkEnableSecretsManagerCommand bulkEnableSecretsManagerCommand,
         V2_RevokeOrganizationUserCommand.IRevokeOrganizationUserCommand revokeOrganizationUserCommandVNext,
         ISelfRevokeOrganizationUserCommand selfRevokeOrganizationUserCommand,
         IUpdateUserResetPasswordEnrollmentCommand updateUserResetPasswordEnrollmentCommand,
@@ -165,6 +172,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _bulkResendOrganizationInvitesCommand = bulkResendOrganizationInvitesCommand;
         _bulkAutomaticallyConfirmOrganizationUsersCommand = bulkAutomaticallyConfirmOrganizationUsersCommand;
         _bulkEnablePamCommand = bulkEnablePamCommand;
+        _bulkEnablePamCommandVNext = bulkEnablePamCommandVNext;
+        _bulkEnableSecretsManagerCommand = bulkEnableSecretsManagerCommand;
         _revokeOrganizationUserCommandVNext = revokeOrganizationUserCommandVNext;
         _confirmOrganizationUserCommand = confirmOrganizationUserCommand;
         _restoreOrganizationUserCommand = restoreOrganizationUserCommand;
@@ -493,11 +502,24 @@ public class OrganizationUsersController : BaseAdminConsoleController
             throw new BadRequestException("Master Password reset is required, but not provided.");
         }
 
+        var resetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId);
+
+        // Checked before the invite is accepted, so a rejected enrollment leaves nothing written
+        if (autoEnrollEnabled && resetPasswordKeyContainedKeyId is not null)
+        {
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(resetPasswordKeyContainedKeyId))
+            {
+                throw new ResetPasswordKeyUserKeyNotCurrentException();
+            }
+        }
+
         await _acceptOrgUserCommand.AcceptOrgUserByEmailTokenAsync(organizationUserId, user, model.Token, _userService);
 
         if (autoEnrollEnabled)
         {
-            await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+            await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id,
+                model.ResetPasswordKey, resetPasswordKeyContainedKeyId, user.Id);
         }
     }
 
@@ -647,8 +669,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
         }
 
         var callingUserId = user.Id;
-        await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-            orgId, userId, model.ResetPasswordKey, callingUserId);
+        await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, userId,
+            model.ResetPasswordKey, KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId), callingUserId);
 
         var orgUser = await _organizationUserRepository.GetByOrganizationAsync(orgId, user.Id);
         if (orgUser.Status == OrganizationUserStatusType.Invited)
@@ -845,6 +867,31 @@ public class OrganizationUsersController : BaseAdminConsoleController
     }
 
     /// <summary>
+    /// Grants Secrets Manager access to the specified members, returning a result per member. See
+    /// <see cref="IBulkEnableSecretsManagerCommand"/>.
+    /// </summary>
+    [HttpPut("enable-secrets-manager/vnext")]
+    [Authorize<ManageUsersRequirement>]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.MembersTableV2)]
+    [ProducesResponseType(typeof(ListResponseModel<OrganizationUserBulkResponseModel>), (int)HttpStatusCode.OK)]
+    public async Task<IResult> BulkEnableSecretsManagerVNextAsync([BindOrganization] Organization organization,
+        [FromBody] OrganizationUserBulkRequestModel model)
+    {
+        var organizationUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
+            .ToDictionary(organizationUser => organizationUser.Id);
+
+        var result = await _bulkEnableSecretsManagerCommand.BulkEnableSecretsManagerAsync(
+            new BulkEnableSecretsManagerRequest(organization,
+                model.Ids.Distinct().ToDictionary(id => id, id => organizationUsers.GetValueOrDefault(id))));
+
+        return Handle(result, results => TypedResults.Ok(
+            new ListResponseModel<OrganizationUserBulkResponseModel>(results.Select(r =>
+                new OrganizationUserBulkResponseModel(r.Id, r.Result.Match(
+                    error => error.Message,
+                    _ => string.Empty))))));
+    }
+
+    /// <summary>
     /// Grants PAM access to the specified members. See <see cref="IBulkEnablePamCommand"/>.
     /// </summary>
     [HttpPut("enable-pam")]
@@ -854,6 +901,31 @@ public class OrganizationUsersController : BaseAdminConsoleController
     {
         var result = await _bulkEnablePamCommand.BulkEnablePamAsync(organization, model.Ids);
         return Handle(result);
+    }
+
+    /// <summary>
+    /// Grants PAM access to the specified members, returning a result per member. See
+    /// <see cref="V2_BulkEnablePamCommand.IBulkEnablePamCommand"/>.
+    /// </summary>
+    [HttpPut("enable-pam/vnext")]
+    [Authorize<ManageUsersRequirement>]
+    [Bitwarden.Server.Sdk.Features.RequireFeature(FeatureFlagKeys.MembersTableV2)]
+    [ProducesResponseType(typeof(ListResponseModel<OrganizationUserBulkResponseModel>), (int)HttpStatusCode.OK)]
+    public async Task<IResult> BulkEnablePamVNextAsync([BindOrganization] Organization organization,
+        [FromBody] OrganizationUserBulkRequestModel model)
+    {
+        var organizationUsers = (await _organizationUserRepository.GetManyAsync(model.Ids))
+            .ToDictionary(organizationUser => organizationUser.Id);
+
+        var result = await _bulkEnablePamCommandVNext.BulkEnablePamAsync(
+            new V2_BulkEnablePamCommand.BulkEnablePamRequest(organization,
+                model.Ids.Distinct().ToDictionary(id => id, id => organizationUsers.GetValueOrDefault(id))));
+
+        return Handle(result, results => TypedResults.Ok(
+            new ListResponseModel<OrganizationUserBulkResponseModel>(results.Select(r =>
+                new OrganizationUserBulkResponseModel(r.Id, r.Result.Match(
+                    error => error.Message,
+                    _ => string.Empty))))));
     }
 
     [HttpPost("{id}/auto-confirm")]
@@ -959,6 +1031,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
             Code = model.Code,
             User = user,
             ResetPasswordKey = model.ResetPasswordKey,
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId),
         });
 
         return Handle(result, _ => TypedResults.Ok());
@@ -981,6 +1054,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
             User = user,
             OrgUserKey = model.OrgUserKey,
             ResetPasswordKey = model.ResetPasswordKey,
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId),
             DefaultUserCollectionName = model.DefaultUserCollectionName,
         });
 

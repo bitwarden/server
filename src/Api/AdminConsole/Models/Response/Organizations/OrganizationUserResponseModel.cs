@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using Bit.Api.Models.Response;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Models.Api.Response;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
@@ -220,6 +222,13 @@ public class OrganizationUserResetPasswordDetailsResponseModel : ResponseModel
         MasterPasswordSalt = orgUser.MasterPasswordSalt;
         ResetPasswordKey = orgUser.ResetPasswordKey;
         EncryptedPrivateKey = orgUser.EncryptedPrivateKey;
+        V2UpgradeToken = V2UpgradeTokenData.FromJson(orgUser.V2UpgradeToken) is { } token
+            ? new V2UpgradeTokenResponseModel
+            {
+                WrappedUserKey1 = token.WrappedUserKey1,
+                WrappedUserKey2 = token.WrappedUserKey2
+            }
+            : null;
     }
 
     public Guid OrganizationUserId { get; set; }
@@ -231,6 +240,11 @@ public class OrganizationUserResetPasswordDetailsResponseModel : ResponseModel
     public string ResetPasswordKey { get; set; }
     public string EncryptedPrivateKey { get; set; }
     public bool IsMemberOfOtherOrganizations { get; set; }
+    /// <summary>
+    /// Set when <see cref="ResetPasswordKey"/> still wraps the member's V1 user key after the member upgraded to V2.
+    /// Null when <see cref="ResetPasswordKey"/> wraps the member's current user key.
+    /// </summary>
+    public V2UpgradeTokenResponseModel V2UpgradeToken { get; set; }
 }
 
 public class OrganizationUserPublicKeyResponseModel : ResponseModel

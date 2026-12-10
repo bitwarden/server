@@ -5,10 +5,12 @@ using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.KeyManagement.Kdf.Implementations;
 using Bit.Core.KeyManagement.Queries;
 using Bit.Core.KeyManagement.Queries.Interfaces;
+using Bit.Core.KeyManagement.Telemetry;
 using Bit.Core.KeyManagement.UserKey.Queries;
 using Bit.Core.KeyManagement.UserKey.Queries.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Bit.Core.KeyManagement;
 
@@ -20,6 +22,13 @@ public static class KeyManagementServiceCollectionExtensions
         services.AddKeyManagementCommands();
         services.AddKeyManagementQueries();
         services.AddSendPasswordServices();
+        services.AddKeyManagementTelemetry();
+    }
+
+    private static void AddKeyManagementTelemetry(this IServiceCollection services)
+    {
+        services.AddMetrics();
+        services.TryAddSingleton<IKeyManagementFailureTelemetry, KeyManagementFailureTelemetry>();
     }
 
     private static void AddKeyManagementAuthorizationHandlers(this IServiceCollection services)

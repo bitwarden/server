@@ -89,6 +89,9 @@ public abstract class BaseAdminConsoleController : Controller
             ConflictError conflict => TypedResults.Json(
                 new ErrorResponseModel(conflict.Message),
                 statusCode: StatusCodes.Status409Conflict),
+            UnprocessableEntityError unprocessableEntity => TypedResults.Json(
+                new ErrorResponseModel(unprocessableEntity.Message),
+                statusCode: StatusCodes.Status422UnprocessableEntity),
             InternalError internalError => TypedResults.Json(
                 new ErrorResponseModel(internalError.Message),
                 statusCode: StatusCodes.Status500InternalServerError),

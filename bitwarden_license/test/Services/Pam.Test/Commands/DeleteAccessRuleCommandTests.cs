@@ -1,5 +1,4 @@
 ﻿using Bit.Core.Exceptions;
-using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
 using Bit.Pam.Repositories;
@@ -18,10 +17,10 @@ public class DeleteAccessRuleCommandTests
 {
     [Theory, BitAutoData]
     public async Task DeleteAsync_HappyPath_HardDeletes(
-        AccessRule existing, SutProvider<DeleteAccessRuleCommand> sutProvider)
+        AccessRuleDetails existing, SutProvider<DeleteAccessRuleCommand> sutProvider)
     {
         sutProvider.GetDependency<IAccessRuleRepository>()
-            .GetByIdAsync(existing.Id)
+            .GetDetailsByIdAsync(existing.Id)
             .Returns(existing);
 
         await sutProvider.Sut.DeleteAsync(existing.OrganizationId, existing.Id, Guid.NewGuid());
@@ -35,8 +34,8 @@ public class DeleteAccessRuleCommandTests
         SutProvider<DeleteAccessRuleCommand> sutProvider)
     {
         sutProvider.GetDependency<IAccessRuleRepository>()
-            .GetByIdAsync(Arg.Any<Guid>())
-            .Returns((AccessRule?)null);
+            .GetDetailsByIdAsync(Arg.Any<Guid>())
+            .Returns((AccessRuleDetails?)null);
 
         await Assert.ThrowsAsync<NotFoundException>(
             () => sutProvider.Sut.DeleteAsync(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
@@ -46,10 +45,10 @@ public class DeleteAccessRuleCommandTests
 
     [Theory, BitAutoData]
     public async Task DeleteAsync_WrongOrg_ThrowsNotFound(
-        AccessRule existing, SutProvider<DeleteAccessRuleCommand> sutProvider)
+        AccessRuleDetails existing, SutProvider<DeleteAccessRuleCommand> sutProvider)
     {
         sutProvider.GetDependency<IAccessRuleRepository>()
-            .GetByIdAsync(existing.Id)
+            .GetDetailsByIdAsync(existing.Id)
             .Returns(existing);
 
         await Assert.ThrowsAsync<NotFoundException>(
@@ -62,11 +61,11 @@ public class DeleteAccessRuleCommandTests
 
     // The rule name is captured before the delete.
     [Theory, BitAutoData]
-    public async Task DeleteAsync_EmitsAttemptThenOutcome_CarryingTheNameAndActor(AccessRule existing, Guid actorId)
+    public async Task DeleteAsync_EmitsAttemptThenOutcome_CarryingTheNameAndActor(AccessRuleDetails existing, Guid actorId)
     {
         var sutProvider = SetupSutProvider();
         existing.Name = "Production database";
-        sutProvider.GetDependency<IAccessRuleRepository>().GetByIdAsync(existing.Id).Returns(existing);
+        sutProvider.GetDependency<IAccessRuleRepository>().GetDetailsByIdAsync(existing.Id).Returns(existing);
 
         await sutProvider.Sut.DeleteAsync(existing.OrganizationId, existing.Id, actorId);
 
@@ -79,6 +78,72 @@ public class DeleteAccessRuleCommandTests
         await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
             e.Kind == AccessAuditEventKind.RuleDeleted && e.Phase == AccessAuditEventPhase.Outcome
             && e.RuleName == "Production database"));
+    }
+
+    // Deleting an enabled rule un-gates its collections, but no push reaches the members' clients on its own.
+    [Theory, BitAutoData]
+    public async Task DeleteAsync_EnabledRule_NotifiesTheMembersOfItsCollections(
+        AccessRuleDetails existing, List<Guid> collectionIds, Guid actorId)
+    {
+        var sutProvider = SetupSutProvider();
+        existing.Enabled = true;
+        existing.CollectionIds = collectionIds;
+        sutProvider.GetDependency<IAccessRuleRepository>().GetDetailsByIdAsync(existing.Id).Returns(existing);
+
+        await sutProvider.Sut.DeleteAsync(existing.OrganizationId, existing.Id, actorId);
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().Received(1).NotifyCollectionMembersAsync(
+            existing.OrganizationId,
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.OrderBy(i => i).SequenceEqual(collectionIds.OrderBy(i => i))));
+    }
+
+    // The members resync from the committed state, so the push must follow the delete.
+    [Theory, BitAutoData]
+    public async Task DeleteAsync_EnabledRule_NotifiesOnlyAfterTheDelete(
+        AccessRuleDetails existing, List<Guid> collectionIds)
+    {
+        var sutProvider = SetupSutProvider();
+        existing.Enabled = true;
+        existing.CollectionIds = collectionIds;
+        sutProvider.GetDependency<IAccessRuleRepository>().GetDetailsByIdAsync(existing.Id).Returns(existing);
+
+        await sutProvider.Sut.DeleteAsync(existing.OrganizationId, existing.Id, Guid.NewGuid());
+
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IAccessRuleRepository>().DeleteAsync(existing);
+            sutProvider.GetDependency<IRuleMemberSyncNotifier>().NotifyCollectionMembersAsync(
+                existing.OrganizationId, Arg.Any<IReadOnlyCollection<Guid>>());
+        });
+    }
+
+    // A disabled rule gated nothing, so deleting it changes nothing for the members.
+    [Theory, BitAutoData]
+    public async Task DeleteAsync_DisabledRule_DoesNotNotify(AccessRuleDetails existing, List<Guid> collectionIds)
+    {
+        var sutProvider = SetupSutProvider();
+        existing.Enabled = false;
+        existing.CollectionIds = collectionIds;
+        sutProvider.GetDependency<IAccessRuleRepository>().GetDetailsByIdAsync(existing.Id).Returns(existing);
+
+        await sutProvider.Sut.DeleteAsync(existing.OrganizationId, existing.Id, Guid.NewGuid());
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionMembersAsync(default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteAsync_MissingOrForeignRule_DoesNotNotify(
+        AccessRuleDetails existing, SutProvider<DeleteAccessRuleCommand> sutProvider)
+    {
+        existing.Enabled = true;
+        sutProvider.GetDependency<IAccessRuleRepository>().GetDetailsByIdAsync(existing.Id).Returns(existing);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.DeleteAsync(Guid.NewGuid(), existing.Id, Guid.NewGuid()));
+
+        await sutProvider.GetDependency<IRuleMemberSyncNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionMembersAsync(default, default!);
     }
 
     private static readonly DateTime _now = new(2026, 5, 21, 12, 0, 0, DateTimeKind.Utc);

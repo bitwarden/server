@@ -1,7 +1,9 @@
-﻿using Bit.Core.Enums;
+﻿using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Steps;
+using Microsoft.AspNetCore.Identity;
 using Xunit;
 using static Bit.SeederApi.IntegrationTest.Steps.SeederStepTestHelpers;
 
@@ -61,6 +63,38 @@ public class CreateUsersStepTests
             .Where(ou => ou.Status != OrganizationUserStatusType.Confirmed)
             .Select(ou => ou.Id);
         Assert.Equal(nonConfirmedIds, context.Registry.InactiveOrgUserIds);
+    }
+
+    [Fact]
+    public void Execute_StatusMix_RecordsEachUsersHashBesideTheirOwnEmail()
+    {
+        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var passwordHasher = new PasswordHasher<User>();
+
+        Assert.All(context.Users, user =>
+        {
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            Assert.NotNull(user.MasterPassword);
+            Assert.Equal(
+                PasswordVerificationResult.Success,
+                passwordHasher.VerifyHashedPassword(user, user.MasterPassword, credentials.MasterPasswordHash));
+            Assert.Equal(user.KdfIterations, credentials.KdfIterations);
+        });
+    }
+
+    [Fact]
+    public void Execute_StatusMix_RecordsEachUsersOwnMembershipStatus()
+    {
+        var context = ExecuteWithStatusMixAndTwoAdmins();
+
+        Assert.All(context.Users, user =>
+        {
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            var membership = Assert.Single(
+                context.OrganizationUsers,
+                ou => ou.UserId == user.Id || ou.Email == user.Email);
+            Assert.Equal(membership.Status, credentials.Status);
+        });
     }
 
     [Fact]

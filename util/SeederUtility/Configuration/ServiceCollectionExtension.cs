@@ -27,7 +27,7 @@ public static class ServiceCollectionExtension
 
         services.AddLogging(builder =>
         {
-            builder.AddConsole();
+            builder.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
             builder.SetMinimumLevel(LogLevel.Warning);
             builder.AddFilter("Microsoft.EntityFrameworkCore.Model.Validation", LogLevel.Error);
         });

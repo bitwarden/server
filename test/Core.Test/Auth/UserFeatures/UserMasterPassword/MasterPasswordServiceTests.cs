@@ -621,13 +621,13 @@ public class MasterPasswordServiceTests
     }
 
     [Theory, BitAutoData]
-    public async Task PrepareSetInitialOrUpdateExisting_ThrowsBadRequest_WhenUpdatePathSaltMismatch(User user)
+    public async Task PrepareSetInitialOrUpdateExisting_ThrowsUnprocessableEntity_WhenUpdatePathSaltMismatch(User user)
     {
         var sutProvider = CreateSutProvider();
         user.MasterPassword = "existing-hash";
         user.UsesKeyConnector = false;
 
-        // Use a salt that does not match the user's current salt to trigger BadRequestException
+        // Use a salt that does not match the user's current salt to trigger UnprocessableEntityException
         var (kdf, _) = GetMatchingKdfAndSalt(user);
         var wrongSalt = "wrong-salt-value";
         var data = new SetInitialOrUpdateExistingPasswordData
@@ -648,7 +648,7 @@ public class MasterPasswordServiceTests
             RefreshStamp = false
         };
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        await Assert.ThrowsAsync<UnprocessableEntityException>(
             () => sutProvider.Sut.PrepareSetInitialOrUpdateExistingMasterPasswordAsync(user, data));
     }
 
@@ -914,7 +914,7 @@ public class MasterPasswordServiceTests
             RefreshStamp = false
         };
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        await Assert.ThrowsAsync<UnprocessableEntityException>(
             () => sutProvider.Sut.SaveUpdateExistingKdfConfigurationAsync(user, data));
     }
 

@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.KeyManagement.Models.Data;
@@ -126,6 +127,20 @@ public class User : ITableObject<Guid>, IStorableSubscriber, IRevisable, ITwoFac
     [MaxLength(32)]
     [KeyId]
     public string? UserKeyId { get; set; }
+    /// <summary>
+    /// The reverse Premium trial group this account was placed in when it was created.
+    /// Null when the account was never evaluated. Written when the account is created and ignored by
+    /// every later save: set it before the user is inserted.
+    /// </summary>
+    public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; set; }
+    /// <summary>
+    /// When the reverse Premium trial ends. Set only for accounts in the
+    /// <see cref="Billing.Enums.ReversePremiumTrialGroup.Trial"/> group. Written when the account is created
+    /// and ignored by every later save: set it before the user is inserted.
+    /// Does not on its own grant premium access - do not use this to check whether the user can
+    /// access premium features.
+    /// </summary>
+    public DateTime? ReversePremiumTrialEndDate { get; set; }
 
     public void SetUserKeyId(KeyId? userKeyId)
     {

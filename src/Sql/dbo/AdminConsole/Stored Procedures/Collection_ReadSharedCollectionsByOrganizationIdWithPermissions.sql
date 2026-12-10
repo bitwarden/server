@@ -48,7 +48,11 @@ BEGIN
     FROM
         [dbo].[CollectionView] C
     LEFT JOIN
+        [dbo].[Organization] O ON O.[Id] = C.[OrganizationId]
+    -- Only a confirmed member of an enabled organization gets permissions
+    LEFT JOIN
         [dbo].[OrganizationUser] OU ON C.[OrganizationId] = OU.[OrganizationId] AND OU.[UserId] = @UserId
+            AND OU.[Status] = 2 AND O.[Enabled] = 1
     LEFT JOIN
         [dbo].[CollectionUser] CU ON CU.[CollectionId] = C.[Id] AND CU.[OrganizationUserId] = [OU].[Id]
     LEFT JOIN
