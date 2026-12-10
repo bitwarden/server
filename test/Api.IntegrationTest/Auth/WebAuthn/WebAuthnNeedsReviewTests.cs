@@ -7,11 +7,15 @@ using Bit.Api.Auth.Models.Request.WebAuthn;
 using Bit.Api.Auth.Models.Response.WebAuthn;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
+using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Services;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Platform.Push;
@@ -308,6 +312,32 @@ public class WebAuthnNeedsReviewTests
         Assert.Equal((false, false), await GetReviewStatusAsync(client));
     }
 
+    /// <summary>
+    /// A member whom the Require SSO policy blocks from passkey login can neither use nor replace a login passkey, so
+    /// the review status reports no login passkey to review. An owner is exempt from the policy and still can, so the
+    /// login passkey needs review. The 2FA passkeys and the login passkey list do not depend on the policy.
+    /// </summary>
+    [Theory]
+    [InlineData(OrganizationUserType.User, false)]
+    [InlineData(OrganizationUserType.Owner, true)]
+    public async Task ReviewStatus_RequireSsoPolicy_LoginValueFollowsPasskeyLoginAccess(
+        OrganizationUserType memberType, bool expectedLoginCredentialsNeedReview)
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var (client, email) = await LoginWithNewAccountAsync(factory);
+        // The passkeys exist before the policy applies, because the policy blocks new login passkeys.
+        await RegisterLoginPasskeyAsync(client, COSE.Algorithm.RS256);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.RS256);
+        await AddToOrganizationWithRequireSsoPolicyAsync(factory, email, memberType);
+
+        var (loginCredentialsNeedReview, twoFactorCredentialsNeedReview) = await GetReviewStatusAsync(client);
+
+        Assert.Equal(expectedLoginCredentialsNeedReview, loginCredentialsNeedReview);
+        Assert.True(twoFactorCredentialsNeedReview);
+        Assert.True(await AnyLoginPasskeyNeedsReviewAsync(client));
+    }
+
     [Fact]
     public async Task ReviewStatus_NoAccessToken_Unauthorized()
     {
@@ -459,6 +489,25 @@ public class WebAuthnNeedsReviewTests
         };
         user.SetTwoFactorProviders(providers);
         await factory.GetService<IUserRepository>().ReplaceAsync(user);
+    }
+
+    /// <summary>
+    /// Adds the user as a confirmed member of a new organization that has the Require SSO policy turned on.
+    /// </summary>
+    private static async Task AddToOrganizationWithRequireSsoPolicyAsync(ApiApplicationFactory factory, string email,
+        OrganizationUserType memberType)
+    {
+        var ownerEmail = $"webauthn-review-owner-{Guid.NewGuid()}@bitwarden.com";
+        await factory.LoginWithNewAccount(ownerEmail, MasterPasswordHash);
+        var (organization, _) = await OrganizationTestHelpers.SignUpAsync(factory, plan: PlanType.EnterpriseAnnually,
+            ownerEmail: ownerEmail, passwordManagerSeats: 5, paymentMethod: PaymentMethodType.Card);
+        await OrganizationTestHelpers.CreateUserAsync(factory, organization.Id, email, memberType);
+        await factory.GetService<IPolicyRepository>().CreateAsync(new Policy
+        {
+            OrganizationId = organization.Id,
+            Type = PolicyType.RequireSso,
+            Enabled = true,
+        });
     }
 
     private static async Task SetTwoFactorProvidersAsync(ApiApplicationFactory factory, User user,

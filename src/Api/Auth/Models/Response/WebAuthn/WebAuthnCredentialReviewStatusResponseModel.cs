@@ -21,7 +21,8 @@ public class WebAuthnCredentialReviewStatusResponseModel : ResponseModel
     }
 
     /// <summary>
-    /// Whether one or more of the user's login passkeys need review.
+    /// Whether one or more of the user's login passkeys need review. Always <c>false</c> when the Require SSO policy
+    /// blocks passkey login for the user.
     /// </summary>
     public bool LoginCredentialsNeedReview { get; set; }
 

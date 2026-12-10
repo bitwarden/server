@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Entities;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
+using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Repositories;
@@ -39,6 +40,9 @@ public class GetWebAuthnCredentialReviewStatusQueryTests
         await sutProvider.GetDependency<IWebAuthnCredentialRepository>()
             .DidNotReceiveWithAnyArgs()
             .GetManyByUserIdAsync(default);
+        await sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .GetAsyncVNext<RequireSsoPolicyRequirement>(default);
     }
 
     [Theory]
@@ -172,6 +176,70 @@ public class GetWebAuthnCredentialReviewStatusQueryTests
         Assert.True(status.TwoFactorCredentialsNeedReview);
     }
 
+    /// <summary>
+    /// A user whom the Require SSO policy blocks from passkey login can neither use nor replace a login passkey, so
+    /// no login passkey needs the user's review. The 2FA passkeys are not affected by the policy.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task GetReviewStatusAsync_ListedLoginPasskeyAndRequireSsoBlocksPasskeyLogin_LoginFalseTwoFactorTrue(
+        SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
+    {
+        SetAlgorithmsNeedingReview(sutProvider, _algorithmsNeedingReview);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        SetLoginPasskeys(sutProvider, user, CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()));
+        SetCanUsePasskeyLogin(sutProvider, user, false);
+        SetTwoFactorKeys(user, authenticator.GetCosePublicKey());
+
+        var status = await sutProvider.Sut.GetReviewStatusAsync(user);
+
+        Assert.False(status.LoginCredentialsNeedReview);
+        Assert.True(status.TwoFactorCredentialsNeedReview);
+    }
+
+    /// <summary>
+    /// A user who is exempt from the Require SSO policy, or who has no such policy, can still use passkey login, so
+    /// a login passkey of a listed algorithm needs review.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task GetReviewStatusAsync_ListedLoginPasskeyAndPasskeyLoginAllowed_LoginTrue(
+        SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
+    {
+        SetAlgorithmsNeedingReview(sutProvider, _algorithmsNeedingReview);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        SetLoginPasskeys(sutProvider, user, CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()));
+        SetCanUsePasskeyLogin(sutProvider, user, true);
+
+        var status = await sutProvider.Sut.GetReviewStatusAsync(user);
+
+        Assert.True(status.LoginCredentialsNeedReview);
+        await sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .Received(1)
+            .GetAsyncVNext<RequireSsoPolicyRequirement>(user.Id);
+    }
+
+    /// <summary>
+    /// The policy decides only whether a login passkey that needs review is shown, so the query reads the policy
+    /// only when a login passkey needs review.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task GetReviewStatusAsync_NoLoginPasskeyNeedsReview_DoesNotReadPolicy(
+        SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
+    {
+        SetAlgorithmsNeedingReview(sutProvider, _algorithmsNeedingReview);
+        using var notListed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.ES384);
+        using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        SetLoginPasskeys(sutProvider, user, CoreHelpers.Base64UrlEncode(notListed.GetCosePublicKey()));
+        SetTwoFactorKeys(user, listed.GetCosePublicKey());
+
+        var status = await sutProvider.Sut.GetReviewStatusAsync(user);
+
+        Assert.False(status.LoginCredentialsNeedReview);
+        Assert.True(status.TwoFactorCredentialsNeedReview);
+        await sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .GetAsyncVNext<RequireSsoPolicyRequirement>(default);
+    }
+
     [Theory, BitAutoData]
     public async Task GetReviewStatusAsync_NoPasskeys_BothFalse(
         SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
@@ -201,6 +269,15 @@ public class GetWebAuthnCredentialReviewStatusQueryTests
             .Returns(base64UrlCosePublicKeys
                 .Select(k => new WebAuthnCredential { UserId = user.Id, PublicKey = k })
                 .ToList());
+        SetCanUsePasskeyLogin(sutProvider, user, true);
+    }
+
+    private static void SetCanUsePasskeyLogin(SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider,
+        User user, bool canUsePasskeyLogin)
+    {
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsyncVNext<RequireSsoPolicyRequirement>(user.Id)
+            .Returns(new RequireSsoPolicyRequirement { CanUsePasskeyLogin = canUsePasskeyLogin });
     }
 
     /// <summary>
