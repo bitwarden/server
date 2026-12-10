@@ -28,7 +28,7 @@ public class SsoJitProvisionFinishTrustedDeviceRequestModel : IValidatableObject
     /// <see cref="AcceptOrganizationInvite"/> is true; ignored otherwise.
     /// For now, this is tied to <see cref="AcceptOrganizationInvite"/>.
     /// </summary>
-    [EncryptedString]
+    [UnsignedSharedKey]
     [EncryptedStringLength(1000)]
     public string? AccountRecoveryKey { get; set; }
 

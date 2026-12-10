@@ -38,7 +38,7 @@ public class WebAuthnCredentialResponseModel : ResponseModel
     /// Informative only: the credential still works for login.
     /// </summary>
     public bool NeedsReview { get; set; }
-    [EncryptedString]
+    [UnsignedSharedKey]
     [EncryptedStringLength(2000)]
     public string EncryptedUserKey { get; set; }
     [EncryptedString]

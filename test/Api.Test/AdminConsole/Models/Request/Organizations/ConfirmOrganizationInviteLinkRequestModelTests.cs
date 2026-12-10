@@ -6,7 +6,8 @@ namespace Bit.Api.Test.AdminConsole.Models.Request.Organizations;
 
 public class ConfirmOrganizationInviteLinkRequestModelTests
 {
-    private const string ValidEncryptedString = "4.YWJjZA==";
+    private const string ValidUnsignedSharedKey = "4.YWJjZA==";
+    private const string ValidEncryptedString = "2.AAECAwQFBgcICQoLDA0ODw==|YWJjZA==|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 
     [Fact]
     public void Validate_WithNullResetPasswordKey_ReturnsNoErrors()
@@ -21,7 +22,7 @@ public class ConfirmOrganizationInviteLinkRequestModelTests
     [Fact]
     public void Validate_WithValidResetPasswordKey_ReturnsNoErrors()
     {
-        var model = BuildModel(ValidEncryptedString);
+        var model = BuildModel(ValidUnsignedSharedKey);
 
         var results = Validate(model);
 

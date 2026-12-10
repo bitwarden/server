@@ -79,7 +79,7 @@ public class DeviceKeysRequestModel
 {
     /// <inheritdoc cref="Device.EncryptedUserKey" />
     [Required]
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string EncryptedUserKey { get; set; }
 
     /// <inheritdoc cref="Device.EncryptedPublicKey" />

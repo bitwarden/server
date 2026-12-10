@@ -8,7 +8,7 @@ namespace Bit.Api.AdminConsole.Models.Request;
 
 public class AdminAuthRequestUpdateRequestModel
 {
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string EncryptedUserKey { get; set; }
 
     [Required]

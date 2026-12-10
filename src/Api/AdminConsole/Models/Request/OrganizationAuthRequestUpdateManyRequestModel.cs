@@ -10,7 +10,7 @@ public class OrganizationAuthRequestUpdateManyRequestModel
 {
     public Guid Id { get; set; }
 
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string Key { get; set; }
 
     public bool Approved { get; set; }
