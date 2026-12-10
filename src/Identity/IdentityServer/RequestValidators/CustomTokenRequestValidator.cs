@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Security.Claims;
+using System.Text.Json;
 using Bit.Core;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Auth.Entities;
@@ -207,6 +208,21 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
         return context.Result.ValidatedRequest.GrantType != "client_credentials";
     }
 
+    private SsoConfigurationData? TryDeserializeSsoConfigurationData(Guid organizationId, string data)
+    {
+        try
+        {
+            return SsoConfigurationData.Deserialize(data);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex,
+                "Skipping unreadable SSO configuration data for organization {OrganizationId} during API key login.",
+                organizationId);
+            return null;
+        }
+    }
+
     /// <summary>
     /// Finds the SSO configuration of the user's Key Connector organization.
     /// </summary>
@@ -215,8 +231,9 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
         var memberships = await _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id);
         var organizationIds = memberships
             .Where(m => m is { Enabled: true, UseSso: true, SsoEnabled: true } && !string.IsNullOrWhiteSpace(m.SsoConfig))
-            .Select(m => (m.OrganizationId, Data: SsoConfigurationData.Deserialize(m.SsoConfig!)))
-            .Where(m => m.Data.MemberDecryptionType == MemberDecryptionType.KeyConnector &&
+            .Select(m => (m.OrganizationId, Data: TryDeserializeSsoConfigurationData(m.OrganizationId, m.SsoConfig!)))
+            .Where(m => m.Data != null &&
+                        m.Data.MemberDecryptionType == MemberDecryptionType.KeyConnector &&
                         !string.IsNullOrEmpty(m.Data.KeyConnectorUrl))
             .Select(m => m.OrganizationId)
             .Distinct()

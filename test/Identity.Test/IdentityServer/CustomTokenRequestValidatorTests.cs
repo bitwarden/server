@@ -583,6 +583,53 @@ public class CustomTokenRequestValidatorTests
         await _ssoConfigRepository.DidNotReceiveWithAnyArgs().GetByOrganizationIdAsync(default);
     }
 
+    [Theory]
+    [InlineData("{\"MemberDecryptionType\": ")]
+    [InlineData("not json")]
+    [InlineData("null")]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyUnreadableSsoData_ReturnsNull(string data)
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        var membership = CreateMembership(user.Id, MemberDecryptionType.KeyConnector);
+        membership.SsoConfig = data;
+        _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id).Returns([membership]);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyCorruptRowInUnrelatedOrganization_ReturnsKeyConnectorConfig()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        var corrupt = CreateMembership(user.Id, MemberDecryptionType.MasterPassword);
+        corrupt.SsoConfig = "{\"MemberDecryptionType\": ";
+        var valid = CreateMembership(user.Id, MemberDecryptionType.KeyConnector);
+        _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id).Returns([corrupt, valid]);
+        _ssoConfigRepository.GetByOrganizationIdAsync(valid.OrganizationId).Returns(new SsoConfig
+        {
+            OrganizationId = valid.OrganizationId,
+            Enabled = true,
+            Data = valid.SsoConfig,
+        });
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(valid.OrganizationId, result.OrganizationId);
+    }
+
     [Fact]
     public async Task GetDecryptionSsoConfigAsync_AuthorizationCodeWithoutOrganizationClaim_DoesNotResolveFromMembership()
     {
