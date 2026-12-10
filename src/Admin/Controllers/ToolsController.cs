@@ -222,7 +222,6 @@ public class ToolsController : Controller
     }
 
     [RequirePermission(Permission.Tools_PromoteProviderServiceUser)]
-    [RequirePaymentProcessorPortal]
     public IActionResult PromoteProviderServiceUser()
     {
         return View();
@@ -231,7 +230,6 @@ public class ToolsController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequirePermission(Permission.Tools_PromoteProviderServiceUser)]
-    [RequirePaymentProcessorPortal]
     public async Task<IActionResult> PromoteProviderServiceUser(PromoteProviderServiceUserModel model)
     {
         if (!ModelState.IsValid)
