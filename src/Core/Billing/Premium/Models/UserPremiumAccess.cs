@@ -23,7 +23,16 @@ public class UserPremiumAccess
     public bool OrganizationPremium { get; set; }
 
     /// <summary>
-    /// Indicates whether the user has premium access from any source (personal subscription or organization).
+    /// When the user's reverse Premium trial ends, or null if the user is not in the trial group.
+    /// This is stored data only: whether the trial currently grants access depends on the clock and a
+    /// feature flag, which <see cref="Queries.IHasPremiumAccessQuery"/> applies.
+    /// </summary>
+    public DateTime? ReversePremiumTrialEndDate { get; set; }
+
+    /// <summary>
+    /// Indicates whether the user has premium access from a personal subscription or an organization.
+    /// This does NOT include access from an active reverse Premium trial - use
+    /// <see cref="Queries.IHasPremiumAccessQuery"/> to check whether the user can access premium features.
     /// </summary>
     public bool HasPremiumAccess => PersonalPremium || OrganizationPremium;
 }

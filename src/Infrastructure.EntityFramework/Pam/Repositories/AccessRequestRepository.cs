@@ -509,14 +509,15 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
 
     /// <summary>
     /// Shared by both cancel writes so their guard cannot drift. A request with a produced lease is revoked instead,
-    /// and a lapsed one is already derived Expired.
+    /// a lapsed one is already derived Expired, and an applied extension is undone by revoking its parent lease.
     /// </summary>
     private static IQueryable<EfModel> RetractableRequests(DatabaseContext dbContext, Guid id, DateTime now)
         => dbContext.AccessRequests
             .Where(r => r.Id == id
                 && (r.Action == AccessRequestAction.None || r.Action == AccessRequestAction.Approved)
                 && r.NotAfter > now
-                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id));
+                && !dbContext.AccessLeases.Any(l => l.AccessRequestId == id)
+                && r.ExtensionOfLeaseId == null);
 
     public async Task<int> CountExtensionsByLeaseIdAsync(Guid leaseId)
     {

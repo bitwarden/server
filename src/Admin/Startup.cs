@@ -99,7 +99,7 @@ public class Startup
         services.AddDefaultServices(globalSettings);
         services.AddScoped<IAccessControlService, AccessControlService>();
         services.AddDistributedCache(globalSettings);
-        services.AddBillingOperations();
+        services.AddBillingOperations(Configuration);
         services.AddPrivilegedControlsSeatAutoscaling();
         services.AddHttpClient();
         services.AddHttpClient(HomeController.ExternalHttpClientName).AddSsrfProtection();

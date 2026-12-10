@@ -115,6 +115,7 @@ public class AcceptOrgUserCommandTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Staged)]
     public async Task AcceptOrgUser_OrgUserStatusIsNotInvited_ThrowsBadRequest(
         OrganizationUserStatusType orgUserStatus,
         SutProvider<AcceptOrgUserCommand> sutProvider,

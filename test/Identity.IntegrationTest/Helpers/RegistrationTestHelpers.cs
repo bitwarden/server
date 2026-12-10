@@ -6,6 +6,7 @@ using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Bit.Identity.IntegrationTest.Helpers;
@@ -104,7 +105,7 @@ public static class RegistrationTestHelpers
     /// </summary>
     public static string ProtectRegistrationTokenWithoutEmailSent(IdentityApplicationFactory factory, string email, string name)
     {
-        var payload = JsonNode.Parse(new RegistrationEmailVerificationTokenable(email, name).ToToken().ToString())!.AsObject();
+        var payload = JsonNode.Parse(RegistrationEmailVerificationTokenTestHelper.Create(email, name).ToToken().ToString())!.AsObject();
         payload.Remove(nameof(RegistrationEmailVerificationTokenable.EmailSent));
 
         var protector = factory.GetService<IDataProtectionProvider>()

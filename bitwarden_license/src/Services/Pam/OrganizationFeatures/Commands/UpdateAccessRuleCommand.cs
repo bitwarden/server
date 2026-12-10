@@ -16,19 +16,22 @@ public class UpdateAccessRuleCommand : IUpdateAccessRuleCommand
     private readonly IAccessRuleWriteValidator _validator;
     private readonly TimeProvider _timeProvider;
     private readonly IAccessAuditEventEmitter _accessAuditEventEmitter;
+    private readonly IRuleMemberSyncNotifier _ruleMemberSyncNotifier;
 
     public UpdateAccessRuleCommand(
         IAccessRuleRepository repository,
         ICollectionRepository collectionRepository,
         IAccessRuleWriteValidator validator,
         TimeProvider timeProvider,
-        IAccessAuditEventEmitter accessAuditEventEmitter)
+        IAccessAuditEventEmitter accessAuditEventEmitter,
+        IRuleMemberSyncNotifier ruleMemberSyncNotifier)
     {
         _repository = repository;
         _collectionRepository = collectionRepository;
         _validator = validator;
         _timeProvider = timeProvider;
         _accessAuditEventEmitter = accessAuditEventEmitter;
+        _ruleMemberSyncNotifier = ruleMemberSyncNotifier;
     }
 
     public async Task<AccessRuleDetails> UpdateAsync(Guid organizationId, Guid id, AccessRule update,
@@ -82,6 +85,44 @@ public class UpdateAccessRuleCommand : IUpdateAccessRuleCommand
 
         await _accessAuditEventEmitter.EmitAsync(audit with { Phase = AccessAuditEventPhase.Outcome });
 
+        var gatingChanged = GetCollectionsWhoseGatingChanged(existing, update.Enabled, desiredCollectionIds);
+        if (gatingChanged.Count > 0)
+        {
+            await _ruleMemberSyncNotifier.NotifyCollectionMembersAsync(organizationId, gatingChanged);
+        }
+
         return AccessRuleDetails.From(toPersist, desiredCollectionIds);
+    }
+
+    /// <summary>
+    /// The collections whose "governed by an enabled rule" state this update flips, which is what their members'
+    /// clients show as gated. A collection added to the rule flips when the rule is now enabled, one removed flips
+    /// when it was enabled, and one that stays flips when the rule is switched on or off. A collection added may
+    /// already have been governed by another enabled rule, so this can name a few more than actually flip.
+    /// </summary>
+    private static List<Guid> GetCollectionsWhoseGatingChanged(
+        AccessRuleDetails existing, bool enabledNow, IReadOnlyCollection<Guid> desiredCollectionIds)
+    {
+        var enabledBefore = existing.Enabled;
+        var before = existing.CollectionIds.ToHashSet();
+        var after = desiredCollectionIds.ToHashSet();
+
+        var changed = new HashSet<Guid>();
+        if (enabledNow)
+        {
+            changed.UnionWith(after.Except(before));
+        }
+
+        if (enabledBefore)
+        {
+            changed.UnionWith(before.Except(after));
+        }
+
+        if (enabledBefore != enabledNow)
+        {
+            changed.UnionWith(before.Intersect(after));
+        }
+
+        return changed.ToList();
     }
 }

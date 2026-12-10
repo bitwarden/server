@@ -54,7 +54,7 @@ public class RestoreOrganizationUserCommandTests
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
-            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Invited);
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
         await sutProvider.GetDependency<IEventService>()
             .Received(1)
             .LogOrganizationUserEventAsync(organizationUser, EventType.OrganizationUser_Restored);
@@ -64,16 +64,39 @@ public class RestoreOrganizationUserCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RestoreUser_RestoresToPriorStatusAndClearsRevocation(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
+        organizationUser.RevocationReason = RevocationReason.Manual;
+        organizationUser.Email = null;
+        sutProvider.GetDependency<ITwoFactorIsEnabledQuery>()
+            .TwoFactorIsEnabledAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<(Guid userId, bool twoFactorIsEnabled)>());
+
+        await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
+
+        Assert.Equal(OrganizationUserStatusType.Confirmed, organizationUser.Status);
+        Assert.Null(organizationUser.StatusNew);
+        Assert.Null(organizationUser.RevocationReason);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
+    }
+
+    [Theory, BitAutoData]
     public async Task RestoreUser_WhenRestoredToInvited_StartsReminderSequenceDueNow(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser)
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser organizationUser)
     {
         var now = new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero);
         var sutProvider = new SutProvider<RestoreOrganizationUserCommand>().WithFakeTimeProvider().Create();
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
-        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Invited;
-        organizationUser.UserId = null;
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(now);
 
         await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
@@ -110,8 +133,8 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUsers_StartsReminderSequenceForInvitedUsers(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser firstInvited,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser secondInvited)
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser firstInvited,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser secondInvited)
     {
         var now = new DateTimeOffset(2026, 10, 27, 12, 0, 0, TimeSpan.Zero);
         var sutProvider = new SutProvider<RestoreOrganizationUserCommand>().WithFakeTimeProvider().Create();
@@ -122,8 +145,6 @@ public class RestoreOrganizationUserCommandTests
 
         foreach (var invited in new[] { firstInvited, secondInvited })
         {
-            invited.StatusNew = OrganizationUserStatusTypeNew.Invited;
-            invited.UserId = null;
             invited.OrganizationId = organization.Id;
         }
 
@@ -159,7 +180,7 @@ public class RestoreOrganizationUserCommandTests
 
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
-            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Invited);
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
         await sutProvider.GetDependency<IEventService>()
             .Received(1)
             .LogOrganizationUserEventAsync(organizationUser, EventType.OrganizationUser_Restored, eventSystemUser);
@@ -262,9 +283,9 @@ public class RestoreOrganizationUserCommandTests
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
     public async Task RestoreUser_WithStatusOtherThanRevoked_Fails(OrganizationUserStatusType userStatus, Organization organization, [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser] OrganizationUser organizationUser, SutProvider<RestoreOrganizationUserCommand> sutProvider)
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
-        organizationUser.Status = userStatus;
+        var organizationUser = OrganizationUserCustomization.Create(userStatus);
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
@@ -701,13 +722,10 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUser_InvitedUserInFreeOrganization_Success(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser organizationUser,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         organization.PlanType = PlanType.Free;
-        organizationUser.UserId = null;
-        organizationUser.Key = null;
-        organizationUser.Status = OrganizationUserStatusType.Revoked;
 
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -734,17 +752,13 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUser_StagedUserInFreeOrganization_Success(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Staged)] OrganizationUser organizationUser,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         // A staged user has no linked account (UserId == null) and its pre-revoke status is snapshotted
         // onto StatusNew by the revoke flow. It must skip the account-level policy checks in
         // CheckPoliciesBeforeRestoreAsync (which would otherwise dereference the null UserId).
         organization.PlanType = PlanType.Free;
-        organizationUser.UserId = null;
-        organizationUser.Key = null;
-        organizationUser.Status = OrganizationUserStatusType.Revoked;
-        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Staged;
 
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -915,6 +929,37 @@ public class RestoreOrganizationUserCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RestoreUsers_RestoresToPriorStatusAndClearsRevocation(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
+        organizationUser.RevocationReason = RevocationReason.Manual;
+        organizationUser.Email = null;
+        var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
+        organizationUserRepository
+            .GetManyAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Contains(organizationUser.Id)))
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<ITwoFactorIsEnabledQuery>()
+            .TwoFactorIsEnabledAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<(Guid userId, bool twoFactorIsEnabled)>());
+
+        var result = await sutProvider.Sut.RestoreUsersAsync(organization.Id, [organizationUser.Id], owner.Id,
+            Substitute.For<IUserService>(), null);
+
+        Assert.Empty(Assert.Single(result).Item2);
+        Assert.Equal(OrganizationUserStatusType.Confirmed, organizationUser.Status);
+        Assert.Null(organizationUser.StatusNew);
+        Assert.Null(organizationUser.RevocationReason);
+        await organizationUserRepository.Received(1)
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Confirmed);
+    }
+
+    [Theory, BitAutoData]
     public async Task RestoreUsers_CustomUserRestoreAdmin_ReturnsErrorForAdmin(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Custom)] OrganizationUser customUser,
@@ -956,7 +1001,7 @@ public class RestoreOrganizationUserCommandTests
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser1,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser2,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser3,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser orgUser3,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         // Arrange
@@ -967,8 +1012,6 @@ public class RestoreOrganizationUserCommandTests
         var userService = Substitute.For<IUserService>();
 
         orgUser1.Email = orgUser2.Email = null;
-        orgUser3.UserId = null;
-        orgUser3.Key = null;
         orgUser1.OrganizationId = orgUser2.OrganizationId = orgUser3.OrganizationId = organization.Id;
         organizationUserRepository
             .GetManyAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Contains(orgUser1.Id) && ids.Contains(orgUser2.Id) && ids.Contains(orgUser3.Id)))
@@ -1027,7 +1070,7 @@ public class RestoreOrganizationUserCommandTests
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
         [OrganizationUser(OrganizationUserStatusType.Revoked, OrganizationUserType.Owner)] OrganizationUser orgUser1,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser2,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser3,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser orgUser3,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser orgUserFromOtherOrg,
         Organization otherOrganization,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
@@ -1039,8 +1082,6 @@ public class RestoreOrganizationUserCommandTests
         var userService = Substitute.For<IUserService>();
 
         orgUser1.Email = orgUser2.Email = null;
-        orgUser3.UserId = null;
-        orgUser3.Key = null;
         orgUser1.OrganizationId = orgUser2.OrganizationId = orgUser3.OrganizationId = organization.Id;
 
         orgUserFromOtherOrg.UserId = orgUser1.UserId;
@@ -1227,6 +1268,9 @@ public class RestoreOrganizationUserCommandTests
         sutProvider.GetDependency<IPolicyRequirementQuery>()
             .GetAsync<SingleOrganizationPolicyRequirement>(Arg.Any<Guid>())
             .Returns(new SingleOrganizationPolicyRequirement([]));
+        sutProvider.GetDependency<ITwoFactorIsEnabledQuery>()
+            .TwoFactorIsEnabledAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns([(orgUser1.UserId!.Value, true)]);
 
         // Act
         var result = await sutProvider.Sut.RestoreUsersAsync(organization.Id, [orgUser1.Id], owner.Id, userService, null);
@@ -1551,12 +1595,11 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUser_Admin_PriorStatusStaged_DoesNotReserve(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Staged)] OrganizationUser organizationUser,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         organization.UsePam = true;
         organizationUser.AccessPam = true;
-        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Staged;
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
 
         await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
@@ -1575,8 +1618,10 @@ public class RestoreOrganizationUserCommandTests
         organization.UsePam = true;
         organizationUser.AccessPam = true;
         organizationUser.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
-        organizationUser.Email = "member@example.com";
         RestoreUser_Setup(organization, null, organizationUser, sutProvider);
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByIdAsync(organizationUser.UserId!.Value)
+            .Returns(new User { Email = "member@example.com" });
         sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
             .RunAsync(organization, 1)
             .Returns(new PrivilegedControlsSeatReservationResult(new PrivilegedControlsSeatLimitReachedError()));
@@ -1778,20 +1823,15 @@ public class RestoreOrganizationUserCommandTests
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser confirmedWithPrivilegedControls,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser acceptedWithPrivilegedControls,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser invitedWithPrivilegedControls,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser stagedWithPrivilegedControls,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Accepted)] OrganizationUser acceptedWithPrivilegedControls,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser invitedWithPrivilegedControls,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Staged)] OrganizationUser stagedWithPrivilegedControls,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser confirmedWithoutPrivilegedControls,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         organization.UsePam = true;
         var userService = Substitute.For<IUserService>();
         RestoreUser_Setup(organization, owner, confirmedWithPrivilegedControls, sutProvider);
-        confirmedWithPrivilegedControls.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
-        acceptedWithPrivilegedControls.StatusNew = OrganizationUserStatusTypeNew.Accepted;
-        invitedWithPrivilegedControls.StatusNew = OrganizationUserStatusTypeNew.Invited;
-        stagedWithPrivilegedControls.StatusNew = OrganizationUserStatusTypeNew.Staged;
-        confirmedWithoutPrivilegedControls.StatusNew = OrganizationUserStatusTypeNew.Confirmed;
         OrganizationUser[] orgUsers = [confirmedWithPrivilegedControls, acceptedWithPrivilegedControls, invitedWithPrivilegedControls, stagedWithPrivilegedControls, confirmedWithoutPrivilegedControls];
         foreach (var orgUser in orgUsers)
         {
@@ -2252,15 +2292,12 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUser_UserRestoredToInvitedStatus_DoesNotCreateDefaultCollection(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser organizationUser,
         string defaultCollectionName,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         // Arrange
         organization.PlanType = PlanType.EnterpriseAnnually; // Non-Free plan to avoid ownership check requiring UserId
-        organizationUser.Email = "test@example.com"; // Non-null email means user restores to Invited status
-        organizationUser.UserId = null; // User not linked to account yet
-        organizationUser.Key = null;
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
 
         // Act
@@ -2276,15 +2313,12 @@ public class RestoreOrganizationUserCommandTests
     public async Task RestoreUser_WithNoUserId_DoesNotCreateDefaultCollection(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser organizationUser,
         string defaultCollectionName,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
         // Arrange
         organization.PlanType = PlanType.EnterpriseAnnually; // Non-Free plan to avoid ownership check requiring UserId
-        organizationUser.UserId = null; // No linked user account
-        organizationUser.Email = "test@example.com";
-        organizationUser.Key = null;
         RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
 
         // Act
@@ -2305,7 +2339,7 @@ public class RestoreOrganizationUserCommandTests
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
         [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser1,
-        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser orgUser2,
+        [OrganizationUser(OrganizationUserStatusType.Revoked, priorStatus: OrganizationUserStatusType.Invited)] OrganizationUser orgUser2,
         string defaultCollectionName,
         SutProvider<RestoreOrganizationUserCommand> sutProvider)
     {
@@ -2314,14 +2348,7 @@ public class RestoreOrganizationUserCommandTests
         var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
         var userService = Substitute.For<IUserService>();
 
-        // orgUser1: Will restore to Confirmed (Email = null)
-        orgUser1.Email = null;
         orgUser1.OrganizationId = organization.Id;
-
-        // orgUser2: Will restore to Invited (Email not null)
-        orgUser2.Email = "test@example.com";
-        orgUser2.UserId = null;
-        orgUser2.Key = null;
         orgUser2.OrganizationId = organization.Id;
 
         var orgUser1PolicyRequirement = new OrganizationDataOwnershipPolicyRequirement(

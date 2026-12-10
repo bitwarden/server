@@ -153,8 +153,20 @@ public class ActivateAccessRequestCommandTests
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
     }
 
+    private static async Task AssertRejectedAuditAsync(
+        SutProvider<ActivateAccessRequestCommand> sutProvider, AccessRequest request, string detail)
+    {
+        var emitter = sutProvider.GetDependency<IAccessAuditEventEmitter>();
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.LeaseActivated && e.Phase == AccessAuditEventPhase.Attempt
+            && e.AccessRequestId == request.Id));
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.LeaseActivationRejected && e.Phase == AccessAuditEventPhase.Outcome
+            && e.AccessRequestId == request.Id && e.AccessLeaseId == null && e.Detail == detail));
+    }
+
     [Theory, BitAutoData]
-    public async Task ActivateAsync_WindowNotStarted_ThrowsBadRequest(AccessRequest request)
+    public async Task ActivateAsync_WindowNotStarted_ThrowsBadRequestAndEmitsRejected(AccessRequest request)
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
@@ -164,10 +176,13 @@ public class ActivateAccessRequestCommandTests
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
         Assert.Contains("not started", ex.Message);
+        await AssertRejectedAuditAsync(sutProvider, request, "WindowNotStarted");
+        await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
+            .CreateFromApprovedRequestAsync(default!, default, default);
     }
 
     [Theory, BitAutoData]
-    public async Task ActivateAsync_WindowEnded_ThrowsBadRequest(AccessRequest request)
+    public async Task ActivateAsync_WindowEnded_ThrowsBadRequestAndEmitsRejected(AccessRequest request)
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
@@ -177,6 +192,9 @@ public class ActivateAccessRequestCommandTests
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
         Assert.Contains("already ended", ex.Message);
+        await AssertRejectedAuditAsync(sutProvider, request, "WindowEnded");
+        await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
+            .CreateFromApprovedRequestAsync(default!, default, default);
     }
 
     [Theory, BitAutoData]
