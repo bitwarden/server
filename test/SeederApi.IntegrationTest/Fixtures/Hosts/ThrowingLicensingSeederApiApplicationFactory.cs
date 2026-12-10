@@ -1,7 +1,7 @@
 ﻿using Bit.Core.Billing.Services;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// The default SeederApi host, except that constructing <see cref="ILicensingService"/> throws, as it does when no

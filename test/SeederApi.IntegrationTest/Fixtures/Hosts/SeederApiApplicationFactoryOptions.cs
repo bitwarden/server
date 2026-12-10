@@ -1,4 +1,4 @@
-﻿namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+﻿namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// The host settings that set one <see cref="SeederApiApplicationFactory"/> variant apart from another.
