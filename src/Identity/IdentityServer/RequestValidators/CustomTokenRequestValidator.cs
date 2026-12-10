@@ -207,9 +207,6 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
         return context.Result.ValidatedRequest.GrantType != "client_credentials";
     }
 
-    /// <summary>
-    /// Finds the SSO configuration of the user's Key Connector organization.
-    /// </summary>
     private async Task<SsoConfig?> GetKeyConnectorSsoConfigAsync(User user)
     {
         var memberships = await _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id);
