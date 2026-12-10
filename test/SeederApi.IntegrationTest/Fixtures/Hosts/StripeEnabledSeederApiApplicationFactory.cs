@@ -1,6 +1,6 @@
 ﻿using Bit.Seeder.Services;
 
-namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// The default SeederApi host with the real Stripe payment and organization billing services, and no basic-auth

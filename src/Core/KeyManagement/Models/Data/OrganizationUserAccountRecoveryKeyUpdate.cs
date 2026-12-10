@@ -19,4 +19,10 @@ public class OrganizationUserAccountRecoveryKeyUpdate
     /// recovery.
     /// </summary>
     public required string? AccountRecoveryKey { get; init; }
+
+    /// <summary>
+    /// The key id of the user key that <see cref="AccountRecoveryKey"/> contains. Null when
+    /// <see cref="AccountRecoveryKey"/> is null.
+    /// </summary>
+    public required string? AccountRecoveryKeyContainedKeyId { get; init; }
 }

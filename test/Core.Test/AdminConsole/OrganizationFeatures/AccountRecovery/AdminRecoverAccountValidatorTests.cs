@@ -465,6 +465,121 @@ public class AdminRecoverAccountValidatorTests
         Assert.IsType<KeyConnectorUserError>(result.AsError);
     }
 
+    // region Error: UserKeyMismatchError
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_ResetMasterPassword_ContainedKeyIdIsNotUserKeyId_ReturnsUserKeyMismatchError(
+        Organization organization,
+        OrganizationUser organizationUser,
+        User user,
+        MasterPasswordAuthenticationData authenticationData,
+        MasterPasswordUnlockData unlockData,
+        [Policy(PolicyType.ResetPassword, true)] PolicyStatus policy,
+        SutProvider<AdminRecoverAccountValidator> sutProvider)
+    {
+        // Arrange
+        SetupValidOrganization(sutProvider, organization);
+        SetupValidPolicy(sutProvider, organization, policy);
+        SetupValidOrganizationUser(organizationUser, organization.Id);
+        SetupValidUser(sutProvider, user, organizationUser);
+        user.UserKeyId = OtherKeyId;
+
+        var request = CreateUnlockDataRequest(organization, organizationUser, authenticationData,
+            WithContainedKeyId(unlockData, UserKeyId));
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<UserKeyMismatchError>(result.AsError);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_ResetMasterPassword_ContainedKeyIdIsUserKeyId_ReturnsValid(
+        Organization organization,
+        OrganizationUser organizationUser,
+        User user,
+        MasterPasswordAuthenticationData authenticationData,
+        MasterPasswordUnlockData unlockData,
+        [Policy(PolicyType.ResetPassword, true)] PolicyStatus policy,
+        SutProvider<AdminRecoverAccountValidator> sutProvider)
+    {
+        // Arrange
+        SetupValidOrganization(sutProvider, organization);
+        SetupValidPolicy(sutProvider, organization, policy);
+        SetupValidOrganizationUser(organizationUser, organization.Id);
+        SetupValidUser(sutProvider, user, organizationUser);
+        user.UserKeyId = UserKeyId;
+
+        var request = CreateUnlockDataRequest(organization, organizationUser, authenticationData,
+            WithContainedKeyId(unlockData, UserKeyId));
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        // Assert
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_ResetMasterPassword_NoContainedKeyId_ReturnsValid(
+        Organization organization,
+        OrganizationUser organizationUser,
+        User user,
+        MasterPasswordAuthenticationData authenticationData,
+        MasterPasswordUnlockData unlockData,
+        [Policy(PolicyType.ResetPassword, true)] PolicyStatus policy,
+        SutProvider<AdminRecoverAccountValidator> sutProvider)
+    {
+        // Arrange
+        SetupValidOrganization(sutProvider, organization);
+        SetupValidPolicy(sutProvider, organization, policy);
+        SetupValidOrganizationUser(organizationUser, organization.Id);
+        SetupValidUser(sutProvider, user, organizationUser);
+        user.UserKeyId = UserKeyId;
+
+        var request = CreateUnlockDataRequest(organization, organizationUser, authenticationData,
+            WithContainedKeyId(unlockData, null));
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        // Assert
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_ResetMasterPassword_UserHasNoUserKeyId_ReturnsValid(
+        Organization organization,
+        OrganizationUser organizationUser,
+        User user,
+        MasterPasswordAuthenticationData authenticationData,
+        MasterPasswordUnlockData unlockData,
+        [Policy(PolicyType.ResetPassword, true)] PolicyStatus policy,
+        SutProvider<AdminRecoverAccountValidator> sutProvider)
+    {
+        // Arrange
+        SetupValidOrganization(sutProvider, organization);
+        SetupValidPolicy(sutProvider, organization, policy);
+        SetupValidOrganizationUser(organizationUser, organization.Id);
+        SetupValidUser(sutProvider, user, organizationUser);
+        user.UserKeyId = null;
+
+        var request = CreateUnlockDataRequest(organization, organizationUser, authenticationData,
+            WithContainedKeyId(unlockData, UserKeyId));
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(request);
+
+        // Assert
+        Assert.True(result.IsValid);
+    }
+
     // region Success paths
 
     [Theory]
@@ -909,6 +1024,34 @@ public class AdminRecoverAccountValidatorTests
     }
 
     // region Helper methods
+
+    private const string UserKeyId = "0123456789abcdef0123456789abcdef";
+    private const string OtherKeyId = "fedcba9876543210fedcba9876543210";
+
+    private static MasterPasswordUnlockData WithContainedKeyId(MasterPasswordUnlockData unlockData,
+        string? containedKeyId) =>
+        new()
+        {
+            Kdf = unlockData.Kdf,
+            MasterKeyWrappedUserKey = unlockData.MasterKeyWrappedUserKey,
+            Salt = unlockData.Salt,
+            ContainedKeyId = KeyId.FromHexEncodedString(containedKeyId),
+        };
+
+    private static RecoverAccountRequest CreateUnlockDataRequest(
+        Organization organization,
+        OrganizationUser organizationUser,
+        MasterPasswordAuthenticationData authenticationData,
+        MasterPasswordUnlockData unlockData) =>
+        new()
+        {
+            OrgId = organization.Id,
+            OrganizationUser = organizationUser,
+            ResetMasterPassword = true,
+            ResetTwoFactor = false,
+            AuthenticationData = authenticationData,
+            UnlockData = unlockData,
+        };
 
     private static void SetupValidOrganization(
         SutProvider<AdminRecoverAccountValidator> sutProvider,

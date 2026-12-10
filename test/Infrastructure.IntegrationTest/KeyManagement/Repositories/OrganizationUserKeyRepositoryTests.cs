@@ -123,6 +123,7 @@ public class OrganizationUserKeyRepositoryTests
         Assert.Equal([organizationUser.Id], updatedIds);
         var written = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.Equal(_v2AccountRecoveryKey, written!.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
         // Databases store fractions of a second with different precision
         Assert.Equal(revisionDate, written.RevisionDate, TimeSpan.FromSeconds(1));
@@ -141,6 +142,9 @@ public class OrganizationUserKeyRepositoryTests
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var (_, organizationUser) = await CreateMemberAsync(userRepository, organizationUserRepository, organization,
             _userKeyId, _v1AccountRecoveryKey, _v2UpgradeToken);
+        // Set, so the test can tell that the unenrollment clears it
+        organizationUser.ResetPasswordKeyContainedKeyId = _userKeyId;
+        await organizationUserRepository.ReplaceAsync(organizationUser);
 
         // Act
         await sut.UpdateManyV2UpgradedAccountRecoveryKeysAsync(organization.Id, includeOwners: true,
@@ -149,6 +153,7 @@ public class OrganizationUserKeyRepositoryTests
         // Assert
         var written = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.Null(written!.ResetPasswordKey);
+        Assert.Null(written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
     }
 
@@ -516,7 +521,8 @@ public class OrganizationUserKeyRepositoryTests
         {
             OrganizationUserId = organizationUserId,
             UserKeyId = userKeyId,
-            AccountRecoveryKey = accountRecoveryKey
+            AccountRecoveryKey = accountRecoveryKey,
+            AccountRecoveryKeyContainedKeyId = accountRecoveryKey is null ? null : userKeyId
         };
 
     private static async Task<(User User, OrganizationUser OrganizationUser)> CreateMemberAsync(

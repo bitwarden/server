@@ -53,6 +53,16 @@ public class AcceptOrganizationInviteLinkCommand(
         var validationResult = membershipValidationResult.AsSuccess;
         var existingOrganizationUser = validationResult.ExistingOrganizationUser;
 
+        // Checked before the membership is written, so a rejected enrollment leaves nothing written
+        if (validationResult.AccountRecoveryAutoEnrollEnabled && request.ResetPasswordKeyContainedKeyId is not null)
+        {
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(request.ResetPasswordKeyContainedKeyId))
+            {
+                return new ResetPasswordKeyUserKeyNotCurrentError();
+            }
+        }
+
         var acceptResult = existingOrganizationUser is not null
             ? await AcceptExistingOrgUserAsync(validationResult, existingOrganizationUser, user)
             : await CreateNewMembershipAsync(validationResult, user);
@@ -191,7 +201,7 @@ public class AcceptOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         await notifyAdminsOfAcceptedUserCommand.NotifyAsync(organization, organizationUser, user);

@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Models.Api;
+using Bit.Core.Settings;
 
 namespace Bit.Api.Auth.Models.Response.TwoFactor;
 
@@ -11,10 +12,10 @@ namespace Bit.Api.Auth.Models.Response.TwoFactor;
 /// </summary>
 public class TwoFactorWebAuthnDeleteResponseModel : ResponseModel
 {
-    public TwoFactorWebAuthnDeleteResponseModel(User user)
+    public TwoFactorWebAuthnDeleteResponseModel(User user, GlobalSettings.WebAuthnSettings webAuthnSettings)
         : base("twoFactorWebAuthnDelete")
     {
-        WebAuthn = new TwoFactorWebAuthnDetails(user);
+        WebAuthn = new TwoFactorWebAuthnDetails(user, webAuthnSettings);
     }
 
     public TwoFactorWebAuthnDetails WebAuthn { get; set; }

@@ -1,4 +1,4 @@
-﻿namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+﻿namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// A SeederApi host that records the entities each play creates, so DELETE /seed/{playId} removes them. It has
