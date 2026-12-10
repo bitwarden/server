@@ -12,7 +12,7 @@ public class AcceptOrganizationInviteLinkRequestModel
     public required Guid Code { get; set; }
 
     [UnsignedSharedKey]
-    [EncryptedStringLength(1000)]
+    [EncryptedStringLength(10000)]
     public string? ResetPasswordKey { get; set; }
 
     /// <summary>

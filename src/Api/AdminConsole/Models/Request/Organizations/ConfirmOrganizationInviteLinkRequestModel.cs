@@ -21,7 +21,7 @@ public class ConfirmOrganizationInviteLinkRequestModel
     /// The user's account recovery key, supplied when the organization enforces automatic enrollment.
     /// </summary>
     [UnsignedSharedKey]
-    [EncryptedStringLength(1000)]
+    [EncryptedStringLength(10000)]
     public string? ResetPasswordKey { get; set; }
 
     /// <summary>

@@ -11,6 +11,7 @@ public class OrganizationAuthRequestUpdateManyRequestModel
     public Guid Id { get; set; }
 
     [UnsignedSharedKey]
+    [EncryptedStringLength(10000)]
     public string Key { get; set; }
 
     public bool Approved { get; set; }

@@ -29,7 +29,7 @@ public class SsoJitProvisionFinishTrustedDeviceRequestModel : IValidatableObject
     /// For now, this is tied to <see cref="AcceptOrganizationInvite"/>.
     /// </summary>
     [UnsignedSharedKey]
-    [EncryptedStringLength(1000)]
+    [EncryptedStringLength(10000)]
     public string? AccountRecoveryKey { get; set; }
 
     /// <summary>

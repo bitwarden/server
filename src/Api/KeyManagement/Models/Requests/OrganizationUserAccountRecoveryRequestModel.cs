@@ -16,5 +16,6 @@ public class OrganizationUserAccountRecoveryRequestModel
     /// where an admin re-encapsulates it later from the upgrade token.
     /// </summary>
     [UnsignedSharedKey]
+    [EncryptedStringLength(10000)]
     public string? ResetPasswordKey { get; set; }
 }
