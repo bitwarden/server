@@ -10,8 +10,12 @@ using Bit.Core.Pam.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Authorization;
 using Bit.Core.Vault.Entities;
+using Bit.Pam.Entities;
+using Bit.Pam.Enums;
+using Bit.Pam.Models;
 using Bit.Pam.Repositories;
 using Bit.Services.Pam.Engine;
+using Bit.Services.Pam.Models;
 using Bitwarden.Server.Sdk.Features;
 
 namespace Bit.Services.Pam.Services;
@@ -28,6 +32,9 @@ namespace Bit.Services.Pam.Services;
 /// Neither a lease nor the Owner/Admin exemption releases anything to a client that cannot hold the partial shape
 /// (see <see cref="PartialCipherSupport" />). Such a client keeps whatever it is sent, and a sync push can lead it to
 /// fetch a gated cipher it has no local copy of, so for it every gated cipher stays withheld.
+///
+/// Every single read that releases a gated cipher is audited, as is every refused attachment download or mutation. A
+/// read that returns the partial shape is not.
 /// </remarks>
 public class CipherLeaseGate : ICipherLeaseGate
 {
@@ -39,6 +46,7 @@ public class CipherLeaseGate : ICipherLeaseGate
     private readonly ICollectionCipherRepository _collectionCipherRepository;
     private readonly ICurrentContext _currentContext;
     private readonly IOrganizationAbilityCacheService _organizationAbilityCacheService;
+    private readonly IAccessAuditEventEmitter _accessAuditEventEmitter;
     private readonly TimeProvider _timeProvider;
 
     public CipherLeaseGate(
@@ -50,6 +58,7 @@ public class CipherLeaseGate : ICipherLeaseGate
         ICollectionCipherRepository collectionCipherRepository,
         ICurrentContext currentContext,
         IOrganizationAbilityCacheService organizationAbilityCacheService,
+        IAccessAuditEventEmitter accessAuditEventEmitter,
         TimeProvider timeProvider)
     {
         _featureService = featureService;
@@ -60,6 +69,7 @@ public class CipherLeaseGate : ICipherLeaseGate
         _collectionCipherRepository = collectionCipherRepository;
         _currentContext = currentContext;
         _organizationAbilityCacheService = organizationAbilityCacheService;
+        _accessAuditEventEmitter = accessAuditEventEmitter;
         _timeProvider = timeProvider;
     }
 
@@ -80,9 +90,19 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.Unrestricted();
         }
 
-        return await IsBlockedAsync(userId, cipher)
-            ? null
-            : FullCipherAccess.ForCipher(cipher.Id);
+        return await ReleaseAsync(userId, cipher.Id, await DecideAsync(userId, cipher));
+    }
+
+    public async Task EnsureCanReadAttachmentAsync(Guid userId, Cipher cipher)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        var decision = await DecideAsync(userId, cipher);
+        await EnsureReleasedAsync(userId, cipher.Id, decision);
+        await ReleaseAsync(userId, cipher.Id, decision);
     }
 
     public async Task<FullCipherAccess> AuthorizeReadManyAsync(
@@ -147,7 +167,7 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.Unrestricted();
         }
 
-        return await IsGatedForCallerAsync(userId, cipher, _timeProvider.GetUtcNow().UtcDateTime)
+        return await GetGoverningRuleAsync(userId, cipher, _timeProvider.GetUtcNow().UtcDateTime) is not null
             ? null
             : FullCipherAccess.ForCipher(cipher.Id);
     }
@@ -181,11 +201,7 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.Unrestricted();
         }
 
-        if (await IsBlockedAsync(userId, cipher))
-        {
-            throw new NotFoundException();
-        }
-
+        await EnsureReleasedAsync(userId, cipher.Id, await DecideAsync(userId, cipher));
         return FullCipherAccess.ForCipher(cipher.Id);
     }
 
@@ -204,7 +220,7 @@ public class CipherLeaseGate : ICipherLeaseGate
         }
 
         var gated = await GetCallerGatedCipherIdsAsync(userId);
-        await EnsureLeasedAsync(userId, cipherIds.Where(gated.Contains).ToList());
+        await EnsureLeasedAsync(userId, cipherList.Where(c => gated.Contains(c.Id)).ToList());
         return FullCipherAccess.ForCiphers(cipherIds);
     }
 
@@ -215,26 +231,19 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.Unrestricted();
         }
 
-        if (await AdminNeedsNoLeaseAsync(organizationId))
+        return await ReleaseAsync(userId, cipher.Id, await DecideAdminAsync(userId, organizationId, cipher));
+    }
+
+    public async Task EnsureCanReadAttachmentAsAdminAsync(Guid userId, Guid organizationId, Cipher cipher)
+    {
+        if (!Enabled)
         {
-            return FullCipherAccess.ForCipher(cipher.Id);
+            return;
         }
 
-        var collectionIds = await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id);
-        var leasingCollectionIds = await _gatingCollectionResolver.GetGatingCollectionIdsAsync(organizationId);
-        if (!IsGated(collectionIds, leasingCollectionIds))
-        {
-            return FullCipherAccess.ForCipher(cipher.Id);
-        }
-
-        if (!LeaseCanRelease(organizationId))
-        {
-            return null;
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var activeLease = await _accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(userId, cipher.Id, now);
-        return activeLease is null ? null : FullCipherAccess.ForCipher(cipher.Id);
+        var decision = await DecideAdminAsync(userId, organizationId, cipher);
+        await EnsureReleasedAsync(userId, cipher.Id, decision);
+        await ReleaseAsync(userId, cipher.Id, decision);
     }
 
     public async Task<FullCipherAccess> AuthorizeAdminReadManyAsync(
@@ -270,7 +279,12 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.ForCipher(cipher.Id);
         }
 
-        return await AuthorizeAdminReadAsync(userId, organizationId, cipher) ?? throw new NotFoundException();
+        if (!await AdminNeedsNoLeaseAsync(organizationId))
+        {
+            await EnsureReleasedAsync(userId, cipher.Id, await DecideAdminAsync(userId, organizationId, cipher));
+        }
+
+        return FullCipherAccess.ForCipher(cipher.Id);
     }
 
     public async Task<FullCipherAccess> EnsureCanMutateManyAsAdminAsync(
@@ -283,14 +297,15 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.Unrestricted();
         }
 
-        var cipherIds = ciphers.Select(c => c.Id).Distinct().ToList();
+        var cipherList = ciphers.ToList();
+        var cipherIds = cipherList.Select(c => c.Id).Distinct().ToList();
         if (cipherIds.Count == 0 || await AdminNeedsNoLeaseAsync(organizationId))
         {
             return FullCipherAccess.ForCiphers(cipherIds);
         }
 
         var gated = await GetOrganizationGatedCipherIdsAsync(organizationId);
-        await EnsureLeasedAsync(userId, cipherIds.Where(gated.Contains).ToList());
+        await EnsureLeasedAsync(userId, cipherList.Where(c => gated.Contains(c.Id)).ToList());
         return FullCipherAccess.ForCiphers(cipherIds);
     }
 
@@ -339,16 +354,18 @@ public class CipherLeaseGate : ICipherLeaseGate
     private async Task<bool> AdminNeedsNoLeaseAsync(Guid organizationId)
     {
         var ability = await _organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId);
-        if (!CanGate(ability))
-        {
-            return true;
-        }
-
-        return ClientHoldsPartials
-               && _currentContext.GetOrganization(organizationId) is
-               { Type: OrganizationUserType.Owner or OrganizationUserType.Admin }
-               && ability is { AllowAdminAccessToAllCollectionItems: true };
+        return !CanGate(ability) || IsExemptAdmin(organizationId, ability);
     }
+
+    /// <summary>
+    /// Whether the caller is an Owner or Admin of an organization that lets admins access all collection items, on a
+    /// client that can hold partials, and so is released "/admin" reads without a lease.
+    /// </summary>
+    private bool IsExemptAdmin(Guid organizationId, OrganizationAbility? ability) =>
+        ClientHoldsPartials
+        && _currentContext.GetOrganization(organizationId) is
+        { Type: OrganizationUserType.Owner or OrganizationUserType.Admin }
+        && ability is { AllowAdminAccessToAllCollectionItems: true };
 
     /// <summary>
     /// Whether an access rule can gate anything in the organization: whether it uses Privileged Controls. Rules left
@@ -404,11 +421,11 @@ public class CipherLeaseGate : ICipherLeaseGate
 
     /// <summary>
     /// Throws <see cref="NotFoundException" /> unless the caller holds a valid active lease on every one of
-    /// <paramref name="gatedCipherIds" />, refusing the whole batch.
+    /// <paramref name="gatedCiphers" />, refusing the whole batch and recording each cipher that had none.
     /// </summary>
-    private async Task EnsureLeasedAsync(Guid userId, IReadOnlyCollection<Guid> gatedCipherIds)
+    private async Task EnsureLeasedAsync(Guid userId, IReadOnlyCollection<Cipher> gatedCiphers)
     {
-        if (gatedCipherIds.Count == 0)
+        if (gatedCiphers.Count == 0)
         {
             return;
         }
@@ -419,10 +436,22 @@ public class CipherLeaseGate : ICipherLeaseGate
             .Select(l => l.CipherId)
             .ToHashSet();
 
-        if (gatedCipherIds.Any(id => !leasedCipherIds.Contains(id)))
+        var refused = gatedCiphers.Where(c => !leasedCipherIds.Contains(c.Id)).DistinctBy(c => c.Id).ToList();
+        if (refused.Count == 0)
         {
-            throw new NotFoundException();
+            return;
         }
+
+        foreach (var cipher in refused)
+        {
+            if (cipher.OrganizationId is { } organizationId)
+            {
+                await AuditAsync(AccessAuditEventKind.CredentialAccessDenied, userId, cipher.Id,
+                    new GatedDecision(organizationId, CollectionId: null, Lease: null));
+            }
+        }
+
+        throw new NotFoundException();
     }
 
     /// <summary>
@@ -485,24 +514,111 @@ public class CipherLeaseGate : ICipherLeaseGate
     }
 
     /// <summary>
-    /// True if the cipher is leasing-gated for the caller and they hold no valid active lease.
+    /// The member decision on one cipher: <c>null</c> when no enabled rule gates it for the caller, otherwise the
+    /// valid active lease that releases it, if any.
     /// </summary>
-    private async Task<bool> IsBlockedAsync(Guid userId, Cipher cipher)
+    private async Task<GatedDecision?> DecideAsync(Guid userId, Cipher cipher)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        if (!await IsGatedForCallerAsync(userId, cipher, now))
+        if (cipher.OrganizationId is not { } organizationId
+            || await GetGoverningRuleAsync(userId, cipher, now) is not { } rule)
         {
-            return false;
+            return null;
         }
 
-        if (!LeaseCanRelease(cipher.OrganizationId))
-        {
-            return true;
-        }
-
-        var activeLease = await _accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(userId, cipher.Id, now);
-        return activeLease is null;
+        var lease = LeaseCanRelease(organizationId)
+            ? await _accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(userId, cipher.Id, now)
+            : null;
+        return new GatedDecision(organizationId, rule.CollectionId, lease);
     }
+
+    /// <summary>
+    /// The "/admin" decision on one cipher, resolving gated-ness from the organization's collections: <c>null</c> when
+    /// it is not gated, otherwise whether the Owner/Admin exemption or a valid active lease releases it.
+    /// </summary>
+    /// <remarks>
+    /// Gated-ness is resolved even for an exempt caller, so that a release under the exemption is recorded. The
+    /// decision names the gating collection only when the cipher is in exactly one, so an event never points at the
+    /// wrong collection.
+    /// </remarks>
+    private async Task<GatedDecision?> DecideAdminAsync(Guid userId, Guid organizationId, Cipher cipher)
+    {
+        var ability = await _organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId);
+        if (!CanGate(ability))
+        {
+            return null;
+        }
+
+        var collectionIds = await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id);
+        var leasingCollectionIds = await _gatingCollectionResolver.GetGatingCollectionIdsAsync(organizationId);
+        if (!IsGated(collectionIds, leasingCollectionIds))
+        {
+            return null;
+        }
+
+        Guid? collectionId = collectionIds.Count == 1 ? collectionIds.Single() : null;
+        if (IsExemptAdmin(organizationId, ability))
+        {
+            return new GatedDecision(organizationId, collectionId, Lease: null, Exempt: true);
+        }
+
+        var lease = LeaseCanRelease(organizationId)
+            ? await _accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(
+                userId, cipher.Id, _timeProvider.GetUtcNow().UtcDateTime)
+            : null;
+        return new GatedDecision(organizationId, collectionId, lease);
+    }
+
+    /// <summary>
+    /// The witness for a single read: full data unless <paramref name="decision" /> withholds the cipher. A release
+    /// of a gated cipher is recorded.
+    /// </summary>
+    private async Task<FullCipherAccess?> ReleaseAsync(Guid userId, Guid cipherId, GatedDecision? decision)
+    {
+        if (decision is { Releases: false })
+        {
+            return null;
+        }
+
+        if (decision is not null)
+        {
+            await AuditAsync(AccessAuditEventKind.CredentialAccessed, userId, cipherId, decision);
+        }
+
+        return FullCipherAccess.ForCipher(cipherId);
+    }
+
+    /// <summary>
+    /// Records the refusal and throws <see cref="NotFoundException" /> when <paramref name="decision" /> withholds
+    /// the cipher.
+    /// </summary>
+    private async Task EnsureReleasedAsync(Guid userId, Guid cipherId, GatedDecision? decision)
+    {
+        if (decision is not { Releases: false })
+        {
+            return;
+        }
+
+        await AuditAsync(AccessAuditEventKind.CredentialAccessDenied, userId, cipherId, decision);
+        throw new NotFoundException();
+    }
+
+    /// <summary>
+    /// Records an outcome on a gated cipher, so a failed write is logged rather than failing the read or refusal.
+    /// </summary>
+    private Task AuditAsync(AccessAuditEventKind kind, Guid userId, Guid cipherId, GatedDecision decision) =>
+        _accessAuditEventEmitter.EmitAsync(new AccessAuditEventData
+        {
+            Kind = kind,
+            OccurredDate = _timeProvider.GetUtcNow().UtcDateTime,
+            OrganizationId = decision.OrganizationId,
+            ActorId = userId,
+            RequesterId = decision.Lease?.RequesterId,
+            CollectionId = decision.Lease?.CollectionId ?? decision.CollectionId,
+            CipherId = cipherId,
+            AccessRequestId = decision.Lease?.AccessRequestId,
+            AccessLeaseId = decision.Lease?.Id,
+        });
 
     /// <summary>
     /// Whether a lease held in <paramref name="organizationId" /> still authorizes anything: whether the holder is
@@ -515,18 +631,27 @@ public class CipherLeaseGate : ICipherLeaseGate
         organizationId is { } id && _currentContext.AccessPam(id) && ClientHoldsPartials;
 
     /// <summary>
-    /// Whether an enabled access rule governs the cipher for this caller. A personal cipher, or one in an organization
-    /// without Privileged Controls, is never gated.
+    /// The enabled access rule that governs the cipher for this caller, if any. A personal cipher, or one in an
+    /// organization without Privileged Controls, is never gated.
     /// </summary>
-    private async Task<bool> IsGatedForCallerAsync(Guid userId, Cipher cipher, DateTime now)
+    private async Task<GoverningRule?> GetGoverningRuleAsync(Guid userId, Cipher cipher, DateTime now)
     {
         if (cipher.OrganizationId is not { } organizationId
             || !CanGate(await _organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId)))
         {
-            return false;
+            return null;
         }
 
         var signals = AccessSignals.From(_currentContext.IpAddress, new DateTimeOffset(now, TimeSpan.Zero));
-        return await _resolver.ResolveAsync(userId, cipher.Id, signals) is not null;
+        return await _resolver.ResolveAsync(userId, cipher.Id, signals);
+    }
+
+    /// <summary>
+    /// A single decision on a cipher an enabled rule gates. <paramref name="Lease" /> is the valid active lease that
+    /// releases it; <paramref name="Exempt" /> is the "/admin" Owner/Admin exemption releasing it without one.
+    /// </summary>
+    private sealed record GatedDecision(Guid OrganizationId, Guid? CollectionId, AccessLease? Lease, bool Exempt = false)
+    {
+        public bool Releases => Exempt || Lease is not null;
     }
 }

@@ -2582,8 +2582,8 @@ public class CiphersControllerTests
             .Returns(Task.FromResult(cipherDetails));
         // Gated with no active lease.
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeReadAsync(userId, Arg.Any<Cipher>())
-            .Returns((FullCipherAccess)null);
+            .EnsureCanReadAttachmentAsync(userId, Arg.Any<Cipher>())
+            .ThrowsAsync(new NotFoundException());
 
         await Assert.ThrowsAsync<NotFoundException>(
             () => sutProvider.Sut.GetAttachmentData(cipherId, attachmentId));
@@ -3117,8 +3117,8 @@ public class CiphersControllerTests
                 AllowAdminAccessToAllCollectionItems = true
             });
         sutProvider.GetDependency<ICipherLeaseGate>()
-            .AuthorizeAdminReadAsync(userId, organization.Id, Arg.Any<Cipher>())
-            .Returns((FullCipherAccess)null);
+            .EnsureCanReadAttachmentAsAdminAsync(userId, organization.Id, Arg.Any<Cipher>())
+            .ThrowsAsync(new NotFoundException());
 
         await Assert.ThrowsAsync<NotFoundException>(
             () => sutProvider.Sut.GetAttachmentDataAdmin(cipher.Id, attachmentId));
