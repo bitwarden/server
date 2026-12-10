@@ -14,6 +14,8 @@ using Bit.Core.Auth.UserFeatures.UserEmail;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Auth.UserFeatures.UserVerification;
+using Bit.Core.Auth.UserFeatures.WebAuthnCredentialReview;
+using Bit.Core.Auth.UserFeatures.WebAuthnCredentialReview.Implementations;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin.Implementations;
 using Bit.Core.Billing.Premium.Services;
@@ -36,6 +38,7 @@ public static class UserServiceCollectionExtensions
         services.AddUserPasswordCommands();
         services.AddUserRegistrationCommands();
         services.AddWebAuthnLoginCommands();
+        services.AddWebAuthnCredentialReviewQueries();
         services.AddTdeOffboardingPasswordCommands();
         services.AddTempPasswordCommands();
         services.AddTwoFactorCommandsQueries();
@@ -111,6 +114,11 @@ public static class UserServiceCollectionExtensions
         services.AddScoped<IGetWebAuthnLoginCredentialAssertionOptionsCommand, GetWebAuthnLoginCredentialAssertionOptionsCommand>();
         services.AddScoped<IAssertWebAuthnLoginCredentialCommand, AssertWebAuthnLoginCredentialCommand>();
         services.AddScoped<IWebAuthnChallengeCacheProvider, WebAuthnChallengeCacheProvider>();
+    }
+
+    private static void AddWebAuthnCredentialReviewQueries(this IServiceCollection services)
+    {
+        services.TryAddScoped<IGetWebAuthnCredentialReviewStatusQuery, GetWebAuthnCredentialReviewStatusQuery>();
     }
 
     private static void AddTwoFactorCommandsQueries(this IServiceCollection services)
