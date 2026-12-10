@@ -413,6 +413,75 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
+<summary>Seeding a PAM Access Request</summary>
+
+Two scenes seed an access request for a member on a cipher and leave it in one lifecycle state, one per approval path.
+Use the one that matches the collection's access rule; the scene does not check the rule's conditions.
+
+| Scene                                         | Rule                         | `sceneExitState` values                                            |
+| --------------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `OrganizationHumanApprovalAccessRequestScene` | `requireHumanApproval: true` | `Pending`, `Approved`, `Denied`, `Cancelled`, `Started`, `Revoked` |
+| `OrganizationAutoApprovedAccessRequestScene`  | No `requireHumanApproval`    | `Approved`, `Cancelled`, `Started`, `Revoked`                      |
+
+Both write through the same guarded repository calls the server uses, so the rows match what the web vault would
+create. The response contains `accessRequestId`, plus `accessLeaseId` for `Started` and `Revoked`.
+
+| `sceneExitState` | Result                                       |
+| ---------------- | -------------------------------------------- |
+| `Pending`        | Waiting for an approver                      |
+| `Approved`       | Approved, not started                        |
+| `Denied`         | Denied by the approver                       |
+| `Cancelled`      | Withdrawn by the requester before it started |
+| `Started`        | Approved and started, with an active lease   |
+| `Revoked`        | Started, then the approver revoked the lease |
+
+Seed these first:
+
+1. `SingleOrganizationScene` with `overrides.usePam: true`.
+2. `OrganizationUserScene` for the requester, `Confirmed`.
+3. `OrganizationCollectionScene` that gives the requester's `organizationUserId` access, and the approver `manage`.
+4. `OrganizationAccessRuleScene` that governs the collection.
+5. `OrganizationLoginCipherScene` with the collection in `collectionIds`.
+
+Request fields:
+
+- `organizationId`, `collectionId`, `cipherId`, `requesterUserId`, `sceneExitState` (required). The collection must
+  belong to the organization and be governed by an access rule, and the requester must be a member.
+- `approverUserId`: an organization member who approves, denies or revokes. Required for every human-approval state
+  except `Pending` and `Cancelled`, and for `Revoked` on the auto-approved scene. To act on the request in the web
+  vault, the approver must be able to manage the collection.
+- `reason`: the requester's reason. The human-approval scene uses a placeholder when it is omitted.
+- `decisionComment`: the approver's comment, or the revoke reason for `Revoked`. `Denied` gets a placeholder.
+- `durationSeconds` (default 3600). The human-approval scene also takes `startsInSeconds` (default 0); a positive
+  value seeds a future window.
+
+The scenes validate with the shared Seeder guards (organization, collection, cipher, membership) and do not re-check
+what the server would (PAM enabled, the rule's maximum duration, collection access, the approver's role), so the
+caller sets those up.
+
+A requester can hold only one open or approved request, or one live lease, per cipher. To seed several states for one
+requester, use one cipher per state.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationHumanApprovalAccessRequestScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "collectionId": "<collectionId>",
+      "cipherId": "<cipherId>",
+      "requesterUserId": "<memberUserId>",
+      "approverUserId": "<ownerUserId>",
+      "sceneExitState": "Started",
+      "reason": "Investigating an incident"
+    }
+  }'
+```
+
+</details>
+
+<details>
 <summary>Seeding an Organization Invite Link</summary>
 
 `OrganizationInviteLinkScene` creates an invite link for an existing organization and returns the full, working
