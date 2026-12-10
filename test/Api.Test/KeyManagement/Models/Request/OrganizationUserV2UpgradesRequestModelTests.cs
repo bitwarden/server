@@ -171,7 +171,7 @@ public class OrganizationUserV2UpgradesRequestModelTests
         Assert.Single(results);
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(upgrade.AccountRecoveryKey)));
         Assert.Contains(results,
-            r => r.ErrorMessage == "AccountRecoveryKey is not a valid encrypted string.");
+            r => r.ErrorMessage == "AccountRecoveryKey is not a valid unsigned shared key.");
     }
 
     [Fact]
