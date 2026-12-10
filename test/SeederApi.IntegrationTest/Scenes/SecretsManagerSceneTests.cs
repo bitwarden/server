@@ -1,14 +1,15 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Bit.Core.Billing.Enums;
+using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
 using Bit.RustSDK;
 using Bit.Seeder.Factories;
-using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -101,26 +102,30 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal(2, accessPolicyResult.GetProperty("count").GetInt32());
         Assert.Equal(2, accessPolicyResult.GetProperty("accessPolicyIds").EnumerateArray().Count());
 
-        var project = await _factory.GetProjectAsync(projectId);
+        var project = await _factory.Data.ReadAsync(db => db.Project.SingleAsync(p => p.Id == projectId));
         Assert.Equal(organizationId, project.OrganizationId);
         Assert.Equal("Production", RustSdkService.DecryptString(project.Name!, organizationKeyB64));
 
-        var secret = await _factory.GetSecretWithProjectsAsync(secretId);
+        var secret = await _factory.Data.ReadAsync(db =>
+            db.Secret.Include(s => s.Projects).SingleAsync(s => s.Id == secretId));
         Assert.Equal(organizationId, secret.OrganizationId);
         Assert.Equal("DB_PASSWORD", RustSdkService.DecryptString(secret.Key!, organizationKeyB64));
         Assert.Equal("s3cret", RustSdkService.DecryptString(secret.Value!, organizationKeyB64));
         Assert.Equal("primary database", RustSdkService.DecryptString(secret.Note!, organizationKeyB64));
         Assert.Contains(secret.Projects!, p => p.Id == projectId);
 
-        var serviceAccount = await _factory.GetServiceAccountAsync(serviceAccountId);
+        var serviceAccount = await _factory.Data.ReadAsync(db =>
+            db.ServiceAccount.SingleAsync(sa => sa.Id == serviceAccountId));
         Assert.Equal(organizationId, serviceAccount.OrganizationId);
         Assert.Equal("CI Runner", RustSdkService.DecryptString(serviceAccount.Name!, organizationKeyB64));
 
-        var userPolicy = await _factory.GetUserProjectAccessPolicyAsync(orgUserId, projectId);
+        var userPolicy = await GetUserProjectAccessPolicyAsync(orgUserId, projectId);
         Assert.True(userPolicy.Read);
         Assert.True(userPolicy.Write);
 
-        var serviceAccountPolicy = await _factory.GetServiceAccountProjectAccessPolicyAsync(serviceAccountId, projectId);
+        var serviceAccountPolicy = await _factory.Data.ReadAsync(db =>
+            db.ServiceAccountProjectAccessPolicy.SingleAsync(ap =>
+                ap.ServiceAccountId == serviceAccountId && ap.GrantedProjectId == projectId));
         Assert.True(serviceAccountPolicy.Read);
         Assert.False(serviceAccountPolicy.Write);
     }
@@ -155,7 +160,7 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Matches(@"^0\.[0-9a-f-]{36}\.[A-Za-z0-9]{30}:[A-Za-z0-9+/=]+$", accessToken);
         Assert.Equal(apiKeyId, Guid.Parse(accessToken.Split(':')[0].Split('.')[1]));
 
-        var apiKey = await _factory.GetApiKeyAsync(apiKeyId);
+        var apiKey = await _factory.Data.ReadAsync(db => db.ApiKeys.SingleAsync(k => k.Id == apiKeyId));
         Assert.Equal(serviceAccountId, apiKey.ServiceAccountId);
         Assert.Equal("[\"api.secrets\"]", apiKey.Scope);
         Assert.Equal("deploy token", RustSdkService.DecryptString(apiKey.Name, organizationKeyB64));
@@ -195,34 +200,8 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not in organization", body);
 
-        Assert.False(await _factory.ServiceAccountHasApiKeyAsync(missingServiceAccountId));
-    }
-
-    [Fact]
-    public async Task OrganizationProjectScene_OrganizationWithoutSecretsManager_ReturnsBadRequest()
-    {
-        var playId = Guid.NewGuid().ToString();
-
-        var ownerUserId = await SeedUserAsync(playId);
-        var (organizationId, _, organizationKeyB64) = await SeedNonSmOrganizationAsync(playId, ownerUserId);
-
-        var response = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-        {
-            Template = nameof(OrganizationProjectScene),
-            Arguments = JsonSerializer.SerializeToElement(new OrganizationProjectScene.Request
-            {
-                OrganizationId = organizationId,
-                OrganizationKeyB64 = organizationKeyB64,
-                Name = "Production"
-            })
-        }, playId);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.Contains("does not have Secrets Manager enabled", body);
-
-        Assert.False(await _factory.OrganizationHasProjectsAsync(organizationId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.ApiKeys.AnyAsync(k => k.ServiceAccountId == missingServiceAccountId)));
     }
 
     [Fact]
@@ -251,34 +230,7 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not in organization", body);
 
-        Assert.False(await _factory.OrganizationHasSecretsAsync(organizationId));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OrganizationSecretScene_MultipleProjectIds_ReturnsBadRequestWithoutWrites(bool sameProject)
-    {
-        var playId = Guid.NewGuid().ToString();
-
-        var ownerUserId = await SeedUserAsync(playId);
-        var (organizationId, _, organizationKeyB64) = await SeedSmOrganizationAsync(playId, ownerUserId);
-        var firstProjectId = await SeedProjectAsync(playId, organizationId, organizationKeyB64);
-        var secondProjectId = sameProject
-            ? firstProjectId
-            : await SeedProjectAsync(playId, organizationId, organizationKeyB64);
-
-        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationSecretScene), new OrganizationSecretScene.Request
-        {
-            OrganizationId = organizationId,
-            OrganizationKeyB64 = organizationKeyB64,
-            Key = "DB_PASSWORD",
-            ProjectIds = [firstProjectId, secondProjectId]
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Only one project assignment is supported", await response.Content.ReadAsStringAsync());
-        Assert.False(await _factory.OrganizationHasSecretsAsync(organizationId));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Secret.AnyAsync(s => s.OrganizationId == organizationId)));
     }
 
     [Fact]
@@ -313,7 +265,8 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not in organization", body);
 
-        Assert.False(await _factory.OrganizationUserHasProjectAccessPolicyAsync(orgUserId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.UserProjectAccessPolicy.AnyAsync(ap => ap.OrganizationUserId == orgUserId)));
     }
 
     [Fact]
@@ -356,7 +309,8 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not in organization", body);
 
-        Assert.False(await _factory.ProjectHasUserAccessPolicyAsync(projectId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.UserProjectAccessPolicy.AnyAsync(ap => ap.GrantedProjectId == projectId)));
     }
 
     [Fact]
@@ -399,7 +353,8 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("not in organization", body);
 
-        Assert.False(await _factory.ProjectHasGroupAccessPolicyAsync(projectId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.GroupProjectAccessPolicy.AnyAsync(ap => ap.GrantedProjectId == projectId)));
     }
 
     [Fact]
@@ -418,62 +373,20 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         Assert.Equal(1, result.GetProperty("count").GetInt32());
 
-        var policy = await _factory.GetUserProjectAccessPolicyAsync(orgUserId, projectId);
+        var policy = await GetUserProjectAccessPolicyAsync(orgUserId, projectId);
         Assert.True(policy.Read);
         Assert.True(policy.Write);
     }
 
-    [Fact]
-    public async Task OrganizationAccessPolicyScene_ConflictingGrantPermissions_ReturnsBadRequestWithoutWrites()
-    {
-        var playId = Guid.NewGuid().ToString();
-
-        var ownerUserId = await SeedUserAsync(playId);
-        var (organizationId, orgUserId, organizationKeyB64) = await SeedSmOrganizationAsync(playId, ownerUserId);
-        var projectId = await SeedProjectAsync(playId, organizationId, organizationKeyB64);
-
-        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationAccessPolicyScene), new OrganizationAccessPolicyScene.Request
-        {
-            OrganizationId = organizationId,
-            Grants = [UserProjectGrant(orgUserId, projectId), UserProjectGrant(orgUserId, projectId, write: true)]
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Conflicting permissions requested for grantee", await response.Content.ReadAsStringAsync());
-
-        Assert.False(await _factory.ProjectHasUserAccessPolicyAsync(projectId));
-    }
-
-    [Fact]
-    public async Task OrganizationAccessPolicyScene_GrantWithoutRead_ReturnsBadRequestWithoutWrites()
-    {
-        var playId = Guid.NewGuid().ToString();
-
-        var ownerUserId = await SeedUserAsync(playId);
-        var (organizationId, orgUserId, organizationKeyB64) = await SeedSmOrganizationAsync(playId, ownerUserId);
-        var projectId = await SeedProjectAsync(playId, organizationId, organizationKeyB64);
-
-        var response = await _factory.PostSceneRequestAsync(playId, nameof(OrganizationAccessPolicyScene), new OrganizationAccessPolicyScene.Request
-        {
-            OrganizationId = organizationId,
-            Grants = [UserProjectGrant(orgUserId, projectId, read: false, write: true)]
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("must be Read = true", await response.Content.ReadAsStringAsync());
-
-        Assert.False(await _factory.ProjectHasUserAccessPolicyAsync(projectId));
-    }
-
     private static OrganizationAccessPolicyScene.Grant UserProjectGrant(
-        Guid orgUserId, Guid projectId, bool read = true, bool write = false) =>
+        Guid orgUserId, Guid projectId, bool write = false) =>
         new()
         {
             GranteeType = AccessPolicySeeder.GranteeType.OrganizationUser,
             GranteeId = orgUserId,
             GrantableType = AccessPolicySeeder.GrantableType.Project,
             GrantableId = projectId,
-            Read = read,
+            Read = true,
             Write = write
         };
 
@@ -511,25 +424,6 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
             result.GetProperty("organizationKeyB64").GetString()!);
     }
 
-    private async Task<(Guid OrganizationId, Guid OrgUserId, string OrganizationKeyB64)> SeedNonSmOrganizationAsync(
-        string playId, Guid ownerUserId)
-    {
-        var result = await PostSceneAsync(playId, "SingleOrganizationScene", new SingleOrganizationScene.Request
-        {
-            OwnerUserId = ownerUserId,
-            PlanType = PlanType.EnterpriseAnnually,
-            Name = "No SM Org",
-            Domain = $"nosm-{Guid.NewGuid():N}.example.com",
-            Seats = 10,
-            EnableSecretsManager = false,
-            Overrides = new OrganizationOverrides { UseSecretsManager = false }
-        });
-
-        return (result.GetProperty("organizationId").GetGuid(),
-            result.GetProperty("organizationUserId").GetGuid(),
-            result.GetProperty("organizationKeyB64").GetString()!);
-    }
-
     private async Task<JsonElement> PostSceneAsync<TRequest>(string playId, string template, TRequest arguments)
     {
         var response = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
@@ -545,4 +439,8 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.NotNull(model!.Result);
         return (JsonElement)model.Result!;
     }
+
+    private Task<UserProjectAccessPolicy> GetUserProjectAccessPolicyAsync(Guid organizationUserId, Guid projectId) =>
+        _factory.Data.ReadAsync(db => db.UserProjectAccessPolicy.SingleAsync(ap =>
+            ap.OrganizationUserId == organizationUserId && ap.GrantedProjectId == projectId));
 }

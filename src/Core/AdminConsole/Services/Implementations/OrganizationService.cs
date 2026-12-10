@@ -635,6 +635,7 @@ public class OrganizationService : IOrganizationService
                     var orgUser = OrganizationUser.CreateInvited(organizationId, email, invite.Type.Value, externalId,
                         now);
                     orgUser.AccessSecretsManager = invite.AccessSecretsManager;
+                    orgUser.ExternalName = invite.ExternalName;
 
                     if (invite.Type == OrganizationUserType.Custom)
                     {

@@ -171,6 +171,7 @@ public static partial class FeatureFlagKeys
     public const string PM42982_WantAssertionsSigned = "pm-42982-want-assertions-signed";
     public const string PM42283_Rsa15Deprecation = "pm-42283-rsa-1-5-deprecation";
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
+    public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
 
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
@@ -260,6 +261,8 @@ public static partial class FeatureFlagKeys
     public const string MobileCardScanner = "pm-34171-card-scanner";
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
     public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
+    public const string MobileSdkCipherOperations = "pm-44389-mobile-sdk-cipher-operations";
+    public const string MobileAutofillImprovementsV1 = "pm-47903-mobile-autofill-improvements-v1";
 
     /* Platform Team */
     public const string WebPush = "web-push";
