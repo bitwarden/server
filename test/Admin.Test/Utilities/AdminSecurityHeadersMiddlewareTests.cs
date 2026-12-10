@@ -1,4 +1,5 @@
 ﻿using Bit.Admin.Utilities;
+using Bit.Core.Settings;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
@@ -30,6 +31,15 @@ public class AdminSecurityHeadersMiddlewareTests
     }
 
     [Fact]
+    public async Task Invoke_SelfHosted_DoesNotSetHstsOrReferrerPolicy()
+    {
+        var context = await InvokeAsync(CreateSut(selfHosted: true));
+
+        Assert.False(context.Response.Headers.ContainsKey("Strict-Transport-Security"));
+        Assert.False(context.Response.Headers.ContainsKey("Referrer-Policy"));
+    }
+
+    [Fact]
     public async Task Invoke_SetsReportOnlyCspWithRequestNonce()
     {
         var context = await InvokeAsync(CreateSut());
@@ -52,11 +62,12 @@ public class AdminSecurityHeadersMiddlewareTests
         Assert.NotEqual(first, second);
     }
 
-    private static AdminSecurityHeadersMiddleware CreateSut(string environmentName = "Production")
+    private static AdminSecurityHeadersMiddleware CreateSut(string environmentName = "Production", bool selfHosted = false)
     {
         var environment = Substitute.For<IWebHostEnvironment>();
         environment.EnvironmentName.Returns(environmentName);
-        return new AdminSecurityHeadersMiddleware(_ => Task.CompletedTask, environment);
+        var globalSettings = new GlobalSettings { SelfHosted = selfHosted };
+        return new AdminSecurityHeadersMiddleware(_ => Task.CompletedTask, environment, globalSettings);
     }
 
     private static async Task<HttpContext> InvokeAsync(AdminSecurityHeadersMiddleware sut)

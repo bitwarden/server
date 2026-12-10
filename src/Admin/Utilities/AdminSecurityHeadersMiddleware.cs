@@ -1,4 +1,5 @@
 ﻿using System.Security.Cryptography;
+using Bit.Core.Settings;
 using Microsoft.Extensions.Primitives;
 
 namespace Bit.Admin.Utilities;
@@ -9,13 +10,17 @@ public sealed class AdminSecurityHeadersMiddleware
 
     private readonly RequestDelegate _next;
     private readonly bool _sendHsts;
+    private readonly bool _sendReferrerPolicy;
 
     public AdminSecurityHeadersMiddleware(
         RequestDelegate next,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment,
+        GlobalSettings globalSettings)
     {
         _next = next;
-        _sendHsts = !environment.IsDevelopment();
+        // Self-hosted nginx already sends HSTS and Referrer-Policy for /admin.
+        _sendHsts = !environment.IsDevelopment() && !globalSettings.SelfHosted;
+        _sendReferrerPolicy = !globalSettings.SelfHosted;
     }
 
     public Task Invoke(HttpContext context)
@@ -40,7 +45,10 @@ public sealed class AdminSecurityHeadersMiddleware
         context.Response.Headers.Append("cross-origin-embedder-policy", new StringValues("require-corp"));
 
         // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy
-        context.Response.Headers.Append("referrer-policy", new StringValues("strict-origin-when-cross-origin"));
+        if (_sendReferrerPolicy)
+        {
+            context.Response.Headers.Append("referrer-policy", new StringValues("strict-origin-when-cross-origin"));
+        }
 
         // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Permissions-Policy
         context.Response.Headers.Append("permissions-policy", new StringValues("camera=(), microphone=(), geolocation=()"));
