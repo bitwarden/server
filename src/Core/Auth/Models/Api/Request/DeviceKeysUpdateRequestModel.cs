@@ -28,6 +28,5 @@ public class DeviceKeysUpdateRequestModel
 
     [Required]
     [UnsignedSharedKey]
-    [EncryptedStringLength(10000)]
     public string EncryptedUserKey { get; set; }
 }

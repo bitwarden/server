@@ -62,7 +62,6 @@ public class OrganizationUserV2UpgradeRequestModel
     /// prompts them to enroll again. A blank key is rejected, because only a key or its absence is meaningful.
     /// </summary>
     [UnsignedSharedKey]
-    [EncryptedStringLength(10000)]
     public string? AccountRecoveryKey { get; init; }
 
     public OrganizationUserAccountRecoveryKeyUpdate ToData()
