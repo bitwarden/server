@@ -226,9 +226,9 @@ public static class RecipeBuilderCipherExtensions
         /// Generate personal ciphers for each user, encrypted with their individual symmetric key.
         /// </summary>
         /// <param name="countPerUser">Number of personal ciphers per user</param>
-        /// <param name="typeDist">Distribution of cipher types. Uses realistic defaults if null.</param>
+        /// <param name="typeDist">Distribution of cipher types. Uses the density profile's cipher type distribution if null, then realistic defaults.</param>
         /// <param name="pwDist">Distribution of password strengths. Uses realistic defaults if null.</param>
-        /// <param name="density">Optional density profile for per-user personal cipher count distribution</param>
+        /// <param name="density">Optional density profile for per-user personal cipher count distribution and the cipher type mix</param>
         /// <param name="repromptEveryNthCipher">When &gt; 0, sets Reprompt=Password on every Nth generated personal cipher. 0 disables.</param>
         /// <returns>The builder for fluent chaining</returns>
         /// <exception cref="InvalidOperationException">Thrown when no users exist</exception>
