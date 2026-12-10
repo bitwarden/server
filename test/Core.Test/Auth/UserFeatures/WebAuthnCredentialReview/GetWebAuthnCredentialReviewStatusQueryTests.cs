@@ -140,6 +140,38 @@ public class GetWebAuthnCredentialReviewStatusQueryTests
         Assert.False(status.TwoFactorCredentialsNeedReview);
     }
 
+    /// <summary>
+    /// While the user registers a first 2FA passkey, the provider holds only the registration options, and no
+    /// 2FA passkey needs review.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task GetReviewStatusAsync_TwoFactorRegistrationPending_TwoFactorCredentialsNeedReviewFalse(
+        SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
+    {
+        SetAlgorithmsNeedingReview(sutProvider, Enum.GetNames<COSE.Algorithm>());
+        SetLoginPasskeys(sutProvider, user);
+        SetTwoFactorMetaData(user, ("pending", "{\"challenge\":\"AAAA\"}"));
+
+        var status = await sutProvider.Sut.GetReviewStatusAsync(user);
+
+        Assert.False(status.TwoFactorCredentialsNeedReview);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetReviewStatusAsync_PasskeysOfBothKindsListed_BothTrue(
+        SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
+    {
+        SetAlgorithmsNeedingReview(sutProvider, _algorithmsNeedingReview);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        SetLoginPasskeys(sutProvider, user, CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()));
+        SetTwoFactorKeys(user, authenticator.GetCosePublicKey());
+
+        var status = await sutProvider.Sut.GetReviewStatusAsync(user);
+
+        Assert.True(status.LoginCredentialsNeedReview);
+        Assert.True(status.TwoFactorCredentialsNeedReview);
+    }
+
     [Theory, BitAutoData]
     public async Task GetReviewStatusAsync_NoPasskeys_BothFalse(
         SutProvider<GetWebAuthnCredentialReviewStatusQuery> sutProvider, User user)
@@ -171,23 +203,34 @@ public class GetWebAuthnCredentialReviewStatusQueryTests
                 .ToList());
     }
 
+    /// <summary>
+    /// Stores the keys on the user as the server reads them from the database, after a round trip through the
+    /// serializer that passkey registration uses.
+    /// </summary>
     private static void SetTwoFactorKeys(User user, params byte[][] cosePublicKeys)
     {
-        user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        SetTwoFactorMetaData(user, cosePublicKeys
+            .Select((k, i) => ($"Key{i + 1}", (object)new TwoFactorProvider.WebAuthnData
+            {
+                Name = $"Key {i + 1}",
+                Descriptor = new PublicKeyCredentialDescriptor([0]),
+                PublicKey = k,
+                RegDate = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            }))
+            .ToArray());
+    }
+
+    private static void SetTwoFactorMetaData(User user, params (string Id, object Value)[] metaData)
+    {
+        var writer = new User();
+        writer.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
         {
             [TwoFactorProviderType.WebAuthn] = new()
             {
                 Enabled = true,
-                MetaData = cosePublicKeys
-                    .Select((k, i) => (Id: $"Key{i + 1}", Key: (object)new TwoFactorProvider.WebAuthnData
-                    {
-                        Name = $"Key {i + 1}",
-                        Descriptor = new PublicKeyCredentialDescriptor([0]),
-                        PublicKey = k,
-                        RegDate = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                    }))
-                    .ToDictionary(k => k.Id, k => k.Key),
+                MetaData = metaData.ToDictionary(m => m.Id, m => m.Value),
             },
         });
+        user.TwoFactorProviders = writer.TwoFactorProviders;
     }
 }

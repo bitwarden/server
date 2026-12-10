@@ -193,6 +193,7 @@ public class WebAuthnNeedsReviewTests
             (await ReadJsonRootAsync(getResponse)).GetProperty("webAuthn").GetProperty("keys").EnumerateArray()));
 
         Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
+        Assert.Equal((false, false), await GetReviewStatusAsync(client));
     }
 
     /// <summary>
@@ -222,6 +223,7 @@ public class WebAuthnNeedsReviewTests
         Assert.True(key.GetProperty("migrated").GetBoolean());
         AssertCredential(key, COSE.Algorithm.ES256, needsReview: false);
         Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
+        Assert.False((await GetReviewStatusAsync(client)).TwoFactorCredentialsNeedReview);
     }
 
     /// <summary>
@@ -270,6 +272,51 @@ public class WebAuthnNeedsReviewTests
         Assert.False(twoFactorCredentialsNeedReview);
         Assert.False(await AnyLoginPasskeyNeedsReviewAsync(client));
         Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
+    }
+
+    [Fact]
+    public async Task ReviewStatus_NoPasskeys_BothFalse()
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
+
+        Assert.Equal((false, false), await GetReviewStatusAsync(client));
+    }
+
+    /// <summary>
+    /// The server reads the passkeys for each request, so the status changes as soon as the user deletes the
+    /// passkeys that need review.
+    /// </summary>
+    [Fact]
+    public async Task ReviewStatus_PasskeysNeedingReviewDeleted_BothFalse()
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
+        var loginPasskey = await RegisterLoginPasskeyAsync(client, COSE.Algorithm.RS256);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.ES384);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 2, COSE.Algorithm.RS256);
+        Assert.Equal((true, true), await GetReviewStatusAsync(client));
+
+        var deleteLoginResponse = await client.PostAsJsonAsync($"/webauthn/{Id(loginPasskey)}/delete",
+            new SecretVerificationRequestModel { MasterPasswordHash = MasterPasswordHash });
+        Assert.Equal(HttpStatusCode.OK, deleteLoginResponse.StatusCode);
+        var deleteTwoFactorResponse = await SendJsonAsync(client, HttpMethod.Delete, "/two-factor/webauthn",
+            new TwoFactorWebAuthnDeleteRequestModel { Id = 2, UserVerificationToken = userVerificationToken });
+        Assert.Equal(HttpStatusCode.OK, deleteTwoFactorResponse.StatusCode);
+
+        Assert.Equal((false, false), await GetReviewStatusAsync(client));
+    }
+
+    [Fact]
+    public async Task ReviewStatus_NoAccessToken_Unauthorized()
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/webauthn/review-status");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     /// <summary>

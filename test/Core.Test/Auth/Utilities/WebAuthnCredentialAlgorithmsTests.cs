@@ -1,5 +1,8 @@
 ﻿using System.Formats.Cbor;
+using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Utilities;
+using Bit.Core.Entities;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
@@ -11,6 +14,16 @@ namespace Bit.Core.Test.Auth.Utilities;
 
 public class WebAuthnCredentialAlgorithmsTests
 {
+    private static readonly GlobalSettings.WebAuthnSettings _rs256NeedsReview = new()
+    {
+        AlgorithmsNeedingReview = ["RS256"],
+    };
+
+    private static readonly GlobalSettings.WebAuthnSettings _everyAlgorithmNeedsReview = new()
+    {
+        AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+    };
+
     /// <summary>
     /// An authenticator uses the first algorithm in the list that it supports, so the list decides the key type for
     /// every authenticator that supports more than one. The order is:
@@ -255,6 +268,152 @@ public class WebAuthnCredentialAlgorithmsTests
 
         Assert.False(WebAuthnCredentialAlgorithms.NeedsReview(null, settings));
     }
+
+    [Theory]
+    [InlineData(COSE.Algorithm.RS256, true)]
+    [InlineData(COSE.Algorithm.ES384, false)]
+    public void AnyTwoFactorKeyNeedsReview_OneStoredKey_MatchesSettings(COSE.Algorithm algorithm, bool expected)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        var provider = StoredTwoFactorProvider(("Key1", TwoFactorKey(authenticator.GetCosePublicKey())));
+
+        Assert.Equal(expected, WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _rs256NeedsReview));
+    }
+
+    /// <summary>
+    /// The check reads keys both as they are stored and as they are held in memory after a change, so the result
+    /// does not depend on whether the user was just loaded or just changed.
+    /// </summary>
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_KeyHeldInMemory_MatchesSettings()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        var provider = new TwoFactorProvider
+        {
+            Enabled = true,
+            MetaData = new Dictionary<string, object> { ["Key1"] = TwoFactorKey(authenticator.GetCosePublicKey()) },
+        };
+
+        Assert.True(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _rs256NeedsReview));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_OneOfManyKeysListed_ReturnsTrue()
+    {
+        using var notListed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.ES384);
+        using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        var provider = StoredTwoFactorProvider(
+            ("Key1", TwoFactorKey(notListed.GetCosePublicKey())),
+            ("Key2", TwoFactorKey(listed.GetCosePublicKey())));
+
+        Assert.True(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _rs256NeedsReview));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_SettingsEmpty_ReturnsFalse()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        var provider = StoredTwoFactorProvider(("Key1", TwoFactorKey(authenticator.GetCosePublicKey())));
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider,
+            new GlobalSettings.WebAuthnSettings()));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_NoProvider_ReturnsFalse()
+    {
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(null, _everyAlgorithmNeedsReview));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_NoMetaData_ReturnsFalse()
+    {
+        var provider = new TwoFactorProvider { Enabled = true, MetaData = null! };
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _everyAlgorithmNeedsReview));
+    }
+
+    /// <summary>
+    /// While the user registers a 2FA passkey, the provider holds the registration options next to the keys. The
+    /// check reads only the keys.
+    /// </summary>
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_OnlyPendingRegistration_ReturnsFalse()
+    {
+        var provider = StoredTwoFactorProvider(("pending", "{\"challenge\":\"AAAA\"}"));
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _everyAlgorithmNeedsReview));
+    }
+
+    /// <summary>
+    /// A stored key that cannot be read does not need review and does not hide a readable key that does.
+    /// </summary>
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_UnreadableKeyBeforeListedKey_ReturnsTrue()
+    {
+        using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        var provider = StoredTwoFactorProvider(
+            ("Key1", "not a key"),
+            ("Key2", TwoFactorKey(listed.GetCosePublicKey())));
+
+        Assert.True(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _rs256NeedsReview));
+    }
+
+    /// <summary>
+    /// A stored value that is not a key object does not need review, and the check does not throw.
+    /// </summary>
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_ValueThatIsNotKey_ReturnsFalse()
+    {
+        var provider = StoredTwoFactorProvider(("Key1", "not a key"));
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _everyAlgorithmNeedsReview));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_KeyWithoutPublicKey_ReturnsFalse()
+    {
+        var provider = StoredTwoFactorProvider(("Key1", TwoFactorKey(null)));
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _everyAlgorithmNeedsReview));
+    }
+
+    [Fact]
+    public void AnyTwoFactorKeyNeedsReview_KeyWithPublicKeyThatIsNotCoseKey_ReturnsFalse()
+    {
+        // Three zero bytes are not a COSE_Key.
+        var provider = StoredTwoFactorProvider(("Key1", TwoFactorKey([0, 0, 0])));
+
+        Assert.False(WebAuthnCredentialAlgorithms.AnyTwoFactorKeyNeedsReview(provider, _everyAlgorithmNeedsReview));
+    }
+
+    /// <summary>
+    /// Returns the WebAuthn provider as the server reads it from a stored user, after a round trip through the
+    /// serializer that passkey registration uses.
+    /// </summary>
+    private static TwoFactorProvider StoredTwoFactorProvider(params (string Id, object Value)[] metaData)
+    {
+        var writer = new User();
+        writer.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        {
+            [TwoFactorProviderType.WebAuthn] = new()
+            {
+                Enabled = true,
+                MetaData = metaData.ToDictionary(m => m.Id, m => m.Value),
+            },
+        });
+
+        var storedUser = new User { TwoFactorProviders = writer.TwoFactorProviders };
+        return storedUser.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn)!;
+    }
+
+    private static TwoFactorProvider.WebAuthnData TwoFactorKey(byte[]? publicKey) => new()
+    {
+        Name = "Key",
+        Descriptor = new PublicKeyCredentialDescriptor([0]),
+        PublicKey = publicKey!,
+        RegDate = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+    };
 
     /// <summary>
     /// Returns the COSE_Key with the same fields and the algorithm field moved to the end of the map.
