@@ -3,7 +3,6 @@ using System.Text.Json;
 using Bit.Core.Billing.Enums;
 using Bit.RustSDK;
 using Bit.Seeder.Factories;
-using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
@@ -408,25 +407,6 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
             EnableSecretsManager = true,
             SmSeats = 10,
             SmServiceAccounts = 10
-        });
-
-        return (result.GetProperty("organizationId").GetGuid(),
-            result.GetProperty("organizationUserId").GetGuid(),
-            result.GetProperty("organizationKeyB64").GetString()!);
-    }
-
-    private async Task<(Guid OrganizationId, Guid OrgUserId, string OrganizationKeyB64)> SeedNonSmOrganizationAsync(
-        string playId, Guid ownerUserId)
-    {
-        var result = await PostSceneAsync(playId, "SingleOrganizationScene", new SingleOrganizationScene.Request
-        {
-            OwnerUserId = ownerUserId,
-            PlanType = PlanType.EnterpriseAnnually,
-            Name = "No SM Org",
-            Domain = $"nosm-{Guid.NewGuid():N}.example.com",
-            Seats = 10,
-            EnableSecretsManager = false,
-            Overrides = new OrganizationOverrides { UseSecretsManager = false }
         });
 
         return (result.GetProperty("organizationId").GetGuid(),
