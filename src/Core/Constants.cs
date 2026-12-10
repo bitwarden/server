@@ -307,6 +307,7 @@ public static partial class FeatureFlagKeys
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
     public const string SmCli = "sm-2107-cli";
+    public const string SmTableV2 = "sm-2034-table-v-2";
 
     /* Skunkworks Team */
     public const string DesktopWebAuthnClientWindows = "pm-46060-desktop-webauthn-client-windows";
