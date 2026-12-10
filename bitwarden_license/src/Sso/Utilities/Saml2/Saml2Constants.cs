@@ -3,6 +3,10 @@
 public static class Saml2ClaimTypes
 {
     public const string Email = "urn:oid:0.9.2342.19200300.100.1.3";
+    /// <summary>
+    /// The PKCS #9 emailAddress attribute. The Keycloak built-in "X500 email" SAML mapper uses this attribute name.
+    /// </summary>
+    public const string Pkcs9Email = "urn:oid:1.2.840.113549.1.9.1";
     public const string GivenName = "urn:oid:2.5.4.42";
     public const string Surname = "urn:oid:2.5.4.4";
     public const string DisplayName = "urn:oid:2.16.840.1.113730.3.1.241";

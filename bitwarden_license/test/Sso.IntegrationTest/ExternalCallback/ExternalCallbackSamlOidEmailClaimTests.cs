@@ -33,6 +33,7 @@ public class ExternalCallbackSamlOidEmailClaimTests
     */
     [Theory]
     [InlineData(Saml2ClaimTypes.UserId)]
+    [InlineData(Saml2ClaimTypes.Pkcs9Email)]
     [InlineData(_undeclaredOid)]
     public async Task ExternalCallback_OtherOidAttributeBeforeMailAttribute_UsesMailAttribute(
         string otherOidClaimType)
@@ -83,6 +84,39 @@ public class ExternalCallbackSamlOidEmailClaimTests
         // Act and Assert
         await AssertExternalCallbackUsesMailAttributeAsync(testData, mailAttributeEmail, otherAttributeEmail,
             Saml2ClaimTypes.UserId);
+    }
+
+    /*
+    * The Keycloak built-in "X500 email" SAML mapper sends the email address only in the PKCS #9 emailAddress
+    * attribute. The provider user ID contains no "@", so the controller must read the email from that attribute.
+    */
+    [Fact]
+    public async Task ExternalCallback_OnlyPkcs9EmailAttribute_UsesPkcs9EmailAttribute()
+    {
+        // Arrange
+        var email = $"pkcs9_{Guid.NewGuid()}@test.com";
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig(ssoConfig => ssoConfig.SetData(new SsoConfigurationData
+            {
+                ConfigType = SsoType.Saml2,
+            }))
+            .WithExternalClaims(_ =>
+            [
+                new Claim(Saml2ClaimTypes.Pkcs9Email, email),
+            ])
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+        });
+
+        // Act
+        await client.GetAsync("/Account/ExternalCallback");
+
+        // Assert
+        var userRepository = testData.Factory.Services.GetRequiredService<IUserRepository>();
+        Assert.NotNull(await userRepository.GetByEmailAsync(email));
     }
 
     /*
