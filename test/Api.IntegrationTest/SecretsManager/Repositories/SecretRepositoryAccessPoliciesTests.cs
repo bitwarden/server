@@ -1,5 +1,6 @@
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.SecretsManager.Helpers;
+using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Enums.AccessPolicies;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
@@ -129,6 +130,52 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
         Assert.Equal(
             serviceAccounts.Select(s => s.Id).Order(),
             result.ServiceAccountAccessPolicies.Select(p => p.ServiceAccountId!.Value).Order());
+    }
+
+    [Fact]
+    public async Task UpdateAccessPoliciesAsync_ConcurrentCreateOfSameGrantee_OneSucceedsOtherConflicts()
+    {
+        var secret = await CreateSecretAsync();
+        var serviceAccount = await CreateServiceAccountAsync();
+
+        Task Attempt() => _secretRepository.UpdateAccessPoliciesAsync(new SecretAccessPoliciesUpdates
+        {
+            SecretId = secret.Id,
+            OrganizationId = _organizationId,
+            ServiceAccountAccessPolicyUpdates =
+            [
+                Update(AccessPolicyOperation.Create,
+                    ServiceAccountPolicy(secret.Id, serviceAccount.Id, read: true, write: true))
+            ]
+        });
+
+        var results = await Task.WhenAll(Attempt().ContinueWith(t => t.Exception?.GetBaseException()),
+            Attempt().ContinueWith(t => t.Exception?.GetBaseException()));
+
+        Assert.Single(results, r => r == null);
+        Assert.Single(results, r => r is ConflictException);
+        var result = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid());
+        Assert.NotNull(result);
+        Assert.Single(result.ServiceAccountAccessPolicies);
+    }
+
+    [Fact]
+    public async Task UpdateAccessPoliciesAsync_DeleteOfAlreadyRemovedGrant_ThrowsConflict()
+    {
+        var secret = await CreateSecretAsync();
+        var serviceAccount = await CreateServiceAccountAsync();
+
+        await Assert.ThrowsAsync<ConflictException>(() => _secretRepository.UpdateAccessPoliciesAsync(
+            new SecretAccessPoliciesUpdates
+            {
+                SecretId = secret.Id,
+                OrganizationId = _organizationId,
+                ServiceAccountAccessPolicyUpdates =
+                [
+                    Update(AccessPolicyOperation.Delete,
+                        ServiceAccountPolicy(secret.Id, serviceAccount.Id, read: true, write: true))
+                ]
+            }));
     }
 
     private async Task<Secret> CreateSecretAsync() =>

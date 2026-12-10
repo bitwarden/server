@@ -274,9 +274,34 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
             .Include(s => s.ServiceAccountAccessPolicies)
             .FirstAsync(s => s.Id == accessPoliciesUpdates.SecretId);
 
+        EnsureUpdatesMatchCurrentPolicies(entity, accessPoliciesUpdates);
+
         await UpdateSecretAccessPoliciesAsync(dbContext, entity, accessPoliciesUpdates);
         await dbContext.SaveChangesAsync();
         await transaction.CommitAsync();
+    }
+
+    // The diff was computed before the lock was taken; a Create for an existing grant or an
+    // Update/Delete for a missing one means another request changed the policies in between.
+    private static void EnsureUpdatesMatchCurrentPolicies(Secret entity,
+        SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    {
+        var currentUsers = entity.UserAccessPolicies.Select(p => p.OrganizationUserId!.Value).ToHashSet();
+        var currentGroups = entity.GroupAccessPolicies.Select(p => p.GroupId!.Value).ToHashSet();
+        var currentServiceAccounts = entity.ServiceAccountAccessPolicies.Select(p => p.ServiceAccountId!.Value).ToHashSet();
+
+        var stale =
+            accessPoliciesUpdates.UserAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentUsers.Contains(u.AccessPolicy.OrganizationUserId!.Value)) ||
+            accessPoliciesUpdates.GroupAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentGroups.Contains(u.AccessPolicy.GroupId!.Value)) ||
+            accessPoliciesUpdates.ServiceAccountAccessPolicyUpdates.Any(u =>
+                (u.Operation == AccessPolicyOperation.Create) == currentServiceAccounts.Contains(u.AccessPolicy.ServiceAccountId!.Value));
+
+        if (stale)
+        {
+            throw new ConflictException("Access policies were modified by another request. Reload and try again.");
+        }
     }
 
 

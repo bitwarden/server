@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using Bit.Api.SecretsManager.Utilities;
+using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Models.Data;
 
@@ -15,6 +16,13 @@ public class SecretAccessPoliciesRequestsModel
 
     public SecretAccessPolicies ToSecretAccessPolicies(Guid secretId, Guid organizationId)
     {
+        if (UserAccessPolicyRequests.Any(x => x is null) ||
+            GroupAccessPolicyRequests.Any(x => x is null) ||
+            ServiceAccountAccessPolicyRequests.Any(x => x is null))
+        {
+            throw new BadRequestException("Access policy requests cannot contain null entries.");
+        }
+
         var userAccessPolicies = UserAccessPolicyRequests
             .Select(x => x.ToUserSecretAccessPolicy(secretId, organizationId)).ToList();
         var groupAccessPolicies = GroupAccessPolicyRequests
