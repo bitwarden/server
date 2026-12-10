@@ -1,8 +1,12 @@
 ﻿using System.Reflection;
 using System.Security.Claims;
+using Bit.Core;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
+using Bit.Core.Auth.Entities;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Auth.IdentityServer;
+using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.Devices.Interfaces;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
@@ -10,6 +14,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Queries.Interfaces;
+using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Platform.Installations;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -35,6 +40,8 @@ public class CustomTokenRequestValidatorTests
     private readonly IUpdateDeviceLastActivityCommand _updateDeviceLastActivityCommand;
     private readonly ICurrentContext _currentContext;
     private readonly FakeLogger<CustomTokenRequestValidator> _logger;
+    private readonly ISsoConfigRepository _ssoConfigRepository;
+    private readonly IOrganizationUserRepository _organizationUserRepository;
 
     private readonly CustomTokenRequestValidator _sut;
 
@@ -56,6 +63,8 @@ public class CustomTokenRequestValidatorTests
         _updateDeviceLastActivityCommand = Substitute.For<IUpdateDeviceLastActivityCommand>();
         _currentContext = Substitute.For<ICurrentContext>();
         _logger = new FakeLogger<CustomTokenRequestValidator>();
+        _ssoConfigRepository = Substitute.For<ISsoConfigRepository>();
+        _organizationUserRepository = Substitute.For<IOrganizationUserRepository>();
 
         _sut = new CustomTokenRequestValidator(
             userManager,
@@ -69,7 +78,7 @@ public class CustomTokenRequestValidatorTests
             Substitute.For<GlobalSettings>(),
             Substitute.For<IUserRepository>(),
             _featureService,
-            Substitute.For<ISsoConfigRepository>(),
+            _ssoConfigRepository,
             Substitute.For<IUserDecryptionOptionsBuilder>(),
             Substitute.For<IUpdateInstallationCommand>(),
             Substitute.For<IPolicyRequirementQuery>(),
@@ -78,7 +87,8 @@ public class CustomTokenRequestValidatorTests
             Substitute.For<IUserAccountKeysQuery>(),
             Substitute.For<IClientVersionValidator>(),
             _updateDeviceLastActivityCommand,
-            Substitute.For<IIssueTwoFactorRememberTokenCommand>());
+            Substitute.For<IIssueTwoFactorRememberTokenCommand>(),
+            _organizationUserRepository);
     }
 
     private CustomTokenRequestValidationContext CreateRefreshTokenContext(ClaimsPrincipal subject)
@@ -274,7 +284,8 @@ public class CustomTokenRequestValidatorTests
             Substitute.For<IUserAccountKeysQuery>(),
             Substitute.For<IClientVersionValidator>(),
             updateCmd,
-            issueRememberCmd);
+            issueRememberCmd,
+            Substitute.For<IOrganizationUserRepository>());
 
         var subject = new ClaimsPrincipal(new ClaimsIdentity(
         [
@@ -448,5 +459,213 @@ public class CustomTokenRequestValidatorTests
         }
 
         return (Task)methodInfo.Invoke(_sut, [context, user, claims, new Dictionary<string, object>()])!;
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyFlagOff_ReturnsNull()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        var organizationId = SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.KeyConnector);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(false);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().GetManyConfirmedAcceptedDetailsByUserAsync(default);
+        await _ssoConfigRepository.DidNotReceive().GetByOrganizationIdAsync(organizationId);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyKeyConnectorUser_ReturnsKeyConnectorOrganizationSsoConfig()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        var organizationId = SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.KeyConnector);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(organizationId, result.OrganizationId);
+        Assert.Equal("https://key-connector.example.com", result.GetData().KeyConnectorUrl);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyUserNotUsingKeyConnector_ReturnsNull()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = false, MasterPassword = "hash" };
+        SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.KeyConnector);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyTrustedDeviceEncryptionOrganization_ReturnsNull()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid() };
+        SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.TrustedDeviceEncryption);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().GetManyConfirmedAcceptedDetailsByUserAsync(default);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyKeyConnectorUserInTrustedDeviceEncryptionOrganization_ReturnsNull()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.TrustedDeviceEncryption);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+        await _ssoConfigRepository.DidNotReceiveWithAnyArgs().GetByOrganizationIdAsync(default);
+    }
+
+    [Theory]
+    [InlineData("client_credentials", false)]
+    [InlineData("authorization_code", true)]
+    public void AllowsTrustedDeviceDecryption_ByGrantType(string grantType, bool expected)
+    {
+        // Arrange
+        var context = CreateTokenRequestContext(grantType, subject: null);
+        var methodInfo = typeof(CustomTokenRequestValidator).GetMethod(
+            "AllowsTrustedDeviceDecryption", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        // Act
+        var result = (bool)methodInfo.Invoke(_sut, [context])!;
+
+        // Assert
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_ApiKeyMultipleMatchingOrganizations_ReturnsNull()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        var first = CreateMembership(user.Id, MemberDecryptionType.KeyConnector);
+        var second = CreateMembership(user.Id, MemberDecryptionType.KeyConnector);
+        _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(user.Id).Returns([first, second]);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var context = CreateTokenRequestContext("client_credentials", subject: null);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+        await _ssoConfigRepository.DidNotReceiveWithAnyArgs().GetByOrganizationIdAsync(default);
+    }
+
+    [Fact]
+    public async Task GetDecryptionSsoConfigAsync_AuthorizationCodeWithoutOrganizationClaim_DoesNotResolveFromMembership()
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid(), UsesKeyConnector = true };
+        SetupMembershipWithSsoConfig(user.Id, MemberDecryptionType.KeyConnector);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(true);
+        var subject = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(JwtClaimTypes.Subject, user.Id.ToString())], "Duende.IdentityServer"));
+        var context = CreateTokenRequestContext("authorization_code", subject);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Null(result);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().GetManyConfirmedAcceptedDetailsByUserAsync(default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetDecryptionSsoConfigAsync_AuthorizationCodeWithOrganizationClaim_ReturnsClaimedSsoConfig(
+        bool flagEnabled)
+    {
+        // Arrange
+        var user = new User { Id = Guid.NewGuid() };
+        var organizationId = Guid.NewGuid();
+        var ssoConfig = new SsoConfig { OrganizationId = organizationId, Enabled = true };
+        _ssoConfigRepository.GetByOrganizationIdAsync(organizationId).Returns(ssoConfig);
+        _featureService.IsEnabled(FeatureFlagKeys.SM1269_ApiKeyDecryptionOptions).Returns(flagEnabled);
+        var subject = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("organizationId", organizationId.ToString())], "Duende.IdentityServer"));
+        var context = CreateTokenRequestContext("authorization_code", subject);
+
+        // Act
+        var result = await InvokeGetDecryptionSsoConfigAsync(context, user);
+
+        // Assert
+        Assert.Same(ssoConfig, result);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().GetManyConfirmedAcceptedDetailsByUserAsync(default);
+    }
+
+    private Guid SetupMembershipWithSsoConfig(Guid userId, MemberDecryptionType memberDecryptionType)
+    {
+        var membership = CreateMembership(userId, memberDecryptionType);
+        _organizationUserRepository.GetManyConfirmedAcceptedDetailsByUserAsync(userId).Returns([membership]);
+        _ssoConfigRepository.GetByOrganizationIdAsync(membership.OrganizationId).Returns(new SsoConfig
+        {
+            OrganizationId = membership.OrganizationId,
+            Enabled = true,
+            Data = membership.SsoConfig,
+        });
+        return membership.OrganizationId;
+    }
+
+    private static OrganizationUserOrganizationDetails CreateMembership(Guid userId,
+        MemberDecryptionType memberDecryptionType) => new()
+        {
+            OrganizationId = Guid.NewGuid(),
+            UserId = userId,
+            Enabled = true,
+            UseSso = true,
+            SsoEnabled = true,
+            Status = OrganizationUserStatusType.Confirmed,
+            SsoConfig = new SsoConfigurationData
+            {
+                MemberDecryptionType = memberDecryptionType,
+                KeyConnectorUrl = memberDecryptionType == MemberDecryptionType.KeyConnector
+                    ? "https://key-connector.example.com"
+                    : null,
+            }.Serialize(),
+        };
+
+    private Task<SsoConfig?> InvokeGetDecryptionSsoConfigAsync(CustomTokenRequestValidationContext context, User user)
+    {
+        var methodInfo = typeof(CustomTokenRequestValidator).GetMethod(
+            "GetDecryptionSsoConfigAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+        if (methodInfo == null)
+        {
+            throw new InvalidOperationException("Method 'GetDecryptionSsoConfigAsync' not found.");
+        }
+
+        return (Task<SsoConfig?>)methodInfo.Invoke(_sut, [context, user])!;
     }
 }
