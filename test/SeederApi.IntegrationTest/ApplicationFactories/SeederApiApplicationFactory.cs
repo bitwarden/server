@@ -19,6 +19,8 @@ using Bit.Infrastructure.EntityFramework.Pam.Models;
 using Bit.Infrastructure.EntityFramework.Providers.Models;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
+using Bit.Pam.Enums;
+using Bit.Seeder.Options;
 using Bit.Seeder.Queries;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.Models.Request;
@@ -196,9 +198,10 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     }
 
     /// <summary>
-    /// Seeds a 10-seat Enterprise organization and its owner under <paramref name="playId"/>.
+    /// Seeds a 10-seat Enterprise organization and its owner under <paramref name="playId"/>, with any plan feature
+    /// <paramref name="overrides"/>.
     /// </summary>
-    internal async Task<SeededOrganization> SeedOrganizationAsync(string playId)
+    internal async Task<SeededOrganization> SeedOrganizationAsync(string playId, OrganizationOverrides? overrides = null)
     {
         var owner = await SeedUserAsync(playId);
         var result = await PostSceneAsync(playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
@@ -207,7 +210,8 @@ public class SeederApiApplicationFactory : IAsyncLifetime
             PlanType = PlanType.EnterpriseAnnually,
             Name = "Guard Org",
             Domain = $"guard-{Guid.NewGuid():N}.example.com",
-            Seats = 10
+            Seats = 10,
+            Overrides = overrides
         });
 
         return new SeededOrganization(
@@ -330,6 +334,27 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<bool> CollectionIsGovernedByAccessRuleAsync(Guid collectionId, Guid accessRuleId) =>
         QueryAsync(db => db.Collections.AnyAsync(c =>
             c.Id == collectionId && c.AccessRuleId == accessRuleId));
+
+    /// <summary>
+    /// The status the server derives now for the access request and the lease it produced, if any.
+    /// </summary>
+    internal Task<(AccessRequestStatus Status, AccessLeaseStatus? LeaseStatus)> GetAccessRequestStatusAsync(
+        Guid accessRequestId) =>
+        QueryAsync(async db =>
+        {
+            var now = DateTime.UtcNow;
+            var request = await db.AccessRequests.SingleAsync(r => r.Id == accessRequestId);
+            var lease = await db.AccessLeases.SingleOrDefaultAsync(l => l.AccessRequestId == accessRequestId);
+            var status = AccessStatusDerivation.ComputeStatus(request.Action, lease is not null,
+                request.ExtensionOfLeaseId is not null, request.NotAfter, now);
+            AccessLeaseStatus? leaseStatus = lease is null
+                ? null
+                : AccessStatusDerivation.ComputeLeaseStatus(lease.Action, lease.NotAfter, now);
+            return (status, leaseStatus);
+        });
+
+    internal Task<List<AccessDecision>> GetAccessDecisionsAsync(Guid accessRequestId) =>
+        QueryAsync(db => db.AccessDecisions.Where(d => d.AccessRequestId == accessRequestId).ToListAsync());
 
     internal Task<bool> GroupExistsAsync(Guid groupId, Guid organizationId) =>
         QueryAsync(db => db.Groups.AnyAsync(g =>
