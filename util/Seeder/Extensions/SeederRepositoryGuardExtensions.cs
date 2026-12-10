@@ -76,6 +76,33 @@ internal static class SeederRepositoryGuardExtensions
         return organization;
     }
 
+    public static async Task<Organization> GetOrganizationForInviteLinkSeedOrThrowAsync(
+        this IOrganizationRepository organizationRepository,
+        IOrganizationInviteLinkRepository organizationInviteLinkRepository,
+        Guid organizationId)
+    {
+        var organization = await organizationRepository.GetOrganizationOrThrowAsync(organizationId);
+
+        if (!organization.UseInviteLinks)
+        {
+            throw new InvalidOperationException(
+                $"Organization {organizationId} cannot use invite links; seed it on a plan that has them (Enterprise) or set Overrides.UseInviteLinks.");
+        }
+
+        if (string.IsNullOrEmpty(organization.PrivateKey))
+        {
+            throw new InvalidOperationException(
+                $"Organization {organizationId} has no private key; cannot bind an invite to it.");
+        }
+
+        if (await organizationInviteLinkRepository.GetByOrganizationIdAsync(organizationId) is not null)
+        {
+            throw new InvalidOperationException($"Organization {organizationId} already has an invite link.");
+        }
+
+        return organization;
+    }
+
     public static Task ThrowIfProjectsNotInOrganizationAsync(
         this IProjectRepository projectRepository, IEnumerable<Guid>? projectIds, Guid organizationId)
         => ThrowIfAnyNotOwnedAsync(

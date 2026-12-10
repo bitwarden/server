@@ -171,16 +171,19 @@ public static partial class FeatureFlagKeys
     public const string PM42982_WantAssertionsSigned = "pm-42982-want-assertions-signed";
     public const string PM42283_Rsa15Deprecation = "pm-42283-rsa-1-5-deprecation";
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
+    public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
 
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";
     public const string FillAssistRuleFallback = "fill-assist-rule-fallback";
+    public const string FillAssistDefaultOn = "fill-assist-default-on";
     public const string NotificationUndeterminedCipherScenarioLogic = "undetermined-cipher-scenario-logic";
     public const string EnableAutofillTriage = "enable-autofill-triage";
     public const string PM39071_DefaultPasswordManagerPrompt = "pm-39071-default-password-manager-prompt";
     public const string LitInlineMenuComponents = "lit-inline-menu-components";
     public const string EnableBasicAuthResponse = "enable-basic-auth-response";
+    public const string EnableInlineMenuFiltering = "enable-inline-menu-filtering";
 
     /* Desktop Native Team */
     public const string SSHAgentV2 = "ssh-agent-v2";
@@ -235,6 +238,9 @@ public static partial class FeatureFlagKeys
     public const string EnableAccountEncryptionV2JitPasswordRegistration = "enable-account-encryption-v2-jit-password-registration";
     public const string EnableAccountEncryptionV2PasswordRegistration = "pm-27278-v2-password-registration";
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
+    public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
+    public const string P384Passkeys = "p384-passkeys";
+    public const string MlDsaPasskeys = "ml-dsa-passkeys";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
@@ -250,8 +256,10 @@ public static partial class FeatureFlagKeys
     public const string CxpExportMobile = "cxp-export-mobile";
     public const string DeviceAuthKey = "pm-27581-device-auth-key";
     public const string PremiumUpgradePath = "pm-31697-premium-upgrade-path";
+    public const string MobileAttachmentUpdates = "pm-34224-mobile-attachment-updates";
     public const string MobileCardScanner = "pm-34171-card-scanner";
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
+    public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
     public const string MobileSdkCipherOperations = "pm-44389-mobile-sdk-cipher-operations";
 
     /* Platform Team */
@@ -270,6 +278,7 @@ public static partial class FeatureFlagKeys
     public const string SendControlsExistingSends = "pm-31885-send-controls-existing-sends";
     public const string TemporaryItemSharing = "pm-34203-temporary-item-sharing";
     public const string ImportRefresh = "pm-35053-import-upgrade";
+    public const string ImportPreview = "pm-42210-import-preview";
 
     /* Vault Team */
     public const string CipherKeyEncryption = "cipher-key-encryption";

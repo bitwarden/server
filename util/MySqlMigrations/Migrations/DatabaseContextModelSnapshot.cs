@@ -794,8 +794,7 @@ namespace Bit.MySqlMigrations.Migrations
                         .HasColumnType("varchar(50)");
 
                     b.Property<string>("PublicKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
+                        .HasColumnType("longtext");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");
@@ -1806,6 +1805,10 @@ namespace Bit.MySqlMigrations.Migrations
 
                     b.Property<string>("ResetPasswordKey")
                         .HasColumnType("longtext");
+
+                    b.Property<string>("ResetPasswordKeyContainedKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("datetime(6)");

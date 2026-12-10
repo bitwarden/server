@@ -1,4 +1,5 @@
-﻿using Bit.Admin.AdminConsole.Controllers;
+﻿using System.Text.Json;
+using Bit.Admin.AdminConsole.Controllers;
 using Bit.Admin.AdminConsole.Models;
 using Bit.Admin.Enums;
 using Bit.Admin.Services;
@@ -17,6 +18,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Services;
 using Bit.Core.Enums;
@@ -2023,7 +2025,48 @@ public class OrganizationsControllerTests
             Arg.Is<Organization>(o => o.PamSeats == null));
     }
 
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_StaticCatalog_EnterpriseWithSecretsManager_Saves(
+        Organization organization,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        // Arrange
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organization.UseSecretsManager = true;
+        organization.UsePam = false;
+
+        var update = new OrganizationEditModel
+        {
+            PlanType = PlanType.EnterpriseAnnually,
+            UseSecretsManager = true
+        };
+
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id)
+            .Returns(organization);
+        BackPricingClientWithStaticCatalog(sutProvider);
+
+        sutProvider.Sut.TempData = new TempDataDictionary(new DefaultHttpContext(), Substitute.For<ITempDataProvider>());
+
+        // Act
+        await sutProvider.Sut.Edit(organization.Id, update);
+
+        // Assert
+        Assert.Null(sutProvider.Sut.TempData["Error"]);
+        await sutProvider.GetDependency<IOrganizationRepository>().Received(1).ReplaceAsync(organization);
+    }
+
     #endregion
+
+    private static void BackPricingClientWithStaticCatalog(SutProvider<OrganizationsController> sutProvider)
+    {
+        var staticPricingClient = new StaticPricingClient();
+        var pricingClient = sutProvider.GetDependency<IPricingClient>();
+        pricingClient.GetPlanOrThrow(Arg.Any<PlanType>())
+            .Returns(callInfo => staticPricingClient.GetPlanOrThrow(callInfo.Arg<PlanType>()));
+        pricingClient.ListPlans().Returns(_ => staticPricingClient.ListPlans());
+    }
 
     #region Edit (GET)
 
@@ -2041,6 +2084,27 @@ public class OrganizationsControllerTests
         sutProvider.GetDependency<IOrganizationPlanMigrationCohortRepository>()
             .GetManyAsync()
             .Returns(availableCohorts ?? Array.Empty<OrganizationPlanMigrationCohort>());
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_StaticCatalog_GivesThePlanScriptOnlyEnterpriseAnnually(
+        Organization organization,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        StubEditGetDependencies(sutProvider, organization, currentAssignment: null);
+        BackPricingClientWithStaticCatalog(sutProvider);
+
+        var result = await sutProvider.Sut.Edit(organization.Id);
+
+        // The view serializes GetPlansHelper() to JSON for the plan feature-default script, so read it the same way.
+        var model = Assert.IsType<OrganizationEditModel>(Assert.IsType<ViewResult>(result).Model);
+        using var plansJson = JsonDocument.Parse(JsonSerializer.Serialize(model.GetPlansHelper()));
+        var planTypes = plansJson.RootElement.EnumerateArray()
+            .Select(plan => (PlanType)plan.GetProperty("Type").GetInt32());
+        Assert.Equal([PlanType.EnterpriseAnnually], planTypes);
     }
 
     [BitAutoData]

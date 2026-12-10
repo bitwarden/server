@@ -57,6 +57,8 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 
 **Step order**: steps run in the order the builder registers them. `Pipeline/PresetLoader.cs` sets it for presets, and `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
 
+**Output streams**: stdout carries only the CLI result, which is the summary rows or the `--output json` credentials document. A step never writes to stdout, and the CLI's logger writes to stderr, so a later change must not send either back to stdout.
+
 **Individual user presets** use the Pipeline with `CreateIndividualUserStep` (no org, no groups, no collections). These presets live in `Seeds/fixtures/presets/individual/` and are identified by having a `"user"` key instead of `"organization"`. They support `folderNames`, `folderAssignments`, and `favoriteAssignments` for fixture-driven personal vault organization. See `Seeds/docs/presets.md` for the catalog.
 
 See `Pipeline/` folder for implementation.
@@ -67,7 +69,7 @@ Steps execute sequentially (phase order preserved by RecipeExecutor). Async step
 
 **Thread-safety requirements:**
 
-- `GeneratorContext` lazy properties (`??=`) must be force-initialized before any `Parallel.For` loop to prevent a data race
+- `GeneratorContext` lazy properties (`??=`) must be force-initialized with `GeneratorContext.InitializeGenerators()` before any `Parallel.For` loop to prevent a data race
 - Faker-backed cipher data generators use `ThreadLocal<Faker>` for thread-safe deterministic data generation
 - `ManglerService` and `SeederContext` are NOT thread-safe. Pre-compute their outputs before entering parallel loops
 
@@ -170,7 +172,7 @@ Every login URI must carry `uriChecksum` (set in `LoginCipherSeeder`): the SDK s
 
 ## Rust Crypto Dependency
 
-The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto` and no other Bitwarden SDK crate. It does **not** depend on `bitwarden_vault`, because the seeder drives field selection via `[EncryptProperty]` attributes, not SDK cipher types.
+The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto`, plus `bitwarden_organization_crypto` for the sealed invite behind `OrganizationInviteLinkScene` (`organization_invite.rs`). Pin both crates to the same sdk-internal rev. It does **not** depend on `bitwarden_vault`, because the seeder drives field selection via `[EncryptProperty]` attributes, not SDK cipher types.
 
 Before modifying encryption integration, run `RustSdkCipherTests` to validate roundtrip encryption.
 

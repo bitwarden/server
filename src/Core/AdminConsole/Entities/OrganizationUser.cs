@@ -48,6 +48,14 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// </summary>
     public string? ResetPasswordKey { get; set; }
     /// <summary>
+    /// The hex-encoded key id of the user key that <see cref="ResetPasswordKey"/> contains. The organization's
+    /// public key encrypts the user key, so the server cannot read this id from the ciphertext; the client supplies it.
+    /// NULL if the id is not known.
+    /// </summary>
+    [MaxLength(32)]
+    [KeyId]
+    public string? ResetPasswordKeyContainedKeyId { get; set; }
+    /// <summary>
     /// The V2 user key wrapped with the V1 user key, as JSON. Set during a V1 to V2 upgrade rotation.
     /// An Organization admin reaches the V1 user key through account recovery, so the admin can unwrap
     /// the V2 user key from this token and update <see cref="ResetPasswordKey"/> to it. NULL at all other times.
@@ -201,8 +209,9 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// Performs no validation (e.g. policies, seats); callers are responsible for that.
     /// </summary>
     public static OrganizationUser CreateConfirmed(Guid organizationId, Guid userId, string key,
-        OrganizationUserType type, string? externalId = null)
-        => Create(organizationId, OrganizationUserStatusType.Confirmed, type, externalId, userId: userId, key: key);
+        OrganizationUserType type, string? externalId = null, DateTimeOffset? creationDate = null)
+        => Create(organizationId, OrganizationUserStatusType.Confirmed, type, externalId, userId: userId, key: key,
+            creationDate: creationDate);
 
     /// <summary>
     /// Creates a Staged member with <see cref="Email"/>/<see cref="ExternalId"/> set and
@@ -273,7 +282,7 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="key"/> is null or whitespace.</exception>
     /// <exception cref="InvalidOperationException">The member is not Accepted.</exception>
-    public void Confirm(string key)
+    public void Confirm(string key, DateTimeOffset? revisionDate = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         EnsureStatus(OrganizationUserStatusType.Accepted);
@@ -281,6 +290,7 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
         Status = OrganizationUserStatusType.Confirmed;
         Key = key;
         Email = null;
+        RevisionDate = revisionDate?.UtcDateTime ?? DateTime.UtcNow;
     }
 
     /// <summary>

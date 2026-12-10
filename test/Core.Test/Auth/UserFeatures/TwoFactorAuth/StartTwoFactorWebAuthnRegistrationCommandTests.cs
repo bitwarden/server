@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Implementations;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -135,5 +136,34 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(async () =>
             await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user));
         Assert.Equal("Maximum allowed WebAuthn credential count exceeded.", exception.Message);
+    }
+
+    /// <summary>
+    /// The registration options list the server's accepted key algorithms in preference order, so the authenticator
+    /// creates the key with the first one it supports.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task StartWebAuthnRegistrationAsync_RequestsAlgorithmsInPreferenceOrder(
+        SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        user.TwoFactorProviders = null;
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings();
+        var mockFido2 = sutProvider.GetDependency<IFido2>();
+        mockFido2.RequestNewCredential(Arg.Any<RequestNewCredentialParams>())
+            .Returns(new CredentialCreateOptions
+            {
+                Challenge = [1, 2, 3],
+                Rp = new PublicKeyCredentialRpEntity("example.com", "example.com", ""),
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
+                PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
+            });
+
+        // Act
+        await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user);
+
+        // Assert
+        mockFido2.Received(1).RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
+            p.PubKeyCredParams.SequenceEqual(WebAuthnCredentialAlgorithms.PreferenceOrder)));
     }
 }

@@ -2,6 +2,7 @@
 #nullable disable
 
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationConnections.Interfaces;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Models.Business;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
@@ -19,6 +20,7 @@ namespace Bit.Api.Billing.Controllers;
 [Route("licenses")]
 [Authorize("Licensing")]
 [SelfHosted(NotSelfHostedOnly = true)]
+[RequirePaymentProcessor]
 public class LicensesController : Controller
 {
     private readonly IUserRepository _userRepository;

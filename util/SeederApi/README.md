@@ -307,6 +307,45 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
+<summary>Changing an Existing User's KDF Settings</summary>
+
+`UserKdfChangeScene` changes the PBKDF2 iterations of a user that already exists, the way a client does with the
+change-KDF endpoint. The same user key is re-wrapped under a master key derived with the new settings and the stored
+master password hash is replaced, so the vault stays readable and the password still logs in.
+
+The usual use is after a client's first login: put the account back on weak settings so the next unlock (master
+password, PIN, or login with device) exercises the client's KDF upgrade. Clients treat PBKDF2 below 600,000 iterations
+as too weak; the response's `needsKdfUpdate` says whether the new settings fall in that range.
+
+| Argument         | Required      | Notes                                                                 |
+| ---------------- | ------------- | --------------------------------------------------------------------- |
+| `userId`         | Yes           | The user to change, for example `userId` from `SingleUserScene`.      |
+| `password`       | Yes           | The user's current master password. A wrong password fails the scene. |
+| `kdfIterations`  | Yes           | PBKDF2 iterations, 5,000 to 2,000,000.                                |
+
+Like the change-KDF endpoint, the scene keeps the security stamp, so a logged-in client stays logged in. It sends no
+push notification, so the client sees the new settings after its next sync (or on its next login).
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserKdfChangeScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "password": "REPLACE_ME",
+      "kdfIterations": 5000
+    }
+  }'
+```
+
+The response contains `userId`, `kdfIterations`, and `needsKdfUpdate`. The scene
+creates no rows; destroying the play that seeded the user deletes it.
+
+</details>
+
+<details>
 <summary>Seeding a PAM Access Rule</summary>
 
 `OrganizationAccessRuleScene` creates a PAM access rule in an existing organization and makes it govern the given
@@ -370,6 +409,114 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 ```
+
+</details>
+
+<details>
+<summary>Seeding a PAM Access Request</summary>
+
+Two scenes seed an access request for a member on a cipher and leave it in one lifecycle state, one per approval path.
+Use the one that matches the collection's access rule; the scene does not check the rule's conditions.
+
+| Scene                                         | Rule                         | `sceneExitState` values                                            |
+| --------------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `OrganizationHumanApprovalAccessRequestScene` | `requireHumanApproval: true` | `Pending`, `Approved`, `Denied`, `Cancelled`, `Started`, `Revoked` |
+| `OrganizationAutoApprovedAccessRequestScene`  | No `requireHumanApproval`    | `Approved`, `Cancelled`, `Started`, `Revoked`                      |
+
+Both write through the same guarded repository calls the server uses, so the rows match what the web vault would
+create. The response contains `accessRequestId`, plus `accessLeaseId` for `Started` and `Revoked`.
+
+| `sceneExitState` | Result                                       |
+| ---------------- | -------------------------------------------- |
+| `Pending`        | Waiting for an approver                      |
+| `Approved`       | Approved, not started                        |
+| `Denied`         | Denied by the approver                       |
+| `Cancelled`      | Withdrawn by the requester before it started |
+| `Started`        | Approved and started, with an active lease   |
+| `Revoked`        | Started, then the approver revoked the lease |
+
+Seed these first:
+
+1. `SingleOrganizationScene` with `overrides.usePam: true`.
+2. `OrganizationUserScene` for the requester, `Confirmed`.
+3. `OrganizationCollectionScene` that gives the requester's `organizationUserId` access, and the approver `manage`.
+4. `OrganizationAccessRuleScene` that governs the collection.
+5. `OrganizationLoginCipherScene` with the collection in `collectionIds`.
+
+Request fields:
+
+- `organizationId`, `collectionId`, `cipherId`, `requesterUserId`, `sceneExitState` (required). The collection must
+  belong to the organization and be governed by an access rule, and the requester must be a member.
+- `approverUserId`: an organization member who approves, denies or revokes. Required for every human-approval state
+  except `Pending` and `Cancelled`, and for `Revoked` on the auto-approved scene. To act on the request in the web
+  vault, the approver must be able to manage the collection.
+- `reason`: the requester's reason. The human-approval scene uses a placeholder when it is omitted.
+- `decisionComment`: the approver's comment, or the revoke reason for `Revoked`. `Denied` gets a placeholder.
+- `durationSeconds` (default 3600). The human-approval scene also takes `startsInSeconds` (default 0); a positive
+  value seeds a future window.
+
+The scenes validate with the shared Seeder guards (organization, collection, cipher, membership) and do not re-check
+what the server would (PAM enabled, the rule's maximum duration, collection access, the approver's role), so the
+caller sets those up.
+
+A requester can hold only one open or approved request, or one live lease, per cipher. To seed several states for one
+requester, use one cipher per state.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationHumanApprovalAccessRequestScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "collectionId": "<collectionId>",
+      "cipherId": "<cipherId>",
+      "requesterUserId": "<memberUserId>",
+      "approverUserId": "<ownerUserId>",
+      "sceneExitState": "Started",
+      "reason": "Investigating an incident"
+    }
+  }'
+```
+
+</details>
+
+<details>
+<summary>Seeding an Organization Invite Link</summary>
+
+`OrganizationInviteLinkScene` creates an invite link for an existing organization and returns the full, working
+invite URL, including the `?key=` secret. The sealed invite and its secret come from the same SDK code the clients use,
+so a new user whose email is in an allowed domain can open the URL and reach account creation for the organization.
+
+The organization must be able to use invite links (Enterprise plans can by default; otherwise pass
+`overrides.useInviteLinks: true` to `SingleOrganizationScene`) and must not already have a link. Pass the
+`organizationKeyB64` that `SingleOrganizationScene` returned.
+
+Request fields:
+
+- `organizationId`, `organizationKeyB64`, `allowedDomains` (required). Domains are lowercased and trimmed, and blank
+  entries are dropped, as the server does; at least one must remain.
+- `supportsConfirmation` (default false). The server does not support auto-confirmation through a link yet.
+
+The response contains `inviteLinkId`, `code`, `inviteUrlFragment` (`#/join/{organizationId}/{code}?key={secret}`) and
+`inviteUrl` (the fragment on `globalSettings.baseServiceUri.vault`). Use the fragment when your web vault address
+differs from the SeederApi's configured one. The secret is a credential: it exists only in the response and is never
+stored on the server, so do not log it.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationInviteLinkScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "organizationKeyB64": "<organizationKeyB64>",
+      "allowedDomains": ["acme.example"]
+    }
+  }'
+```
+
+The web vault only shows the join page when the `pm-32497-generate-invite-link` feature flag is on.
 
 </details>
 

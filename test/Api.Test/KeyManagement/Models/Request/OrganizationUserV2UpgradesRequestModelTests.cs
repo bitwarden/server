@@ -193,11 +193,12 @@ public class OrganizationUserV2UpgradesRequestModelTests
         {
             Assert.Equal(_validUserKeyId, update.UserKeyId);
             Assert.Equal(_validAccountRecoveryKey, update.AccountRecoveryKey);
+            Assert.Equal(_validUserKeyId, update.AccountRecoveryKeyContainedKeyId);
         });
     }
 
     [Fact]
-    public void ToData_WithoutAnAccountRecoveryKey_MapsTheKeyToNull()
+    public void ToData_WithoutAnAccountRecoveryKey_MapsTheKeyAndItsContainedKeyIdToNull()
     {
         // Arrange - a null key unenrolls the member
         var model = ModelFor(new OrganizationUserV2UpgradeRequestModel
@@ -211,7 +212,9 @@ public class OrganizationUserV2UpgradesRequestModelTests
         var data = model.ToData().ToList();
 
         // Assert
-        Assert.Null(Assert.Single(data).AccountRecoveryKey);
+        var update = Assert.Single(data);
+        Assert.Null(update.AccountRecoveryKey);
+        Assert.Null(update.AccountRecoveryKeyContainedKeyId);
     }
 
     private static OrganizationUserV2UpgradeRequestModel Upgrade(Guid organizationUserId) =>

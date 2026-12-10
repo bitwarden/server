@@ -25,6 +25,12 @@ public class ConfirmOrganizationInviteLinkRequestModel
     public string? ResetPasswordKey { get; set; }
 
     /// <summary>
+    /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
+    /// </summary>
+    [KeyId]
+    public string? ResetPasswordKeyContainedKeyId { get; set; }
+
+    /// <summary>
     /// The encrypted name of the default collection created when Organization Data Ownership applies.
     /// </summary>
     [Required]
