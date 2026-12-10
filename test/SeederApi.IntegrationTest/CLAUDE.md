@@ -40,7 +40,7 @@ The SeederApi writes database rows and has almost no read API, so its tests read
 
 - Read through `factory.Data.ReadAsync(db => …)`. Write the query inline, and extract a private method in the test class when the class uses the same read twice.
 - Return loaded results. Materialize inside the callback (`SingleAsync`, `AnyAsync`, `ToListAsync`) and `Include` any navigation the test asserts on, because the context is gone when the callback returns.
-- Do not add a read to the fixture. `SeededDataSource` holds a named read only when it has logic or goes through `POST /query`. Use `POST /query` when an `IQuery` already covers the read.
+- Do not add a read to the fixture. `SeededDataSource` holds a named read only when it has logic, goes through `POST /query`, or needs a host service, as the invite-link read does to get `Code` back unprotected. Use `POST /query` when an `IQuery` already covers the read.
 - Never write through `ReadAsync`. A write is an intent method on `SeederApiApplicationFactory`. `SaveChanges` throws inside the callback, but `ExecuteUpdate`, `ExecuteDelete` and raw SQL bypass that guard, so do not call them.
 
 ```csharp
