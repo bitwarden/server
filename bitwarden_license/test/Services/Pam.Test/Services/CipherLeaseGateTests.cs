@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.AbilitiesCache;
+﻿using System.Runtime.CompilerServices;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -1298,8 +1299,8 @@ public class CipherLeaseGateTests
 
         Assert.NotNull(access);
         Assert.True(access.Authorizes(cipherId));
-        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
-            .GetCollectionIdsByCipherIdAsync(default);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
     }
 
     /// <remarks>
@@ -1846,8 +1847,7 @@ public class CipherLeaseGateTests
         CallerHasRole(sutProvider, _organizationId, OrganizationUserType.Owner, allowAdminAccessToAllCollectionItems: true);
         var collectionId = Guid.NewGuid();
         var otherCollectionId = Guid.NewGuid();
-        sutProvider.GetDependency<IGatingCollectionResolver>().GetGatingCollectionIdsAsync(_organizationId)
-            .Returns(new HashSet<Guid> { collectionId, otherCollectionId });
+        OrganizationLeasingCollections(sutProvider, _organizationId, collectionId, otherCollectionId);
         CipherIsInCollections(sutProvider, cipherId, collectionId, otherCollectionId);
 
         await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
@@ -1880,8 +1880,8 @@ public class CipherLeaseGateTests
             new Cipher { Id = cipherId, OrganizationId = _organizationId });
 
         await RecordedNothing(sutProvider);
-        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
-            .GetCollectionIdsByCipherIdAsync(default);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
     }
 
     [Fact]
@@ -1981,8 +1981,8 @@ public class CipherLeaseGateTests
             new Cipher { Id = cipherId, OrganizationId = _organizationId });
 
         await RecordedNothing(sutProvider);
-        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
-            .GetCollectionIdsByCipherIdAsync(default);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
     }
 
     /// <remarks>A mutation's write-return withholds the secret, so a mutation releases nothing.</remarks>
@@ -2053,10 +2053,30 @@ public class CipherLeaseGateTests
     /// with none when its rule is disabled.
     /// </summary>
     private static void OrganizationLeasingCollection(SutProvider<CipherLeaseGate> sutProvider,
-        Guid organizationId, Guid collectionId, bool ruleEnabled = true) =>
+        Guid organizationId, Guid collectionId, bool ruleEnabled = true)
+    {
+        if (ruleEnabled)
+        {
+            OrganizationLeasingCollections(sutProvider, organizationId, collectionId);
+        }
+        else
+        {
+            OrganizationLeasingCollections(sutProvider, organizationId);
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="collectionIds" /> the organization's gating collections, for both the org-wide set and
+    /// the per-cipher read.
+    /// </summary>
+    private static void OrganizationLeasingCollections(SutProvider<CipherLeaseGate> sutProvider,
+        Guid organizationId, params Guid[] collectionIds)
+    {
+        _gatingFixtures.GetOrCreateValue(sutProvider).GatingCollectionIds[organizationId] = collectionIds.ToHashSet();
         sutProvider.GetDependency<IGatingCollectionResolver>()
             .GetGatingCollectionIdsAsync(organizationId)
-            .Returns(ruleEnabled ? new HashSet<Guid> { collectionId } : new HashSet<Guid>());
+            .Returns(collectionIds.ToHashSet());
+    }
 
     /// <summary>
     /// Puts <paramref name="gatedCipherIds" /> in the organization's only gating collection.
@@ -2087,15 +2107,36 @@ public class CipherLeaseGateTests
 
     private static void CipherIsInCollections(SutProvider<CipherLeaseGate> sutProvider, Guid cipherId,
         params Guid[] collectionIds) =>
-        sutProvider.GetDependency<ICollectionCipherRepository>()
-            .GetCollectionIdsByCipherIdAsync(cipherId)
-            .Returns(collectionIds.ToList());
+        _gatingFixtures.GetOrCreateValue(sutProvider).CollectionIdsByCipher[cipherId] = collectionIds;
+
+    /// <summary>
+    /// What <see cref="CipherIsInCollections" /> and <see cref="OrganizationLeasingCollections" /> set up, from which
+    /// the per-cipher <see cref="IGatingCollectionResolver.GetCipherGatingAsync" /> read is answered.
+    /// </summary>
+    private sealed class GatingFixture
+    {
+        public Dictionary<Guid, Guid[]> CollectionIdsByCipher { get; } = new();
+        public Dictionary<Guid, ISet<Guid>> GatingCollectionIds { get; } = new();
+
+        public CipherGating GatingOf(Guid organizationId, Guid cipherId)
+        {
+            var collectionIds = CollectionIdsByCipher.GetValueOrDefault(cipherId) ?? [];
+            var gating = GatingCollectionIds.GetValueOrDefault(organizationId) ?? new HashSet<Guid>();
+            return new CipherGating(collectionIds, collectionIds.Length > 0 && collectionIds.All(gating.Contains));
+        }
+    }
+
+    private static readonly ConditionalWeakTable<SutProvider<CipherLeaseGate>, GatingFixture> _gatingFixtures = new();
 
     private static (SutProvider<CipherLeaseGate> SutProvider, Guid UserId, Guid CipherId) Setup(
         bool enabled = true)
     {
         var sutProvider = new SutProvider<CipherLeaseGate>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
+        var gatingFixture = _gatingFixtures.GetOrCreateValue(sutProvider);
+        sutProvider.GetDependency<IGatingCollectionResolver>()
+            .GetCipherGatingAsync(Arg.Any<Guid>(), Arg.Any<Guid>())
+            .Returns(ci => gatingFixture.GatingOf(ci.ArgAt<Guid>(0), ci.ArgAt<Guid>(1)));
         sutProvider.GetDependency<IFeatureService>().IsEnabled(Core.FeatureFlagKeys.Pam).Returns(enabled);
         sutProvider.GetDependency<ICurrentContext>().IpAddress.Returns("198.51.100.7");
         // Licensed by default: every case below is about gating and leases, not entitlement.

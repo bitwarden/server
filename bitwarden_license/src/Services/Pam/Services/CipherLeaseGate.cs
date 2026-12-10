@@ -189,9 +189,8 @@ public class CipherLeaseGate : ICipherLeaseGate
             return FullCipherAccess.ForCipher(cipher.Id);
         }
 
-        var collectionIds = await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id);
-        var leasingCollectionIds = await _gatingCollectionResolver.GetGatingCollectionIdsAsync(organizationId);
-        return IsGated(collectionIds, leasingCollectionIds) ? null : FullCipherAccess.ForCipher(cipher.Id);
+        var gating = await _gatingCollectionResolver.GetCipherGatingAsync(organizationId, cipher.Id);
+        return gating.IsGated ? null : FullCipherAccess.ForCipher(cipher.Id);
     }
 
     public async Task<FullCipherAccess> EnsureCanMutateAsync(Guid userId, Cipher cipher)
@@ -549,14 +548,13 @@ public class CipherLeaseGate : ICipherLeaseGate
             return null;
         }
 
-        var collectionIds = await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id);
-        var leasingCollectionIds = await _gatingCollectionResolver.GetGatingCollectionIdsAsync(organizationId);
-        if (!IsGated(collectionIds, leasingCollectionIds))
+        var gating = await _gatingCollectionResolver.GetCipherGatingAsync(organizationId, cipher.Id);
+        if (!gating.IsGated)
         {
             return null;
         }
 
-        Guid? collectionId = collectionIds.Count == 1 ? collectionIds.Single() : null;
+        Guid? collectionId = gating.CollectionIds is [var only] ? only : null;
         if (IsExemptAdmin(organizationId, ability))
         {
             return new GatedDecision(organizationId, collectionId, Lease: null, Exempt: true);
