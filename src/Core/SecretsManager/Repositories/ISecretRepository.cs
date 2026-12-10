@@ -42,10 +42,12 @@ public interface ISecretRepository
     Task<Secret> UpdateAsync(Secret secret, SecretAccessPoliciesUpdates accessPoliciesUpdates = null,
         SecretVersion newVersion = null);
     /// <summary>
-    /// Applies <paramref name="accessPoliciesUpdates"/> to the secret's access policies, leaving the
-    /// secret's own fields, projects and version history unchanged.
+    /// Makes the secret's access policies match <paramref name="requestedPolicies"/>, diffing against the state
+    /// committed after the secret's row lock is taken. Throws <see cref="Bit.Core.Exceptions.ConflictException"/> if that
+    /// diff creates a grant outside <paramref name="authorizedUpdates"/>. The secret's own fields, projects and
+    /// version history are unchanged.
     /// </summary>
-    Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates);
+    Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates, SecretAccessPolicies requestedPolicies);
     Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task HardDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task RestoreManyByIdAsync(IEnumerable<Guid> ids);

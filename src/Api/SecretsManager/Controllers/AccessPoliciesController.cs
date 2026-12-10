@@ -296,8 +296,8 @@ public class AccessPoliciesController : Controller
     {
         var secret = await _secretRepository.GetByIdAsync(secretId) ?? throw new NotFoundException();
         var userId = _userService.GetProperUserId(User)!.Value;
-        var accessPoliciesUpdates = await _secretAccessPoliciesUpdatesQuery.GetAsync(
-            request.ToSecretAccessPolicies(secretId, secret.OrganizationId), userId);
+        var requestedPolicies = request.ToSecretAccessPolicies(secretId, secret.OrganizationId);
+        var accessPoliciesUpdates = await _secretAccessPoliciesUpdatesQuery.GetAsync(requestedPolicies, userId);
 
         var authorizationResult = await _authorizationService.AuthorizeAsync(User, accessPoliciesUpdates,
             SecretAccessPoliciesOperations.Updates);
@@ -306,7 +306,7 @@ public class AccessPoliciesController : Controller
             throw new NotFoundException();
         }
 
-        await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates);
+        await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates, requestedPolicies);
 
         // Matches the audit trail of PUT /secrets/{id}, which logs Secret_Edited when it changes access policies.
         if (accessPoliciesUpdates.HasUpdates())

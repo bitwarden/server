@@ -61,7 +61,7 @@ public class NoopSecretRepository : ISecretRepository
         return Task.FromResult(null as Secret);
     }
 
-    public Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    public Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates, SecretAccessPolicies requestedPolicies)
     {
         return Task.FromResult(0);
     }

@@ -1,4 +1,5 @@
 ﻿using Bit.Commercial.Core.SecretsManager.Commands.AccessPolicies;
+using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Test.SecretsManager.AutoFixture.ProjectsFixture;
@@ -17,29 +18,31 @@ public class UpdateSecretAccessPoliciesCommandTests
     [BitAutoData]
     public async Task UpdateAsync_NoUpdates_DoesNotCallRepository(
         SutProvider<UpdateSecretAccessPoliciesCommand> sutProvider,
-        SecretAccessPoliciesUpdates data)
+        SecretAccessPoliciesUpdates data,
+        SecretAccessPolicies requested)
     {
         data.UserAccessPolicyUpdates = [];
         data.GroupAccessPolicyUpdates = [];
         data.ServiceAccountAccessPolicyUpdates = [];
 
-        await sutProvider.Sut.UpdateAsync(data);
+        await sutProvider.Sut.UpdateAsync(data, requested);
 
         await sutProvider.GetDependency<ISecretRepository>()
             .DidNotReceiveWithAnyArgs()
-            .UpdateAccessPoliciesAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+            .UpdateAccessPoliciesAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
     }
 
     [Theory]
     [BitAutoData]
     public async Task UpdateAsync_HasUpdates_CallsRepository(
         SutProvider<UpdateSecretAccessPoliciesCommand> sutProvider,
-        SecretAccessPoliciesUpdates data)
+        SecretAccessPoliciesUpdates data,
+        SecretAccessPolicies requested)
     {
-        await sutProvider.Sut.UpdateAsync(data);
+        await sutProvider.Sut.UpdateAsync(data, requested);
 
         await sutProvider.GetDependency<ISecretRepository>()
             .Received(1)
-            .UpdateAccessPoliciesAsync(data);
+            .UpdateAccessPoliciesAsync(data, requested);
     }
 }

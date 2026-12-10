@@ -252,16 +252,17 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
         return Mapper.Map<Core.SecretsManager.Entities.Secret>(entity);
     }
 
-    public async Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    public async Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates,
+        SecretAccessPolicies requestedPolicies)
     {
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
         // A no-op update takes the row's write lock, so concurrent policy updates for the same secret
-        // run one after another and each diffs against committed state.
+        // run one after another and each diffs the requested policies against committed state.
         var lockedRows = await dbContext.Secret
-            .Where(s => s.Id == accessPoliciesUpdates.SecretId)
+            .Where(s => s.Id == authorizedUpdates.SecretId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevisionDate, s => s.RevisionDate));
         if (lockedRows == 0)
         {
@@ -272,13 +273,48 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
             .Include(s => s.UserAccessPolicies)
             .Include(s => s.GroupAccessPolicies)
             .Include(s => s.ServiceAccountAccessPolicies)
-            .FirstAsync(s => s.Id == accessPoliciesUpdates.SecretId);
+            .FirstAsync(s => s.Id == authorizedUpdates.SecretId);
 
-        await UpdateSecretAccessPoliciesAsync(dbContext, entity, accessPoliciesUpdates);
+        var currentPolicies = new SecretAccessPolicies(entity.Id, entity.OrganizationId,
+            (entity.UserAccessPolicies ?? [])
+                .Select(ap => (Core.SecretsManager.Entities.BaseAccessPolicy)
+                    Mapper.Map<Core.SecretsManager.Entities.UserSecretAccessPolicy>(ap))
+                .Concat((entity.GroupAccessPolicies ?? [])
+                    .Select(ap => Mapper.Map<Core.SecretsManager.Entities.GroupSecretAccessPolicy>(ap)))
+                .Concat((entity.ServiceAccountAccessPolicies ?? [])
+                    .Select(ap => Mapper.Map<Core.SecretsManager.Entities.ServiceAccountSecretAccessPolicy>(ap)))
+                .ToList());
+        var lockedUpdates = currentPolicies.GetPolicyUpdates(requestedPolicies);
+
+        // Authorization covered only the grants the caller's pre-lock diff would create.
+        if (CreatesUnauthorizedGrant(authorizedUpdates, lockedUpdates))
+        {
+            throw new ConflictException("The secret's access policies changed concurrently. Retry the request.");
+        }
+
+        await UpdateSecretAccessPoliciesAsync(dbContext, entity, lockedUpdates);
         await dbContext.SaveChangesAsync();
         await transaction.CommitAsync();
     }
 
+    private static bool CreatesUnauthorizedGrant(SecretAccessPoliciesUpdates authorized,
+        SecretAccessPoliciesUpdates locked)
+    {
+        static HashSet<Guid> CreatedIds<T>(IEnumerable<T> updates, Func<T, AccessPolicyOperation> operation,
+            Func<T, Guid> granteeId) =>
+            updates.Where(u => operation(u) == AccessPolicyOperation.Create).Select(granteeId).ToHashSet();
+
+        return !CreatedIds(locked.UserAccessPolicyUpdates, u => u.Operation, u => u.AccessPolicy.OrganizationUserId!.Value)
+                   .IsSubsetOf(CreatedIds(authorized.UserAccessPolicyUpdates, u => u.Operation,
+                       u => u.AccessPolicy.OrganizationUserId!.Value)) ||
+               !CreatedIds(locked.GroupAccessPolicyUpdates, u => u.Operation, u => u.AccessPolicy.GroupId!.Value)
+                   .IsSubsetOf(CreatedIds(authorized.GroupAccessPolicyUpdates, u => u.Operation,
+                       u => u.AccessPolicy.GroupId!.Value)) ||
+               !CreatedIds(locked.ServiceAccountAccessPolicyUpdates, u => u.Operation,
+                       u => u.AccessPolicy.ServiceAccountId!.Value)
+                   .IsSubsetOf(CreatedIds(authorized.ServiceAccountAccessPolicyUpdates, u => u.Operation,
+                       u => u.AccessPolicy.ServiceAccountId!.Value));
+    }
 
     public async Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids)
     {

@@ -1,5 +1,6 @@
 ﻿#nullable enable
 using Bit.Core.SecretsManager.Commands.AccessPolicies.Interfaces;
+using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
 using Bit.Core.SecretsManager.Repositories;
 
@@ -15,13 +16,14 @@ public class UpdateSecretAccessPoliciesCommand : IUpdateSecretAccessPoliciesComm
     }
 
     /// <inheritdoc />
-    public async Task UpdateAsync(SecretAccessPoliciesUpdates accessPoliciesUpdates)
+    public async Task UpdateAsync(SecretAccessPoliciesUpdates authorizedUpdates,
+        SecretAccessPolicies requestedPolicies)
     {
-        if (!accessPoliciesUpdates.HasUpdates())
+        if (!authorizedUpdates.HasUpdates())
         {
             return;
         }
 
-        await _secretRepository.UpdateAccessPoliciesAsync(accessPoliciesUpdates);
+        await _secretRepository.UpdateAccessPoliciesAsync(authorizedUpdates, requestedPolicies);
     }
 }

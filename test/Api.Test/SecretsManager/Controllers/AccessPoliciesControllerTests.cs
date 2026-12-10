@@ -1030,7 +1030,7 @@ public class AccessPoliciesControllerTests
             sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
 
         await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
     }
 
     [Theory]
@@ -1049,7 +1049,7 @@ public class AccessPoliciesControllerTests
             sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
 
         await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
     }
 
     [Theory]
@@ -1068,7 +1068,7 @@ public class AccessPoliciesControllerTests
             sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
 
         await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
     }
 
     [Theory]
@@ -1088,7 +1088,7 @@ public class AccessPoliciesControllerTests
             sutProvider.Sut.PutSecretAccessPoliciesAsync(data.Id, request));
 
         await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>());
+            .UpdateAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
     }
 
     [Theory]
@@ -1117,7 +1117,8 @@ public class AccessPoliciesControllerTests
         await sutProvider.GetDependency<ISecretAccessPoliciesUpdatesQuery>().Received(1)
             .GetAsync(Arg.Is<SecretAccessPolicies>(p =>
                 p.SecretId == data.Id && p.OrganizationId == data.OrganizationId), Arg.Any<Guid>());
-        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().Received(1).UpdateAsync(updates);
+        await sutProvider.GetDependency<IUpdateSecretAccessPoliciesCommand>().Received(1).UpdateAsync(updates,
+            Arg.Is<SecretAccessPolicies>(p => p.SecretId == data.Id && p.OrganizationId == data.OrganizationId));
         Assert.Equal(currentPolicies.UserAccessPolicies.Count(), result.UserAccessPolicies.Count);
         Assert.Equal(currentPolicies.GroupAccessPolicies.Count(), result.GroupAccessPolicies.Count);
         Assert.Equal(currentPolicies.ServiceAccountAccessPolicies.Count(), result.ServiceAccountAccessPolicies.Count);

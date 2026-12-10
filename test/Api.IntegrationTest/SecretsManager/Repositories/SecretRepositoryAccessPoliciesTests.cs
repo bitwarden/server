@@ -1,7 +1,9 @@
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.SecretsManager.Helpers;
+using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Enums.AccessPolicies;
+using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
 using Bit.Core.SecretsManager.Repositories;
 using Xunit;
@@ -60,7 +62,9 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
                 Update(AccessPolicyOperation.Delete, ServiceAccountPolicy(secret.Id, removed.Id, read: true, write: false)),
                 Update(AccessPolicyOperation.Create, ServiceAccountPolicy(secret.Id, added.Id, read: true, write: true))
             ]
-        });
+        }, Requested(secret.Id,
+            ServiceAccountPolicy(secret.Id, kept.Id, read: true, write: false),
+            ServiceAccountPolicy(secret.Id, added.Id, read: true, write: true)));
 
         var result = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid());
         Assert.NotNull(result);
@@ -95,7 +99,53 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
                 Update(AccessPolicyOperation.Delete, ServiceAccountPolicy(secret.Id, first.Id, read: true, write: true)),
                 Update(AccessPolicyOperation.Delete, ServiceAccountPolicy(secret.Id, second.Id, read: true, write: true))
             ]
-        });
+        }, Requested(secret.Id));
+
+        Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task UpdateAccessPoliciesAsync_StaleDiffRevokingEverything_RevokesGrantsAddedConcurrently()
+    {
+        var secret = await CreateSecretAsync();
+        var original = await CreateServiceAccountAsync();
+        var addedConcurrently = await CreateServiceAccountAsync();
+        await _accessPolicyRepository.CreateManyAsync([
+            ServiceAccountPolicy(secret.Id, original.Id, read: true, write: true),
+            ServiceAccountPolicy(secret.Id, addedConcurrently.Id, read: true, write: true)
+        ]);
+
+        await _secretRepository.UpdateAccessPoliciesAsync(new SecretAccessPoliciesUpdates
+        {
+            SecretId = secret.Id,
+            OrganizationId = _organizationId,
+            ServiceAccountAccessPolicyUpdates =
+            [
+                Update(AccessPolicyOperation.Delete, ServiceAccountPolicy(secret.Id, original.Id, read: true, write: true))
+            ]
+        }, Requested(secret.Id));
+
+        Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task UpdateAccessPoliciesAsync_StaleDiffCreatingUnauthorizedGrant_ThrowsConflictAndChangesNothing()
+    {
+        var secret = await CreateSecretAsync();
+        var grantee = await CreateServiceAccountAsync();
+
+        await Assert.ThrowsAsync<ConflictException>(() => _secretRepository.UpdateAccessPoliciesAsync(
+            new SecretAccessPoliciesUpdates
+            {
+                SecretId = secret.Id,
+                OrganizationId = _organizationId,
+                ServiceAccountAccessPolicyUpdates =
+                [
+                    Update(AccessPolicyOperation.Update,
+                        ServiceAccountPolicy(secret.Id, grantee.Id, read: true, write: false))
+                ]
+            },
+            Requested(secret.Id, ServiceAccountPolicy(secret.Id, grantee.Id, read: true, write: false))));
 
         Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid()));
     }
@@ -110,8 +160,10 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
             serviceAccounts.Add(await CreateServiceAccountAsync());
         }
 
+        var requested = new List<ServiceAccountSecretAccessPolicy>();
         foreach (var serviceAccount in serviceAccounts)
         {
+            requested.Add(ServiceAccountPolicy(secret.Id, serviceAccount.Id, read: true, write: true));
             await _secretRepository.UpdateAccessPoliciesAsync(new SecretAccessPoliciesUpdates
             {
                 SecretId = secret.Id,
@@ -121,7 +173,7 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
                     Update(AccessPolicyOperation.Create,
                         ServiceAccountPolicy(secret.Id, serviceAccount.Id, read: true, write: true))
                 ]
-            });
+            }, Requested(secret.Id, requested.ToArray()));
         }
 
         var result = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid());
@@ -156,6 +208,9 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
             Read = read,
             Write = write
         };
+
+    private SecretAccessPolicies Requested(Guid secretId, params ServiceAccountSecretAccessPolicy[] policies) =>
+        new(secretId, _organizationId, policies.Cast<BaseAccessPolicy>().ToList());
 
     private static ServiceAccountSecretAccessPolicyUpdate Update(AccessPolicyOperation operation,
         ServiceAccountSecretAccessPolicy policy) =>
