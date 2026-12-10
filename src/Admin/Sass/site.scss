@@ -61,3 +61,17 @@ a {
       text-decoration: underline;
     }
 }
+
+@each $width in 20, 30, 40, 60, 80, 150, 160, 170, 190 {
+    .w-#{$width}px {
+        width: #{$width}px;
+    }
+}
+
+.min-w-170px {
+    min-width: 170px;
+}
+
+.mw-768px {
+    max-width: 768px;
+}

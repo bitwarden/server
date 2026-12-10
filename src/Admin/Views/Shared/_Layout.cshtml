@@ -189,6 +189,12 @@
                 }
             });
         });
+
+        $(document).on('submit', 'form[data-confirm]', function (e) {
+            if (!confirm(this.dataset.confirm)) {
+                e.preventDefault();
+            }
+        });
     </script>
 
     @if (TempData["Error"] != null)
