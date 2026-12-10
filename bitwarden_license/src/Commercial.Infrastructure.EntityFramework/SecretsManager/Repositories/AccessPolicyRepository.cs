@@ -338,7 +338,9 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
-        await LockServiceAccountAsync(dbContext, updates.ServiceAccountId);
+        await LockServiceAccountsAsync(dbContext, [updates.ServiceAccountId], throwIfMissing: true);
+        await LockProjectsAsync(dbContext, updates.ProjectGrantedPolicyUpdates
+            .Select(pu => pu.AccessPolicy.GrantedProjectId!.Value), throwIfMissing: false);
 
         var currentAccessPolicies = await dbContext.ServiceAccountProjectAccessPolicy
             .Where(ap => ap.ServiceAccountId == updates.ServiceAccountId)
@@ -389,13 +391,9 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
-        var lockedRows = await dbContext.Project
-            .Where(p => p.Id == updates.ProjectId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.RevisionDate, p => p.RevisionDate));
-        if (lockedRows == 0)
-        {
-            throw new NotFoundException();
-        }
+        await LockServiceAccountsAsync(dbContext, updates.ServiceAccountAccessPolicyUpdates
+            .Select(sa => sa.AccessPolicy.ServiceAccountId!.Value), throwIfMissing: false);
+        await LockProjectsAsync(dbContext, [updates.ProjectId], throwIfMissing: true);
 
         var currentAccessPolicies = await dbContext.ServiceAccountProjectAccessPolicy
             .Where(ap => ap.GrantedProjectId == updates.ProjectId)
@@ -626,16 +624,37 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
         return permissionDetails;
     }
 
-    // A no-op update takes the row's write lock, so concurrent policy updates for the same
-    // machine account run one after another and each diffs against committed state.
-    private static async Task LockServiceAccountAsync(DatabaseContext dbContext, Guid serviceAccountId)
+    // Both update paths write the same ServiceAccountProjectAccessPolicy rows, so they must take parent
+    // locks in one global order (machine accounts by Id, then projects by Id) or they can deadlock.
+    // A no-op update takes the row's write lock, so concurrent updates run one after another and each
+    // diffs against committed state.
+    private static async Task LockServiceAccountsAsync(DatabaseContext dbContext, IEnumerable<Guid> serviceAccountIds,
+        bool throwIfMissing)
     {
-        var lockedRows = await dbContext.ServiceAccount
-            .Where(sa => sa.Id == serviceAccountId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(sa => sa.RevisionDate, sa => sa.RevisionDate));
-        if (lockedRows == 0)
+        foreach (var id in serviceAccountIds.Distinct().Order())
         {
-            throw new NotFoundException();
+            var lockedRows = await dbContext.ServiceAccount
+                .Where(sa => sa.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(sa => sa.RevisionDate, sa => sa.RevisionDate));
+            if (lockedRows == 0 && throwIfMissing)
+            {
+                throw new NotFoundException();
+            }
+        }
+    }
+
+    private static async Task LockProjectsAsync(DatabaseContext dbContext, IEnumerable<Guid> projectIds,
+        bool throwIfMissing)
+    {
+        foreach (var id in projectIds.Distinct().Order())
+        {
+            var lockedRows = await dbContext.Project
+                .Where(p => p.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.RevisionDate, p => p.RevisionDate));
+            if (lockedRows == 0 && throwIfMissing)
+            {
+                throw new NotFoundException();
+            }
         }
     }
 
