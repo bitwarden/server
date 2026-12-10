@@ -210,6 +210,11 @@
       reviewers: ["team:team-auth-dev"],
     },
     {
+      groupName: "Load test npm dependencies",
+      matchFileNames: ["perf/load/package.json"],
+      description: "Load test framework npm packages",
+    },
+    {
       matchPackageNames: [
         "/^Microsoft\\.EntityFrameworkCore\\./",
         "/^dotnet-ef/",
@@ -285,6 +290,13 @@
       ],
       allowedVersions: "<15",
       description: "Pin AutoMapper below 15",
+    },
+    {
+      // typescript-eslint 8.59.1 requires TypeScript below 6.1.
+      matchFileNames: ["perf/load/package.json"],
+      matchPackageNames: ["typescript"],
+      allowedVersions: "<6.1",
+      description: "Pin load test TypeScript below 6.1",
     },
   ],
   ignoreDeps: ["dotnet-sdk"],
