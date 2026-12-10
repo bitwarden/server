@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.Auth.Models.Request.Accounts;
@@ -12,6 +13,7 @@ using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
@@ -25,9 +27,9 @@ using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorTestHelpers;
 namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
 
 /// <summary>
-/// Lists login passkeys and 2FA passkeys while the server configuration lists RS256 as an algorithm whose
-/// credentials need review. Each test builds its own factory, because the algorithms are read from configuration when
-/// the factory starts.
+/// Lists login passkeys and 2FA passkeys and reads their review status. Most tests list RS256 in the server
+/// configuration as an algorithm whose credentials need review. Each test builds its own factory, because the
+/// algorithms are read from configuration when the factory starts.
 /// </summary>
 public class WebAuthnNeedsReviewTests
 {
@@ -223,6 +225,83 @@ public class WebAuthnNeedsReviewTests
     }
 
     /// <summary>
+    /// The review status reports each kind of passkey separately, and each value agrees with the passkey lists, so
+    /// that clients can tell the user which passkeys to review without loading the lists.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ReviewStatus_PasskeysOfEachKind_AgreesWithPasskeyLists(bool loginPasskeyListed,
+        bool twoFactorPasskeyListed)
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var (client, _) = await LoginWithNewAccountAsync(factory);
+        await RegisterLoginPasskeyAsync(client, loginPasskeyListed ? COSE.Algorithm.RS256 : COSE.Algorithm.ES384);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1,
+            twoFactorPasskeyListed ? COSE.Algorithm.RS256 : COSE.Algorithm.ES384);
+
+        var (loginCredentialsNeedReview, twoFactorCredentialsNeedReview) = await GetReviewStatusAsync(client);
+
+        Assert.Equal(loginPasskeyListed, loginCredentialsNeedReview);
+        Assert.Equal(twoFactorPasskeyListed, twoFactorCredentialsNeedReview);
+        Assert.Equal(await AnyLoginPasskeyNeedsReviewAsync(client), loginCredentialsNeedReview);
+        Assert.Equal(await GetWebAuthnKeysNeedReviewAsync(client), twoFactorCredentialsNeedReview);
+    }
+
+    /// <summary>
+    /// When the server configuration lists no algorithm, no passkey needs review, and the review status and the
+    /// passkey lists agree.
+    /// </summary>
+    [Fact]
+    public async Task ReviewStatus_SettingEmpty_BothFalse()
+    {
+        await using var factory = CreateFactory([]);
+        var (client, _) = await LoginWithNewAccountAsync(factory, expectedAlgorithmsNeedingReview: []);
+        await RegisterLoginPasskeyAsync(client, COSE.Algorithm.RS256);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
+        await RegisterTwoFactorPasskeyAsync(client, userVerificationToken, 1, COSE.Algorithm.RS256);
+
+        var (loginCredentialsNeedReview, twoFactorCredentialsNeedReview) = await GetReviewStatusAsync(client);
+
+        Assert.False(loginCredentialsNeedReview);
+        Assert.False(twoFactorCredentialsNeedReview);
+        Assert.False(await AnyLoginPasskeyNeedsReviewAsync(client));
+        Assert.False(await GetWebAuthnKeysNeedReviewAsync(client));
+    }
+
+    /// <summary>
+    /// Clients other than the web vault can read the review status, so that every client can tell the user which
+    /// passkeys to review.
+    /// </summary>
+    [Theory]
+    [InlineData("browser", DeviceType.ChromeExtension)]
+    [InlineData("desktop", DeviceType.MacOsDesktop)]
+    [InlineData("mobile", DeviceType.Android)]
+    [InlineData("cli", DeviceType.MacOsCLI)]
+    public async Task ReviewStatus_NonWebClient_ReturnsStatus(string clientId, DeviceType deviceType)
+    {
+        await using var factory = CreateFactory(_algorithmsNeedingReview);
+        var (webClient, email) = await LoginWithNewAccountAsync(factory);
+        // The client logs in before the 2FA passkey exists, so that the login needs no second factor.
+        var (accessToken, _) = await factory.Identity.TokenFromPasswordAsync(email, MasterPasswordHash,
+            deviceIdentifier: Guid.NewGuid().ToString(), clientId: clientId, deviceType: deviceType,
+            deviceName: clientId);
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        await RegisterLoginPasskeyAsync(webClient, COSE.Algorithm.RS256);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(webClient);
+        await RegisterTwoFactorPasskeyAsync(webClient, userVerificationToken, 1, COSE.Algorithm.RS256);
+
+        var (loginCredentialsNeedReview, twoFactorCredentialsNeedReview) = await GetReviewStatusAsync(client);
+
+        Assert.True(loginCredentialsNeedReview);
+        Assert.True(twoFactorCredentialsNeedReview);
+    }
+
+    /// <summary>
     /// An entry that is not an algorithm name stops the server when it starts. A wrong entry that the server ignored
     /// would leave the passkeys of that algorithm unmarked, and no operator would see the mistake.
     /// </summary>
@@ -251,7 +330,7 @@ public class WebAuthnNeedsReviewTests
     }
 
     private static async Task<(HttpClient Client, string Email)> LoginWithNewAccountAsync(
-        ApiApplicationFactory factory)
+        ApiApplicationFactory factory, IReadOnlyList<COSE.Algorithm>? expectedAlgorithmsNeedingReview = null)
     {
         var email = $"webauthn-review-{Guid.NewGuid()}@bitwarden.com";
         await factory.LoginWithNewAccount(email, MasterPasswordHash);
@@ -259,7 +338,8 @@ public class WebAuthnNeedsReviewTests
         await new LoginHelper(factory, client).LoginAsync(email);
 
         // The factory must have read the setting, or the tests that expect no review would pass for the wrong reason.
-        Assert.Equal([COSE.Algorithm.RS256], factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
+        Assert.Equal(expectedAlgorithmsNeedingReview ?? [COSE.Algorithm.RS256],
+            factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
         return (client, email);
     }
 
@@ -348,6 +428,24 @@ public class WebAuthnNeedsReviewTests
         var webAuthn = Assert.Single((await ReadJsonRootAsync(response)).GetProperty("data").EnumerateArray(),
             p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.WebAuthn);
         return webAuthn.GetProperty("webAuthnKeysNeedReview").GetBoolean();
+    }
+
+    private static async Task<(bool LoginCredentialsNeedReview, bool TwoFactorCredentialsNeedReview)>
+        GetReviewStatusAsync(HttpClient client)
+    {
+        var response = await client.GetAsync("/webauthn/review-status");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var root = await ReadJsonRootAsync(response);
+        return (root.GetProperty("loginCredentialsNeedReview").GetBoolean(),
+            root.GetProperty("twoFactorCredentialsNeedReview").GetBoolean());
+    }
+
+    private static async Task<bool> AnyLoginPasskeyNeedsReviewAsync(HttpClient client)
+    {
+        var response = await client.GetAsync("/webauthn");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await ReadJsonRootAsync(response)).GetProperty("data").EnumerateArray()
+            .Any(c => c.GetProperty("needsReview").GetBoolean());
     }
 
     private static void AssertTwoFactorKeys(JsonElement root)
