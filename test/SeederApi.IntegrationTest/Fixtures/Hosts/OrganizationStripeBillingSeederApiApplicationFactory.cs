@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using NSubstitute.ClearExtensions;
 
-namespace Bit.SeederApi.IntegrationTest.ApplicationFactories;
+namespace Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 
 /// <summary>
 /// The default SeederApi host with a substitute <see cref="IOrganizationStripeBillingService"/>, so nothing reaches
