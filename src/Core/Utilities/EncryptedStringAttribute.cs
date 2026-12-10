@@ -73,7 +73,7 @@ public class EncryptedStringAttribute : ValidationAttribute
             // its piece layout with AesCbc256_HmacSha256_B64, else we assume it is AesCbc256_B64
             var splitChars = rest.Count('|');
 
-            // An unprefixed UnsignedSharedKey to a composite ML-KEM key is a tagged COSE_Encrypt.
+            // An unprefixed COSE encoded struct.
             if (splitChars == 0 && IsCoseEncrypt(rest))
             {
                 return true;
