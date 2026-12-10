@@ -16,6 +16,8 @@ public class UnsignedSharedKeyAttribute : ValidationAttribute
     private static readonly byte[] _coseEncryptHeader = [0xD8, 0x60, 0x84];
     // Base64 characters encoding the header.
     private const int _coseEncryptHeaderChars = 4;
+    // Room for a COSE_Encrypt to id-MLKEM1024-ECDH-P384-SHA3-256, about 2500 characters.
+    private const int _maxLength = 10000;
 
     /// <summary>
     /// The expected decoded byte length of every piece of an unsigned shared key, per encryption type.
@@ -57,6 +59,11 @@ public class UnsignedSharedKeyAttribute : ValidationAttribute
 
     internal static bool IsValidCore(ReadOnlySpan<char> value)
     {
+        if (value.Length > _maxLength)
+        {
+            return false;
+        }
+
         if (value.TrySplitBy('.', out var headerChunk, out var rest))
         {
             return EncryptedPieces.IsValidPrefixed(headerChunk, rest, _encryptionTypeToRequiredPiecesMap);

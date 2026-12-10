@@ -14,7 +14,6 @@ public class WebAuthnLoginRotateKeyRequestModel
 
     [Required]
     [UnsignedSharedKey]
-    [EncryptedStringLength(10000)]
     public string EncryptedUserKey { get; set; }
 
     [Required]
