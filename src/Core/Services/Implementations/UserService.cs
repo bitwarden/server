@@ -7,6 +7,7 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Requests;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
@@ -50,6 +51,7 @@ public class UserService : UserManager<User>, IUserService
 {
     private readonly IUserRepository _userRepository;
     private readonly IOrganizationUserRepository _organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOrganizationDomainRepository _organizationDomainRepository;
     private readonly IMailService _mailService;
@@ -110,7 +112,8 @@ public class UserService : UserManager<User>, IUserService
         IHasPremiumAccessQuery hasPremiumAccessQuery,
         ISubscriberService subscriberService,
         ISendFileStorageService sendFileStorageService,
-        IUserVerificationOtpStore userVerificationOtpStore)
+        IUserVerificationOtpStore userVerificationOtpStore,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
         : base(
               store,
               optionsAccessor,
@@ -124,6 +127,7 @@ public class UserService : UserManager<User>, IUserService
     {
         _userRepository = userRepository;
         _organizationUserRepository = organizationUserRepository;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
         _organizationRepository = organizationRepository;
         _organizationDomainRepository = organizationDomainRepository;
         _mailService = mailService;
@@ -561,7 +565,7 @@ public class UserService : UserManager<User>, IUserService
         // Make sure the user belongs to the organization specified by orgIdentifier before setting keys.
         var org = await _organizationRepository.GetByIdentifierAsync(orgIdentifier)
             ?? throw new BadRequestException(new OrganizationNotFoundError().Message);
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user)
             ?? throw new BadRequestException(new UserNotFoundInOrganizationError().Message);
 
         user.RevisionDate = user.AccountRevisionDate = DateTime.UtcNow;

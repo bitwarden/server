@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Data;
@@ -87,8 +88,8 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         ClearKeypair(user);
         var data = CreateData(orgUser.OrganizationId, deviceIdentifier: device.Identifier);
         ArrangeValidPreconditions(sutProvider, user, orgUser, device);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(orgUser.OrganizationId, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(orgUser.OrganizationId, user)
             .ReturnsNull();
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
@@ -297,8 +298,8 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         sutProvider.GetDependency<ISsoConfigRepository>()
             .GetByOrganizationIdAsync(orgUser.OrganizationId)
             .Returns(CreateSsoConfig(orgUser.OrganizationId, MemberDecryptionType.TrustedDeviceEncryption));
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(orgUser.OrganizationId, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(orgUser.OrganizationId, user)
             .Returns(orgUser);
 
         if (device != null)

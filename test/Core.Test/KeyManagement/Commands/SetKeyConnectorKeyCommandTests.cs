@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -238,8 +239,8 @@ public class SetKeyConnectorKeyCommandTests
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetByIdentifierAsync(org.Identifier!)
             .Returns(org);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .ReturnsNull();
 
         // Act & Assert
@@ -286,8 +287,8 @@ public class SetKeyConnectorKeyCommandTests
         sutProvider.GetDependency<IOrganizationRepository>()
             .GetByIdentifierAsync(org.Identifier!)
             .Returns(org);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
     }
 

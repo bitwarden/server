@@ -2,6 +2,7 @@
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Entities;
@@ -9,6 +10,7 @@ using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Test.AutoFixture.OrganizationUserFixtures;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -54,6 +56,40 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(orgUser);
         await sutProvider.GetDependency<IEventService>().Received(1).LogOrganizationUserEventAsync(
             orgUser, EventType.OrganizationUser_ResetPassword_Withdraw);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenMemberIsInvited_EnrollsUser(
+        Guid organizationId, Guid callingUserId,
+        [OrganizationUser(OrganizationUserStatusType.Invited)] OrganizationUser orgUser, Organization org,
+        SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
+    {
+        SetupValidRequest(sutProvider, organizationId, callingUserId, orgUser, org);
+        orgUser.UserId = null;
+
+        await sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
+            organizationId, callingUserId, ValidResetPasswordKey, callingUserId);
+
+        Assert.Equal(ValidResetPasswordKey, orgUser.ResetPasswordKey);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(orgUser);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateUserResetPasswordEnrollmentAsync_WhenInvitedMemberIsNotCallingUsers_ThrowsBadRequest(
+        Guid organizationId, Guid userId, Guid callingUserId,
+        [OrganizationUser(OrganizationUserStatusType.Invited)] OrganizationUser orgUser, Organization org,
+        SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
+    {
+        SetupValidRequest(sutProvider, organizationId, userId, orgUser, org);
+        orgUser.UserId = null;
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.UpdateUserResetPasswordEnrollmentAsync(
+                organizationId, userId, ValidResetPasswordKey, callingUserId));
+
+        Assert.Contains(new ConfirmUserNotValidError().Message, exception.Message);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(default!);
     }
 
     [Theory, BitAutoData]
@@ -134,8 +170,8 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         Guid organizationId, Guid callingUserId, string resetPasswordKey,
         SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider)
     {
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callingUserId)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationId, callingUserId)
             .Returns((OrganizationUser)null);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -153,8 +189,8 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
     {
         orgUser.UserId = userId;
         orgUser.OrganizationId = organizationId;
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, userId)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationId, userId)
             .Returns(orgUser);
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
@@ -251,8 +287,8 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         orgUser.OrganizationId = organizationId;
         org.UseResetPassword = true;
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callingUserId)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationId, callingUserId)
             .Returns(orgUser);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -313,8 +349,8 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         SutProvider<UpdateUserResetPasswordEnrollmentCommand> sutProvider,
         Guid organizationId, Guid callingUserId, OrganizationUser orgUser)
     {
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callingUserId)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationId, callingUserId)
             .Returns(orgUser);
     }
 
@@ -330,8 +366,8 @@ public class UpdateUserResetPasswordEnrollmentCommandTests
         orgUser.OrganizationId = organizationId;
         org.UseResetPassword = true;
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callingUserId)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationId, callingUserId)
             .Returns(orgUser);
 
         sutProvider.GetDependency<IOrganizationRepository>()

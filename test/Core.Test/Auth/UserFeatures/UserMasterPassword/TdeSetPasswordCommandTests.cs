@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
@@ -36,8 +37,8 @@ public class TdeSetPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
@@ -122,8 +123,8 @@ public class TdeSetPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .ReturnsNull();
 
         // Act & Assert

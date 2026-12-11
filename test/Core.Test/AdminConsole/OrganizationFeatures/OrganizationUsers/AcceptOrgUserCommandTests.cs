@@ -4,6 +4,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AcceptMembership;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
@@ -502,8 +503,8 @@ public class AcceptOrgUserCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         // Act
@@ -541,8 +542,8 @@ public class AcceptOrgUserCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns((OrganizationUser)null);
 
         // Act & Assert
@@ -567,8 +568,8 @@ public class AcceptOrgUserCommandTests
             .GetByIdAsync(org.Id)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         // Act
@@ -606,8 +607,8 @@ public class AcceptOrgUserCommandTests
             .GetByIdAsync(org.Id)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns((OrganizationUser)null);
 
         // Act & Assert

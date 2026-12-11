@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -17,25 +18,29 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IPolicyQuery _policyQuery;
     private readonly IEventService _eventService;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
 
     public UpdateUserResetPasswordEnrollmentCommand(
         IOrganizationUserRepository organizationUserRepository,
         IOrganizationRepository organizationRepository,
         IPolicyQuery policyQuery,
-        IEventService eventService)
+        IEventService eventService,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
     {
         _organizationUserRepository = organizationUserRepository;
         _organizationRepository = organizationRepository;
         _policyQuery = policyQuery;
         _eventService = eventService;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     }
 
     public async Task UpdateUserResetPasswordEnrollmentAsync(Guid organizationId, Guid userId, string? resetPasswordKey,
         Guid? callingUserId)
     {
         // Org User must be the same as the calling user and the organization ID associated with the user must match passed org ID
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(organizationId, userId);
-        if (!callingUserId.HasValue || orgUser == null || orgUser.UserId != callingUserId.Value ||
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(organizationId, userId);
+        // An Invited member found by email isn't linked to a user yet
+        if (!callingUserId.HasValue || orgUser == null || (orgUser.UserId ?? userId) != callingUserId.Value ||
             orgUser.OrganizationId != organizationId)
         {
             throw new BadRequestException(new ConfirmUserNotValidError().Message);

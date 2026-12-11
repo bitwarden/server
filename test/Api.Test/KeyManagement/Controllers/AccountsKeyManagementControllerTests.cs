@@ -644,7 +644,7 @@ public class AccountsKeyManagementControllerTests
             sutProvider.Sut.GetKeyConnectorConfirmationDetailsAsync(orgSsoIdentifier));
 
         await sutProvider.GetDependency<IKeyConnectorConfirmationDetailsQuery>().ReceivedWithAnyArgs(0)
-            .Run(Arg.Any<string>(), Arg.Any<Guid>());
+            .Run(Arg.Any<string>(), Arg.Any<User>());
     }
 
     [Theory]
@@ -654,7 +654,7 @@ public class AccountsKeyManagementControllerTests
     {
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(expectedUser);
-        sutProvider.GetDependency<IKeyConnectorConfirmationDetailsQuery>().Run(orgSsoIdentifier, expectedUser.Id)
+        sutProvider.GetDependency<IKeyConnectorConfirmationDetailsQuery>().Run(orgSsoIdentifier, expectedUser)
             .Returns(
                 new KeyConnectorConfirmationDetails { OrganizationName = "test" }
             );
@@ -664,7 +664,7 @@ public class AccountsKeyManagementControllerTests
         Assert.NotNull(result);
         Assert.Equal("test", result.OrganizationName);
         await sutProvider.GetDependency<IKeyConnectorConfirmationDetailsQuery>().Received(1)
-            .Run(orgSsoIdentifier, expectedUser.Id);
+            .Run(orgSsoIdentifier, expectedUser);
     }
 
     [Theory]
