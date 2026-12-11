@@ -19,6 +19,6 @@ public static class PremiumAccessHelper
 
         // A paid personal subscription needs no lookup. Otherwise one read covers both
         // organization-granted Premium and an active reverse Premium trial.
-        return user.Premium || await hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(userId.Value);
+        return user.Premium || await hasPremiumAccessQuery.HasPremiumAccessAsync(userId.Value);
     }
 }

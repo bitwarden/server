@@ -21,17 +21,17 @@ public class PremiumAccessHelperTests
 
         // Assert
         Assert.True(result);
-        await hasPremiumAccessQuery.DidNotReceiveWithAnyArgs().HasPremiumFromOrganizationAsync(default);
+        await hasPremiumAccessQuery.DidNotReceiveWithAnyArgs().HasPremiumAccessAsync(default(Guid));
     }
 
     [Theory, BitAutoData]
-    public async Task CanAccessPremiumAsync_UserHasNoPersonalPremiumButOrganizationGrantsIt_ReturnsTrue(
+    public async Task CanAccessPremiumAsync_UserHasNoPersonalPremiumButQueryGrantsAccess_ReturnsTrue(
         User user)
     {
         // Arrange
         user.Premium = false;
         var hasPremiumAccessQuery = Substitute.For<IHasPremiumAccessQuery>();
-        hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(user.Id).Returns(true);
+        hasPremiumAccessQuery.HasPremiumAccessAsync(user.Id).Returns(true);
 
         // Act
         var result = await PremiumAccessHelper.CanAccessPremiumAsync(user, hasPremiumAccessQuery);
@@ -47,7 +47,7 @@ public class PremiumAccessHelperTests
         // Arrange
         user.Premium = false;
         var hasPremiumAccessQuery = Substitute.For<IHasPremiumAccessQuery>();
-        hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(user.Id).Returns(false);
+        hasPremiumAccessQuery.HasPremiumAccessAsync(user.Id).Returns(false);
 
         // Act
         var result = await PremiumAccessHelper.CanAccessPremiumAsync(user, hasPremiumAccessQuery);
