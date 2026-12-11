@@ -261,6 +261,7 @@ public static partial class FeatureFlagKeys
     public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
     public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
     public const string MobileSdkCipherOperations = "pm-44389-mobile-sdk-cipher-operations";
+    public const string MobileAutofillImprovementsV1 = "pm-47903-mobile-autofill-improvements-v1";
 
     /* Platform Team */
     public const string WebPush = "web-push";
