@@ -17,7 +17,9 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Commands;
 
-/// <summary>Exercises <see cref="DestroySceneCommand"/> premium license-file cleanup against in-memory SQLite.</summary>
+/// <summary>
+/// Exercises <see cref="DestroySceneCommand"/> premium license-file cleanup against in-memory SQLite.
+/// </summary>
 public sealed class DestroySceneCommandTests : IDisposable
 {
     private readonly SqliteConnection _connection;

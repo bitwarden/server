@@ -1,10 +1,14 @@
-﻿using Bit.SeederUtility.Configuration;
+﻿using System.Text.Json;
+using Bit.Seeder.Models;
+using Bit.SeederUtility.Configuration;
 
 namespace Bit.SeederUtility.Helpers;
 
 internal static class ConsoleOutput
 {
     private const int _labelWidth = 14;
+
+    private static readonly JsonSerializerOptions _indentedJson = new() { WriteIndented = true };
 
     internal static void PrintRow(string label, object? value)
     {
@@ -17,6 +21,11 @@ internal static class ConsoleOutput
         {
             PrintRow(label, count);
         }
+    }
+
+    internal static void PrintCredentialsJson(SeedCredentials credentials)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(credentials, _indentedJson));
     }
 
     internal static void PrintMangleMap(SeederServiceScope deps)

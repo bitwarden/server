@@ -54,16 +54,16 @@ public class CancelAccessRequestCommand : ICancelAccessRequestCommand
             throw new NotFoundException();
         }
 
-        // An extension applied itself at approval by extending the parent lease; revoke that lease instead.
-        if (request.ExtensionOfLeaseId is not null)
-        {
-            throw new BadRequestException(
-                "This request extended an existing lease and cannot be revoked; revoke the lease instead.");
-        }
-
         if (request.Action is not (AccessRequestAction.None or AccessRequestAction.Approved))
         {
             throw new ConflictException("This request has already been resolved.");
+        }
+
+        // An approved extension applied itself by extending the parent lease; revoke that lease instead.
+        if (request.ExtensionOfLeaseId is not null)
+        {
+            throw new ConflictException(
+                "This request extended an existing lease and cannot be revoked; revoke the lease instead.");
         }
 
         // A manager decides a pending request (Decide: required reason, RequestDenied, requester mailed); only an

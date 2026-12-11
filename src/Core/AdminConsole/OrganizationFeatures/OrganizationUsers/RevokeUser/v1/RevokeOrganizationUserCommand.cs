@@ -72,7 +72,6 @@ public class RevokeOrganizationUserCommand(
         }
 
         await organizationUserRepository.RevokeAsync(organizationUser.Id, reason);
-        organizationUser.Status = OrganizationUserStatusType.Revoked;
-        organizationUser.RevocationReason = reason;
+        organizationUser.Revoke(reason);
     }
 }

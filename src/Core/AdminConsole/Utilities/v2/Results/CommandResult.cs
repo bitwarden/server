@@ -39,3 +39,14 @@ public record BulkCommandResult<T>(Guid Id, CommandResult<T> Result);
 /// A wrapper for <see cref="CommandResult"/> with an ID, to identify the result in bulk operations.
 /// </summary>
 public record BulkCommandResult(Guid Id, CommandResult Result);
+
+public static class BulkCommandResultExtensions
+{
+    /// <summary>
+    /// Extracts the values of the successful results from a sequence of <see cref="BulkCommandResult{T}"/>.
+    /// </summary>
+    public static IEnumerable<T> Successes<T>(this IEnumerable<BulkCommandResult<T>> results) =>
+        results
+            .Where(r => r.Result.IsSuccess)
+            .Select(r => r.Result.AsSuccess);
+}

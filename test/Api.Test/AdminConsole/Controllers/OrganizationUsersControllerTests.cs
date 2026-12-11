@@ -3,6 +3,7 @@ using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
+using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
@@ -11,6 +12,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
@@ -23,6 +25,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data;
@@ -41,6 +44,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -49,6 +53,9 @@ namespace Bit.Api.Test.AdminConsole.Controllers;
 [SutProviderCustomize]
 public class OrganizationUsersControllerTests
 {
+    private const string _resetPasswordKeyContainedKeyId = "0123456789abcdef0123456789abcdef";
+    private const string _otherKeyId = "fedcba9876543210fedcba9876543210";
+
     [Theory]
     [BitAutoData]
     public async Task BulkEnablePam_WhenCommandSucceeds_ReturnsNoContent(Organization organization,
@@ -76,6 +83,104 @@ public class OrganizationUsersControllerTests
 
         var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
         Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .Received(1)
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(
+        Organization organization, OrganizationUser organizationUser, Guid missingId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .Received(1)
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_ReturnsARowPerMemberWithItsErrorMessageOrEmpty(
+        Organization organization, OrganizationUserBulkRequestModel model, Guid grantedId, Guid refusedId,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        List<BulkCommandResult> rows =
+        [
+            new BulkCommandResult(grantedId, new None()),
+            new BulkCommandResult(refusedId, new AlreadyHasSecretsManagerAccess())
+        ];
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization))
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(rows));
+
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        var ok = Assert.IsType<Ok<Bit.Api.Models.Response.ListResponseModel<OrganizationUserBulkResponseModel>>>(result);
+        Assert.Collection(ok.Value!.Data,
+            row =>
+            {
+                Assert.Equal(grantedId, row.Id);
+                Assert.Equal(string.Empty, row.Error);
+            },
+            row =>
+            {
+                Assert.Equal(refusedId, row.Id);
+                Assert.Equal(new AlreadyHasSecretsManagerAccess().Message, row.Error);
+            });
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnableSecretsManagerVNext_WhenCommandFails_ReturnsBadRequest(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(
+                new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost()));
+
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
+
+        var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        Assert.Equal(new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost().Message,
+            badRequest.Value!.Message);
     }
 
     [Theory]
@@ -125,6 +230,7 @@ public class OrganizationUsersControllerTests
     public async Task PutResetPasswordEnrollment_PasswordValidationPasses_Continues(Guid orgId, Guid userId, OrganizationUserResetPasswordEnrollmentRequestModel model,
         User user, OrganizationUser orgUser, SutProvider<OrganizationUsersController> sutProvider)
     {
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
         sutProvider.GetDependency<IUserService>().VerifySecretAsync(user, model.MasterPasswordHash).Returns(true);
         sutProvider.GetDependency<ISsoConfigRepository>().GetByOrganizationIdAsync(default).ReturnsForAnyArgs((SsoConfig)null);
@@ -134,6 +240,7 @@ public class OrganizationUsersControllerTests
             orgId,
             userId,
             model.ResetPasswordKey,
+            KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId),
             user.Id
         );
     }
@@ -198,7 +305,7 @@ public class OrganizationUsersControllerTests
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, sutProvider.GetDependency<IUserService>());
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default);
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -209,6 +316,7 @@ public class OrganizationUsersControllerTests
     {
         // Arrange
         organizationUser.OrganizationId = orgId;
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
 
         var userService = sutProvider.GetDependency<IUserService>();
         userService.GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
@@ -232,9 +340,47 @@ public class OrganizationUsersControllerTests
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(1)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey,
+                KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId), user.Id);
 
         await userService.Received(1).GetUserByPrincipalAsync(default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Accept_WhenAutoEnrollEnabledAndContainedKeyIdIsStale_ThrowsUserKeyNotCurrentBeforeAccepting(Guid orgId,
+        Guid orgUserId, OrganizationUserAcceptRequestModel model, User user, OrganizationUser organizationUser,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = orgId;
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        // A rotation on another device replaced the user key that the client wrapped
+        user.SetUserKeyId(KeyId.FromHexEncodedString(_otherKeyId));
+
+        var userService = sutProvider.GetDependency<IUserService>();
+        userService.GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+
+        var policyRequirement = new ResetPasswordPolicyRequirement([
+            new PolicyDetails
+            {
+                OrganizationId = orgId,
+                PolicyData = CoreHelpers.ClassToJsonData(new ResetPasswordDataModel { AutoEnrollEnabled = true })
+            }
+        ]);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<ResetPasswordPolicyRequirement>(user.Id)
+            .Returns(policyRequirement);
+
+        // Act
+        await Assert.ThrowsAsync<ResetPasswordKeyUserKeyNotCurrentException>(() =>
+            sutProvider.Sut.Accept(orgId, orgUserId, model));
+
+        // Assert - the invite is not accepted
+        await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
+            .AcceptOrgUserByEmailTokenAsync(default, default!, default!, default!);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -268,8 +414,8 @@ public class OrganizationUsersControllerTests
         await userService.Received(1).GetUserByPrincipalAsync(default);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
-        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(0)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -521,6 +667,34 @@ public class OrganizationUsersControllerTests
         Assert.Equal(user.KdfIterations, response.KdfIterations);
         Assert.Equal(org.PrivateKey, response.EncryptedPrivateKey);
         Assert.Equal(user.MasterPasswordSalt, response.MasterPasswordSalt);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetResetPasswordDetails_WithV2UpgradeToken_ReturnsV2UpgradeToken(
+        Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
+        string wrappedUserKey1, string wrappedUserKey2,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = org.Id;
+        organizationUser.UserId = user.Id;
+        organizationUser.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = wrappedUserKey1,
+            WrappedUserKey2 = wrappedUserKey2
+        }.ToJson();
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id).Returns(user);
+        MockCanRecoverAccount(sutProvider, organizationUser, true);
+
+        // Act
+        var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
+
+        // Assert
+        Assert.NotNull(response.V2UpgradeToken);
+        Assert.Equal(wrappedUserKey1, response.V2UpgradeToken.WrappedUserKey1);
+        Assert.Equal(wrappedUserKey2, response.V2UpgradeToken.WrappedUserKey2);
     }
 
     [Theory]
@@ -783,8 +957,8 @@ public class OrganizationUsersControllerTests
         // Assert
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(0)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
-        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(0)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
 
         await userService.Received(1).GetUserByPrincipalAsync(default);
 
@@ -980,6 +1154,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
@@ -1000,6 +1175,7 @@ public class OrganizationUsersControllerTests
                 r.User == user &&
                 r.OrgUserKey == model.OrgUserKey &&
                 r.ResetPasswordKey == model.ResetPasswordKey &&
+                Equals(r.ResetPasswordKeyContainedKeyId, KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId)) &&
                 r.DefaultUserCollectionName == model.DefaultUserCollectionName));
     }
 
@@ -1010,6 +1186,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
@@ -1033,6 +1210,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
@@ -1050,12 +1228,45 @@ public class OrganizationUsersControllerTests
     }
 
     [Theory, BitAutoData]
+    public async Task AcceptInviteLink_WithValidInput_ReturnsOk(
+        User user,
+        OrganizationUser organizationUser,
+        AcceptOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .AcceptAsync(Arg.Any<AcceptOrganizationInviteLinkRequest>())
+            .Returns(organizationUser);
+
+        // Act
+        var result = await sutProvider.Sut.AcceptInviteLink(model);
+
+        // Assert
+        Assert.IsType<Ok>(result);
+        await sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .Received(1)
+            .AcceptAsync(Arg.Is<AcceptOrganizationInviteLinkRequest>(r =>
+                r.OrganizationId == model.OrganizationId &&
+                r.Code == model.Code &&
+                r.User == user &&
+                r.ResetPasswordKey == model.ResetPasswordKey &&
+                Equals(r.ResetPasswordKeyContainedKeyId, KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId))));
+    }
+
+    [Theory, BitAutoData]
     public async Task AcceptInviteLink_WhenCommandReturnsError_ReturnsValidationProblem(
         User user,
         AcceptOrganizationInviteLinkRequestModel model,
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
@@ -1079,6 +1290,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
@@ -1147,6 +1359,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns((User?)null);

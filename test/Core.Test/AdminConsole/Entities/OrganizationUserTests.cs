@@ -258,6 +258,31 @@ public class OrganizationUserTests
     }
 
     [Fact]
+    public void CreateConfirmed_WithCreationDate_SetsCreationAndRevisionDatesInUtc()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateConfirmed(Guid.NewGuid(), Guid.NewGuid(), "org-key",
+            OrganizationUserType.Owner, creationDate: creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.CreationDate.Kind);
+    }
+
+    [Fact]
+    public void CreateConfirmed_NoCreationDate_StampsCurrentUtcTime()
+    {
+        var before = DateTime.UtcNow;
+
+        var orgUser = OrganizationUser.CreateConfirmed(Guid.NewGuid(), Guid.NewGuid(), "org-key",
+            OrganizationUserType.Owner);
+
+        Assert.InRange(orgUser.CreationDate, before, DateTime.UtcNow);
+        Assert.Equal(orgUser.CreationDate, orgUser.RevisionDate);
+    }
+
+    [Fact]
     public void CreateStaged_ReturnsStagedShape()
     {
         var organizationId = Guid.NewGuid();
@@ -274,6 +299,18 @@ public class OrganizationUserTests
         Assert.Null(orgUser.UserId);
         Assert.Null(orgUser.Key);
         Assert.Null(orgUser.StatusNew);
+    }
+
+    [Fact]
+    public void CreateStaged_WithCreationDate_SetsCreationAndRevisionDates()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User, creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
     }
 
     [Fact]
@@ -359,6 +396,8 @@ public class OrganizationUserTests
     {
         var userId = Guid.NewGuid();
         var orgUser = OrganizationUser.CreateAccepted(Guid.NewGuid(), userId, OrganizationUserType.User);
+        orgUser.RevisionDate = DateTime.UtcNow.AddDays(-1);
+        var before = DateTime.UtcNow;
 
         orgUser.Confirm("org-key");
 
@@ -366,6 +405,20 @@ public class OrganizationUserTests
         Assert.Equal("org-key", orgUser.Key);
         Assert.Equal(userId, orgUser.UserId);
         Assert.Null(orgUser.Email);
+        Assert.InRange(orgUser.RevisionDate, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public void Confirm_WithRevisionDate_SetsRevisionDateInUtc()
+    {
+        var orgUser = OrganizationUser.CreateAccepted(Guid.NewGuid(), Guid.NewGuid(), OrganizationUserType.User);
+        var revisionDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        orgUser.Confirm("org-key", revisionDate);
+
+        Assert.Equal(OrganizationUserStatusType.Confirmed, orgUser.Status);
+        Assert.Equal(revisionDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.RevisionDate.Kind);
     }
 
     [Theory]

@@ -17,6 +17,8 @@ public static class PremiumAccessHelper
             return false;
         }
 
+        // A paid personal subscription needs no lookup. Otherwise one read covers both
+        // organization-granted Premium and an active reverse Premium trial.
         return user.Premium || await hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(userId.Value);
     }
 }

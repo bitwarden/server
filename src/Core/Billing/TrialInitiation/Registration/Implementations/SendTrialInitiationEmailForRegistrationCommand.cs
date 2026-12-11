@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Exceptions;
@@ -14,7 +15,8 @@ public class SendTrialInitiationEmailForRegistrationCommand(
     IUserRepository userRepository,
     GlobalSettings globalSettings,
     IMailService mailService,
-    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> tokenDataFactory)
+    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> tokenDataFactory,
+    IRegistrationEmailVerificationTokenableFactory tokenableFactory)
     : ISendTrialInitiationEmailForRegistrationCommand
 {
     public async Task<string?> Handle(
@@ -87,7 +89,8 @@ public class SendTrialInitiationEmailForRegistrationCommand(
 
     private string GenerateToken(string email, string? name, bool receiveMarketingEmails, bool emailSent)
     {
-        var tokenable = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails, emailSent);
+        var tokenable = tokenableFactory.CreateToken(
+            email, name, receiveMarketingEmails, emailSent, RegistrationSource.PaidPlanTrial);
         return tokenDataFactory.Protect(tokenable);
     }
 

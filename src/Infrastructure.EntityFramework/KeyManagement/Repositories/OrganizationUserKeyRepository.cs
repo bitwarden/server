@@ -72,6 +72,8 @@ public class OrganizationUserKeyRepository : BaseEntityFrameworkRepository, IOrg
                         user.Id == organizationUser.UserId && user.UserKeyId == update.UserKeyId))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(organizationUser => organizationUser.ResetPasswordKey, update.AccountRecoveryKey)
+                    .SetProperty(organizationUser => organizationUser.ResetPasswordKeyContainedKeyId,
+                        update.AccountRecoveryKeyContainedKeyId)
                     // The token is consumed, so the upgrade cannot be replayed.
                     .SetProperty(organizationUser => organizationUser.V2UpgradeToken, (string?)null)
                     .SetProperty(organizationUser => organizationUser.RevisionDate, revisionDate));

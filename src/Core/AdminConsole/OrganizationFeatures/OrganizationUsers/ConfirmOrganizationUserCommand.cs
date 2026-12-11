@@ -159,9 +159,7 @@ public class ConfirmOrganizationUserCommand : IConfirmOrganizationUserCommand
 
                 var userTwoFactorEnabled = usersTwoFactorEnabled.FirstOrDefault(tuple => tuple.userId == user.Id).twoFactorIsEnabled;
                 await CheckPoliciesAsync(organizationId, user, orgUsers, userTwoFactorEnabled);
-                orgUser.Status = OrganizationUserStatusType.Confirmed;
-                orgUser.Key = keys[orgUser.Id];
-                orgUser.Email = null;
+                orgUser.Confirm(keys[orgUser.Id]);
 
                 await _eventService.LogOrganizationUserEventAsync(orgUser, EventType.OrganizationUser_Confirmed);
                 await SendOrganizationConfirmedEmailAsync(organization, user.Email, orgUser.AccessSecretsManager);

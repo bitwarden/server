@@ -8,6 +8,7 @@ using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.Fakes;
 using Bit.Test.Common.Helpers;
 using Fido2NetLib;
+using Fido2NetLib.Objects;
 using NSubstitute;
 using OtpNet;
 using Xunit;
@@ -52,6 +53,72 @@ public class TwoFactorLoginVerificationTests : IClassFixture<IdentityApplication
         var challenge = AssertionOptions.FromJson(webAuthnOptions.GetRawText()).Challenge;
         var assertion = authenticator.MakeAssertion(challenge, "localhost", "https://localhost:8080",
             userHandle: null, appId: appId);
+        var loginContext = await localFactory.ContextFromPasswordWithTwoFactorAsync(
+            TestEmail, TestPassword, twoFactorProviderType: "7", twoFactorToken: FakeWebAuthnAuthenticator.MakeWebClientTokenString(assertion));
+
+        // Assert
+        var loginBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(loginContext);
+        var accessToken = AssertHelper.AssertJsonProperty(loginBody.RootElement, "access_token", JsonValueKind.String).GetString();
+        Assert.NotNull(accessToken);
+    }
+
+    /// <summary>
+    /// A two-step login WebAuthn key works for login with each key algorithm that the server accepts when a user
+    /// registers one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithm_Success(COSE.Algorithm algorithm)
+    {
+        // Arrange
+        var localFactory = new IdentityApplicationFactory();
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
+        await CreateUserAsync(localFactory, TestEmail, BuildWebAuthnTwoFactorProvidersJson(authenticator, "Security key"));
+
+        // Act: password login returns the WebAuthn challenge
+        var challengeContext = await localFactory.ContextFromPasswordAsync(TestEmail, TestPassword);
+        var challengeBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(challengeContext);
+        var providers = AssertHelper.AssertJsonProperty(challengeBody.RootElement, "TwoFactorProviders2", JsonValueKind.Object);
+        Assert.True(providers.TryGetProperty("7", out var webAuthnOptions));
+        var challenge = AssertionOptions.FromJson(webAuthnOptions.GetRawText()).Challenge;
+
+        // Act: the authenticator signs the challenge for the relying party
+        var assertion = authenticator.MakeAssertion(challenge, "localhost", "https://localhost:8080", userHandle: null);
+        var loginContext = await localFactory.ContextFromPasswordWithTwoFactorAsync(
+            TestEmail, TestPassword, twoFactorProviderType: "7", twoFactorToken: FakeWebAuthnAuthenticator.MakeWebClientTokenString(assertion));
+
+        // Assert
+        var loginBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(loginContext);
+        var accessToken = AssertHelper.AssertJsonProperty(loginBody.RootElement, "access_token", JsonValueKind.String).GetString();
+        Assert.NotNull(accessToken);
+    }
+
+    /// <summary>
+    /// A 2FA passkey whose algorithm the server configuration lists as needing review still works for
+    /// login. Marking a passkey for review must not block it, so that the user can still log in and replace it.
+    /// </summary>
+    [Fact]
+    public async Task TokenEndpoint_GrantTypePassword_WebAuthnTwoFactor_KeyAlgorithmNeedsReview_Success()
+    {
+        // Arrange
+        var localFactory = new IdentityApplicationFactory();
+        localFactory.UpdateConfiguration(
+            "globalSettings:webAuthn:algorithmsNeedingReview:0", nameof(COSE.Algorithm.RS256));
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        await CreateUserAsync(localFactory, TestEmail, BuildWebAuthnTwoFactorProvidersJson(authenticator, "Key"));
+        Assert.Equal([COSE.Algorithm.RS256],
+            localFactory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
+
+        // Act: password login returns the WebAuthn challenge
+        var challengeContext = await localFactory.ContextFromPasswordAsync(TestEmail, TestPassword);
+        var challengeBody = await AssertHelper.AssertResponseTypeIs<JsonDocument>(challengeContext);
+        var providers = AssertHelper.AssertJsonProperty(challengeBody.RootElement, "TwoFactorProviders2", JsonValueKind.Object);
+        Assert.True(providers.TryGetProperty("7", out var webAuthnOptions));
+        var challenge = AssertionOptions.FromJson(webAuthnOptions.GetRawText()).Challenge;
+
+        // Act: the authenticator signs the challenge for the relying party
+        var assertion = authenticator.MakeAssertion(challenge, "localhost", "https://localhost:8080", userHandle: null);
         var loginContext = await localFactory.ContextFromPasswordWithTwoFactorAsync(
             TestEmail, TestPassword, twoFactorProviderType: "7", twoFactorToken: FakeWebAuthnAuthenticator.MakeWebClientTokenString(assertion));
 
