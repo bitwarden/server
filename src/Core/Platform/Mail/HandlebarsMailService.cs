@@ -48,7 +48,11 @@ public class HandlebarsMailService : IMailService
     private readonly ILogger<HandlebarsMailService> _logger;
     private readonly ConcurrentDictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
 
-    private bool _registeredHelpersAndPartials = false;
+    /// <summary>
+    /// Started once in the constructor, so concurrent first renders wait for the same registration
+    /// instead of rendering before the layouts and helpers exist.
+    /// </summary>
+    private readonly Task _registerHelpersAndPartials;
 
     public HandlebarsMailService(
         GlobalSettings globalSettings,
@@ -62,6 +66,7 @@ public class HandlebarsMailService : IMailService
         _mailEnqueuingService = mailEnqueuingService;
         _distributedCache = distributedCache;
         _logger = logger;
+        _registerHelpersAndPartials = RegisterHelpersAndPartialsAsync();
     }
 
     public async Task SendVerifyEmailEmailAsync(string email, Guid userId, string token)
@@ -957,7 +962,7 @@ public class HandlebarsMailService : IMailService
     private async Task<string?> RenderAsync<T>(string templateName, T model)
         where T : notnull
     {
-        await RegisterHelpersAndPartialsAsync();
+        await _registerHelpersAndPartials;
         if (!_templateCache.TryGetValue(templateName, out var template))
         {
             var source = await ReadSourceAsync(templateName);
@@ -1029,12 +1034,6 @@ public class HandlebarsMailService : IMailService
 
     private async Task RegisterHelpersAndPartialsAsync()
     {
-        if (_registeredHelpersAndPartials)
-        {
-            return;
-        }
-        _registeredHelpersAndPartials = true;
-
         var basicHtmlLayoutSource = await ReadSourceAsync("Layouts.Basic.html");
         Handlebars.RegisterTemplate("BasicHtmlLayout", basicHtmlLayoutSource);
         var basicTextLayoutSource = await ReadSourceAsync("Layouts.Basic.text");
