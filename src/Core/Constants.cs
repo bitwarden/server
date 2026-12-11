@@ -309,6 +309,8 @@ public static partial class FeatureFlagKeys
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
     public const string SmCli = "sm-2107-cli";
+    public const string SM1269_ApiKeyDecryptionOptions = "sm-1269-api-key-decryption-options";
+    public const string SM1269_SdkClientVersionMinimum = "sm-1269-sdk-client-version-minimum";
 
     /* Skunkworks Team */
     public const string DesktopWebAuthnClientWindows = "pm-46060-desktop-webauthn-client-windows";
