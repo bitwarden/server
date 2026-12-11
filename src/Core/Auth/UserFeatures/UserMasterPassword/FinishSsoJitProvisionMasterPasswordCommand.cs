@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Models.Data;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -13,7 +14,7 @@ public class FinishSsoJitProvisionMasterPasswordCommand(
     IUserRepository userRepository,
     IUserService userService,
     IMasterPasswordService masterPasswordService,
-    IOrganizationUserRepository organizationUserRepository,
+    IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
     IOrganizationRepository organizationRepository,
     IEventService eventService,
     IAcceptOrgUserCommand acceptOrgUserCommand) : IFinishSsoJitProvisionMasterPasswordCommand
@@ -21,7 +22,7 @@ public class FinishSsoJitProvisionMasterPasswordCommand(
     private readonly IUserRepository _userRepository = userRepository;
     private readonly IUserService _userService = userService;
     private readonly IMasterPasswordService _masterPasswordService = masterPasswordService;
-    private readonly IOrganizationUserRepository _organizationUserRepository = organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     private readonly IOrganizationRepository _organizationRepository = organizationRepository;
     private readonly IEventService _eventService = eventService;
     private readonly IAcceptOrgUserCommand _acceptOrgUserCommand = acceptOrgUserCommand;
@@ -51,7 +52,7 @@ public class FinishSsoJitProvisionMasterPasswordCommand(
         var org = await _organizationRepository.GetByIdentifierAsync(masterPasswordDataModel.OrgSsoIdentifier)
             ?? throw new BadRequestException("Organization SSO identifier is invalid.");
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user)
             ?? throw new BadRequestException("User not found within organization.");
 
         var updateUserDataTasks = new List<UpdateUserData>

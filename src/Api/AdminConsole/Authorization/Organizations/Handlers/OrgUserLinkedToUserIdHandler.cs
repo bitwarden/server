@@ -1,12 +1,15 @@
-﻿using Bit.Core.Repositories;
+﻿using Bit.Core;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Enums;
 using Bit.Core.Services;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Bit.Api.AdminConsole.Authorization;
 
 /// <summary>
-/// Requires that the current user has an OrganizationUser record linked to their UserId for the organization in the
-/// route. This performs a direct database lookup rather than relying on JWT claims.
+/// Requires that the current user is a member of the organization in the route.
+/// This performs a direct database lookup rather than relying on JWT claims.
 /// WARNING: DO NOT EXPAND THIS TO NEW ROUTES - SEE REMARKS BELOW
 /// </summary>
 /// <remarks>
@@ -20,10 +23,18 @@ public class OrgUserLinkedToUserIdRequirement : IAuthorizationRequirement;
 
 public class OrgUserLinkedToUserIdHandler(
     IHttpContextAccessor httpContextAccessor,
-    IOrganizationUserRepository organizationUserRepository,
-    IUserService userService)
+    IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
+    IUserService userService,
+    IFeatureService featureService)
     : AuthorizationHandler<OrgUserLinkedToUserIdRequirement>
 {
+    private static readonly OrganizationUserStatusType[] _allowedStatuses =
+    [
+        OrganizationUserStatusType.Invited,
+        OrganizationUserStatusType.Accepted,
+        OrganizationUserStatusType.Confirmed
+    ];
+
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context,
         OrgUserLinkedToUserIdRequirement requirement)
@@ -38,10 +49,18 @@ public class OrgUserLinkedToUserIdHandler(
         }
 
         var orgId = httpContext.GetOrganizationId();
-        var orgUser = await organizationUserRepository.GetByOrganizationAsync(orgId, userId.Value);
-        if (orgUser is not null)
+        var orgUser = await getOrganizationUserForUserQuery.GetAsync(orgId, userId.Value);
+        if (orgUser is null)
         {
-            context.Succeed(requirement);
+            return;
         }
+
+        if (featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser) &&
+            !_allowedStatuses.Contains(orgUser.Status))
+        {
+            return;
+        }
+
+        context.Succeed(requirement);
     }
 }
