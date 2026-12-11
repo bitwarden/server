@@ -155,12 +155,17 @@ dotnet run -- preset --name individual.{name} --mangle
 | premium          | Premium (1GB) | —       | 0            | —           |
 | blob-migration   | Premium (1GB) | —       | 7 (fixture)  | —           |
 | encryption-modes | Premium (1GB) | —       | 34 (fixture) | —           |
+| perf-1k          | Premium (1GB) | Yes     | 1,000        | —           |
+| perf-5k          | Premium (1GB) | Yes     | 5,000        | —           |
+| perf-10k         | Premium (1GB) | Yes     | 10,000       | —           |
 
 `free` and `premium` create accounts with no vault data — useful for testing account setup flows. Cipher count is set to 0 (TBD).
 
+`perf-1k`, `perf-5k` and `perf-10k` seed generated vaults of 1,000, 5,000 and 10,000 ciphers with folders and PBKDF2 at 600,000 iterations, for the clients' extension performance suite (`e2e/tests/perf`).
+
 `encryption-modes` seeds 34 ciphers spanning all eight cipher types (login, card, identity, secure note, SSH key, bank account, driver's license, passport), both cipher-encryption modes (user-key and cipher-key), all three attachment schemes (v0/v1/v2), and some archived/deleted items. The same fixture is seeded into an org vault by `qa.paper-trail-partners-team` (see QA above).
 
-**Login emails:** `free` uses `freeuser@individual.example`; `premium` uses `premuser@individual.example`; `blob-migration` uses `blobmigration@individual.example`; `encryption-modes` uses `encryptionmodes@individual.example`.
+**Login emails:** `free` uses `freeuser@individual.example`; `premium` uses `premuser@individual.example`; `blob-migration` uses `blobmigration@individual.example`; `encryption-modes` uses `encryptionmodes@individual.example`; `perf-1k`, `perf-5k` and `perf-10k` use `perf1k@individual.example`, `perf5k@individual.example` and `perf10k@individual.example`.
 
 ## Validation
 
