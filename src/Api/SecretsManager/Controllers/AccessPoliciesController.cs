@@ -1,6 +1,7 @@
 ﻿using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -66,11 +67,17 @@ public class AccessPoliciesController : Controller
         _eventService = eventService;
     }
 
+    // The potential grantee lists are for people who manage access.
+    // Machine accounts never manage access, so they get the same answer as a caller with no Secrets Manager access.
+    private bool CanViewPotentialGrantees(Guid organizationId) =>
+        _currentContext.AccessSecretsManager(organizationId) &&
+        _currentContext.IdentityClientType != IdentityClientType.ServiceAccount;
+
     [HttpGet("/organizations/{id}/access-policies/people/potential-grantees")]
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetPeoplePotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!CanViewPotentialGrantees(id))
         {
             throw new NotFoundException();
         }
@@ -87,7 +94,7 @@ public class AccessPoliciesController : Controller
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetServiceAccountsPotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!CanViewPotentialGrantees(id))
         {
             throw new NotFoundException();
         }
@@ -108,7 +115,7 @@ public class AccessPoliciesController : Controller
     public async Task<ListResponseModel<PotentialGranteeResponseModel>> GetProjectPotentialGranteesAsync(
         [FromRoute] Guid id)
     {
-        if (!_currentContext.AccessSecretsManager(id))
+        if (!CanViewPotentialGrantees(id))
         {
             throw new NotFoundException();
         }
