@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -35,8 +36,8 @@ public class SetInitialMasterPasswordCommandV1Tests
             .GetByIdentifierAsync(orgIdentifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         // Act
@@ -123,8 +124,8 @@ public class SetInitialMasterPasswordCommandV1Tests
             .GetByIdentifierAsync(Arg.Any<string>())
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .ReturnsNull();
 
         // Act & Assert
@@ -149,8 +150,8 @@ public class SetInitialMasterPasswordCommandV1Tests
             .Returns(org);
 
         orgUser.Status = OrganizationUserStatusType.Confirmed;
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
 
@@ -179,8 +180,8 @@ public class SetInitialMasterPasswordCommandV1Tests
             .Returns(org);
 
         orgUser.Status = OrganizationUserStatusType.Invited;
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         // Act
@@ -248,8 +249,8 @@ public class SetInitialMasterPasswordCommandV1Tests
             .Returns(org);
 
         orgUser.Status = OrganizationUserStatusType.Invited;
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
     }
 }

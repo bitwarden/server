@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
@@ -10,6 +11,7 @@ using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Test.AutoFixture.OrganizationUserFixtures;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -25,7 +27,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
     [BitAutoData]
     public async Task FinishProvisionAsync_Success(SutProvider<FinishSsoJitProvisionMasterPasswordCommand> sutProvider,
         User user, UserAccountKeysData accountKeys, KdfSettings kdfSettings,
-        Organization org, OrganizationUser orgUser, string masterPasswordHint)
+        Organization org, [OrganizationUser(OrganizationUserStatusType.Invited)] OrganizationUser orgUser,
+        string masterPasswordHint)
     {
         // Arrange
         user.Key = null;
@@ -37,8 +40,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
@@ -163,8 +166,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .ReturnsNull();
 
         // Act & Assert
@@ -191,8 +194,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
 
         UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
@@ -286,8 +289,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByIdentifierAsync(org.Identifier)
             .Returns(org);
 
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(org.Id, user.Id)
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(org.Id, user)
             .Returns(orgUser);
     }
 
