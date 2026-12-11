@@ -82,7 +82,7 @@ public class WebAuthnGrantValidator : BaseRequestValidator<ExtensionGrantValidat
 
     string IExtensionGrantValidator.GrantType => "webauthn";
 
-    public async Task ValidateAsync(ExtensionGrantValidationContext context)
+    public async Task ValidateAsync(ExtensionGrantValidationContext context, CancellationToken ct)
     {
         var rawToken = context.Request.Raw.Get("token");
         var rawDeviceResponse = context.Request.Raw.Get("deviceResponse");

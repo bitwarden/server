@@ -1,4 +1,6 @@
-﻿using Bit.Core.Enums;
+﻿using System.Text.Json;
+using Bit.Core.Auth.Identity;
+using Bit.Core.Enums;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;
@@ -8,10 +10,13 @@ using Bit.Identity.IdentityServer.Enums;
 using Bit.Identity.IdentityServer.RequestValidators.SendAccess;
 using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Helpers;
 using Duende.IdentityModel;
 using Duende.IdentityServer.Validation;
 using NSubstitute;
 using Xunit;
+using static Bit.Identity.IntegrationTest.Helpers.AccessTokenAssertions;
+using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.SendAccess;
 
@@ -86,6 +91,72 @@ public class SendAccessGrantTests(IdentityApplicationFactory _factory) : IClassF
         Assert.True(response.IsSuccessStatusCode);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains(OidcConstants.TokenResponse.AccessToken, content);
+    }
+
+    /// <summary>
+    /// The access token for a Send keeps the claims from the Send grant validator and gets no user claims.
+    /// ProfileService identifies the Send client from the IdentityServer request context, so this test runs the
+    /// real token endpoint pipeline.
+    /// </summary>
+    [Fact]
+    public async Task SendAccessGrant_ExistingAccessibleSend_AccessTokenHasSendClaimsAndNoUserClaims()
+    {
+        // Arrange
+        var sendId = Guid.NewGuid();
+        var send = new Send
+        {
+            Id = sendId,
+            AuthType = AuthType.None,
+            Disabled = false,
+            AccessCount = 0,
+            MaxAccessCount = null,
+            ExpirationDate = null,
+            DeletionDate = DateTime.UtcNow.AddDays(1),
+        };
+
+        var client = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                var sendRepository = Substitute.For<ISendRepository>();
+                sendRepository.GetByIdAsync(sendId).Returns(send);
+                services.AddSingleton(sendRepository);
+            });
+        }).CreateClient();
+
+        var requestBody = SendAccessTestHelpers.CreateTokenRequestBody(sendId);
+
+        // Act
+        var response = await client.PostAsync("/connect/token", requestBody);
+
+        // Assert
+        Assert.True(response.IsSuccessStatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var payload = ReadPayload(AssertAccessTokenExists(body.RootElement));
+
+        Assert.Equal(sendId.ToString(),
+            AssertHelper.AssertJsonProperty(payload, Claims.SendAccessClaims.SendId, JsonValueKind.String).GetString());
+        Assert.Equal(IdentityClientType.Send.ToString(),
+            AssertHelper.AssertJsonProperty(payload, Claims.Type, JsonValueKind.String).GetString());
+        Assert.Equal(sendId.ToString(),
+            AssertHelper.AssertJsonProperty(payload, JwtClaimTypes.Subject, JsonValueKind.String).GetString());
+        Assert.Equal(BitwardenClient.Send,
+            AssertHelper.AssertJsonProperty(payload, JwtClaimTypes.ClientId, JsonValueKind.String).GetString());
+        Assert.True(PayloadContainsClaimValue(payload, JwtClaimTypes.AuthenticationMethod, CustomGrantTypes.SendAccess));
+
+        string[] userClaimTypes =
+        [
+            JwtClaimTypes.Email,
+            JwtClaimTypes.EmailVerified,
+            JwtClaimTypes.Name,
+            Claims.Premium,
+            Claims.SecurityStamp,
+            Claims.Device,
+            Claims.DeviceType,
+        ];
+        Assert.All(userClaimTypes, claimType => Assert.False(payload.TryGetProperty(claimType, out _), claimType));
+        Assert.DoesNotContain(payload.EnumerateObject(),
+            property => property.Name.StartsWith("org") || property.Name.StartsWith("provider"));
     }
 
     [Fact]

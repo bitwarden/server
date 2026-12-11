@@ -21,20 +21,20 @@ public class AuthorizationCodeStore : DefaultGrantStore<AuthorizationCode>, IAut
               handleGenerationService, logger)
     { }
 
-    public Task<string> StoreAuthorizationCodeAsync(AuthorizationCode code)
+    public Task<string> StoreAuthorizationCodeAsync(AuthorizationCode code, CancellationToken ct)
     {
         return CreateItemAsync(code, code.ClientId, code.Subject.GetSubjectId(), code.SessionId,
-            code.Description, code.CreationTime, code.Lifetime);
+            code.Description, code.CreationTime, code.Lifetime, ct);
     }
 
-    public Task<AuthorizationCode> GetAuthorizationCodeAsync(string code)
+    public Task<AuthorizationCode> GetAuthorizationCodeAsync(string code, CancellationToken ct)
     {
-        return GetItemAsync(code);
+        return GetItemAsync(code, ct);
     }
 
-    public Task RemoveAuthorizationCodeAsync(string code)
+    public Task RemoveAuthorizationCodeAsync(string code, CancellationToken ct)
     {
-        // return RemoveItemAsync(code);
+        // return RemoveItemAsync(code, ct);
 
         // We don't want to delete authorization codes during validation.
         // We'll rely on the authorization code lifecycle for short term validation and the

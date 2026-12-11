@@ -91,6 +91,6 @@ public class PersistedGrantStoreTests
     [Benchmark]
     public async Task StoreAsync()
     {
-        await _grantStore.StoreAsync(_updateGrant);
+        await _grantStore.StoreAsync(_updateGrant, CancellationToken.None);
     }
 }

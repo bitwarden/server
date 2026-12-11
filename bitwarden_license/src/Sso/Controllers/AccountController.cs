@@ -183,7 +183,7 @@ public class AccountController : Controller
     [HttpGet]
     public async Task<IActionResult> LoginAsync(string returnUrl)
     {
-        var context = await _interaction.GetAuthorizationContextAsync(returnUrl);
+        var context = await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
 
         // FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
@@ -435,7 +435,7 @@ public class AccountController : Controller
 #nullable restore
 
         // Check if external login is in the context of an OIDC request
-        var context = await _interaction.GetAuthorizationContextAsync(returnUrl);
+        var context = await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
         if (context != null)
         {
             if (IsNativeClient(context))
@@ -1191,7 +1191,7 @@ public class AccountController : Controller
     private async Task<(string, string, string)> GetLoggedOutDataAsync(string logoutId)
     {
         // Get context information (client name, post logout redirect URI and iframe for federated signout)
-        var logout = await _interaction.GetLogoutContextAsync(logoutId);
+        var logout = await _interaction.GetLogoutContextAsync(logoutId, HttpContext.RequestAborted);
         string externalAuthenticationScheme = null;
         if (User?.Identity.IsAuthenticated == true)
         {
@@ -1208,7 +1208,7 @@ public class AccountController : Controller
                         // If there's no current logout context, we need to create one
                         // this captures necessary info from the current logged in user
                         // before we signout and redirect away to the external IdP for signout
-                        logoutId = await _interaction.CreateLogoutContextAsync();
+                        logoutId = await _interaction.CreateLogoutContextAsync(HttpContext.RequestAborted);
                     }
 
                     externalAuthenticationScheme = idp;

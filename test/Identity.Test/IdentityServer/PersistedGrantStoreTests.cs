@@ -28,7 +28,7 @@ public class PersistedGrantStoreTests
         _grantRepository.GetByKeyAsync(grant.Key).Returns(grant);
 
         // Act
-        var result = await _sut.GetAsync(grant.Key);
+        var result = await _sut.GetAsync(grant.Key, CancellationToken.None);
 
         // Assert
         Assert.NotNull(result);
@@ -42,7 +42,7 @@ public class PersistedGrantStoreTests
         _grantRepository.GetByKeyAsync(key).Returns((IGrant)null);
 
         // Act
-        var result = await _sut.GetAsync(key);
+        var result = await _sut.GetAsync(key, CancellationToken.None);
 
         // Assert
         Assert.Null(result);
@@ -57,7 +57,7 @@ public class PersistedGrantStoreTests
             .Returns(new List<IGrant> { firstGrant, secondGrant });
 
         // Act
-        var result = (await _sut.GetAllAsync(filter)).ToList();
+        var result = (await _sut.GetAllAsync(filter, CancellationToken.None)).ToList();
 
         // Assert
         Assert.Equal(2, result.Count);
@@ -73,7 +73,7 @@ public class PersistedGrantStoreTests
             .Returns(new List<IGrant>());
 
         // Act
-        var result = await _sut.GetAllAsync(filter);
+        var result = await _sut.GetAllAsync(filter, CancellationToken.None);
 
         // Assert
         Assert.Empty(result);
@@ -83,7 +83,7 @@ public class PersistedGrantStoreTests
     public async Task RemoveAllAsync_DeletesGrantsMatchingFilter(PersistedGrantFilter filter)
     {
         // Act
-        await _sut.RemoveAllAsync(filter);
+        await _sut.RemoveAllAsync(filter, CancellationToken.None);
 
         // Assert
         await _grantRepository.Received(1)
@@ -94,7 +94,7 @@ public class PersistedGrantStoreTests
     public async Task RemoveAsync_DeletesGrantByKey(string key)
     {
         // Act
-        await _sut.RemoveAsync(key);
+        await _sut.RemoveAsync(key, CancellationToken.None);
 
         // Assert
         await _grantRepository.Received(1).DeleteByKeyAsync(key);
@@ -108,7 +108,7 @@ public class PersistedGrantStoreTests
         await _grantRepository.SaveAsync(Arg.Do<IGrant>(g => savedGrant = g));
 
         // Act
-        await _sut.StoreAsync(persistedGrant);
+        await _sut.StoreAsync(persistedGrant, CancellationToken.None);
 
         // Assert
         Assert.NotNull(savedGrant);
@@ -122,7 +122,7 @@ public class PersistedGrantStoreTests
         var sut = new PersistedGrantStore(_grantRepository, _ => convertedGrant);
 
         // Act
-        await sut.StoreAsync(persistedGrant);
+        await sut.StoreAsync(persistedGrant, CancellationToken.None);
 
         // Assert
         await _grantRepository.Received(1).SaveAsync(convertedGrant);

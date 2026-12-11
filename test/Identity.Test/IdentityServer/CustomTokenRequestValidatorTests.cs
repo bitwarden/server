@@ -110,7 +110,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -133,7 +133,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -157,7 +157,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update is skipped — no call made
         Assert.False(context.Result.IsError);
@@ -187,7 +187,7 @@ public class CustomTokenRequestValidatorTests
             .Returns<Task>(_ => throw new Exception("Transient failure"));
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: exception is swallowed — token refresh succeeds
         Assert.False(context.Result.IsError);
@@ -217,7 +217,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: refresh succeeds and update was called with the correct identifier and userId.
         // Client version is null because the test setup uses a Substituted ICurrentContext where
@@ -286,7 +286,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await sut.ValidateAsync(context);
+        await sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: update was called with the version string from CurrentContext
         await updateCmd
@@ -313,7 +313,7 @@ public class CustomTokenRequestValidatorTests
         _userService.IsLegacyUser(Arg.Any<string>()).Returns(false);
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: refresh succeeds and the bump is skipped.
         Assert.False(context.Result.IsError);
@@ -346,7 +346,7 @@ public class CustomTokenRequestValidatorTests
         };
 
         // Act
-        await _sut.ValidateAsync(context);
+        await _sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert: user validation is skipped and the client's encrypted payload is returned
         Assert.False(context.Result.IsError);
