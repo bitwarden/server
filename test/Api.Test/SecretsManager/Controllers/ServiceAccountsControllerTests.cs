@@ -2,6 +2,7 @@
 using Bit.Api.SecretsManager.Controllers;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -212,14 +213,18 @@ public class ServiceAccountsControllerTests
             sutProvider.Sut.CreateAccessTokenAsync(serviceAccount.Id, data));
         await sutProvider.GetDependency<ICreateAccessTokenCommand>().DidNotReceiveWithAnyArgs()
             .CreateAsync(Arg.Any<ApiKey>());
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogServiceAccountEventAsync(default, default, default, default);
     }
 
     [Theory]
     [BitAutoData]
     public async Task CreateAccessToken_Success(SutProvider<ServiceAccountsController> sutProvider,
-        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount, string mockClientSecret)
+        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount, string mockClientSecret, Guid userId)
     {
         sutProvider.GetDependency<IServiceAccountRepository>().GetByIdAsync(serviceAccount.Id).Returns(serviceAccount);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().IdentityClientType.Returns(IdentityClientType.User);
         sutProvider.GetDependency<IAuthorizationService>()
             .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), serviceAccount,
                 Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Success());
@@ -231,6 +236,10 @@ public class ServiceAccountsControllerTests
         await sutProvider.Sut.CreateAccessTokenAsync(serviceAccount.Id, data);
         await sutProvider.GetDependency<ICreateAccessTokenCommand>().Received(1)
             .CreateAsync(Arg.Any<ApiKey>());
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogServiceAccountEventAsync(userId,
+                Arg.Is<List<ServiceAccount>>(l => l.Single().Id == serviceAccount.Id),
+                EventType.ServiceAccount_AccessTokenCreated, IdentityClientType.User);
     }
 
     [Theory]
@@ -295,14 +304,18 @@ public class ServiceAccountsControllerTests
             sutProvider.Sut.RevokeAccessTokensAsync(serviceAccount.Id, data));
         await sutProvider.GetDependency<IRevokeAccessTokensCommand>().DidNotReceiveWithAnyArgs()
             .RevokeAsync(Arg.Any<ServiceAccount>(), Arg.Any<Guid[]>());
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogServiceAccountEventAsync(default, default, default, default);
     }
 
     [Theory]
     [BitAutoData]
     public async Task RevokeAccessTokens_Success(SutProvider<ServiceAccountsController> sutProvider,
-        RevokeAccessTokensRequest data, ServiceAccount serviceAccount)
+        RevokeAccessTokensRequest data, ServiceAccount serviceAccount, Guid userId)
     {
         sutProvider.GetDependency<IServiceAccountRepository>().GetByIdAsync(serviceAccount.Id).Returns(serviceAccount);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ICurrentContext>().IdentityClientType.Returns(IdentityClientType.User);
         sutProvider.GetDependency<IAuthorizationService>()
             .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), serviceAccount,
                 Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Success());
@@ -310,6 +323,10 @@ public class ServiceAccountsControllerTests
         await sutProvider.Sut.RevokeAccessTokensAsync(serviceAccount.Id, data);
         await sutProvider.GetDependency<IRevokeAccessTokensCommand>().Received(1)
             .RevokeAsync(Arg.Any<ServiceAccount>(), Arg.Any<Guid[]>());
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogServiceAccountEventAsync(userId,
+                Arg.Is<List<ServiceAccount>>(l => l.Single().Id == serviceAccount.Id),
+                EventType.ServiceAccount_AccessTokenRevoked, IdentityClientType.User);
     }
 
     [Theory]
