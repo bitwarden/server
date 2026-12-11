@@ -8,6 +8,8 @@ using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Enums;
+using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Tokens;
 using NSubstitute;
@@ -81,7 +83,7 @@ public class TwoFactorOrganizationDuoTests : IClassFixture<ApiApplicationFactory
     {
         var (org, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
             plan: PlanType.EnterpriseAnnually, ownerEmail: _userEmail, passwordManagerSeats: 1);
-        // Refresh the user's JWT so org-membership claims are present for ManagePolicies.
+        // Refresh the user's JWT so org-membership claims are present for the owner check.
         await _loginHelper.LoginAsync(_userEmail);
         await EnrollOrganizationInDuo(org.Id);
 
@@ -132,7 +134,7 @@ public class TwoFactorOrganizationDuoTests : IClassFixture<ApiApplicationFactory
     [Fact]
     public async Task DeleteOrganizationDuo_CrossProviderToken_BadRequest()
     {
-        // Token-binding check runs before the ManagePolicies / org-membership check, so an
+        // Token-binding check runs before the owner / org-membership check, so an
         // arbitrary org id is fine — the BadRequest fires first.
         var user = (await _userRepository.GetByEmailAsync(_userEmail))!;
         var duoToken = ProtectUserVerificationToken(_userVerificationTokenFactory, user, TwoFactorProviderType.Duo);
@@ -143,6 +145,49 @@ public class TwoFactorOrganizationDuoTests : IClassFixture<ApiApplicationFactory
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("User verification failed.", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserType.Admin, false)]
+    [InlineData(OrganizationUserType.Custom, true)]
+    public async Task OrganizationDuo_NonOwnerMember_NotFoundAndProvidersUnchanged(
+        OrganizationUserType memberType, bool grantManagePolicies)
+    {
+        var (org, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
+            plan: PlanType.EnterpriseAnnually, ownerEmail: _userEmail, passwordManagerSeats: 5);
+        var permissions = grantManagePolicies ? new Permissions { ManagePolicies = true } : null;
+        var (memberEmail, _) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
+            _factory, org.Id, memberType, permissions);
+        // Sign in before enrolling: once the organization has Duo, password sign-in requires it.
+        await _loginHelper.LoginAsync(memberEmail);
+        await EnrollOrganizationInDuo(org.Id);
+        var providersBefore = (await _organizationRepository.GetByIdAsync(org.Id))!.TwoFactorProviders;
+        var member = (await _userRepository.GetByEmailAsync(memberEmail))!;
+        var uvToken = ProtectUserVerificationToken(
+            _userVerificationTokenFactory, member, TwoFactorProviderType.OrganizationDuo);
+
+        var getResponse = await _client.PostAsJsonAsync(
+            $"/organizations/{org.Id}/two-factor/get-duo",
+            new { MasterPasswordHash = MasterPasswordHash });
+        var putResponse = await _client.PutAsJsonAsync(
+            $"/organizations/{org.Id}/two-factor/duo",
+            new TwoFactorDuoUpdateRequestModel
+            {
+                ClientId = new string('a', 20),
+                ClientSecret = new string('b', 40),
+                Host = "api-test.duosecurity.com",
+                UserVerificationToken = uvToken,
+            });
+        var deleteResponse = await SendJsonAsync(_client, HttpMethod.Delete,
+            $"/organizations/{org.Id}/two-factor/duo",
+            new TwoFactorOrganizationDuoDeleteRequestModel { UserVerificationToken = uvToken });
+
+        Assert.Equal(HttpStatusCode.NotFound, getResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, putResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deleteResponse.StatusCode);
+        var refreshedOrg = await _organizationRepository.GetByIdAsync(org.Id);
+        Assert.Equal(providersBefore, refreshedOrg!.TwoFactorProviders);
+        Assert.NotNull(refreshedOrg.GetTwoFactorProvider(TwoFactorProviderType.OrganizationDuo));
     }
 
     private Task EnrollOrganizationInDuo(Guid organizationId) =>
