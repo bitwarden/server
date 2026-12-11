@@ -13,7 +13,6 @@ public class WebAuthnLoginRotateKeyData
 
     [Required]
     [UnsignedSharedKey]
-    [EncryptedStringLength(2000)]
     public string EncryptedUserKey { get; set; }
 
     [Required]
