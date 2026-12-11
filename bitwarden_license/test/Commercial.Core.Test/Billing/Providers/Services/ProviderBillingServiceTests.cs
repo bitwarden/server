@@ -2666,7 +2666,7 @@ public class ProviderBillingServiceTests
             sutProvider.Sut.AddExistingOrganization(provider, organization, key));
 
         Assert.Equal(
-            "Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.",
+            "This organization has Privileged Controls turned on. Please contact Customer Support to add it to your provider.",
             exception.Message);
         await priceIncreaseScheduler.DidNotReceiveWithAnyArgs()
             .Release(default, default, default);

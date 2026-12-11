@@ -1,7 +1,11 @@
 ﻿using System.Text.RegularExpressions;
 using System.Web;
 using Bit.Admin.Jobs;
+using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Services;
 using Bit.Core.Services;
+using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,6 +15,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
+using Organization = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Organization;
+using Provider = Bit.Infrastructure.EntityFramework.Providers.Models.Provider;
+using ProviderOrganization = Bit.Infrastructure.EntityFramework.Providers.Models.ProviderOrganization;
 
 namespace Admin.Test.Integration.Factories;
 
@@ -45,6 +52,9 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
                     // The Admin portal reads its admins from configuration. Without an entry,
                     // the login page sends no passwordless email and sign-in cannot complete.
                     ["adminSettings:admins"] = AdminEmail,
+
+                    // Permissions come from the admin's role; without one, pages render no editable fields.
+                    ["adminSettings:role:owner"] = AdminEmail,
                 });
             });
 
@@ -56,6 +66,9 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
                 // The passwordless sign-in token reaches the admin only by email, so the
                 // substitute records the send for SignInAdminAsync to read.
                 services.AddSingleton(Substitute.For<IMailService>());
+
+                // The real licensing service loads a signing certificate the test host doesn't have.
+                services.AddSingleton(Substitute.For<ILicensingService>());
 
                 // The scheduled jobs are not under test. Removing them keeps them from running during a test.
                 var jobsHostedService = services.Single(sd => sd.ImplementationType == typeof(JobsHostedService));
@@ -103,6 +116,48 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
         await Assert.SuccessResponseAsync(confirmResponse);
 
         return client;
+    }
+
+    /// <summary>
+    /// Stores an Enterprise organization linked to a new provider of the given type.
+    /// Writes to the database directly, so a variant against a real instance must skip it.
+    /// </summary>
+    public async Task<(Guid ProviderId, Guid OrganizationId)> CreateProviderOrganizationAsync(ProviderType providerType)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DatabaseContext>();
+
+        var provider = new Provider
+        {
+            Id = CoreHelpers.GenerateComb(),
+            Name = "Provider",
+            BillingEmail = "provider@example.com",
+            Type = providerType,
+            Status = ProviderStatusType.Billable,
+            Enabled = true,
+        };
+        var organization = new Organization
+        {
+            Id = CoreHelpers.GenerateComb(),
+            Name = "Client",
+            BillingEmail = "client@example.com",
+            Plan = "Enterprise (Annually)",
+            PlanType = PlanType.EnterpriseAnnually,
+            Seats = 10,
+            Enabled = true,
+        };
+
+        db.Providers.Add(provider);
+        db.Organizations.Add(organization);
+        db.ProviderOrganizations.Add(new ProviderOrganization
+        {
+            Id = CoreHelpers.GenerateComb(),
+            ProviderId = provider.Id,
+            OrganizationId = organization.Id,
+        });
+        await db.SaveChangesAsync();
+
+        return (provider.Id, organization.Id);
     }
 
     private static string ExtractAntiforgeryToken(string html)
