@@ -13,6 +13,7 @@ using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Xunit;
@@ -22,9 +23,9 @@ namespace Bit.Api.IntegrationTest.Auth.WebAuthn;
 
 /// <summary>
 /// End-to-end coverage of <c>globalSettings:fido2:allowedAlgorithms</c> for passkey registration and two-factor
-/// WebAuthn registration. The allowlisted host allows only ES256 and RS256. The default host has no
+/// WebAuthn registration. The allowlisted host allows every algorithm except EdDSA. The default host has no
 /// allowlist and shows that the current behavior does not change. No Fido2NetLib mocking:
-/// <see cref="FakeWebAuthnAuthenticator"/> makes real ES256 and EdDSA attestations.
+/// <see cref="FakeWebAuthnAuthenticator"/> makes a real attestation for each algorithm.
 /// </summary>
 public class WebAuthnAlgorithmPolicyTests :
     IClassFixture<WebAuthnAlgorithmPolicyTests.RestrictedApiApplicationFactory>,
@@ -35,12 +36,10 @@ public class WebAuthnAlgorithmPolicyTests :
     private const string _origin = "https://localhost:8080";
 
     /// <summary>
-    /// ES256 and RS256, in the order of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
+    /// Every algorithm except EdDSA, in the order of <see cref="WebAuthnCredentialAlgorithms.PreferenceOrder"/>.
     /// </summary>
-    private static readonly COSE.Algorithm[] _restrictedAlgorithms = WebAuthnCredentialAlgorithms.PreferenceOrder
-        .Select(p => p.Alg)
-        .Where(alg => alg is COSE.Algorithm.ES256 or COSE.Algorithm.RS256)
-        .ToArray();
+    private static readonly IReadOnlyList<COSE.Algorithm> _restrictedAlgorithms =
+        WebAuthnCredentialAlgorithmTestCases.AllAlgorithmsExceptEdDsa;
 
     private readonly RestrictedApiApplicationFactory _restrictedFactory;
     private readonly DefaultApiApplicationFactory _defaultFactory;
@@ -51,15 +50,19 @@ public class WebAuthnAlgorithmPolicyTests :
     private string _defaultEmail = null!;
 
     /// <summary>
-    /// An API host with an ES256 and RS256 allowlist, set the same way as the environment variables
-    /// <c>globalSettings__fido2__allowedAlgorithms__0=ES256</c> and <c>globalSettings__fido2__allowedAlgorithms__1=RS256</c>.
+    /// An API host with an allowlist of every algorithm except EdDSA, set the same way as the environment variables
+    /// <c>globalSettings__fido2__allowedAlgorithms__0=ES512</c>, <c>globalSettings__fido2__allowedAlgorithms__1=ES384</c>,
+    /// and so on.
     /// </summary>
     public class RestrictedApiApplicationFactory : ApiApplicationFactory
     {
         public RestrictedApiApplicationFactory()
         {
-            UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:0", "ES256");
-            UpdateConfiguration("globalSettings:fido2:allowedAlgorithms:1", "RS256");
+            for (var i = 0; i < _restrictedAlgorithms.Count; i++)
+            {
+                UpdateConfiguration($"globalSettings:fido2:allowedAlgorithms:{i}", _restrictedAlgorithms[i].ToString());
+            }
+
             SubstituteService<IPushNotificationService>(_ => { });
         }
     }
@@ -147,15 +150,18 @@ public class WebAuthnAlgorithmPolicyTests :
             options.Options.PubKeyCredParams.Select(p => p.Alg));
     }
 
-    [Fact]
-    public async Task PasskeyRegistration_WithAllowlist_AllowedAlgorithm_CreatesCredential()
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithmsExceptEdDsa),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public async Task PasskeyRegistration_WithAllowlist_AllowedAlgorithm_CreatesCredential(COSE.Algorithm algorithm)
     {
-        using var authenticator = new FakeWebAuthnAuthenticator();
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
 
         var response = await RegisterPasskeyAsync(_restrictedClient, authenticator);
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.Single(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
+        var passkey = Assert.Single(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
+        Assert.Equal(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()), passkey.PublicKey);
     }
 
     [Fact]
@@ -187,7 +193,7 @@ public class WebAuthnAlgorithmPolicyTests :
 
     /// <summary>
     /// An authenticator that supports EdDSA and ES256 selects the first of them that the server offers. Without an
-    /// allowlist, EdDSA comes before ES256 in the preference order. With the ES256 and RS256 allowlist, the server does not
+    /// allowlist, EdDSA comes before ES256 in the preference order. With the allowlist, the server does not
     /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds. The server saves the public key
     /// of the selected algorithm.
     /// </summary>
@@ -258,15 +264,19 @@ public class WebAuthnAlgorithmPolicyTests :
         Assert.Equal(_restrictedAlgorithms, options.PubKeyCredParams.Select(p => p.Alg));
     }
 
-    [Fact]
-    public async Task TwoFactorRegistration_WithAllowlist_AllowedAlgorithm_SavesKey()
+    [Theory]
+    [MemberData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithmsExceptEdDsa),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    public async Task TwoFactorRegistration_WithAllowlist_AllowedAlgorithm_SavesKey(COSE.Algorithm algorithm)
     {
-        using var authenticator = new FakeWebAuthnAuthenticator();
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
 
         var response = await RegisterTwoFactorKeyAsync(_restrictedClient, authenticator);
 
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.True(await HasTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail));
+        var key = await GetTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail);
+        Assert.NotNull(key);
+        Assert.Equal(authenticator.GetCosePublicKey(), key.PublicKey);
     }
 
     [Fact]

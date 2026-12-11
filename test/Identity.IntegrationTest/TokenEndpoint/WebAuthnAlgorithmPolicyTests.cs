@@ -24,15 +24,81 @@ namespace Bit.Identity.IntegrationTest.TokenEndpoint;
 /// <summary>
 /// End-to-end coverage of <c>globalSettings:fido2:allowedAlgorithms</c> for WebAuthn assertions: passkey login
 /// (the "webauthn" grant) and WebAuthn two-factor login. Each case without an allowlist is a control that shows
-/// the same EdDSA key passes, so the allowlist alone causes the rejection. No Fido2NetLib mocking:
-/// <see cref="FakeWebAuthnAuthenticator"/> makes real ES256 and EdDSA signatures.
+/// the same EdDSA key passes, so the allowlist alone causes the rejection. The allowlisted host allows every
+/// algorithm except EdDSA. Both hosts are shared by all tests in this class. No Fido2NetLib mocking:
+/// <see cref="FakeWebAuthnAuthenticator"/> makes a real signature for each algorithm.
 /// </summary>
-public class WebAuthnAlgorithmPolicyTests
+public class WebAuthnAlgorithmPolicyTests :
+    IClassFixture<WebAuthnAlgorithmPolicyTests.RestrictedIdentityApplicationFactory>,
+    IClassFixture<WebAuthnAlgorithmPolicyTests.DefaultIdentityApplicationFactory>
 {
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
-    private const string _restrictedAllowlist = "ES256,RS256";
     private const string _invalidTwoFactorTokenMessage = "Two-step token is invalid. Try again.";
+
+    private readonly RestrictedIdentityApplicationFactory _restrictedFactory;
+    private readonly DefaultIdentityApplicationFactory _defaultFactory;
+
+    /// <summary>
+    /// An Identity host with an allowlist of every algorithm except EdDSA.
+    /// </summary>
+    public class RestrictedIdentityApplicationFactory : IdentityApplicationFactory
+    {
+        public RestrictedIdentityApplicationFactory()
+        {
+            var algorithms = WebAuthnCredentialAlgorithmTestCases.AllAlgorithmsExceptEdDsa;
+            for (var i = 0; i < algorithms.Count; i++)
+            {
+                UpdateConfiguration($"globalSettings:fido2:allowedAlgorithms:{i}", algorithms[i].ToString());
+            }
+        }
+    }
+
+    /// <summary>
+    /// An Identity host without an allowlist.
+    /// </summary>
+    public class DefaultIdentityApplicationFactory : IdentityApplicationFactory;
+
+    public WebAuthnAlgorithmPolicyTests(
+        RestrictedIdentityApplicationFactory restrictedFactory,
+        DefaultIdentityApplicationFactory defaultFactory)
+    {
+        _restrictedFactory = restrictedFactory;
+        _defaultFactory = defaultFactory;
+    }
+
+    /// <summary>
+    /// Cases of (host has the allowlist, passkey algorithm, login is expected to succeed). With the allowlist, each
+    /// algorithm except EdDSA signs in and EdDSA is rejected. Without the allowlist, EdDSA signs in.
+    /// </summary>
+    public static TheoryData<bool, COSE.Algorithm, bool> PasskeyLoginCases()
+    {
+        var cases = new TheoryData<bool, COSE.Algorithm, bool>();
+        foreach (var algorithm in WebAuthnCredentialAlgorithmTestCases.AllAlgorithmsExceptEdDsa)
+        {
+            cases.Add(true, algorithm, true);
+        }
+
+        cases.Add(true, COSE.Algorithm.EdDSA, false);
+        cases.Add(false, COSE.Algorithm.EdDSA, true);
+        return cases;
+    }
+
+    /// <summary>
+    /// Cases of (host has the allowlist, key algorithm) for a two-step login that must succeed. With the allowlist,
+    /// each algorithm except EdDSA. Without the allowlist, EdDSA.
+    /// </summary>
+    public static TheoryData<bool, COSE.Algorithm> TwoFactorLoginCases()
+    {
+        var cases = new TheoryData<bool, COSE.Algorithm>();
+        foreach (var algorithm in WebAuthnCredentialAlgorithmTestCases.AllAlgorithmsExceptEdDsa)
+        {
+            cases.Add(true, algorithm);
+        }
+
+        cases.Add(false, COSE.Algorithm.EdDSA);
+        return cases;
+    }
 
     private static readonly KeysRequestModel _testAccountKeys = new()
     {
@@ -42,15 +108,15 @@ public class WebAuthnAlgorithmPolicyTests
     };
 
     [Theory]
-    [BitAutoData(_restrictedAllowlist, COSE.Algorithm.ES256, true)]
-    [BitAutoData(_restrictedAllowlist, COSE.Algorithm.EdDSA, false)]
-    [BitAutoData((string?)null, COSE.Algorithm.EdDSA, true)]
+    [BitMemberAutoData(nameof(PasskeyLoginCases))]
     [RegisterFinishRequestModelCustomize]
-    public async Task PasskeyLogin_AlgorithmAllowlist_IssuesTokenOnlyForAllowedAlgorithm(string? allowedAlgorithms,
+    public async Task PasskeyLogin_AlgorithmAllowlist_IssuesTokenOnlyForAllowedAlgorithm(bool withAllowlist,
         COSE.Algorithm algorithm, bool expectAllowed, RegisterFinishRequestModel requestModel)
     {
         // Arrange
-        using var factory = CreateFactory(allowedAlgorithms);
+        IdentityApplicationFactory factory = withAllowlist ? _restrictedFactory : _defaultFactory;
+        // The hosts are shared, so each user needs its own email.
+        requestModel.Email = NewUniqueEmail();
         requestModel.UserAsymmetricKeys = _testAccountKeys;
         var user = await factory.RegisterNewIdentityFactoryUserAsync(requestModel);
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
@@ -86,7 +152,7 @@ public class WebAuthnAlgorithmPolicyTests
     public async Task TwoFactorLogin_WithAllowlist_OffersOnlyAllowedKeysAndRejectsEdDsa()
     {
         // Arrange
-        using var factory = CreateFactory(_restrictedAllowlist);
+        IdentityApplicationFactory factory = _restrictedFactory;
         using var allowedAuthenticator = new FakeWebAuthnAuthenticator();
         using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
         var email = NewUniqueEmail();
@@ -111,12 +177,11 @@ public class WebAuthnAlgorithmPolicyTests
     }
 
     [Theory]
-    [InlineData(_restrictedAllowlist, COSE.Algorithm.ES256)]
-    [InlineData(null, COSE.Algorithm.EdDSA)]
-    public async Task TwoFactorLogin_AllowedAlgorithm_IssuesToken(string? allowedAlgorithms, COSE.Algorithm algorithm)
+    [MemberData(nameof(TwoFactorLoginCases))]
+    public async Task TwoFactorLogin_AllowedAlgorithm_IssuesToken(bool withAllowlist, COSE.Algorithm algorithm)
     {
         // Arrange
-        using var factory = CreateFactory(allowedAlgorithms);
+        IdentityApplicationFactory factory = withAllowlist ? _restrictedFactory : _defaultFactory;
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
         var email = NewUniqueEmail();
         await CreateUserAsync(factory, email, BuildTwoFactorProvidersJson(authenticator));
@@ -133,19 +198,6 @@ public class WebAuthnAlgorithmPolicyTests
         using var body = await AssertHelper.AssertResponseTypeIs<JsonDocument>(loginContext);
         Assert.NotNull(AssertHelper.AssertJsonProperty(body.RootElement, "access_token", JsonValueKind.String)
             .GetString());
-    }
-
-    /// <param name="allowedAlgorithms">Comma-separated algorithm names, or <c>null</c> for no allowlist.</param>
-    private static IdentityApplicationFactory CreateFactory(string? allowedAlgorithms)
-    {
-        var factory = new IdentityApplicationFactory();
-        var names = allowedAlgorithms?.Split(',') ?? [];
-        for (var i = 0; i < names.Length; i++)
-        {
-            factory.UpdateConfiguration($"globalSettings:fido2:allowedAlgorithms:{i}", names[i]);
-        }
-
-        return factory;
     }
 
     private static async Task SeedPasskeyAsync(
