@@ -6,10 +6,12 @@ using Bit.Api.Auth.Models.Response.WebAuthn;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
+using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
@@ -186,7 +188,8 @@ public class WebAuthnAlgorithmPolicyTests :
     /// <summary>
     /// An authenticator that supports EdDSA and ES256 selects the first of them that the server offers. Without an
     /// allowlist, EdDSA comes before ES256 in the preference order. With the ES256 and RS256 allowlist, the server does not
-    /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds.
+    /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds. The server saves the public key
+    /// of the selected algorithm.
     /// </summary>
     [Theory]
     [InlineData(true, COSE.Algorithm.ES256)]
@@ -211,7 +214,40 @@ public class WebAuthnAlgorithmPolicyTests :
 
         Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
-        Assert.Single(await GetPasskeysAsync(factory, email));
+        var passkey = Assert.Single(await GetPasskeysAsync(factory, email));
+        Assert.Equal(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()), passkey.PublicKey);
+    }
+
+    /// <summary>
+    /// The two-step login version of
+    /// <see cref="PasskeyRegistration_AuthenticatorSupportsEdDsaAndEs256_SelectsFirstOfferedAlgorithm"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(true, COSE.Algorithm.ES256)]
+    [InlineData(false, COSE.Algorithm.EdDSA)]
+    public async Task TwoFactorRegistration_AuthenticatorSupportsEdDsaAndEs256_SelectsFirstOfferedAlgorithm(
+        bool withAllowlist, COSE.Algorithm expectedAlgorithm)
+    {
+        var client = withAllowlist ? _restrictedClient : _defaultClient;
+        ApiApplicationFactory factory = withAllowlist ? _restrictedFactory : _defaultFactory;
+        var email = withAllowlist ? _restrictedEmail : _defaultEmail;
+        var (userVerificationToken, options) = await StartTwoFactorRegistrationAsync(client);
+        using var authenticator = FakeWebAuthnAuthenticator.ForRegistration(
+            options.PubKeyCredParams, COSE.Algorithm.EdDSA, COSE.Algorithm.ES256);
+
+        var response = await client.PutAsJsonAsync("/two-factor/webauthn", new TwoFactorWebAuthnUpdateRequestModel
+        {
+            Id = 1,
+            Name = "Test Key",
+            DeviceResponse = authenticator.MakeAttestation(options.Challenge, _rpId, _origin),
+            UserVerificationToken = userVerificationToken,
+        });
+
+        Assert.Equal(expectedAlgorithm, authenticator.Algorithm);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var key = await GetTwoFactorKeyAsync(factory, email);
+        Assert.NotNull(key);
+        Assert.Equal(authenticator.GetCosePublicKey(), key.PublicKey);
     }
 
     [Fact]
@@ -330,6 +366,20 @@ public class WebAuthnAlgorithmPolicyTests :
         Assert.NotNull(user);
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         return provider?.MetaData?.ContainsKey("Key1") == true;
+    }
+
+    private static async Task<TwoFactorProvider.WebAuthnData?> GetTwoFactorKeyAsync(
+        ApiApplicationFactory factory, string email)
+    {
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.NotNull(user);
+        var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
+        if (provider?.MetaData is null || !provider.MetaData.TryGetValue("Key1", out var keyData))
+        {
+            return null;
+        }
+
+        return new TwoFactorProvider.WebAuthnData((dynamic)keyData);
     }
 
     private static IEnumerable<Exception> Flatten(Exception exception)
