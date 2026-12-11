@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Bit.Core.Enums;
 using Bit.Core.Services;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
@@ -115,6 +116,30 @@ public class CipherAttachmentSceneTests
             .Select(m => RustSdkService.DecryptString(m.FileName, _orgKey));
         Assert.Equal([_sampleTxt, _samplePdf], names);
         await _cipherRepository.Received(1).ReplaceAsync(Arg.Is<Cipher>(c => c.GetAttachments()!.Count == 2));
+    }
+
+    [Fact]
+    public async Task SeedAsync_AzureStoreUploadFails_SavesUnvalidatedV2MetadataFirstThenRemovesItAsync()
+    {
+        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        _storage.FileUploadType.Returns(FileUploadType.Azure);
+        _storage.GetAttachmentUploadUrlAsync(Arg.Any<Cipher>(), Arg.Do<CipherAttachment.MetaData>(m => m.ContainerName = "attachments-v2"))
+            .Returns("http://127.0.0.1:1/attachments-v2/blob?sig=unreachable");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Scene().SeedAsync(new CipherAttachmentScene.Request
+        {
+            CipherId = cipher.Id,
+            UserKey = _userKey,
+            Attachments = [new() { File = _sampleTxt }]
+        }));
+
+        var saved = Assert.Single(_savedAttachments);
+        var meta = JsonSerializer.Deserialize<CipherAttachment.MetaData>(saved.AttachmentData)!;
+        Assert.False(meta.Validated);
+        Assert.Equal("attachments-v2", meta.ContainerName);
+        await _storage.DidNotReceiveWithAnyArgs().UploadNewAttachmentAsync(default!, default!, default!);
+        await _cipherRepository.Received(1).DeleteAttachmentAsync(cipher.Id, saved.AttachmentId);
+        await _storage.Received(1).DeleteAttachmentAsync(cipher.Id, Arg.Is<CipherAttachment.MetaData>(m => m.AttachmentId == saved.AttachmentId));
     }
 
     private CipherAttachmentScene Scene() => new(_cipherRepository, _storage, _manglerService);

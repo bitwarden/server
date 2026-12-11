@@ -1,5 +1,8 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
+using Bit.Core.Enums;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
@@ -119,7 +122,12 @@ public class CipherAttachmentScene(
         }
     }
 
-    private async Task SaveAsync(Cipher cipher, PreparedAttachment attachment)
+    private Task SaveAsync(Cipher cipher, PreparedAttachment attachment) =>
+        attachmentStorageService.FileUploadType == FileUploadType.Azure
+            ? SaveToAzureAsync(cipher, attachment)
+            : SaveToStoreAsync(cipher, attachment);
+
+    private async Task SaveToStoreAsync(Cipher cipher, PreparedAttachment attachment)
     {
         using (var stream = new MemoryStream(attachment.Blob))
         {
@@ -128,14 +136,7 @@ public class CipherAttachmentScene(
 
         try
         {
-            await cipherRepository.UpdateAttachmentAsync(new CipherAttachment
-            {
-                Id = cipher.Id,
-                UserId = cipher.UserId,
-                OrganizationId = cipher.OrganizationId,
-                AttachmentId = attachment.Id,
-                AttachmentData = JsonSerializer.Serialize(attachment.Meta)
-            });
+            await SaveMetadataAsync(cipher, attachment);
         }
         catch
         {
@@ -143,6 +144,41 @@ public class CipherAttachmentScene(
             throw;
         }
     }
+
+    private async Task SaveToAzureAsync(Cipher cipher, PreparedAttachment attachment)
+    {
+        attachment.Meta.Validated = false;
+        var uploadUrl = await attachmentStorageService.GetAttachmentUploadUrlAsync(cipher, attachment.Meta);
+        await SaveMetadataAsync(cipher, attachment);
+
+        try
+        {
+            using var stream = new MemoryStream(attachment.Blob);
+            await new BlobClient(new Uri(uploadUrl)).UploadAsync(stream, new BlobUploadOptions
+            {
+                HttpHeaders = new BlobHttpHeaders
+                {
+                    ContentDisposition = $"attachment; filename=\"{attachment.Id}\""
+                }
+            });
+        }
+        catch
+        {
+            await cipherRepository.DeleteAttachmentAsync(cipher.Id, attachment.Id);
+            await attachmentStorageService.DeleteAttachmentAsync(cipher.Id, attachment.Meta);
+            throw;
+        }
+    }
+
+    private Task SaveMetadataAsync(Cipher cipher, PreparedAttachment attachment) =>
+        cipherRepository.UpdateAttachmentAsync(new CipherAttachment
+        {
+            Id = cipher.Id,
+            UserId = cipher.UserId,
+            OrganizationId = cipher.OrganizationId,
+            AttachmentId = attachment.Id,
+            AttachmentData = JsonSerializer.Serialize(attachment.Meta)
+        });
 
     private async Task TouchRevisionDateAsync(Guid cipherId)
     {
