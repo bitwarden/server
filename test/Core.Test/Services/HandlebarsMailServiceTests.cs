@@ -280,6 +280,33 @@ public class HandlebarsMailServiceTests
     }
 
     [Fact]
+    public async Task SendRegistrationVerificationEmailAsync_ConcurrentFirstRenders_SendsEveryEmail()
+    {
+        // Arrange
+        const int concurrentSends = 32;
+        var tokens = Enumerable.Range(0, concurrentSends).Select(i => $"token{i}").ToList();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sends = tokens.Select(token => Task.Run(async () =>
+        {
+            await start.Task;
+            await _sut.SendRegistrationVerificationEmailAsync($"{token}@example.com", token, null);
+        })).ToList();
+
+        // Act
+        start.SetResult();
+        await Task.WhenAll(sends);
+
+        // Assert
+        foreach (var token in tokens)
+        {
+            await _mailDeliveryService.Received(1).SendEmailAsync(Arg.Is<MailMessage>(m =>
+                m.ToEmails.Contains($"{token}@example.com") &&
+                m.HtmlContent!.Contains($"token={token}&") &&
+                m.TextContent!.Contains($"token={token}&")));
+        }
+    }
+
+    [Fact]
     public async Task SendIndividualUserWelcomeEmailAsync_SendsCorrectEmail()
     {
         // Arrange

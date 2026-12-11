@@ -64,6 +64,7 @@ BEGIN
              FROM [dbo].[ProviderUserView] PU
                       INNER JOIN [dbo].[ProviderOrganizationView] PO ON PO.[ProviderId] = PU.[ProviderId]
                       INNER JOIN AllUsers AU ON PU.[UserId] = AU.UserId AND PO.[OrganizationId] = AU.OrganizationId
+             WHERE PU.[Status] = 2 -- Confirmed
          )
     -- Final result with efficient IsProvider lookup
     SELECT

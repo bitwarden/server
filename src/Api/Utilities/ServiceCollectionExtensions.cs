@@ -1,4 +1,5 @@
 ﻿using Bit.Api.AdminConsole.Authorization;
+using Bit.Api.AdminConsole.Public.Controllers;
 using Bit.Api.Tools.Authorization;
 using Bit.Core.Enums;
 using Bit.Core.Settings;
@@ -23,7 +24,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddSwaggerGen(config =>
         {
-            config.SwaggerDoc("public", new OpenApiInfo
+            config.SwaggerDoc(ApiExplorerGroupConvention.PublicGroupName, new OpenApiInfo
             {
                 Title = "Bitwarden Public API",
                 Version = "latest",
@@ -35,7 +36,7 @@ public static class ServiceCollectionExtensions
                 },
                 Description = """
                               This schema documents the endpoints available to the Public API, which provides
-                              organizations tools for managing members, collections, groups, event logs, and policies.
+                              organizations tools for managing members, shared folders, groups, event logs, and policies.
                               If you are looking for the Vault Management API, refer instead to
                               [this document](https://bitwarden.com/help/vault-management-api/).
 
@@ -48,7 +49,7 @@ public static class ServiceCollectionExtensions
                 }
             });
 
-            config.SwaggerDoc("internal", new OpenApiInfo { Title = "Bitwarden Internal API", Version = "latest" });
+            config.SwaggerDoc(ApiExplorerGroupConvention.InternalGroupName, new OpenApiInfo { Title = "Bitwarden Internal API", Version = "latest" });
 
             // Configure Bitwarden cloud servers. These will appear in the swagger.json build artifact
             // used for our help center. These are overwritten with the local server when running in self-hosted
@@ -92,6 +93,13 @@ public static class ServiceCollectionExtensions
             {
                 config.IncludeXmlComments(xmlDocPath, includeControllerXmlComments: true);
             }
+
+            // Lead the public document with these controllers' tags; the rest follow alphabetically.
+            config.DocumentFilter<ControllerOrderDocumentFilter>(ApiExplorerGroupConvention.PublicGroupName, new[]
+            {
+                typeof(SharedFoldersController),
+                typeof(CollectionsController),
+            });
         });
     }
 
