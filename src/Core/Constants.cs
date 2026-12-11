@@ -317,6 +317,9 @@ public static partial class FeatureFlagKeys
     public const string MacOsNativeCredentialSync = "macos-native-credential-sync";
     public const string WindowsNativeCredentialSync = "windows-native-credential-sync";
 
+    /* Provider and Business Unit Portals Team */
+    public const string ProviderPortalEvents = "pm-44611-provider-portal-events";
+
     /* DIRT Team */
     public const string EventManagementForBlumira = "event-management-for-blumira";
     public const string EventManagementForDataDogAndCrowdStrike = "event-management-for-datadog-and-crowdstrike";
