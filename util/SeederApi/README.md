@@ -1,4 +1,4 @@
-﻿# SeederApi
+# SeederApi
 
 A web API for dynamically seeding and querying test data in the Bitwarden database during development and testing.
 
