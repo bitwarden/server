@@ -1,8 +1,8 @@
 ﻿using System.Reflection;
 using AutoFixture;
 using Bit.Api.Dirt.Controllers;
-using Bit.Core;
 using Bit.Api.Dirt.Models;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.Context;
 using Bit.Core.Dirt.Reports.Models.Data;
