@@ -3,7 +3,9 @@ using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin.Implementations;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
+using Bit.Core.Exceptions;
 using Bit.Core.Test.Auth.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -20,17 +22,21 @@ namespace Bit.Core.Test.Auth.UserFeatures.WebAuthnLogin;
 public class CreateWebAuthnLoginCredentialCommandTests
 {
     [Theory, BitAutoData]
-    internal async Task ExceedsExistingCredentialsLimit_ReturnsFalse(SutProvider<CreateWebAuthnLoginCredentialCommand> sutProvider, User user, CredentialCreateOptions options, AuthenticatorAttestationRawResponse response, Generator<WebAuthnCredential> credentialGenerator)
+    internal async Task ExceedsExistingCredentialsLimit_ThrowsBadRequestException(SutProvider<CreateWebAuthnLoginCredentialCommand> sutProvider, User user, CredentialCreateOptions options, AuthenticatorAttestationRawResponse response, Generator<WebAuthnCredential> credentialGenerator)
     {
         // Arrange
         var existingCredentials = credentialGenerator.Take(CreateWebAuthnLoginCredentialCommand.MaxCredentialsPerUser).ToList();
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id).Returns(existingCredentials);
 
         // Act
-        var result = await sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, response, false, null, null, null);
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, response, false, null, null, null));
 
         // Assert
-        Assert.Null(result);
+        Assert.Equal(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded, exception.Message);
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>().DidNotReceiveWithAnyArgs().IsAttestationAllowed(default!);
+        await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs()
+            .MakeNewCredentialAsync(default!, default);
         await sutProvider.GetDependency<IWebAuthnCredentialRepository>().DidNotReceive().CreateAsync(Arg.Any<WebAuthnCredential>());
     }
 
@@ -54,7 +60,7 @@ public class CreateWebAuthnLoginCredentialCommandTests
     }
 
     [Theory, BitAutoData]
-    internal async Task MakeNewCredentialAsyncThrows_ReturnsNull(SutProvider<CreateWebAuthnLoginCredentialCommand> sutProvider, User user, CredentialCreateOptions options, AuthenticatorAttestationRawResponse response, Generator<WebAuthnCredential> credentialGenerator)
+    internal async Task MakeNewCredentialAsyncThrows_ThrowsBadRequestException(SutProvider<CreateWebAuthnLoginCredentialCommand> sutProvider, User user, CredentialCreateOptions options, AuthenticatorAttestationRawResponse response, Generator<WebAuthnCredential> credentialGenerator)
     {
         // Arrange
         var existingCredentials = credentialGenerator.Take(CreateWebAuthnLoginCredentialCommand.MaxCredentialsPerUser - 1).ToList();
@@ -65,10 +71,30 @@ public class CreateWebAuthnLoginCredentialCommandTests
         ).ThrowsAsync<Fido2VerificationException>();
 
         // Act
-        var result = await sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, response, false, null, null, null);
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, response, false, null, null, null));
 
         // Assert
-        Assert.Null(result);
+        Assert.Equal(WebAuthnRegistrationErrorMessages.VerificationFailed, exception.Message);
+        await sutProvider.GetDependency<IWebAuthnCredentialRepository>().DidNotReceive().CreateAsync(Arg.Any<WebAuthnCredential>());
+    }
+
+    [Theory, BitAutoData]
+    internal async Task AlgorithmNotAllowed_ThrowsBadRequestException(SutProvider<CreateWebAuthnLoginCredentialCommand> sutProvider, User user, CredentialCreateOptions options, AuthenticatorAttestationRawResponse response, Generator<WebAuthnCredential> credentialGenerator)
+    {
+        // Arrange
+        var existingCredentials = credentialGenerator.Take(CreateWebAuthnLoginCredentialCommand.MaxCredentialsPerUser - 1).ToList();
+        sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id).Returns(existingCredentials);
+        sutProvider.GetDependency<IWebAuthnAlgorithmPolicy>().IsAttestationAllowed(response).Returns(false);
+
+        // Act
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, response, false, null, null, null));
+
+        // Assert
+        Assert.Equal(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, exception.Message);
+        await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs()
+            .MakeNewCredentialAsync(default!, default);
         await sutProvider.GetDependency<IWebAuthnCredentialRepository>().DidNotReceive().CreateAsync(Arg.Any<WebAuthnCredential>());
     }
 
@@ -97,18 +123,20 @@ public class CreateWebAuthnLoginCredentialCommandTests
             WebAuthnAlgorithmPolicyTestHelpers.RpId, WebAuthnAlgorithmPolicyTestHelpers.Origin);
 
         // Act
-        var result = await sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, attestation, false);
+        var exception = await Record.ExceptionAsync(() =>
+            sutProvider.Sut.CreateWebAuthnLoginCredentialAsync(user, "name", options, attestation, false));
 
         // Assert
         if (expectAllowed)
         {
-            Assert.NotNull(result);
+            Assert.Null(exception);
             await sutProvider.GetDependency<IFido2>().Received(1)
                 .MakeNewCredentialAsync(Arg.Any<MakeNewCredentialParams>(), Arg.Any<CancellationToken>());
         }
         else
         {
-            Assert.Null(result);
+            var badRequest = Assert.IsType<BadRequestException>(exception);
+            Assert.Equal(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, badRequest.Message);
             await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs()
                 .MakeNewCredentialAsync(default!, default);
             await sutProvider.GetDependency<IWebAuthnCredentialRepository>().DidNotReceive()

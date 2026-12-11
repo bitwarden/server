@@ -164,6 +164,7 @@ public class WebAuthnAlgorithmPolicyTests :
         var response = await RegisterPasskeyAsync(_restrictedClient, authenticator);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, await response.Content.ReadAsStringAsync());
         Assert.Empty(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
     }
 
@@ -240,7 +241,7 @@ public class WebAuthnAlgorithmPolicyTests :
         var response = await RegisterTwoFactorKeyAsync(_restrictedClient, authenticator);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("WebAuthn credential algorithm is not allowed.", await response.Content.ReadAsStringAsync());
+        Assert.Contains(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, await response.Content.ReadAsStringAsync());
         Assert.False(await HasTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail));
     }
 

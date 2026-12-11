@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Services;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -51,13 +52,13 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
         if (provider.MetaData.Count(k => k.Key.StartsWith("Key")) >=
             maximumAllowedCredentialCount)
         {
-            throw new BadRequestException("Maximum allowed WebAuthn credential count exceeded.");
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded);
         }
 
         // Check the algorithm before fido2-net-lib parses the attestation and imports the credential public key.
         if (!_webAuthnAlgorithmPolicy.IsAttestationAllowed(attestationResponse))
         {
-            throw new BadRequestException("WebAuthn credential algorithm is not allowed.");
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed);
         }
 
         var options = CredentialCreateOptions.FromJson((string)pendingValue);
@@ -78,7 +79,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
         }
         catch (Fido2VerificationException)
         {
-            throw new BadRequestException("WebAuthn credential creation failed.");
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.VerificationFailed);
         }
 
         provider.MetaData.Remove("pending");

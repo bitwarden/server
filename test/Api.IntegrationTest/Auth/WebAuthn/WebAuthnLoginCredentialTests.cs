@@ -1,10 +1,13 @@
-﻿using System.Text.Json;
+﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.Auth.Models.Request.Accounts;
 using Bit.Api.Auth.Models.Request.WebAuthn;
 using Bit.Api.Auth.Models.Response.WebAuthn;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
+using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
@@ -26,6 +29,11 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
     private const string _rpId = "localhost";
     private const string _origin = "https://localhost:8080";
     private const string _masterPasswordHash = "master_password_hash";
+
+    /// <summary>
+    /// The same value as the internal <c>CreateWebAuthnLoginCredentialCommand.MaxCredentialsPerUser</c>.
+    /// </summary>
+    private const int _maxPasskeysPerUser = 5;
 
     private readonly HttpClient _client;
     private readonly ApiApplicationFactory _factory;
@@ -127,12 +135,46 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
 
         var response = await PostCredentialAsync(optionsResponse.Token, attestation);
 
-        Assert.False(response.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(WebAuthnRegistrationErrorMessages.VerificationFailed, await response.Content.ReadAsStringAsync());
 
         var user = await _userRepository.GetByEmailAsync(_email);
         Assert.NotNull(user);
         var persistedCredentials = await _credentialRepository.GetManyByUserIdAsync(user.Id);
         Assert.Empty(persistedCredentials);
+    }
+
+    [Fact]
+    public async Task Register_MaximumCredentialsReached_ThrowsBadRequestException()
+    {
+        await _loginHelper.LoginAsync(_email);
+        var user = await _userRepository.GetByEmailAsync(_email);
+        Assert.NotNull(user);
+        for (var i = 0; i < _maxPasskeysPerUser; i++)
+        {
+            await _credentialRepository.CreateAsync(new WebAuthnCredential
+            {
+                UserId = user.Id,
+                Name = $"Existing Passkey {i}",
+                CredentialId = CoreHelpers.Base64UrlEncode(Guid.NewGuid().ToByteArray()),
+                PublicKey = "public-key",
+                Type = "none",
+            });
+        }
+
+        using var authenticator = new FakeWebAuthnAuthenticator();
+        var optionsResponse = await PostAttestationOptionsAsync();
+        var attestation = authenticator.MakeAttestation(optionsResponse.Options.Challenge, _rpId, _origin);
+
+        var response = await PostCredentialAsync(optionsResponse.Token, attestation);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded,
+            await response.Content.ReadAsStringAsync());
+        var persistedCredentials = await _credentialRepository.GetManyByUserIdAsync(user.Id);
+        Assert.Equal(_maxPasskeysPerUser, persistedCredentials.Count);
+        Assert.DoesNotContain(persistedCredentials,
+            c => c.CredentialId == CoreHelpers.Base64UrlEncode(authenticator.CredentialId));
     }
 
     private async Task<WebAuthnCredentialCreateOptionsResponseModel> PostAttestationOptionsAsync()
