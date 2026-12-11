@@ -79,7 +79,7 @@ a provider user for a provider-managed organization; provider-managed billing is
 provider surface, so none of the organization's users reach these endpoints here.
 
 The Privileged Controls endpoints (`PUT .../privileged-controls` and `DELETE .../privileged-controls`) also require `StandaloneOrganizationOwnerRequirement`.
-The Admin Portal rejects Privileged Controls on provider-managed organizations, so this locks out no real customer.
+Staff manage Privileged Controls for provider-managed organizations in the Admin Portal.
 
 `restart/preview` does not narrow the baseline. It previews the existing restart endpoint
 (`POST organizations/{id}/billing/vnext/subscription/restart`), whose `ManageOrganizationBillingRequirement` admits the same
