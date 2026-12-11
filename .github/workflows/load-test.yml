@@ -141,6 +141,8 @@ jobs:
           AUTH_USER_PASSWORD_HASH: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-PASSWORD-HASH }}
           AUTH_CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-ID }}
           AUTH_CLIENT_SECRET: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-SECRET }}
+          CLIENT_VERSION: ${{ env.CLIENT_VERSION }}
+          LOAD_PROFILE: ${{ env.LOAD_PROFILE }}
           PATHS: ${{ steps.suite.outputs.paths }}
         run: |
           failed=0
