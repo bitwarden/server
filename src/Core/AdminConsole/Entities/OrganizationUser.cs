@@ -262,6 +262,19 @@ public class OrganizationUser : ITableObject<Guid>, IExternal, IOrganizationUser
     }
 
     /// <summary>
+    /// Moves an Invited member back to Staged. Only for undoing an <see cref="Invite"/> whose follow-up failed
+    /// (e.g. the invite email was not sent); it is not a normal lifecycle step.
+    /// Performs no validation; callers are responsible for restoring anything else they changed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The member is not Invited.</exception>
+    public void RevertInvite()
+    {
+        EnsureStatus(OrganizationUserStatusType.Invited);
+
+        Status = OrganizationUserStatusType.Staged;
+    }
+
+    /// <summary>
     /// Moves an Invited member to Accepted and links it to <paramref name="userId"/>.
     /// Performs no validation (e.g. policies, seats); callers are responsible for that.
     /// </summary>
