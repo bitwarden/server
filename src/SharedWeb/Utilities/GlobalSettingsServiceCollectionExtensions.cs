@@ -1,9 +1,11 @@
 ﻿using System.Diagnostics;
 using Bit.Core.Settings;
+using Bitwarden.Server.Sdk.Environment.Setup;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Bit.SharedWeb.Utilities;
 
@@ -49,6 +51,8 @@ public static class GlobalSettingsServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddSelfHostDetailsFromGlobalSettings();
+
         services.TryAddSingleton(sp =>
         {
             var config = sp.GetRequiredService<IConfiguration>();
@@ -81,6 +85,8 @@ public static class GlobalSettingsServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(environment);
 
+        services.AddSelfHostDetailsFromGlobalSettings();
+
         var globalSettingsService = services.SingleOrDefault(
             sd => sd.ServiceType == typeof(GlobalSettings)
         );
@@ -109,5 +115,20 @@ public static class GlobalSettingsServiceCollectionExtensions
         services.TryAddSingleton<IGlobalSettings>(sp => sp.GetRequiredService<GlobalSettings>());
 
         return globalSettings;
+    }
+
+    /// <summary>
+    /// Makes <c>IBitwardenEnvironment.SelfHosted</c> report the same value as <see cref="GlobalSettings"/>
+    /// in every service that registers <see cref="GlobalSettings"/>, and fails at startup if anything
+    /// configures <see cref="SelfHostDetails"/> to disagree with it.
+    /// </summary>
+    private static void AddSelfHostDetailsFromGlobalSettings(this IServiceCollection services)
+    {
+        services.TryAddEnumerable([
+            ServiceDescriptor.Singleton<IConfigureOptions<SelfHostDetails>, ConfigureSelfHostDetailsFromGlobalSettings>(),
+            ServiceDescriptor.Singleton<IValidateOptions<SelfHostDetails>, SelfHostDetailsMatchGlobalSettingsValidator>(),
+        ]);
+
+        services.AddOptions<SelfHostDetails>().ValidateOnStart();
     }
 }
