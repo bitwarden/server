@@ -88,10 +88,18 @@ public class Program
     /// </summary>
     public Task<int> Intercept(
         InterceptorExecutionDelegate next,
-        [Option("self-host", Description = "Use the dev:selfHostOverride:globalSettings:* secrets in place of the matching globalSettings:* values (e.g. the self-hosted database)")]
-        bool selfHost)
+        [Option("self-host", Description = "Use the dev:selfHostOverride:globalSettings:* secrets in place of the matching globalSettings:* values (e.g. the self-hosted database). Automatically set if the AppHost is in self-host mode via SelfHost=true user secret.")]
+        bool selfHost,
+        [Option("cloud", Description = "Use the globalSettings:* secrets regardless of the AppHost self-host mode setting.")]
+        bool cloud)
     {
-        GlobalSettingsFactory.UseSelfHostOverride = selfHost;
+        if (selfHost && cloud)
+        {
+            Console.Error.WriteLine("Error: --self-host and --cloud are mutually exclusive.");
+            return Task.FromResult(1);
+        }
+
+        GlobalSettingsFactory.Mode = selfHost ? SeederMode.SelfHost : cloud ? SeederMode.Cloud : null;
         return next();
     }
 
