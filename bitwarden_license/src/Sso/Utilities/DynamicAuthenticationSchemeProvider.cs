@@ -348,6 +348,11 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
 
         oidcOptions.StateDataFormat = new DistributedCacheStateDataFormatter(_serviceProvider, name);
 
+        if (EntraSubjectFallback.From(config) is { } subjectFallback)
+        {
+            oidcOptions.Events.OnTokenValidated = subjectFallback.RecordValidatedSubject;
+        }
+
         // see: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest (acr_values)
         if (!string.IsNullOrWhiteSpace(config.AcrValues))
         {
