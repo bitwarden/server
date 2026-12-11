@@ -21,4 +21,18 @@ public class ConstantsTests
     {
         Assert.Contains(uri, Constants.BitwardenMobileSsoCallbackUris);
     }
+
+    [Fact]
+    public void PasskeyDirectoryReportOrganizations_MatchesLaunchDarklyKey()
+    {
+        // The client looks this key up by its string value, so it must match the LaunchDarkly flag exactly.
+        Assert.Equal("inno-passkey-directory-report-organizations", FeatureFlagKeys.PasskeyDirectoryReportOrganizations);
+        Assert.NotEqual(FeatureFlagKeys.PasskeyDirectoryReport, FeatureFlagKeys.PasskeyDirectoryReportOrganizations);
+    }
+
+    [Fact]
+    public void GetKeys_IncludesPasskeyDirectoryReportOrganizations()
+    {
+        Assert.Contains(FeatureFlagKeys.PasskeyDirectoryReportOrganizations, FeatureFlagKeys.GetKeys());
+    }
 }

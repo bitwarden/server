@@ -1,6 +1,8 @@
-﻿using AutoFixture;
+﻿using System.Reflection;
+using AutoFixture;
 using Bit.Api.Dirt.Controllers;
 using Bit.Api.Dirt.Models;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.Context;
 using Bit.Core.Dirt.Reports.Models.Data;
@@ -11,6 +13,7 @@ using Bit.Core.Exceptions;
 using Bit.Core.Models.Data.Organizations;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using NSubstitute;
 using Xunit;
 
@@ -351,6 +354,29 @@ public class ReportsControllerTests
         Assert.Equal("test.com", result[1].DomainName);
         Assert.False(result[1].Passwordless);
         Assert.True(result[1].Mfa);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void GetPasskeyDirectory_IsGatedOnPasskeyDirectoryReportOnly(
+        bool baseFlagEnabled, bool organizationsFlagEnabled, bool expectedAllowed)
+    {
+        // Both the personal and organization reports call this endpoint, so it stays on the base flag.
+        // The organization flag must not open or close it.
+        var method = typeof(ReportsController).GetMethod(nameof(ReportsController.GetPasskeyDirectoryAsync));
+        Assert.NotNull(method);
+        var attribute = method.GetCustomAttributes<RequireFeatureAttribute>().SingleOrDefault();
+        Assert.NotNull(attribute);
+
+        var featureService = Substitute.For<IFeatureService>();
+        featureService.IsEnabled(FeatureFlagKeys.PasskeyDirectoryReport, Arg.Any<bool>()).Returns(baseFlagEnabled);
+        featureService.IsEnabled(FeatureFlagKeys.PasskeyDirectoryReportOrganizations, Arg.Any<bool>())
+            .Returns(organizationsFlagEnabled);
+
+        Assert.Equal(expectedAllowed, attribute.FeatureCheck(featureService));
     }
 
     private static void SetupAuthorization(

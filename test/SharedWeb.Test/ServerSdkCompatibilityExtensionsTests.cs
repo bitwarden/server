@@ -1,4 +1,5 @@
-﻿using Bit.SharedWeb.Utilities;
+﻿using Bit.Core;
+using Bit.SharedWeb.Utilities;
 using Bitwarden.Server.Sdk.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +47,37 @@ public class ServerSdkCompatibilityExtensionsTests
         var options = provider.GetRequiredService<IOptions<FeatureFlagOptions>>().Value;
 
         Assert.Equal("original", options.LaunchDarkly.SdkKey);
+    }
+
+    [Fact]
+    public void KnownFlags_IncludePasskeyDirectoryReportOrganizations()
+    {
+        // The config response only returns flags the server knows about, so the client can't read the
+        // organization passkey report flag unless it is registered here.
+        using var provider = CreateProvider([]);
+
+        var options = provider.GetRequiredService<IOptions<FeatureFlagOptions>>().Value;
+
+        Assert.Contains(FeatureFlagKeys.PasskeyDirectoryReportOrganizations, options.KnownFlags);
+        Assert.Contains(FeatureFlagKeys.PasskeyDirectoryReport, options.KnownFlags);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void GetAll_ReturnsPasskeyDirectoryReportOrganizationsWithItsValue(string configuredValue, bool expected)
+    {
+        // Local flag values stand in for LaunchDarkly. GetAll is what ConfigController returns as FeatureStates.
+        using var provider = CreateProvider(new Dictionary<string, string?>
+        {
+            { $"Features:FlagValues:{FeatureFlagKeys.PasskeyDirectoryReportOrganizations}", configuredValue },
+        });
+        using var scope = provider.CreateScope();
+
+        var featureStates = scope.ServiceProvider.GetRequiredService<IFeatureService>().GetAll();
+
+        var value = Assert.Contains(FeatureFlagKeys.PasskeyDirectoryReportOrganizations, featureStates);
+        Assert.Equal(expected, value.GetValue<bool>());
     }
 
     [Fact]
