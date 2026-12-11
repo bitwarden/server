@@ -15,6 +15,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -1391,6 +1392,34 @@ public class OrganizationServiceTests
     }
 
     [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task AdjustSeatsAsync_CommandReturnsBadRequest_ThrowsBadRequestException(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        organization.Seats = 20;
+        organization.GatewayCustomerId = "cus_123";
+        organization.GatewaySubscriptionId = "sub_123";
+        organization.UseSecretsManager = false;
+
+        var plan = MockPlans.Get(organization.PlanType);
+
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType).Returns(plan);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+
+        BillingCommandResult<Subscription> badRequestResult = new BadRequest("blocked");
+        sutProvider.GetDependency<IUpdateOrganizationSubscriptionCommand>()
+            .Run(organization, Arg.Any<OrganizationSubscriptionChangeSet>())
+            .Returns(badRequestResult);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.AdjustSeatsAsync(organization.Id, 2));
+
+        Assert.Equal("blocked", exception.Message);
+    }
+
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
     public async Task AdjustSeatsAsync_WithFeatureFlag_UsesUpdateOrganizationSubscriptionCommand(
         Organization organization, SutProvider<OrganizationService> sutProvider)
     {
@@ -1586,6 +1615,33 @@ public class OrganizationServiceTests
         Assert.Equal(35, organization.MaxAutoscaleSeats);
     }
 
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task UpdateSubscription_LimitOnly_Blocked_ThrowsAndDoesNotSave(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        SetUpPrivilegedControlsOrganization(organization, sutProvider);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(organization).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UpdateSubscription(organization.Id, 0, 35));
+
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
+        await sutProvider.GetDependency<IReplaceOrganizationAndUpdateCacheCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default!);
+    }
+
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task UpdateSubscription_LimitUnchanged_DoesNotCallQuery(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        SetUpPrivilegedControlsOrganization(organization, sutProvider);
+
+        await sutProvider.Sut.UpdateSubscription(organization.Id, 0, organization.MaxAutoscaleSeats);
+
+        await sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().DidNotReceiveWithAnyArgs()
+            .Run(default!);
+    }
+
     private static void SetUpPrivilegedControlsOrganization(
         Organization organization,
         SutProvider<OrganizationService> sutProvider,
@@ -1631,6 +1687,34 @@ public class OrganizationServiceTests
 
         await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.AdjustStorageAsync(organization.Id, 1));
+    }
+
+    [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]
+    public async Task AdjustStorageAsync_WithFeatureFlag_CommandReturnsBadRequest_ThrowsBadRequestException(
+        Organization organization, SutProvider<OrganizationService> sutProvider)
+    {
+        organization.GatewayCustomerId = "cus_123";
+        organization.GatewaySubscriptionId = "sub_123";
+        organization.MaxStorageGb = 1;
+        organization.Storage = 0;
+
+        var plan = MockPlans.Get(organization.PlanType);
+
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType).Returns(plan);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+
+        BillingCommandResult<Subscription> badRequest = new BadRequest("blocked");
+        sutProvider.GetDependency<IUpdateOrganizationSubscriptionCommand>()
+            .Run(organization, Arg.Any<OrganizationSubscriptionChangeSet>())
+            .Returns(badRequest);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.AdjustStorageAsync(organization.Id, 1));
+
+        Assert.Equal("blocked", exception.Message);
     }
 
     [Theory, PaidOrganizationCustomize(CheckedPlanType = PlanType.EnterpriseAnnually), BitAutoData]

@@ -9,6 +9,7 @@ using Bit.Core.Enums;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Braintree;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
@@ -266,6 +267,70 @@ public class SubscriberServiceTests
         await stripeAdapter
             .DidNotReceiveWithAnyArgs()
             .CancelSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionCancelOptions>());
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task CancelSubscription_HandMadeSchedule_LogsWarning(
+        bool cancelImmediately,
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider)
+    {
+        ArrangeCancelWithSchedule(organization, sutProvider, managingSystem: null);
+
+        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: cancelImmediately);
+
+        sutProvider.GetDependency<ILogger<SubscriberService>>().Received(1).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task CancelSubscription_OwnSchedule_DoesNotLogWarning(
+        bool cancelImmediately,
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider)
+    {
+        ArrangeCancelWithSchedule(organization, sutProvider, StripeConstants.ManagingSystems.BusinessPriceIncrease);
+
+        await sutProvider.Sut.CancelSubscription(organization, cancelImmediately: cancelImmediately);
+
+        sutProvider.GetDependency<ILogger<SubscriberService>>().DidNotReceive().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    private static void ArrangeCancelWithSchedule(
+        Organization organization,
+        SutProvider<SubscriberService> sutProvider,
+        string? managingSystem)
+    {
+        var subscription = new Subscription { Id = "sub_1", Status = "active", CustomerId = "cus_1" };
+        var schedule = new SubscriptionSchedule
+        {
+            Id = "sched_1",
+            SubscriptionId = subscription.Id,
+            Status = StripeConstants.SubscriptionScheduleStatus.Active,
+            Metadata = managingSystem == null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { [StripeConstants.MetadataKeys.ManagingSystem] = managingSystem },
+            Phases = [new SubscriptionSchedulePhase { StartDate = DateTime.UtcNow, Items = [] }]
+        };
+
+        var stripeAdapter = sutProvider.GetDependency<IStripeAdapter>();
+        stripeAdapter.GetSubscriptionAsync(organization.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+        stripeAdapter.ListSubscriptionSchedulesAsync(Arg.Any<SubscriptionScheduleListOptions>())
+            .Returns(new StripeList<SubscriptionSchedule> { Data = [schedule] });
     }
 
     [Theory, BitAutoData]

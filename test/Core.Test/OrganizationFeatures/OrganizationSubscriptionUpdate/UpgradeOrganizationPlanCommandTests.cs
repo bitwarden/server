@@ -3,7 +3,6 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
-using Bit.Core.Billing;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
@@ -535,7 +534,7 @@ public class UpgradeOrganizationPlanCommandTests
     }
 
     [Theory, BitAutoData]
-    public async Task UpgradePlan_FeatureFlagOn_VNextFailure_ThrowsBillingException(
+    public async Task UpgradePlan_FeatureFlagOn_VNextFailure_ThrowsBadRequestException(
         Organization organization,
         OrganizationUpgrade upgrade,
         SutProvider<UpgradeOrganizationPlanCommand> sutProvider)
@@ -555,9 +554,9 @@ public class UpgradeOrganizationPlanCommandTests
             .Run(organization, MockPlans.Get(upgrade.Plan), upgrade.Keys)
             .Returns(failureResult);
 
-        var exception = await Assert.ThrowsAsync<BillingException>(
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UpgradePlanAsync(organization.Id, upgrade));
-        Assert.Equal("Something went wrong", exception.Response);
+        Assert.Equal("Something went wrong", exception.Message);
     }
 
     [Theory]

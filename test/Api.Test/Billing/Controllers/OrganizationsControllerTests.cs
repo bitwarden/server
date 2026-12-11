@@ -324,6 +324,22 @@ public class OrganizationsControllerTests : IDisposable
     }
 
     [Theory, AutoData]
+    public async Task PostReinstate_CommandReturnsBadRequest_ThrowsBadRequestException(Guid organizationId)
+    {
+        var organization = new Organization { Id = organizationId, GatewaySubscriptionId = "sub_123" };
+
+        _currentContext.EditSubscription(organizationId).Returns(true);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _reinstateSubscriptionCommand
+            .Run(organization)
+            .Returns(new BillingCommandResult<None>(new BadRequest("blocked")));
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => _sut.PostReinstate(organizationId));
+
+        Assert.Equal("blocked", exception.Message);
+    }
+
+    [Theory, AutoData]
     public async Task PostReinstate_AndOrgNotFound_ThrowsNotFoundException(Guid organizationId)
     {
         _currentContext.EditSubscription(organizationId).Returns(true);
@@ -357,6 +373,35 @@ public class OrganizationsControllerTests : IDisposable
         var response = await _sut.GetSubscription(organizationId);
 
         Assert.Equal(30, response.SmServiceAccountsGrace);
+    }
+
+    [Theory]
+    [InlineAutoData(true)]
+    [InlineAutoData(false)]
+    public async Task GetSubscription_MapsSubscriptionChangesBlocked(
+        bool subscriptionChangesBlocked,
+        Guid organizationId,
+        Organization organization)
+    {
+        organization.GatewaySubscriptionId = "sub_123";
+        var subscriptionInfo = new SubscriptionInfo
+        {
+            Subscription = new SubscriptionInfo.BillingSubscription(
+                new Subscription { Items = new StripeList<SubscriptionItem> { Data = [] } })
+            {
+                SubscriptionChangesBlocked = subscriptionChangesBlocked
+            }
+        };
+
+        _currentContext.ViewSubscription(organizationId).Returns(true);
+        _currentContext.EditSubscription(organizationId).Returns(true);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(new EnterprisePlan(isAnnual: true));
+        _paymentService.GetSubscriptionAsync(organization).Returns(subscriptionInfo);
+
+        var response = await _sut.GetSubscription(organizationId);
+
+        Assert.Equal(subscriptionChangesBlocked, response.SubscriptionChangesBlocked);
     }
 
     [Theory, AutoData]

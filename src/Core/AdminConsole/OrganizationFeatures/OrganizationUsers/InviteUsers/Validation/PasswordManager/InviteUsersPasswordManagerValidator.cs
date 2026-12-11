@@ -10,6 +10,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.V
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Utilities.Errors;
 using Bit.Core.AdminConsole.Utilities.Validation;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
@@ -127,6 +128,12 @@ public class InviteUsersPasswordManagerValidator(
         if (paymentValidationResult is Invalid<PaymentsSubscription> invalidPaymentValidation)
         {
             return invalidPaymentValidation.Map(request);
+        }
+
+        if (paymentSubscription.Subscription?.SubscriptionChangesBlocked == true)
+        {
+            return new Invalid<PasswordManagerSubscriptionUpdate>(
+                new PasswordManagerSubscriptionChangesBlockedError(request));
         }
 
         return new Valid<PasswordManagerSubscriptionUpdate>(request);

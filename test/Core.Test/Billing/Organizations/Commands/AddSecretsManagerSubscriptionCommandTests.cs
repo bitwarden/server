@@ -3,7 +3,6 @@ using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
-using Bit.Core.Billing;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Commands;
@@ -265,7 +264,7 @@ public class AddSecretsManagerSubscriptionCommandTests
     }
 
     [Fact]
-    public async Task RunAsync_ThrowsBillingException_WhenUpdateSubscriptionCommandFails()
+    public async Task RunAsync_ThrowsBadRequestException_WhenUpdateSubscriptionCommandFails()
     {
         var organization = CreateOrganization(PlanType.EnterpriseAnnually);
         _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.EnterpriseAnnually));
@@ -275,8 +274,10 @@ public class AddSecretsManagerSubscriptionCommandTests
             .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionChangeSet>())
             .Returns(failure);
 
-        await Assert.ThrowsAsync<BillingException>(() =>
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
             _command.RunAsync(organization, additionalSmSeats: 5, additionalServiceAccounts: 10));
+
+        Assert.Equal("Stripe failure", exception.Message);
 
         await _replaceOrganizationAndUpdateCacheCommand.DidNotReceiveWithAnyArgs().RunAsync(Arg.Any<Organization>());
     }

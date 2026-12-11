@@ -79,7 +79,7 @@ public static class BillingHelpers
 
             var changeSet = builder.Build();
             var result = await updateOrganizationSubscriptionCommand.Run(organization, changeSet);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
             storableSubscriber.MaxStorageGb = newStorageGb;
             return null;
         }

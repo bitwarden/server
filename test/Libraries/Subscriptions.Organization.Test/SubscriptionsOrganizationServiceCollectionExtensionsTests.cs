@@ -3,6 +3,7 @@ using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Platform.Mail.Mailer;
 using Bit.Core.Repositories;
@@ -52,6 +53,7 @@ public class SubscriptionsOrganizationServiceCollectionExtensionsTests
         services.AddSingleton(Substitute.For<IOrganizationUserRepository>());
         services.AddSingleton(Substitute.For<IUpdateOrganizationSubscriptionCommand>());
         services.AddSingleton(Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>());
+        services.AddSingleton(Substitute.For<ISubscriptionChangesBlockedQuery>());
         services.AddSingleton(Substitute.For<IBitwardenEnvironment>());
         services.AddLogging();
 

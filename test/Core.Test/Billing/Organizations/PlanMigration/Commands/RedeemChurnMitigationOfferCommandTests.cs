@@ -7,6 +7,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Models;
 using Bit.Core.Billing.Organizations.PlanMigration.Queries;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Stripe;
@@ -56,6 +57,41 @@ public class RedeemChurnMitigationOfferCommandTests
             Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
         await _assignmentRepository.DidNotReceive().ReplaceAsync(
             Arg.Any<OrganizationPlanMigrationCohortAssignment>());
+    }
+
+    [Fact]
+    public async Task Run_SubscriptionChangesBlocked_OfferQueryReturnsNothing_ReturnsFailure_WithoutStripeWrite()
+    {
+        // Real offer query: redeem relies on its re-validation to refuse a blocked organization.
+        var subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
+        var offerQuery = new GetChurnMitigationOfferQuery(
+            new GetChurnOfferCohortMembershipQuery(_assignmentRepository, _cohortRepository),
+            _stripeAdapter,
+            subscriptionChangesBlockedQuery,
+            Substitute.For<ILogger<GetChurnMitigationOfferQuery>>());
+        var command = new RedeemChurnMitigationOfferCommand(
+            Substitute.For<ILogger<RedeemChurnMitigationOfferCommand>>(),
+            offerQuery,
+            _assignmentRepository,
+            _cohortRepository,
+            _stripeAdapter);
+
+        var organization = CreateOrganization();
+        SetupChurnOnlyCohortAssignment(organization);
+        _stripeAdapter.GetCouponAsync(ChurnCouponCode, Arg.Any<CouponGetOptions>())
+            .Returns(new Coupon { Id = ChurnCouponCode, PercentOff = 15m, Duration = CouponDurations.Once, Valid = true });
+        var subscription = CreateSubscription();
+        SetupGetSubscription(organization, subscription);
+        subscriptionChangesBlockedQuery.Run(organization, subscription).Returns(true);
+
+        var result = await command.Run(organization);
+
+        Assert.True(result.IsT1);
+        Assert.Equal("Offer is no longer available.", result.AsT1.Response);
+        await _stripeAdapter.DidNotReceive().UpdateSubscriptionAsync(
+            Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
+        await _stripeAdapter.DidNotReceive().UpdateSubscriptionScheduleAsync(
+            Arg.Any<string>(), Arg.Any<SubscriptionScheduleUpdateOptions>());
     }
 
     [Fact]

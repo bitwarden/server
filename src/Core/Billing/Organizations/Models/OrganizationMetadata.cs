@@ -2,9 +2,11 @@
 
 public record OrganizationMetadata(
     bool IsOnSecretsManagerStandalone,
-    int OrganizationOccupiedSeats)
+    int OrganizationOccupiedSeats,
+    bool SubscriptionChangesBlocked)
 {
     public static OrganizationMetadata Default => new OrganizationMetadata(
         false,
-        0);
+        0,
+        false);
 }

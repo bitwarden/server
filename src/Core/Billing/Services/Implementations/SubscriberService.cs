@@ -8,6 +8,8 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
 using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Subscriptions.Schedules;
+using Bit.Core.Billing.Subscriptions.Schedules.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -229,6 +231,7 @@ public class SubscriberService(
         var activeSchedule = await GetActiveScheduleAsync(subscription);
         if (activeSchedule != null)
         {
+            WarnIfReleasingHandMadeSchedule(subscription, activeSchedule);
             await priceIncreaseScheduler.Release(subscription.CustomerId, subscription.Id);
         }
 
@@ -266,6 +269,8 @@ public class SubscriberService(
 
         if (activeSchedule is { Phases.Count: > 0 })
         {
+            WarnIfReleasingHandMadeSchedule(subscription, activeSchedule);
+
             logger.LogInformation(
                 "{Service}: Active subscription schedule ({ScheduleId}) found for subscription ({SubscriptionId}), releasing schedule before cancellation",
                 GetType().Name, activeSchedule.Id, subscription.Id);
@@ -279,6 +284,21 @@ public class SubscriberService(
         }
 
         await stripeAdapter.UpdateSubscriptionAsync(subscription.Id, updateOptions);
+    }
+
+    /// <summary>
+    /// Cancelling releases any attached schedule, including one support created by hand in the Stripe Dashboard.
+    /// Releasing it discards the agreement it held, so warn for support to follow up.
+    /// </summary>
+    private void WarnIfReleasingHandMadeSchedule(Subscription subscription, SubscriptionSchedule schedule)
+    {
+        if (SubscriptionScheduleOwnershipMapper.MapSchedule(schedule) is
+            SubscriptionScheduleOwnership.Foreign or SubscriptionScheduleOwnership.Unrecognized)
+        {
+            logger.LogWarning(
+                "{Service}: Cancelling subscription ({SubscriptionId}) releases subscription schedule ({ScheduleId}), which was created by hand in the Stripe Dashboard. Support should review the agreement it held.",
+                GetType().Name, subscription.Id, schedule.Id);
+        }
     }
 
     private async Task<SubscriptionSchedule?> GetActiveScheduleAsync(Subscription subscription)

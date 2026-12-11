@@ -1,9 +1,11 @@
 ﻿using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Exceptions;
 using Bit.Subscriptions.Organization.Commands.PrivilegedControls;
 using Bitwarden.Server.Sdk.Environment;
@@ -25,11 +27,13 @@ public class ChangePrivilegedControlsSeatsCommandTests
     private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand =
         Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>();
     private readonly IBitwardenEnvironment _environment = Substitute.For<IBitwardenEnvironment>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ChangePrivilegedControlsSeatsCommand _sut;
 
     public ChangePrivilegedControlsSeatsCommandTests() =>
         _sut = new ChangePrivilegedControlsSeatsCommand(
-            _seatChangeSetFactory, _updateOrganizationSubscriptionCommand, _replaceOrganizationAndUpdateCacheCommand, _environment);
+            _seatChangeSetFactory, _updateOrganizationSubscriptionCommand, _replaceOrganizationAndUpdateCacheCommand, _environment,
+            _subscriptionChangesBlockedQuery);
 
     [Fact]
     public async Task Run_SelfHosted_ThrowsBadRequest()
@@ -198,6 +202,29 @@ public class ChangePrivilegedControlsSeatsCommandTests
         var organization = CreateOrganization();
 
         await Assert.ThrowsAsync<BadRequestException>(() => _sut.Run(organization, _currentSeats, _currentSeats - 1));
+    }
+
+    [Fact]
+    public async Task Run_LimitOnly_Blocked_ThrowsAndDoesNotSave()
+    {
+        var organization = CreateOrganization();
+        _subscriptionChangesBlockedQuery.Run(organization).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => _sut.Run(organization, _currentSeats, 20));
+
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
+        await _replaceOrganizationAndUpdateCacheCommand.DidNotReceiveWithAnyArgs().RunAsync(default!);
+    }
+
+    [Fact]
+    public async Task Run_LimitUnchanged_DoesNotCallQuery()
+    {
+        var organization = CreateOrganization(maxAutoscalePamSeats: 20);
+
+        await _sut.Run(organization, _currentSeats, 20);
+
+        await _subscriptionChangesBlockedQuery.DidNotReceiveWithAnyArgs().Run(default!);
     }
 
     [Fact]

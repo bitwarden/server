@@ -18,11 +18,13 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -67,6 +69,7 @@ public class OrganizationService : IOrganizationService
     private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
     private readonly IRevertPrivilegedControlsSeatsCommand _revertPrivilegedControlsSeatsCommand;
     private readonly IValidatePrivilegedControlsSeatReservationQuery _validatePrivilegedControlsSeatReservationQuery;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
 
     public OrganizationService(
         IOrganizationRepository organizationRepository,
@@ -94,7 +97,8 @@ public class OrganizationService : IOrganizationService
         IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
         IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand,
-        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery)
+        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -122,6 +126,7 @@ public class OrganizationService : IOrganizationService
         _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
         _revertPrivilegedControlsSeatsCommand = revertPrivilegedControlsSeatsCommand;
         _validatePrivilegedControlsSeatReservationQuery = validatePrivilegedControlsSeatReservationQuery;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
     }
 
     public async Task<string> AdjustStorageAsync(Guid organizationId, short storageAdjustmentGb)
@@ -212,6 +217,11 @@ public class OrganizationService : IOrganizationService
                 $"Your plan has a seat limit of {plan.PasswordManager.MaxSeats}, ",
                 $"but you have specified a max autoscale count of {maxAutoscaleSeats}.",
                 "Reduce your max autoscale seat count."));
+        }
+
+        if (await _subscriptionChangesBlockedQuery.Run(organization))
+        {
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
         }
 
         organization.MaxAutoscaleSeats = maxAutoscaleSeats;
@@ -319,7 +329,7 @@ public class OrganizationService : IOrganizationService
                 .UpdatePasswordManagerSeats(additionalSeats)
                 .Build();
             var result = await _updateOrganizationSubscriptionCommand.Run(organization, changeSet);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
         }
         else
         {
