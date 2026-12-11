@@ -1,4 +1,4 @@
-# SeederApi
+﻿# SeederApi
 
 A web API for dynamically seeding and querying test data in the Bitwarden database during development and testing.
 
@@ -630,6 +630,9 @@ The Seeder API writes the blobs to the same store as the Api (`globalSettings:at
 same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative
 one against its own working directory, so the Api would not find the files. Without a store configured, the scene
 fails rather than record attachments with no file behind them.
+
+On Azure storage the scene uploads to the private `attachments-v2` container, as clients do, and records the
+attachment as unvalidated first. The Api's Event Grid hook then validates it, if one is set up.
 
 The scene rejects a key that does not decrypt the cipher, and reads and encrypts every file before writing any, so a
 rejected request stores nothing.
