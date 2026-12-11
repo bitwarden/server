@@ -75,7 +75,7 @@ public class UpdateUserResetPasswordEnrollmentCommand : IUpdateUserResetPassword
             }
         }
 
-        if (!isWithdrawal && !EncryptedStringAttribute.IsValidCore(resetPasswordKey))
+        if (!isWithdrawal && !UnsignedSharedKeyAttribute.IsValidCore(resetPasswordKey))
         {
             throw new BadRequestException(new InvalidResetPasswordKeyError().Message);
         }

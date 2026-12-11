@@ -15,6 +15,9 @@ public class EncryptedStringSchemaFilterTest
 
         public string Username { get; set; }
 
+        [UnsignedSharedKey]
+        public string SharedKey { get; set; }
+
         [EncryptedString]
         public int Wrong { get; set; }
     }
@@ -30,6 +33,19 @@ public class EncryptedStringSchemaFilterTest
         var filter = new EncryptedStringSchemaFilter();
         filter.Apply(schema, context);
         Assert.Equal("x-enc-string", schema.Properties["secretKey"].Format);
+    }
+
+    [Fact]
+    public void UnsignedSharedKeySetsFormat()
+    {
+        var schema = new OpenApiSchema
+        {
+            Properties = new Dictionary<string, IOpenApiSchema> { { "sharedKey", new OpenApiSchema() } }
+        };
+        var context = new SchemaFilterContext(typeof(TestClass), null, null, null);
+        var filter = new EncryptedStringSchemaFilter();
+        filter.Apply(schema, context);
+        Assert.Equal("x-unsigned-shared-key", schema.Properties["sharedKey"].Format);
     }
 
     [Fact]

@@ -15,6 +15,6 @@ public class OrganizationUserAccountRecoveryRequestModel
     /// The user key encapsulated by the organization's public key. NULL during a V1 to V2 upgrade rotation,
     /// where an admin re-encapsulates it later from the upgrade token.
     /// </summary>
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string? ResetPasswordKey { get; set; }
 }

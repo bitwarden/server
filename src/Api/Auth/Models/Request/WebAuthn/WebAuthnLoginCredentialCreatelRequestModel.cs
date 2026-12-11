@@ -21,7 +21,7 @@ public class WebAuthnLoginCredentialCreateRequestModel
     [Required]
     public bool SupportsPrf { get; set; }
 
-    [EncryptedString]
+    [UnsignedSharedKey]
     [EncryptedStringLength(2000)]
     public string EncryptedUserKey { get; set; }
 
