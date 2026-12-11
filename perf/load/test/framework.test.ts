@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 
 const loadDir = join(import.meta.dirname, "..");
 const configScenario = join(loadDir, "scenarios", "config.ts");
@@ -124,6 +126,66 @@ test("the client records 429 as rate_limited and 5xx as server_errors", async (t
   assert.equal(metrics["rate_limited{name:RateLimited}"].passes, 1);
   assert.equal(metrics.server_errors.passes, 1);
   assert.equal(metrics["server_errors{name:Unavailable}"].passes, 1);
+});
+
+interface LoginRun {
+  result: K6Result;
+  request: { headers: IncomingHttpHeaders; form: URLSearchParams };
+}
+
+async function runLogin(t: TestContext, status: number, body: object): Promise<LoginRun> {
+  const request = { headers: {} as IncomingHttpHeaders, form: new URLSearchParams() };
+  const stub = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      request.headers = req.headers;
+      request.form = new URLSearchParams(raw);
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    });
+  });
+  await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  t.after(() => stub.close());
+  const { port } = stub.address() as AddressInfo;
+
+  const result = await runK6(["run", "--quiet", join(loadDir, "test", "fixtures", "login.ts")], {
+    STUB_URL: `http://127.0.0.1:${port}`,
+  });
+  return { result, request };
+}
+
+test("a rejected login reports the OAuth error and not the response body", async (t) => {
+  const sentinel = "sentinel-two-factor-token-9c1e";
+  const { result } = await runLogin(t, 400, {
+    error: "invalid_grant",
+    error_description: "Two-factor authentication required.",
+    TwoFactorToken: sentinel,
+    Email: "sentinel-user@example.com",
+  });
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /login failed with status 400: invalid_grant Two-factor authentication required\./);
+  assert.doesNotMatch(result.output, new RegExp(sentinel));
+  assert.doesNotMatch(result.output, /sentinel-user@example\.com/);
+});
+
+test("a login response without an access token fails the run", async (t) => {
+  const { result } = await runLogin(t, 200, { token_type: "Bearer" });
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /login access token was \*not\* available/);
+});
+
+test("a password login sends the client version header and the password grant", async (t) => {
+  const { result, request } = await runLogin(t, 200, { access_token: "stub-access-token" });
+
+  assert.equal(result.code, 0, result.output);
+  assert.equal(request.headers["bitwarden-client-version"], "2026.9.0");
+  assert.equal(request.headers["x-clientid"], "test");
+  assert.equal(request.form.get("grant_type"), "password");
+  assert.equal(request.form.get("username"), "user@example.com");
+  assert.equal(request.form.get("password"), "test-hash");
 });
 
 test("every path in suites.json exists", () => {
