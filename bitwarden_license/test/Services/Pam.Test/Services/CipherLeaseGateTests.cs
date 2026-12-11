@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.AbilitiesCache;
+﻿using System.Runtime.CompilerServices;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -8,6 +9,8 @@ using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Pam.Entities;
+using Bit.Pam.Enums;
+using Bit.Pam.Models;
 using Bit.Pam.Repositories;
 using Bit.Services.Pam.Engine;
 using Bit.Services.Pam.Models;
@@ -854,18 +857,19 @@ public class CipherLeaseGateTests
     [Theory]
     [InlineData(OrganizationUserType.Owner)]
     [InlineData(OrganizationUserType.Admin)]
-    public async Task AuthorizeAdminReadAsync_ExemptAdmin_AuthorizesGatedWithoutQuerying(OrganizationUserType type)
+    public async Task AuthorizeAdminReadAsync_ExemptAdmin_AuthorizesGatedWithoutReadingLeases(OrganizationUserType type)
     {
         var (sutProvider, userId, cipherId) = Setup();
         CallerHasRole(sutProvider, _organizationId, type, allowAdminAccessToAllCollectionItems: true);
+        var leasingCollectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, leasingCollectionId);
+        CipherIsInCollections(sutProvider, cipherId, leasingCollectionId);
 
         var access = await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
             new Cipher { Id = cipherId, OrganizationId = _organizationId });
 
         Assert.NotNull(access);
         Assert.True(access.Authorizes(cipherId));
-        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
-            .GetGatingCollectionIdsAsync(default);
         await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
             .GetActiveByRequesterIdCipherIdAsync(default, default, default);
     }
@@ -1295,8 +1299,8 @@ public class CipherLeaseGateTests
 
         Assert.NotNull(access);
         Assert.True(access.Authorizes(cipherId));
-        await sutProvider.GetDependency<ICollectionCipherRepository>().DidNotReceiveWithAnyArgs()
-            .GetCollectionIdsByCipherIdAsync(default);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
     }
 
     /// <remarks>
@@ -1613,6 +1617,416 @@ public class CipherLeaseGateTests
             .GetManyByCipherIdsAsync(default!);
     }
 
+    [Fact]
+    public async Task AuthorizeReadAsync_GatedWithActiveLease_RecordsTheRelease()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+        var lease = HasActiveLease(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.AuthorizeReadAsync(userId, new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed);
+        Assert.Equal(userId, recorded.ActorId);
+        Assert.Equal(userId, recorded.RequesterId);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(lease.CollectionId, recorded.CollectionId);
+        Assert.Equal(lease.AccessRequestId, recorded.AccessRequestId);
+        Assert.Equal(lease.Id, recorded.AccessLeaseId);
+    }
+
+    [Fact]
+    public async Task AuthorizeReadAsync_RecordsEveryRelease()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+        HasActiveLease(sutProvider, userId, cipherId);
+        var cipher = new Cipher { Id = cipherId, OrganizationId = _organizationId };
+
+        await sutProvider.Sut.AuthorizeReadAsync(userId, cipher);
+        await sutProvider.Sut.AuthorizeReadAsync(userId, cipher);
+
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().Received(2).EmitAsync(
+            Arg.Is<AccessAuditEventData>(e => e.Kind == AccessAuditEventKind.CredentialAccessed));
+    }
+
+    [Fact]
+    public async Task AuthorizeReadAsync_GatedNoLease_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+
+        Assert.Null(await sutProvider.Sut.AuthorizeReadAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task AuthorizeReadAsync_NotGated_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        NotGated(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.AuthorizeReadAsync(userId, new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task AuthorizeReadAsync_FlagOff_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup(enabled: false);
+
+        await sutProvider.Sut.AuthorizeReadAsync(userId, new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsync_GatedWithActiveLease_RecordsTheRelease()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+        var lease = HasActiveLease(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanReadAttachmentAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(lease.Id, recorded.AccessLeaseId);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsync_GatedNoLease_ThrowsAndRecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        Gated(sutProvider, userId, cipherId, collectionId);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanReadAttachmentAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied);
+        Assert.Equal(userId, recorded.ActorId);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(collectionId, recorded.CollectionId);
+        Assert.Null(recorded.RequesterId);
+        Assert.Null(recorded.AccessLeaseId);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsync_GatedWithActiveLease_Unlicensed_ThrowsAndRecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+        HasActiveLease(sutProvider, userId, cipherId);
+        Unlicensed(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanReadAttachmentAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        Assert.Null(Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied).AccessLeaseId);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsync_NotGated_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        NotGated(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanReadAttachmentAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsync_FlagOff_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup(enabled: false);
+
+        await sutProvider.Sut.EnsureCanReadAttachmentAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateAsync_GatedNoLease_RecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        Gated(sutProvider, userId, cipherId, collectionId);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanMutateAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(collectionId, recorded.CollectionId);
+    }
+
+    /// <remarks>A mutation's write-return withholds the secret, so a mutation releases nothing.</remarks>
+    [Fact]
+    public async Task EnsureCanMutateAsync_GatedWithActiveLease_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        Gated(sutProvider, userId, cipherId);
+        HasActiveLease(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanMutateAsync(userId, new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateManyAsync_RecordsEachGatedCipherWithoutALease()
+    {
+        var (sutProvider, userId, unleasedCipherId) = Setup();
+        var leasedCipherId = Guid.NewGuid();
+        var plainCipherId = Guid.NewGuid();
+        CallerGates(sutProvider, userId, unleasedCipherId, leasedCipherId);
+        HasActiveLeasesFor(sutProvider, userId, leasedCipherId);
+        var unleased = new Cipher { Id = unleasedCipherId, OrganizationId = _organizationId };
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanMutateManyAsync(userId,
+        [
+            unleased,
+            unleased,
+            new Cipher { Id = leasedCipherId, OrganizationId = _organizationId },
+            new Cipher { Id = plainCipherId, OrganizationId = _organizationId },
+        ]));
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied);
+        Assert.Equal(unleasedCipherId, recorded.CipherId);
+        Assert.Equal(userId, recorded.ActorId);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateManyAsync_EveryGatedCipherLeased_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerGates(sutProvider, userId, cipherId);
+        HasActiveLeasesFor(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanMutateManyAsync(userId,
+            [new Cipher { Id = cipherId, OrganizationId = _organizationId }]);
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserType.Owner)]
+    [InlineData(OrganizationUserType.Admin)]
+    public async Task AuthorizeAdminReadAsync_ExemptAdmin_Gated_RecordsTheReleaseWithNoLease(OrganizationUserType type)
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerHasRole(sutProvider, _organizationId, type, allowAdminAccessToAllCollectionItems: true);
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+
+        await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed);
+        Assert.Equal(userId, recorded.ActorId);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(collectionId, recorded.CollectionId);
+        Assert.Null(recorded.RequesterId);
+        Assert.Null(recorded.AccessLeaseId);
+        Assert.Null(recorded.AccessRequestId);
+    }
+
+    [Fact]
+    public async Task AuthorizeAdminReadAsync_ExemptAdmin_GatedThroughTwoCollections_RecordsNoCollection()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerHasRole(sutProvider, _organizationId, OrganizationUserType.Owner, allowAdminAccessToAllCollectionItems: true);
+        var collectionId = Guid.NewGuid();
+        var otherCollectionId = Guid.NewGuid();
+        OrganizationLeasingCollections(sutProvider, _organizationId, collectionId, otherCollectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId, otherCollectionId);
+
+        await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        Assert.Null(Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed).CollectionId);
+    }
+
+    [Fact]
+    public async Task AuthorizeAdminReadAsync_ExemptAdmin_NotGated_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerHasRole(sutProvider, _organizationId, OrganizationUserType.Owner, allowAdminAccessToAllCollectionItems: true);
+        OrganizationLeasingCollection(sutProvider, _organizationId, Guid.NewGuid());
+        CipherIsInCollections(sutProvider, cipherId, Guid.NewGuid());
+
+        await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task AuthorizeAdminReadAsync_OrganizationWithoutPrivilegedControls_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        OrganizationAbilityIs(sutProvider, usePam: false);
+
+        await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
+    }
+
+    [Fact]
+    public async Task AuthorizeAdminReadAsync_GatedWithActiveLease_RecordsTheRelease()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+        var lease = HasActiveLease(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed);
+        Assert.Equal(lease.Id, recorded.AccessLeaseId);
+        Assert.Equal(lease.CollectionId, recorded.CollectionId);
+    }
+
+    [Fact]
+    public async Task AuthorizeAdminReadAsync_GatedNoLease_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+
+        Assert.Null(await sutProvider.Sut.AuthorizeAdminReadAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsAdminAsync_GatedNoLease_ThrowsAndRecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanReadAttachmentAsAdminAsync(userId,
+            _organizationId, new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        var recorded = Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied);
+        Assert.Equal(cipherId, recorded.CipherId);
+        Assert.Equal(collectionId, recorded.CollectionId);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsAdminAsync_ExemptAdmin_RecordsTheRelease()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerHasRole(sutProvider, _organizationId, OrganizationUserType.Admin, allowAdminAccessToAllCollectionItems: true);
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+
+        await sutProvider.Sut.EnsureCanReadAttachmentAsAdminAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        Assert.Null(Recorded(sutProvider, AccessAuditEventKind.CredentialAccessed).AccessLeaseId);
+    }
+
+    [Fact]
+    public async Task EnsureCanReadAttachmentAsAdminAsync_FlagOff_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup(enabled: false);
+
+        await sutProvider.Sut.EnsureCanReadAttachmentAsAdminAsync(userId, _organizationId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateAsAdminAsync_GatedNoLease_RecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanMutateAsAdminAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId }));
+
+        Assert.Equal(cipherId, Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied).CipherId);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateAsAdminAsync_ExemptAdmin_RecordsNothingWithoutQuerying()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        CallerHasRole(sutProvider, _organizationId, OrganizationUserType.Owner, allowAdminAccessToAllCollectionItems: true);
+
+        await sutProvider.Sut.EnsureCanMutateAsAdminAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+        await sutProvider.GetDependency<IGatingCollectionResolver>().DidNotReceiveWithAnyArgs()
+            .GetCipherGatingAsync(default, default);
+    }
+
+    /// <remarks>A mutation's write-return withholds the secret, so a mutation releases nothing.</remarks>
+    [Fact]
+    public async Task EnsureCanMutateAsAdminAsync_GatedWithActiveLease_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        var collectionId = Guid.NewGuid();
+        OrganizationLeasingCollection(sutProvider, _organizationId, collectionId);
+        CipherIsInCollections(sutProvider, cipherId, collectionId);
+        HasActiveLease(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanMutateAsAdminAsync(userId,
+            new Cipher { Id = cipherId, OrganizationId = _organizationId });
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateManyAsAdminAsync_EveryGatedCipherLeased_RecordsNothing()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        OrganizationGates(sutProvider, _organizationId, cipherId);
+        HasActiveLeasesFor(sutProvider, userId, cipherId);
+
+        await sutProvider.Sut.EnsureCanMutateManyAsAdminAsync(userId, _organizationId,
+            [new Cipher { Id = cipherId, OrganizationId = _organizationId }]);
+
+        await RecordedNothing(sutProvider);
+    }
+
+    [Fact]
+    public async Task EnsureCanMutateManyAsAdminAsync_GatedNoLease_RecordsTheRefusal()
+    {
+        var (sutProvider, userId, cipherId) = Setup();
+        OrganizationGates(sutProvider, _organizationId, cipherId);
+        HasNoActiveLeases(sutProvider, userId);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.EnsureCanMutateManyAsAdminAsync(userId,
+            _organizationId, [new Cipher { Id = cipherId, OrganizationId = _organizationId }]));
+
+        Assert.Equal(cipherId, Recorded(sutProvider, AccessAuditEventKind.CredentialAccessDenied).CipherId);
+    }
+
     /// <summary>
     /// Sets the cached ability of the organization every fixture belongs to.
     /// </summary>
@@ -1639,10 +2053,30 @@ public class CipherLeaseGateTests
     /// with none when its rule is disabled.
     /// </summary>
     private static void OrganizationLeasingCollection(SutProvider<CipherLeaseGate> sutProvider,
-        Guid organizationId, Guid collectionId, bool ruleEnabled = true) =>
+        Guid organizationId, Guid collectionId, bool ruleEnabled = true)
+    {
+        if (ruleEnabled)
+        {
+            OrganizationLeasingCollections(sutProvider, organizationId, collectionId);
+        }
+        else
+        {
+            OrganizationLeasingCollections(sutProvider, organizationId);
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="collectionIds" /> the organization's gating collections, for both the org-wide set and
+    /// the per-cipher read.
+    /// </summary>
+    private static void OrganizationLeasingCollections(SutProvider<CipherLeaseGate> sutProvider,
+        Guid organizationId, params Guid[] collectionIds)
+    {
+        _gatingFixtures.GetOrCreateValue(sutProvider).GatingCollectionIds[organizationId] = collectionIds.ToHashSet();
         sutProvider.GetDependency<IGatingCollectionResolver>()
             .GetGatingCollectionIdsAsync(organizationId)
-            .Returns(ruleEnabled ? new HashSet<Guid> { collectionId } : new HashSet<Guid>());
+            .Returns(collectionIds.ToHashSet());
+    }
 
     /// <summary>
     /// Puts <paramref name="gatedCipherIds" /> in the organization's only gating collection.
@@ -1673,15 +2107,36 @@ public class CipherLeaseGateTests
 
     private static void CipherIsInCollections(SutProvider<CipherLeaseGate> sutProvider, Guid cipherId,
         params Guid[] collectionIds) =>
-        sutProvider.GetDependency<ICollectionCipherRepository>()
-            .GetCollectionIdsByCipherIdAsync(cipherId)
-            .Returns(collectionIds.ToList());
+        _gatingFixtures.GetOrCreateValue(sutProvider).CollectionIdsByCipher[cipherId] = collectionIds;
+
+    /// <summary>
+    /// What <see cref="CipherIsInCollections" /> and <see cref="OrganizationLeasingCollections" /> set up, from which
+    /// the per-cipher <see cref="IGatingCollectionResolver.GetCipherGatingAsync" /> read is answered.
+    /// </summary>
+    private sealed class GatingFixture
+    {
+        public Dictionary<Guid, Guid[]> CollectionIdsByCipher { get; } = new();
+        public Dictionary<Guid, ISet<Guid>> GatingCollectionIds { get; } = new();
+
+        public CipherGating GatingOf(Guid organizationId, Guid cipherId)
+        {
+            var collectionIds = CollectionIdsByCipher.GetValueOrDefault(cipherId) ?? [];
+            var gating = GatingCollectionIds.GetValueOrDefault(organizationId) ?? new HashSet<Guid>();
+            return new CipherGating(collectionIds, collectionIds.Length > 0 && collectionIds.All(gating.Contains));
+        }
+    }
+
+    private static readonly ConditionalWeakTable<SutProvider<CipherLeaseGate>, GatingFixture> _gatingFixtures = new();
 
     private static (SutProvider<CipherLeaseGate> SutProvider, Guid UserId, Guid CipherId) Setup(
         bool enabled = true)
     {
         var sutProvider = new SutProvider<CipherLeaseGate>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
+        var gatingFixture = _gatingFixtures.GetOrCreateValue(sutProvider);
+        sutProvider.GetDependency<IGatingCollectionResolver>()
+            .GetCipherGatingAsync(Arg.Any<Guid>(), Arg.Any<Guid>())
+            .Returns(ci => gatingFixture.GatingOf(ci.ArgAt<Guid>(0), ci.ArgAt<Guid>(1)));
         sutProvider.GetDependency<IFeatureService>().IsEnabled(Core.FeatureFlagKeys.Pam).Returns(enabled);
         sutProvider.GetDependency<ICurrentContext>().IpAddress.Returns("198.51.100.7");
         // Licensed by default: every case below is about gating and leases, not entitlement.
@@ -1704,10 +2159,14 @@ public class CipherLeaseGateTests
     private static void Unlicensed(SutProvider<CipherLeaseGate> sutProvider) =>
         sutProvider.GetDependency<ICurrentContext>().AccessPam(_organizationId).Returns(false);
 
-    private static void Gated(SutProvider<CipherLeaseGate> sutProvider, Guid userId, Guid cipherId) =>
+    /// <summary>
+    /// Gates the cipher for the caller through <paramref name="collectionId" />, or a fresh collection.
+    /// </summary>
+    private static void Gated(SutProvider<CipherLeaseGate> sutProvider, Guid userId, Guid cipherId,
+        Guid? collectionId = null) =>
         sutProvider.GetDependency<IGoverningRuleResolver>()
             .ResolveAsync(userId, cipherId, Arg.Any<AccessSignals>())
-            .Returns(new GoverningRule(Guid.NewGuid(), Guid.NewGuid(), RequiresHumanApproval: false,
+            .Returns(new GoverningRule(_organizationId, collectionId ?? Guid.NewGuid(), RequiresHumanApproval: false,
                 Array.Empty<AccessCondition>()));
 
     private static void NotGated(SutProvider<CipherLeaseGate> sutProvider, Guid userId, Guid cipherId) =>
@@ -1728,10 +2187,39 @@ public class CipherLeaseGateTests
             .Returns(gatedCipherIds.Select(id => new CollectionCipher { CipherId = id, CollectionId = leasingCollectionId }).ToList());
     }
 
-    private static void HasActiveLease(SutProvider<CipherLeaseGate> sutProvider, Guid userId, Guid cipherId) =>
+    private static AccessLease HasActiveLease(SutProvider<CipherLeaseGate> sutProvider, Guid userId, Guid cipherId)
+    {
+        var lease = new AccessLease
+        {
+            Id = Guid.NewGuid(),
+            AccessRequestId = Guid.NewGuid(),
+            OrganizationId = _organizationId,
+            CollectionId = Guid.NewGuid(),
+            CipherId = cipherId,
+            RequesterId = userId,
+        };
         sutProvider.GetDependency<IAccessLeaseRepository>()
             .GetActiveByRequesterIdCipherIdAsync(userId, cipherId, Arg.Any<DateTime>())
-            .Returns(new AccessLease { CipherId = cipherId });
+            .Returns(lease);
+        return lease;
+    }
+
+    private static Task RecordedNothing(SutProvider<CipherLeaseGate> sutProvider) =>
+        sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
+
+    /// <summary>Asserts exactly one event of <paramref name="kind" /> was recorded, and returns it.</summary>
+    private static AccessAuditEventData Recorded(SutProvider<CipherLeaseGate> sutProvider, AccessAuditEventKind kind)
+    {
+        var events = sutProvider.GetDependency<IAccessAuditEventEmitter>().ReceivedCalls()
+            .Select(call => (AccessAuditEventData)call.GetArguments()[0]!)
+            .ToList();
+        var recorded = Assert.Single(events);
+        Assert.Equal(kind, recorded.Kind);
+        Assert.Equal(AccessAuditEventPhase.Outcome, recorded.Phase);
+        Assert.Equal(_now, recorded.OccurredDate);
+        Assert.Equal(_organizationId, recorded.OrganizationId);
+        return recorded;
+    }
 
     private static void HasActiveLeasesFor(SutProvider<CipherLeaseGate> sutProvider, Guid userId,
         params Guid[] cipherIds) =>

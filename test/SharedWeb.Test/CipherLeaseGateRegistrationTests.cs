@@ -52,6 +52,9 @@ public class CipherLeaseGateRegistrationTests
         public Task<FullCipherAccess?> AuthorizeReadAsync(Guid userId, Cipher cipher) =>
             throw new NotSupportedException();
 
+        public Task EnsureCanReadAttachmentAsync(Guid userId, Cipher cipher) =>
+            throw new NotSupportedException();
+
         public Task<FullCipherAccess> AuthorizeReadManyAsync(
             Guid userId,
             IEnumerable<Cipher> ciphers,
@@ -82,6 +85,9 @@ public class CipherLeaseGateRegistrationTests
             throw new NotSupportedException();
 
         public Task<FullCipherAccess?> AuthorizeAdminReadAsync(Guid userId, Guid organizationId, Cipher cipher) =>
+            throw new NotSupportedException();
+
+        public Task EnsureCanReadAttachmentAsAdminAsync(Guid userId, Guid organizationId, Cipher cipher) =>
             throw new NotSupportedException();
 
         public Task<FullCipherAccess> AuthorizeAdminReadManyAsync(
