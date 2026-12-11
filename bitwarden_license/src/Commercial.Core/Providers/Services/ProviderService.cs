@@ -31,6 +31,7 @@ using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Tokens;
 using Bit.Core.Utilities;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.DataProtection;
 using Stripe;
 
@@ -66,6 +67,7 @@ public class ProviderService : IProviderService
     private readonly IProviderClientOrganizationSignUpCommand _providerClientOrganizationSignUpCommand;
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
     private readonly TimeProvider _timeProvider;
+    private readonly IFeatureService _featureService;
 
     public ProviderService(IProviderRepository providerRepository, IProviderUserRepository providerUserRepository,
         IProviderOrganizationRepository providerOrganizationRepository, IUserRepository userRepository,
@@ -79,7 +81,8 @@ public class ProviderService : IProviderService
         IProviderBillingService providerBillingService, IPricingClient pricingClient,
         IProviderClientOrganizationSignUpCommand providerClientOrganizationSignUpCommand,
         IPolicyRequirementQuery policyRequirementQuery,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IFeatureService featureService)
     {
         _providerRepository = providerRepository;
         _providerUserRepository = providerUserRepository;
@@ -102,6 +105,7 @@ public class ProviderService : IProviderService
         _providerClientOrganizationSignUpCommand = providerClientOrganizationSignUpCommand;
         _policyRequirementQuery = policyRequirementQuery;
         _timeProvider = timeProvider;
+        _featureService = featureService;
     }
 
     public async Task<Provider> CompleteSetupAsync(Provider provider, Guid ownerUserId, string token, string key, TokenizedPaymentMethod paymentMethod, BillingAddress billingAddress)
@@ -231,6 +235,7 @@ public class ProviderService : IProviderService
         var provider = await _providerRepository.GetByIdAsync(invite.ProviderId);
 
         var result = new List<Tuple<ProviderUser, string>>();
+        var resentUsers = new List<ProviderUser>();
         foreach (var providerUser in providerUsers)
         {
             if (providerUser.Status != ProviderUserStatusType.Invited || providerUser.ProviderId != invite.ProviderId)
@@ -241,6 +246,13 @@ public class ProviderService : IProviderService
 
             await SendInviteAsync(providerUser, provider);
             result.Add(Tuple.Create(providerUser, ""));
+            resentUsers.Add(providerUser);
+        }
+
+        if (resentUsers.Count > 0 && _featureService.IsEnabled(FeatureFlagKeys.ProviderPortalEvents))
+        {
+            await _eventService.LogProviderUsersEventAsync(
+                resentUsers.Select(pu => (pu, EventType.ProviderUser_Reinvited, (DateTime?)null)));
         }
 
         return result;
@@ -285,6 +297,11 @@ public class ProviderService : IProviderService
         providerUser.Email = null;
 
         await _providerUserRepository.ReplaceAsync(providerUser);
+
+        if (_featureService.IsEnabled(FeatureFlagKeys.ProviderPortalEvents))
+        {
+            await _eventService.LogProviderUserEventAsync(providerUser, EventType.ProviderUser_Accepted);
+        }
 
         return providerUser;
     }

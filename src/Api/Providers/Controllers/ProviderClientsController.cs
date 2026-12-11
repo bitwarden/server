@@ -1,9 +1,11 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using System.Net;
 using Bit.Api.AdminConsole.Authorization.Providers.Requirements;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.Billing.Models.Requests;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
@@ -18,6 +20,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
 using Bit.OrganizationAuthorization;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -28,6 +31,8 @@ namespace Bit.Api.Providers.Controllers;
 [RequirePaymentProcessor]
 public class ProviderClientsController(
     ICurrentContext currentContext,
+    IEventService eventService,
+    IFeatureService featureService,
     ILogger<ProviderClientsController> logger,
     IOrganizationRepository organizationRepository,
     IProviderBillingService providerBillingService,
@@ -144,10 +149,27 @@ public class ProviderClientsController(
 
         await providerBillingService.ScaleSeats(provider, clientOrganization.PlanType, seatAdjustment);
 
+        // Organization.Name is stored HTML-encoded while the portal sends the display name back, so compare decoded.
+        var nameChanged = clientOrganization.DisplayName() != WebUtility.HtmlDecode(requestBody.Name);
+        var seatsChanged = seatAdjustment != 0;
+
         clientOrganization.Name = requestBody.Name;
         clientOrganization.Seats = requestBody.AssignedSeats;
 
         await organizationRepository.ReplaceAsync(clientOrganization);
+
+        if (featureService.IsEnabled(FeatureFlagKeys.ProviderPortalEvents))
+        {
+            if (nameChanged)
+            {
+                await eventService.LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_NameChanged);
+            }
+
+            if (seatsChanged)
+            {
+                await eventService.LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_SeatsChanged);
+            }
+        }
 
         return TypedResults.Ok();
     }
