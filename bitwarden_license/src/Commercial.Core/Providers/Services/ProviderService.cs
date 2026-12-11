@@ -451,7 +451,7 @@ public class ProviderService : IProviderService
         if (organization.UsePam && provider.Type != ProviderType.Reseller)
         {
             throw new BadRequestException(
-                "Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.");
+                "This organization has Privileged Controls turned on. Please contact Customer Support to add it to your provider.");
         }
 
         if (organization.UseSecretsManager && provider.Type != ProviderType.Reseller)

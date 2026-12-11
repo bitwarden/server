@@ -1018,7 +1018,7 @@ public class ProviderServiceTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.AddOrganization(provider.Id, organization.Id, key));
-        Assert.Equal("Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.", exception.Message);
+        Assert.Equal("This organization has Privileged Controls turned on. Please contact Customer Support to add it to your provider.", exception.Message);
         await providerOrganizationRepository.DidNotReceiveWithAnyArgs().CreateAsync(default);
     }
 
