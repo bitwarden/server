@@ -3,6 +3,7 @@ using System.Web;
 using Bit.Admin.Jobs;
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Services;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
@@ -51,6 +52,9 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
                     // The Admin portal reads its admins from configuration. Without an entry,
                     // the login page sends no passwordless email and sign-in cannot complete.
                     ["adminSettings:admins"] = AdminEmail,
+
+                    // Permissions come from the admin's role; without one, pages render no editable fields.
+                    ["adminSettings:role:owner"] = AdminEmail,
                 });
             });
 
@@ -62,6 +66,9 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
                 // The passwordless sign-in token reaches the admin only by email, so the
                 // substitute records the send for SignInAdminAsync to read.
                 services.AddSingleton(Substitute.For<IMailService>());
+
+                // The real licensing service loads a signing certificate the test host doesn't have.
+                services.AddSingleton(Substitute.For<ILicensingService>());
 
                 // The scheduled jobs are not under test. Removing them keeps them from running during a test.
                 var jobsHostedService = services.Single(sd => sd.ImplementationType == typeof(JobsHostedService));
