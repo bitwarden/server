@@ -1,4 +1,5 @@
 ﻿using Bit.SeederUtility.Commands;
+using Bit.SeederUtility.Configuration;
 using CommandDotNet;
 
 namespace Bit.SeederUtility;
@@ -80,6 +81,18 @@ public class Program
         Console.Error.WriteLine($"  {bold}{cyan}╔══════════════════════════════════════════╗{reset}");
         Console.Error.WriteLine($"  {bold}{cyan}║            SEEDER    UTILITY             ║{reset}");
         Console.Error.WriteLine($"  {bold}{cyan}╚══════════════════════════════════════════╝{reset}");
+    }
+
+    /// <summary>
+    /// Top-level interceptor: runs before any subcommand, so the flag applies to all of them.
+    /// </summary>
+    public Task<int> Intercept(
+        InterceptorExecutionDelegate next,
+        [Option("self-host", Description = "Use the dev:selfHostOverride:globalSettings:* secrets in place of the matching globalSettings:* values (e.g. the self-hosted database)")]
+        bool selfHost)
+    {
+        GlobalSettingsFactory.UseSelfHostOverride = selfHost;
+        return next();
     }
 
     [Subcommand]

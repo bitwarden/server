@@ -6,7 +6,15 @@ namespace Bit.SeederUtility.Configuration;
 
 public static class GlobalSettingsFactory
 {
+    private const string OverrideSection = "dev:selfHostOverride:globalSettings";
+
     private static GlobalSettings? _globalSettings;
+
+    /// <summary>
+    /// When true, every <c>dev:selfHostOverride:globalSettings:*</c> value (e.g. from user secrets) replaces the
+    /// matching <c>globalSettings:*</c> value. Must be set before <see cref="GlobalSettings"/> is first accessed.
+    /// </summary>
+    public static bool UseSelfHostOverride { get; set; }
 
     public static GlobalSettings GlobalSettings
     {
@@ -29,9 +37,36 @@ public static class GlobalSettingsFactory
             EnvironmentName = environment,
         });
 
+        if (UseSelfHostOverride)
+        {
+            ApplySelfHostOverride(builder.Configuration);
+        }
+
         var settings = new GlobalSettings();
         builder.Configuration.GetSection("globalSettings").Bind(settings);
 
         return settings;
+    }
+
+    private static void ApplySelfHostOverride(ConfigurationManager configuration)
+    {
+        var overrides = configuration.GetSection(OverrideSection)
+            .AsEnumerable(makePathsRelative: true)
+            .Where(kvp => kvp.Value is not null)
+            .Select(kvp => new KeyValuePair<string, string?>(
+                ConfigurationPath.Combine("globalSettings", kvp.Key), kvp.Value))
+            .ToList();
+
+        if (overrides.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"--self-host was specified but no '{OverrideSection}' values were found in configuration " +
+                "(user secrets 'bitwarden-seeder-utility' or environment variables).");
+        }
+
+        // Added last so these take precedence over every other source.
+        configuration.AddInMemoryCollection(overrides);
+        // Self-host settings only make sense with the self-hosted flag on.
+        configuration.AddInMemoryCollection([new("globalSettings:selfHosted", "true")]);
     }
 }
