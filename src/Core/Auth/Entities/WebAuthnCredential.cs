@@ -14,7 +14,6 @@ public class WebAuthnCredential : ITableObject<Guid>
     public Guid UserId { get; set; }
     [MaxLength(50)]
     public string Name { get; set; }
-    [MaxLength(256)]
     public string PublicKey { get; set; }
     [MaxLength(256)]
     public string CredentialId { get; set; }

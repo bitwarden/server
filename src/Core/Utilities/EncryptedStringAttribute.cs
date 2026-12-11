@@ -15,6 +15,11 @@ public class EncryptedStringAttribute : ValidationAttribute
     private const int _macBytes = 32; // HMAC-SHA256
     private const int _anyLength = -1; // The piece has no fixed decoded length
 
+    // Start of a tagged COSE_Encrypt: CBOR tag 96, then an array of 4 items. RFC 9052 §5.1.
+    private static readonly byte[] _coseEncryptHeader = [0xD8, 0x60, 0x84];
+    // Base64 characters encoding the header.
+    private const int _coseEncryptHeaderChars = 4;
+
     /// <summary>
     /// The expected decoded byte length of every piece of an encrypted string, per encryption type.
     /// The number of entries is the number of required pieces.
@@ -67,6 +72,12 @@ public class EncryptedStringAttribute : ValidationAttribute
             // If it has 3 encryption parts it is the legacy headerless iv|ct|mac format, which shares
             // its piece layout with AesCbc256_HmacSha256_B64, else we assume it is AesCbc256_B64
             var splitChars = rest.Count('|');
+
+            // An unprefixed COSE encoded struct.
+            if (splitChars == 0 && IsCoseEncrypt(rest))
+            {
+                return true;
+            }
 
             if (splitChars == 2)
             {
@@ -143,6 +154,22 @@ public class EncryptedStringAttribute : ValidationAttribute
 
         // No more parts are required, so check there are no extra parts
         return rest.IndexOf('|') == -1;
+    }
+
+    private static bool IsCoseEncrypt(ReadOnlySpan<char> piece)
+    {
+        if (piece.Length <= _coseEncryptHeaderChars || !IsValidPiece(piece, _anyLength))
+        {
+            return false;
+        }
+
+        Span<byte> header = stackalloc byte[_coseEncryptHeader.Length];
+        if (!Convert.TryFromBase64Chars(piece[.._coseEncryptHeaderChars], header, out var written))
+        {
+            return false;
+        }
+
+        return written == _coseEncryptHeader.Length && header.SequenceEqual(_coseEncryptHeader);
     }
 
     private static bool IsValidPiece(ReadOnlySpan<char> piece, int expectedByteLength)

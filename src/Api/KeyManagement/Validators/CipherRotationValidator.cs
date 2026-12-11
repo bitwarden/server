@@ -1,6 +1,6 @@
 ﻿using Bit.Api.Vault.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
 
@@ -36,7 +36,8 @@ public class CipherRotationValidator : IRotationValidator<IEnumerable<CipherWith
             var cipher = ciphers.FirstOrDefault(c => c.Id == existing.Id);
             if (cipher == null)
             {
-                throw new BadRequestException("All existing ciphers must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingCipher,
+                    "All existing ciphers must be included in the rotation.");
             }
             result.Add(cipher.ToCipher(existing));
         }

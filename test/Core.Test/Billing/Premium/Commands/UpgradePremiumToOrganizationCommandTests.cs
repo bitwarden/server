@@ -964,7 +964,8 @@ public class UpgradePremiumToOrganizationCommandTests
         _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(mockPlan);
         _stripeAdapter.UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>()).Returns(mockSubscription);
         _stripeAdapter.UpdateCustomerAsync(Arg.Any<string>(), Arg.Any<CustomerUpdateOptions>()).Returns(Task.FromResult(new Customer()));
-        _organizationRepository.CreateAsync(Arg.Any<Organization>()).Returns(callInfo => Task.FromResult(callInfo.Arg<Organization>()));
+        Organization createdOrganization = null;
+        _organizationRepository.CreateAsync(Arg.Do<Organization>(o => createdOrganization = o)).Returns(callInfo => Task.FromResult(callInfo.Arg<Organization>()));
         _organizationApiKeyRepository.CreateAsync(Arg.Any<OrganizationApiKey>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationApiKey>()));
         _organizationUserRepository.CreateAsync(Arg.Any<OrganizationUser>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationUser>()));
         _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(Arg.Any<Organization>()).Returns(Task.CompletedTask);
@@ -980,9 +981,16 @@ public class UpgradePremiumToOrganizationCommandTests
 
         await _organizationUserRepository.Received(1).CreateAsync(
             Arg.Is<OrganizationUser>(orgUser =>
+                orgUser.Id != Guid.Empty &&
+                orgUser.OrganizationId == organizationId &&
                 orgUser.UserId == user.Id &&
+                orgUser.Key == "encrypted-key" &&
+                orgUser.Email == null &&
                 orgUser.Type == OrganizationUserType.Owner &&
-                orgUser.Status == OrganizationUserStatusType.Confirmed));
+                orgUser.Status == OrganizationUserStatusType.Confirmed &&
+                !orgUser.AccessSecretsManager &&
+                orgUser.CreationDate == createdOrganization.CreationDate &&
+                orgUser.RevisionDate == createdOrganization.CreationDate));
     }
 
     [Theory, BitAutoData]

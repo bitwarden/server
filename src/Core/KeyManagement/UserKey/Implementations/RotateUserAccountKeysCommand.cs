@@ -6,6 +6,7 @@ using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
 using Bit.Core.KeyManagement.Utilities;
@@ -208,7 +209,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
         {
             if (EncryptionParsing.GetEncryptionType(model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey) != EncryptionType.AesCbc256_HmacSha256_B64)
             {
-                throw new InvalidOperationException("The provided account private key was not wrapped with AES-256-CBC-HMAC");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.InvalidV1PrivateKeyEncryption,
+                    "The provided account private key was not wrapped with AES-256-CBC-HMAC");
             }
             // V1 user to V1 user rotation needs to further changes, the private key was re-encrypted.
         }
@@ -244,10 +246,14 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
 
     private async Task ValidateVerifyingKeyUnchangedAsync(BaseRotateUserAccountKeysData model, User user)
     {
-        var currentSignatureKeyPair = await _userSignatureKeyPairRepository.GetByUserIdAsync(user.Id) ?? throw new InvalidOperationException("User does not have a signature key pair.");
+        var currentSignatureKeyPair = await _userSignatureKeyPairRepository.GetByUserIdAsync(user.Id)
+            ?? throw new AccountKeyRotationDataIntegrityException(
+                AccountKeyRotationFailureReason.MissingStoredSignatureKeyPair,
+                "User does not have a signature key pair.");
         if (model.AccountKeys.SignatureKeyPairData.VerifyingKey != currentSignatureKeyPair!.VerifyingKey)
         {
-            throw new InvalidOperationException("The provided verifying key does not match the user's current verifying key.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.VerifyingKeyChanged,
+                "The provided verifying key does not match the user's current verifying key.");
         }
     }
 
@@ -256,7 +262,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
         var publicKey = model.AccountKeys.PublicKeyEncryptionKeyPairData.PublicKey;
         if (publicKey != user.PublicKey)
         {
-            throw new InvalidOperationException("The provided account public key does not match the user's current public key, and changing the account asymmetric key pair is currently not supported during key rotation.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.PublicKeyChanged,
+                "The provided account public key does not match the user's current public key, and changing the account asymmetric key pair is currently not supported during key rotation.");
         }
     }
 
@@ -264,28 +271,34 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
     {
         if (model.AccountKeys.SignatureKeyPairData == null)
         {
-            throw new InvalidOperationException("Signature key pair data is required for V2 encryption.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingSignatureKeyPair,
+                "Signature key pair data is required for V2 encryption.");
         }
         if (EncryptionParsing.GetEncryptionType(model.AccountKeys.SignatureKeyPairData.WrappedSigningKey) != EncryptionType.CoseEncrypt0B64)
         {
-            throw new InvalidOperationException("The provided signing key data is not wrapped with XChaCha20-Poly1305.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.InvalidSigningKeyEncryption,
+                "The provided signing key data is not wrapped with XChaCha20-Poly1305.");
         }
         if (string.IsNullOrEmpty(model.AccountKeys.SignatureKeyPairData.VerifyingKey))
         {
-            throw new InvalidOperationException("The provided signature key pair data does not contain a valid verifying key.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingVerifyingKey,
+                "The provided signature key pair data does not contain a valid verifying key.");
         }
 
         if (EncryptionParsing.GetEncryptionType(model.AccountKeys.PublicKeyEncryptionKeyPairData.WrappedPrivateKey) != EncryptionType.CoseEncrypt0B64)
         {
-            throw new InvalidOperationException("The provided private key encryption key is not wrapped with XChaCha20-Poly1305.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.InvalidV2PrivateKeyEncryption,
+                "The provided private key encryption key is not wrapped with XChaCha20-Poly1305.");
         }
         if (string.IsNullOrEmpty(model.AccountKeys.PublicKeyEncryptionKeyPairData.SignedPublicKey))
         {
-            throw new InvalidOperationException("No signed public key provided, but the user already has a signature key pair.");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingSignedPublicKey,
+                "No signed public key provided, but the user already has a signature key pair.");
         }
         if (model.AccountKeys.SecurityStateData == null || string.IsNullOrEmpty(model.AccountKeys.SecurityStateData.SecurityState))
         {
-            throw new InvalidOperationException("No signed security state provider for V2 user");
+            throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingSecurityState,
+                "No signed security state provider for V2 user");
         }
     }
 
@@ -344,6 +357,15 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
             organizationUser.V2UpgradeToken = organizationUser.IsEnrolledInAccountRecovery()
                 ? user.V2UpgradeToken
                 : null;
+
+            // An upgrade rotation keeps the stored account recovery key (see OrganizationUserRotationValidator), so
+            // the stored contained key id stays. Any other rotation re-wraps the new user key.
+            if (!shouldPersistV2UpgradeToken)
+            {
+                organizationUser.ResetPasswordKeyContainedKeyId = organizationUser.IsEnrolledInAccountRecovery()
+                    ? user.UserKeyId
+                    : null;
+            }
         }
 
         await UpdateAccountKeysAsync(baseModel, user, saveEncryptedDataActions);

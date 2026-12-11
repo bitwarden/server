@@ -1,11 +1,11 @@
 ﻿using System.Net;
-using System.Text.Json;
 using Bit.Api.AdminConsole.Public.Models.Request;
 using Bit.Api.AdminConsole.Public.Models.Response;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Models.Public.Response;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
@@ -15,6 +15,8 @@ using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bitwarden.Server.Sdk.Features;
 using Xunit;
+using CollectionAssignmentsListResponseModel =
+    Bit.HttpExtensions.ListResponseModel<Bit.Api.AdminConsole.Models.Response.CollectionAssignmentsResponseModel>;
 
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
 
@@ -216,6 +218,7 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         });
 
         // Shared collection with a user grant
+        var sharedExternalId = $"Shared-External-{Guid.NewGuid()}";
         var sharedCollection = await OrganizationTestHelpers.CreateCollectionAsync(
             _factory,
             _organization.Id,
@@ -223,14 +226,16 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
             users:
             [
                 new CollectionAccessSelection { Id = _organizationOwner.Id, ReadOnly = true, HidePasswords = false, Manage = false }
-            ]);
+            ],
+            externalId: sharedExternalId);
 
         // Default user collection
         var defaultCollection = new Collection
         {
             OrganizationId = _organization.Id,
             Name = $"Default-{Guid.NewGuid()}",
-            Type = CollectionType.DefaultUserCollection
+            Type = CollectionType.DefaultUserCollection,
+            DefaultUserCollectionEmail = _ownerEmail
         };
         await collectionRepository.CreateAsync(defaultCollection, null,
         [
@@ -244,8 +249,14 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
             $"GroupOnly-{Guid.NewGuid()}",
             groups:
             [
-                new CollectionAccessSelection { Id = group.Id, ReadOnly = false, HidePasswords = false, Manage = true }
+                new CollectionAccessSelection { Id = group.Id, ReadOnly = false, HidePasswords = true, Manage = false }
             ]);
+
+        // Collection with no assignments
+        var unassignedCollection = await OrganizationTestHelpers.CreateCollectionAsync(
+            _factory,
+            _organization.Id,
+            $"Unassigned-{Guid.NewGuid()}");
 
         // Act
         var httpResponse = await _client.GetAsync($"organizations/{_organization.Id}/collections/access");
@@ -253,25 +264,47 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
         // Assert
         Assert.Equal(HttpStatusCode.OK, httpResponse.StatusCode);
 
-        using var jsonDoc = JsonDocument.Parse(await httpResponse.Content.ReadAsStringAsync());
-        var data = jsonDoc.RootElement.GetProperty("data").EnumerateArray().ToList();
+        var result = await httpResponse.Content
+            .ReadFromJsonAsync<CollectionAssignmentsListResponseModel>();
+        Assert.NotNull(result);
+        var data = result.Data.ToList();
 
-        var ids = data.Select(c => c.GetProperty("id").GetGuid()).ToHashSet();
-        Assert.Contains(sharedCollection.Id, ids);
-        Assert.Contains(defaultCollection.Id, ids);
-        Assert.Contains(groupOnlyCollection.Id, ids);
+        var sharedResult = Assert.Single(data, c => c.Id == sharedCollection.Id);
+        Assert.Equal(CollectionType.SharedCollection, sharedResult.Type);
+        Assert.Equal(sharedCollection.Name, sharedResult.Name);
+        Assert.Equal(_organization.Id, sharedResult.OrganizationId);
+        Assert.Equal(sharedExternalId, sharedResult.ExternalId);
+        Assert.Null(sharedResult.DefaultUserCollectionEmail);
+        var sharedUser = Assert.Single(sharedResult.Users);
+        Assert.Equal(_organizationOwner.Id, sharedUser.Id);
+        Assert.True(sharedUser.ReadOnly);
+        Assert.False(sharedUser.HidePasswords);
+        Assert.False(sharedUser.Manage);
+        Assert.Empty(sharedResult.Groups);
 
-        var sharedResult = data.Single(c => c.GetProperty("id").GetGuid() == sharedCollection.Id);
-        Assert.Equal((int)CollectionType.SharedCollection, sharedResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(sharedResult.GetProperty("users").EnumerateArray());
+        // A My Items collection is returned with its owner as a user assignment
+        var defaultResult = Assert.Single(data, c => c.Id == defaultCollection.Id);
+        Assert.Equal(CollectionType.DefaultUserCollection, defaultResult.Type);
+        Assert.Equal(_ownerEmail, defaultResult.DefaultUserCollectionEmail);
+        var defaultUser = Assert.Single(defaultResult.Users);
+        Assert.Equal(_organizationOwner.Id, defaultUser.Id);
+        Assert.True(defaultUser.Manage);
 
-        var defaultResult = data.Single(c => c.GetProperty("id").GetGuid() == defaultCollection.Id);
-        Assert.Equal((int)CollectionType.DefaultUserCollection, defaultResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(defaultResult.GetProperty("users").EnumerateArray());
+        var groupOnlyResult = Assert.Single(data, c => c.Id == groupOnlyCollection.Id);
+        Assert.Equal(CollectionType.SharedCollection, groupOnlyResult.Type);
+        var groupOnlyGroup = Assert.Single(groupOnlyResult.Groups);
+        Assert.Equal(group.Id, groupOnlyGroup.Id);
+        Assert.False(groupOnlyGroup.ReadOnly);
+        Assert.True(groupOnlyGroup.HidePasswords);
+        Assert.False(groupOnlyGroup.Manage);
+        Assert.Empty(groupOnlyResult.Users);
 
-        var groupOnlyResult = data.Single(c => c.GetProperty("id").GetGuid() == groupOnlyCollection.Id);
-        Assert.Equal((int)CollectionType.SharedCollection, groupOnlyResult.GetProperty("type").GetInt32());
-        Assert.NotEmpty(groupOnlyResult.GetProperty("groups").EnumerateArray());
+        var unassignedResult = Assert.Single(data, c => c.Id == unassignedCollection.Id);
+        Assert.Empty(unassignedResult.Users);
+        Assert.Empty(unassignedResult.Groups);
+
+        // The owner is not a provider user, so no provider access is logged
+        Assert.DoesNotContain(await GetOrganizationEventsAsync(), e => e.Type == EventType.Organization_VaultAccessed);
     }
 
     [Fact]
@@ -288,5 +321,33 @@ public class CollectionsControllerTests : IClassFixture<ApiApplicationFactory>, 
             $"organizations/{_organization.Id}/collections/access");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAllWithAccess_AsProviderUser_LogsProviderAccess()
+    {
+        // Arrange: a provider user who is not a member of the organization
+        var providerUserEmail = $"provider-{Guid.NewGuid()}@example.com";
+        await _factory.LoginWithNewAccount(providerUserEmail);
+        var provider = await ProviderTestHelpers.CreateProviderAndLinkToOrganizationAsync(
+            _factory, _organization.Id, ProviderType.Msp);
+        await ProviderTestHelpers.CreateProviderUserAsync(
+            _factory, provider.Id, providerUserEmail, ProviderUserType.ProviderAdmin);
+        await _loginHelper.LoginAsync(providerUserEmail);
+
+        // Act
+        var response = await _client.GetAsync($"organizations/{_organization.Id}/collections/access");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(await GetOrganizationEventsAsync(), e => e.Type == EventType.Organization_VaultAccessed);
+    }
+
+    private async Task<IEnumerable<IEvent>> GetOrganizationEventsAsync()
+    {
+        var events = await _factory.GetService<IEventRepository>().GetManyByOrganizationAsync(
+            _organization.Id, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1),
+            new PageOptions { PageSize = 100 });
+        return events.Data;
     }
 }

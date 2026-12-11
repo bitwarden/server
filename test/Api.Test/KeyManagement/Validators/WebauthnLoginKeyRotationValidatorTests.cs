@@ -3,7 +3,7 @@ using Bit.Api.KeyManagement.Validators;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -103,8 +103,9 @@ public class WebAuthnLoginKeyRotationValidatorTests
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id)
             .Returns(new List<WebAuthnCredential> { data });
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, webauthnKeysToRotate));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingWebAuthnPrfKey, exception.Reason);
     }
 
     [Theory]
@@ -133,8 +134,9 @@ public class WebAuthnLoginKeyRotationValidatorTests
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id)
             .Returns(new List<WebAuthnCredential> { data });
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, webauthnKeysToRotate));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingWebAuthnUserKey, exception.Reason);
     }
 
 
@@ -163,7 +165,8 @@ public class WebAuthnLoginKeyRotationValidatorTests
         sutProvider.GetDependency<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id)
             .Returns(new List<WebAuthnCredential> { data });
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, webauthnKeysToRotate));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingWebAuthnPublicKey, exception.Reason);
     }
 }

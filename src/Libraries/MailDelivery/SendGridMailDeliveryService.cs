@@ -10,6 +10,9 @@ namespace Bit.Core.Platform.Mail.Delivery;
 
 internal class SendGridMailDeliveryService : IMailDeliveryService, IDisposable
 {
+    private const int MaxSendAttempts = 2;
+    private const int RetryDelayMilliseconds = 2000;
+
     private readonly IHostEnvironment _hostingEnvironment;
     private readonly ILogger<SendGridMailDeliveryService> _logger;
     private readonly ISendGridClient _client;
@@ -83,37 +86,37 @@ internal class SendGridMailDeliveryService : IMailDeliveryService, IDisposable
             msg.SetBypassListManagement(true);
         }
 
-        try
+        for (var attempt = 1; attempt <= MaxSendAttempts; attempt++)
         {
-            var success = await SendAsync(msg, false);
-            if (!success)
+            try
             {
-                _logger.LogWarning("Failed to send email. Retrying...");
-                await SendAsync(msg, true);
+                await SendAsync(msg);
+                return;
             }
-        }
-        catch (Exception e)
-        {
-            _logger.LogWarning(e, "Failed to send email (with exception). Retrying...");
-            await SendAsync(msg, true);
-            throw;
+            catch (Exception e) when (attempt < MaxSendAttempts)
+            {
+                _logger.LogWarning(e, "Failed to send email. Retrying...");
+            }
+            catch (Exception e)
+            {
+                throw new MailDeliveryException(
+                    $"SendGrid failed to send the email after {MaxSendAttempts} attempts.", e);
+            }
+
+            await Task.Delay(RetryDelayMilliseconds);
         }
     }
 
-    private async Task<bool> SendAsync(SendGridMessage message, bool retry)
+    private async Task SendAsync(SendGridMessage message)
     {
-        if (retry)
+        var response = await _client.SendEmailAsync(message);
+        if (response.IsSuccessStatusCode)
         {
-            // wait and try again
-            await Task.Delay(2000);
+            return;
         }
 
-        var response = await _client.SendEmailAsync(message);
-        if (!response.IsSuccessStatusCode)
-        {
-            var responseBody = await response.Body.ReadAsStringAsync();
-            _logger.LogError("SendGrid email sending failed with {0}: {1}", response.StatusCode, responseBody);
-        }
-        return response.IsSuccessStatusCode;
+        var responseBody = await response.Body.ReadAsStringAsync();
+        throw new HttpRequestException(
+            $"SendGrid returned HTTP {(int)response.StatusCode}: {responseBody}", null, response.StatusCode);
     }
 }

@@ -87,7 +87,8 @@ public class UpdateExistingKdfConfigurationDataTests
         var user = BuildValidUser();
         var data = BuildData(user, saltOverride: "wrong-salt");
 
-        Assert.Throws<BadRequestException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid master password salt.", exception.Message);
     }
 
     [Theory]
@@ -116,6 +117,7 @@ public class UpdateExistingKdfConfigurationDataTests
             }
         };
 
-        Assert.Throws<BadRequestException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid master password salt.", exception.Message);
     }
 }

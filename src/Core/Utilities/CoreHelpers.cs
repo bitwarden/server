@@ -507,10 +507,11 @@ public static class CoreHelpers
     }
 
     /// <summary>
-    /// Sanitizes a value for display in an email by neutralizing anything that looks like an
-    /// address or link (e.g. "@" and "scheme://"). It deliberately does NOT HTML-encode the
-    /// result: the mail templates are rendered by Handlebars, which HTML-encodes interpolated
-    /// values ({{ }}) by default. Encoding here as well produced double-encoded output.
+    /// Sanitizes a value for display in an email by neutralizing anything that
+    /// looks like an address or link (e.g. "@" and "scheme://"). It does not
+    /// HTML-encode or URL-encode the result. Callers must URL-encode a value
+    /// placed in a URL, and HTML-escape a value written into a template (e.g.
+    /// Handlebars {{ foo }} escapes whereas {{{ bar }}} does not).
     /// </summary>
     public static string SanitizeForEmail(string value)
     {

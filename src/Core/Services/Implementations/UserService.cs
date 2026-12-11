@@ -947,7 +947,9 @@ public class UserService : UserManager<User>, IUserService
             return false;
         }
 
-        return user.Premium || await _hasPremiumAccessQuery.HasPremiumFromOrganizationAsync(userId.Value);
+        // A paid personal subscription needs no lookup. Otherwise one read covers both
+        // organization-granted Premium and an active reverse Premium trial.
+        return user.Premium || await _hasPremiumAccessQuery.HasPremiumAccessAsync(userId.Value);
     }
 
     public async Task<bool> HasPremiumFromOrganization(User user)

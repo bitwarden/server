@@ -1,6 +1,6 @@
 ﻿using Bit.Api.Tools.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Repositories;
 using Bit.Core.Tools.Services;
@@ -41,7 +41,8 @@ public class SendRotationValidator : IRotationValidator<IEnumerable<SendWithIdRe
             var send = sends.FirstOrDefault(c => c.Id == existing.Id);
             if (send == null)
             {
-                throw new BadRequestException("All existing sends must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingSend,
+                    "All existing sends must be included in the rotation.");
             }
 
             result.Add(send.UpdateSend(existing, _sendAuthorizationService));

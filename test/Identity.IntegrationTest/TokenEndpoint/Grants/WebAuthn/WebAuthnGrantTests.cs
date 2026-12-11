@@ -5,13 +5,16 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Enums;
+using Bit.Core.Settings;
 using Bit.Core.Test.Auth.AutoFixture;
 using Bit.Core.Utilities;
 using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Duende.IdentityModel;
+using Fido2NetLib.Objects;
 using Xunit;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.WebAuthn;
@@ -59,11 +62,39 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
         Assert.Contains(OidcConstants.TokenErrors.InvalidRequest, content);
     }
 
-    [Theory, BitAutoData, RegisterFinishRequestModelCustomize]
-    public async Task WebAuthnGrant_Assertion_Succeeds(RegisterFinishRequestModel requestModel)
+    /// <summary>
+    /// A login passkey works for login with each key algorithm that the server accepts when a user registers one.
+    /// </summary>
+    [Theory]
+    [BitMemberAutoData(nameof(WebAuthnCredentialAlgorithmTestCases.AcceptedAlgorithms),
+        MemberType = typeof(WebAuthnCredentialAlgorithmTestCases))]
+    [RegisterFinishRequestModelCustomize]
+    public async Task WebAuthnGrant_KeyAlgorithm_Succeeds(COSE.Algorithm algorithm, RegisterFinishRequestModel requestModel)
     {
         // Arrange
-        using var context = await SetupWebAuthnLoginAsync(requestModel);
+        using var context = await SetupWebAuthnLoginAsync(requestModel, algorithm);
+
+        // Act
+        var response = await context.PostTokenAsync();
+        var content = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
+        Assert.Contains("access_token", content);
+    }
+
+    /// <summary>
+    /// A login passkey whose algorithm the server configuration lists as needing review still works for login.
+    /// Marking a passkey for review must not block it, so that the user can still log in and replace it.
+    /// </summary>
+    [Theory, BitAutoData, RegisterFinishRequestModelCustomize]
+    public async Task WebAuthnGrant_KeyAlgorithmNeedsReview_Succeeds(RegisterFinishRequestModel requestModel)
+    {
+        // Arrange
+        using var context = await SetupWebAuthnLoginAsync(requestModel, COSE.Algorithm.RS256,
+            algorithmsNeedingReview: [nameof(COSE.Algorithm.RS256)]);
+        Assert.Equal([COSE.Algorithm.RS256],
+            context.Factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
 
         // Act
         var response = await context.PostTokenAsync();
@@ -144,13 +175,21 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     /// Registers a user, seeds a WebAuthn credential, fetches assertion options, and signs a matching device response.
     /// The returned context exposes a single <see cref="WebAuthnLoginContext.PostTokenAsync"/> call.
     /// </summary>
-    private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(RegisterFinishRequestModel requestModel)
+    private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(
+        RegisterFinishRequestModel requestModel, COSE.Algorithm algorithm = COSE.Algorithm.ES256,
+        string[]? algorithmsNeedingReview = null)
     {
         requestModel.UserAsymmetricKeys = _testAccountKeys;
         var factory = new IdentityApplicationFactory();
+        for (var i = 0; i < (algorithmsNeedingReview?.Length ?? 0); i++)
+        {
+            factory.UpdateConfiguration(
+                $"globalSettings:webAuthn:algorithmsNeedingReview:{i}", algorithmsNeedingReview![i]);
+        }
+
         var user = await factory.RegisterNewIdentityFactoryUserAsync(requestModel);
 
-        var authenticator = new FakeWebAuthnAuthenticator();
+        var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
         await SeedCredentialAsync(factory, user.Id, authenticator);
 
         var client = factory.CreateClient();
@@ -224,6 +263,8 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
         string token,
         string deviceResponseJson) : IDisposable
     {
+        public IdentityApplicationFactory Factory => factory;
+
         public Task<HttpResponseMessage> PostTokenAsync(bool includeDevice = true)
             => client.PostAsync("/connect/token", BuildTokenRequest(token, deviceResponseJson, includeDevice));
 

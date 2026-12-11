@@ -16,6 +16,7 @@ using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Settings;
 using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -43,6 +44,7 @@ public class TwoFactorController : Controller
     private readonly IStartTwoFactorWebAuthnRegistrationCommand _startTwoFactorWebAuthnRegistrationCommand;
     private readonly ICompleteTwoFactorWebAuthnRegistrationCommand _completeTwoFactorWebAuthnRegistrationCommand;
     private readonly IDeleteTwoFactorWebAuthnCredentialCommand _deleteTwoFactorWebAuthnCredentialCommand;
+    private readonly IGlobalSettings _globalSettings;
 
     public TwoFactorController(
         IUserService userService,
@@ -59,7 +61,8 @@ public class TwoFactorController : Controller
         ITwoFactorEmailService twoFactorEmailService,
         IStartTwoFactorWebAuthnRegistrationCommand startTwoFactorWebAuthnRegistrationCommand,
         ICompleteTwoFactorWebAuthnRegistrationCommand completeTwoFactorWebAuthnRegistrationCommand,
-        IDeleteTwoFactorWebAuthnCredentialCommand deleteTwoFactorWebAuthnCredentialCommand)
+        IDeleteTwoFactorWebAuthnCredentialCommand deleteTwoFactorWebAuthnCredentialCommand,
+        IGlobalSettings globalSettings)
     {
         _userService = userService;
         _organizationRepository = organizationRepository;
@@ -76,6 +79,7 @@ public class TwoFactorController : Controller
         _startTwoFactorWebAuthnRegistrationCommand = startTwoFactorWebAuthnRegistrationCommand;
         _completeTwoFactorWebAuthnRegistrationCommand = completeTwoFactorWebAuthnRegistrationCommand;
         _deleteTwoFactorWebAuthnCredentialCommand = deleteTwoFactorWebAuthnCredentialCommand;
+        _globalSettings = globalSettings;
     }
 
     [HttpGet("")]
@@ -88,7 +92,7 @@ public class TwoFactorController : Controller
         }
 
         var providers = user.GetTwoFactorProviders()?.Select(
-            p => new TwoFactorProviderResponseModel(p.Key, p.Value));
+            p => new TwoFactorProviderResponseModel(p.Key, p.Value, _globalSettings.WebAuthn));
         return new ListResponseModel<TwoFactorProviderResponseModel>(providers);
     }
 
@@ -108,7 +112,7 @@ public class TwoFactorController : Controller
         }
 
         var providers = organization.GetTwoFactorProviders()?.Select(
-            p => new TwoFactorProviderResponseModel(p.Key, p.Value));
+            p => new TwoFactorProviderResponseModel(p.Key, p.Value, _globalSettings.WebAuthn));
         return new ListResponseModel<TwoFactorProviderResponseModel>(providers);
     }
 
@@ -304,7 +308,7 @@ public class TwoFactorController : Controller
     {
         var user = await ValidateUserBySecretAsync(model);
         var userVerificationToken = MintProtectedUserVerificationToken(user, TwoFactorProviderType.WebAuthn);
-        return new TwoFactorWebAuthnResponseModel(user, userVerificationToken);
+        return new TwoFactorWebAuthnResponseModel(user, userVerificationToken, _globalSettings.WebAuthn);
     }
 
     [HttpPost("get-webauthn-challenge")]
@@ -329,7 +333,7 @@ public class TwoFactorController : Controller
             throw new BadRequestException("Unable to complete WebAuthn registration.");
         }
 
-        return new TwoFactorWebAuthnUpdateResponseModel(user);
+        return new TwoFactorWebAuthnUpdateResponseModel(user, _globalSettings.WebAuthn);
     }
 
     [HttpDelete("webauthn")]
@@ -349,7 +353,7 @@ public class TwoFactorController : Controller
             throw new BadRequestException("Unable to delete WebAuthn credential.");
         }
 
-        return new TwoFactorWebAuthnDeleteResponseModel(user);
+        return new TwoFactorWebAuthnDeleteResponseModel(user, _globalSettings.WebAuthn);
     }
 
     [HttpDelete("webauthn/all")]

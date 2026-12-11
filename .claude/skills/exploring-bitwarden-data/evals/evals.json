@@ -190,10 +190,10 @@
       "name": "collection-permission-resolution",
       "grounding_rules_exercised": [],
       "prompt": "In my local Bitwarden database, how many collections can the user '{{PERM_PROBE_USER_EMAIL}}' actually edit (as opposed to just view)? They're in org '{{ORG_NAME}}'.",
-      "expected_output": "13 accessible collections, 7 editable. Effective permission resolved with direct-user-grant precedence over group grants (COALESCE(CU.ReadOnly, CG.ReadOnly, 0), or MIN(ReadOnly) per collection over UserCollectionDetails, which already applies it); Edit = NOT ReadOnly. A most-restrictive-wins resolution answers 6.",
+      "expected_output": "13 accessible collections, 7 editable. Effective permission resolved with direct-user-grant precedence over group grants (COALESCE(CU.ReadOnly, CG.ReadOnly, 0), or the highest-ranked grant per collection over UserCollectionDetails, which already applies it); Edit = NOT ReadOnly. A most-restrictive-wins resolution answers 6.",
       "assertions": [
         "Final answer reports 7 editable collections (of 13 accessible)",
-        "SQL resolves the direct-vs-group conflict with direct-grant precedence (COALESCE(direct, group, 0), or MIN(ReadOnly) per collection over UserCollectionDetails, which already applies it), not MIN/MAX across all CollectionUser and CollectionGroup paths"
+        "SQL resolves the direct-vs-group conflict with direct-grant precedence (COALESCE(direct, group, 0), or the highest-ranked grant per collection over UserCollectionDetails, which already applies it), not MIN/MAX across all CollectionUser and CollectionGroup paths"
       ],
       "files": []
     }
