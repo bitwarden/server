@@ -292,6 +292,20 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
         await AssertNotMemberAsync(joinerEmail);
     }
 
+    // Cross-org: a pending invitation from another Auto-Confirm org does not block the joiner.
+    [Fact]
+    public async Task AcceptInviteLink_WhenJoinerIsInvitedToAnotherAutoConfirmOrg_Succeeds()
+    {
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        await AddJoinerToAnotherOrganizationAsync(joinerEmail, PolicyType.AutomaticUserConfirmation, invitedOnly: true);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertAcceptedMemberAsync(joinerEmail);
+    }
+
     // A joiner who is not a member of any other org may accept an invite link into an Auto-Confirm org.
     [Fact]
     public async Task AcceptInviteLink_WhenTargetOrganizationEnforcesAutoConfirm_AndJoinerHasNoOtherOrg_Succeeds()
@@ -619,8 +633,10 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
     // Creates a separate organization and adds the joiner to it as a confirmed member, so that the target
     // organization's single-org / auto-confirm policies have another membership to conflict with. Optionally
-    // enables a policy on that other organization to exercise cross-org enforcement.
-    private async Task AddJoinerToAnotherOrganizationAsync(string joinerEmail, PolicyType? enablePolicy = null)
+    // enables a policy on that other organization to exercise cross-org enforcement. With invitedOnly, adds a
+    // pending email invitation instead.
+    private async Task AddJoinerToAnotherOrganizationAsync(string joinerEmail, PolicyType? enablePolicy = null,
+        bool invitedOnly = false)
     {
         var otherOwnerEmail = $"integration-test{Guid.NewGuid()}@example.com";
         await _factory.LoginWithNewAccount(otherOwnerEmail);
@@ -644,6 +660,19 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
                 Type = enablePolicy.Value,
                 Enabled = true,
             });
+        }
+
+        if (invitedOnly)
+        {
+            await _factory.GetService<IOrganizationUserRepository>().CreateAsync(new OrganizationUser
+            {
+                OrganizationId = otherOrganization.Id,
+                UserId = null,
+                Email = joinerEmail,
+                Type = OrganizationUserType.User,
+                Status = OrganizationUserStatusType.Invited,
+            });
+            return;
         }
 
         await OrganizationTestHelpers.CreateUserAsync(
