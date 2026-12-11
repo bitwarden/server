@@ -1,5 +1,6 @@
 ﻿using Bit.Commercial.Core.Providers.Services;
 using Bit.Commercial.Core.Test.Providers.AutoFixture;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
@@ -31,6 +32,7 @@ using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -544,12 +546,16 @@ public class ProviderServiceTests
         var providerUserRepository = sutProvider.GetDependency<IProviderUserRepository>();
         providerUserRepository.GetManyAsync(default).ReturnsForAnyArgs(providerUsers.ToList());
         sutProvider.GetDependency<ICurrentContext>().ProviderManageUsers(invite.ProviderId).Returns(true);
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
 
         var result = await sutProvider.Sut.ResendInvitesAsync(invite);
         Assert.Equal("", result[0].Item2);
         Assert.Equal("User invalid.", result[1].Item2);
         Assert.Equal("User invalid.", result[2].Item2);
         Assert.Equal("User invalid.", result[3].Item2);
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderUsersEventAsync(
+            Arg.Is<IEnumerable<(ProviderUser, EventType, DateTime?)>>(events =>
+                events.Count() == 1 && events.Single().Item1.Id == pu1.Id));
     }
 
     [Theory, BitAutoData]
@@ -576,6 +582,62 @@ public class ProviderServiceTests
 
         var result = await sutProvider.Sut.ResendInvitesAsync(invite);
         Assert.True(result.All(r => r.Item2 == ""));
+    }
+
+    [Theory, BitAutoData]
+    public async Task ResendInvitesAsync_FlagOn_LogsReinvitedEvent(Provider provider, IEnumerable<ProviderUser> providerUsers,
+        SutProvider<ProviderService> sutProvider)
+    {
+        foreach (var providerUser in providerUsers)
+        {
+            providerUser.ProviderId = provider.Id;
+            providerUser.Status = ProviderUserStatusType.Invited;
+        }
+
+        var invite = new ProviderUserInvite<Guid>
+        {
+            UserIdentifiers = providerUsers.Select(pu => pu.Id),
+            ProviderId = provider.Id
+        };
+
+        sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
+        sutProvider.GetDependency<IProviderUserRepository>().GetManyAsync(default).ReturnsForAnyArgs(providerUsers.ToList());
+        sutProvider.GetDependency<ICurrentContext>().ProviderManageUsers(invite.ProviderId).Returns(true);
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.ResendInvitesAsync(invite);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderUsersEventAsync(
+            Arg.Is<IEnumerable<(ProviderUser, EventType, DateTime?)>>(events =>
+                events.Count() == providerUsers.Count() &&
+                events.All(e => e.Item2 == EventType.ProviderUser_Reinvited)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task ResendInvitesAsync_FlagOff_DoesNotLogEvent(Provider provider, IEnumerable<ProviderUser> providerUsers,
+        SutProvider<ProviderService> sutProvider)
+    {
+        foreach (var providerUser in providerUsers)
+        {
+            providerUser.ProviderId = provider.Id;
+            providerUser.Status = ProviderUserStatusType.Invited;
+        }
+
+        var invite = new ProviderUserInvite<Guid>
+        {
+            UserIdentifiers = providerUsers.Select(pu => pu.Id),
+            ProviderId = provider.Id
+        };
+
+        sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
+        sutProvider.GetDependency<IProviderUserRepository>().GetManyAsync(default).ReturnsForAnyArgs(providerUsers.ToList());
+        sutProvider.GetDependency<ICurrentContext>().ProviderManageUsers(invite.ProviderId).Returns(true);
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(false);
+
+        await sutProvider.Sut.ResendInvitesAsync(invite);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderUsersEventAsync(default);
     }
 
     [Theory, BitAutoData]
@@ -690,6 +752,60 @@ public class ProviderServiceTests
         Assert.Null(pu.Email);
         Assert.Equal(ProviderUserStatusType.Accepted, pu.Status);
         Assert.Equal(user.Id, pu.UserId);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptUserAsync_FlagOn_LogsAcceptedEvent(
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser, User user,
+        SutProvider<ProviderService> sutProvider)
+    {
+        sutProvider.GetDependency<IProviderUserRepository>().GetByIdAsync(providerUser.Id).Returns(providerUser);
+
+        var dataProtectionProvider = DataProtectionProvider.Create("ApplicationName");
+        var protector = dataProtectionProvider.CreateProtector("ProviderServiceDataProtector");
+        sutProvider.GetDependency<IDataProtectionProvider>().CreateProtector("ProviderServiceDataProtector")
+            .Returns(protector);
+        sutProvider.Create();
+
+        providerUser.Email = user.Email;
+        var token = protector.Protect($"ProviderUserInvite {providerUser.Id} {user.Email} {CoreHelpers.ToEpocMilliseconds(DateTime.UtcNow)}");
+
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.AcceptUserAsync(providerUser.Id, user, token);
+
+        await sutProvider.GetDependency<IEventService>().Received(1)
+            .LogProviderUserEventAsync(providerUser, EventType.ProviderUser_Accepted, null);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptUserAsync_FlagOff_DoesNotLogEvent(
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser, User user,
+        SutProvider<ProviderService> sutProvider)
+    {
+        sutProvider.GetDependency<IProviderUserRepository>().GetByIdAsync(providerUser.Id).Returns(providerUser);
+
+        var dataProtectionProvider = DataProtectionProvider.Create("ApplicationName");
+        var protector = dataProtectionProvider.CreateProtector("ProviderServiceDataProtector");
+        sutProvider.GetDependency<IDataProtectionProvider>().CreateProtector("ProviderServiceDataProtector")
+            .Returns(protector);
+        sutProvider.Create();
+
+        providerUser.Email = user.Email;
+        var token = protector.Protect($"ProviderUserInvite {providerUser.Id} {user.Email} {CoreHelpers.ToEpocMilliseconds(DateTime.UtcNow)}");
+
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(false);
+
+        await sutProvider.Sut.AcceptUserAsync(providerUser.Id, user, token);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderUserEventAsync(default, default, default);
     }
 
     [Theory, BitAutoData]

@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Bit.Api.Billing.Models.Requests;
 using Bit.Api.Providers.Controllers;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Enums.Provider;
@@ -17,6 +18,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
@@ -315,6 +317,159 @@ public class ProviderClientsControllerTests
             .ReplaceAsync(Arg.Is<Organization>(org => org.Seats == requestBody.AssignedSeats && org.Name == requestBody.Name));
 
         Assert.IsType<Ok>(result);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_NameAndSeatsChanged_LogsBothProviderEvents(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 20;
+        requestBody.Name = organization.Name + " renamed";
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        var result = await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        Assert.IsType<Ok>(result);
+        var eventService = sutProvider.GetDependency<IEventService>();
+        await eventService.Received(1).LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_NameChanged, null);
+        await eventService.Received(1).LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_SeatsChanged, null);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_OnlyNameChanged_LogsNameChangedOnly(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 10;
+        requestBody.Name = organization.Name + " renamed";
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        var eventService = sutProvider.GetDependency<IEventService>();
+        await eventService.Received(1).LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_NameChanged, null);
+        await eventService.DidNotReceive().LogProviderOrganizationEventAsync(Arg.Any<ProviderOrganization>(), EventType.ProviderOrganization_SeatsChanged, Arg.Any<DateTime?>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_OnlySeatsChanged_LogsSeatsChangedOnly(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 20;
+        requestBody.Name = organization.Name;
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        var eventService = sutProvider.GetDependency<IEventService>();
+        await eventService.Received(1).LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_SeatsChanged, null);
+        await eventService.DidNotReceive().LogProviderOrganizationEventAsync(Arg.Any<ProviderOrganization>(), EventType.ProviderOrganization_NameChanged, Arg.Any<DateTime?>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_StoredNameHtmlEncoded_SameDisplayName_LogsSeatsChangedOnly(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Name = "Joe&#39;s Shop";
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 20;
+        requestBody.Name = "Joe's Shop";
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        var eventService = sutProvider.GetDependency<IEventService>();
+        await eventService.Received(1).LogProviderOrganizationEventAsync(providerOrganization, EventType.ProviderOrganization_SeatsChanged, null);
+        await eventService.DidNotReceive().LogProviderOrganizationEventAsync(Arg.Any<ProviderOrganization>(), EventType.ProviderOrganization_NameChanged, Arg.Any<DateTime?>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_NothingChanged_DoesNotLogProviderEvents(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 10;
+        requestBody.Name = organization.Name;
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(true);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_FlagOff_DoesNotLogProviderEvents(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        ConfigureManagedClient(provider, providerOrganizationId, providerOrganization, organization, sutProvider);
+        organization.Seats = 10;
+        requestBody.AssignedSeats = 20;
+        requestBody.Name = organization.Name + " renamed";
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.ProviderPortalEvents).Returns(false);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    // A managed Teams client of the provider whose seat change never results in a purchase.
+    private static void ConfigureManagedClient(
+        Provider provider,
+        Guid providerOrganizationId,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.PlanType = PlanType.TeamsMonthly;
+        organization.Status = OrganizationStatusType.Managed;
+        providerOrganization.ProviderId = provider.Id;
+        ConfigureStableProviderInputs(provider, sutProvider);
+        sutProvider.GetDependency<IProviderOrganizationRepository>().GetByIdAsync(providerOrganizationId)
+            .Returns(providerOrganization);
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(providerOrganization.OrganizationId)
+            .Returns(organization);
+        sutProvider.GetDependency<ICurrentContext>().ProviderProviderAdmin(provider.Id).Returns(true);
+        sutProvider.GetDependency<IProviderBillingService>()
+            .SeatAdjustmentResultsInPurchase(provider, PlanType.TeamsMonthly, Arg.Any<int>()).Returns(false);
     }
 
     private static void ConfigureStableProviderInputs(
