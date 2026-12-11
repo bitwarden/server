@@ -782,6 +782,80 @@ public class RestoreOrganizationUserCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RestoreUser_PriorStatusStaged_NoAvailableSeats_DoesNotAddSeats(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        organization.Seats = 1;
+        SetupRevokedStagedMember(organizationUser);
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+
+        await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
+
+        await sutProvider.GetDependency<IOrganizationService>()
+            .DidNotReceiveWithAnyArgs()
+            .AutoAddSeatsAsync(default!, default);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .Received(1)
+            .RestoreAsync(organizationUser.Id, OrganizationUserStatusType.Staged);
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserStatusTypeNew.Invited)]
+    [BitAutoData(OrganizationUserStatusTypeNew.Accepted)]
+    [BitAutoData(OrganizationUserStatusTypeNew.Confirmed)]
+    public async Task RestoreUser_PriorStatusUsesSeat_NoAvailableSeats_AddsOneSeat(
+        OrganizationUserStatusTypeNew priorStatus,
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser organizationUser,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        organization.Seats = 1;
+        organization.UsePam = false;
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organizationUser.StatusNew = priorStatus;
+        RestoreUser_Setup(organization, owner, organizationUser, sutProvider);
+
+        await sutProvider.Sut.RestoreUserAsync(organizationUser, owner.Id, null);
+
+        await sutProvider.GetDependency<IOrganizationService>()
+            .Received(1)
+            .AutoAddSeatsAsync(organization, 1);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RestoreUsers_NoAvailableSeats_AddsSeatsOnlyForMembersReturningToSeatUsingStatus(
+        Organization organization,
+        [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser stagedMember,
+        [OrganizationUser(OrganizationUserStatusType.Revoked)] OrganizationUser invitedMember,
+        SutProvider<RestoreOrganizationUserCommand> sutProvider)
+    {
+        organization.Seats = 1;
+        organization.UsePam = false;
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        var userService = Substitute.For<IUserService>();
+        RestoreUser_Setup(organization, owner, stagedMember, sutProvider);
+        SetupRevokedStagedMember(stagedMember);
+        invitedMember.OrganizationId = organization.Id;
+        invitedMember.StatusNew = OrganizationUserStatusTypeNew.Invited;
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns([stagedMember, invitedMember]);
+
+        var result = await sutProvider.Sut.RestoreUsersAsync(organization.Id, [stagedMember.Id, invitedMember.Id],
+            owner.Id, userService, null);
+
+        Assert.All(result, r => Assert.Empty(r.Item2));
+        await sutProvider.GetDependency<IOrganizationService>()
+            .Received(1)
+            .AutoAddSeatsAsync(organization, 1);
+    }
+
+    [Theory, BitAutoData]
     public async Task RestoreUser_WithAutoConfirmPolicyEnabled_DeletesEmergencyAccess(
         Organization organization,
         [OrganizationUser(OrganizationUserStatusType.Confirmed, OrganizationUserType.Owner)] OrganizationUser owner,
@@ -2080,6 +2154,17 @@ public class RestoreOrganizationUserCommandTests
         sutProvider.GetDependency<IOrganizationService>()
             .When(service => service.AutoAddSeatsAsync(organization, Arg.Is<int>(seats => seats > 0)))
             .Do(callInfo => organization.Seats += callInfo.ArgAt<int>(1));
+    }
+
+    /// <summary>
+    /// Shapes a member as a revoked Staged member: no linked account, with Staged snapshotted onto StatusNew by revoke.
+    /// </summary>
+    private static void SetupRevokedStagedMember(OrganizationUser organizationUser)
+    {
+        organizationUser.UserId = null;
+        organizationUser.Key = null;
+        organizationUser.Status = OrganizationUserStatusType.Revoked;
+        organizationUser.StatusNew = OrganizationUserStatusTypeNew.Staged;
     }
 
     private static void RestoreUser_Setup(
