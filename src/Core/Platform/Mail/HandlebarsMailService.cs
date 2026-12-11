@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
@@ -45,7 +46,7 @@ public class HandlebarsMailService : IMailService
     private readonly IMailEnqueuingService _mailEnqueuingService;
     private readonly IDistributedCache _distributedCache;
     private readonly ILogger<HandlebarsMailService> _logger;
-    private readonly Dictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
+    private readonly ConcurrentDictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
 
     private bool _registeredHelpersAndPartials = false;
 
@@ -963,7 +964,7 @@ public class HandlebarsMailService : IMailService
             if (source != null)
             {
                 template = Handlebars.Compile(source);
-                _templateCache.Add(templateName, template);
+                _templateCache.TryAdd(templateName, template);
             }
         }
         return template != null ? template(model) : null;
