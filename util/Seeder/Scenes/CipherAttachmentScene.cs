@@ -145,16 +145,6 @@ public class CipherAttachmentScene(
         }
     }
 
-    /// <summary>
-    /// Uploads to the private attachments-v2 container through a SAS URL, as clients do. The legacy
-    /// "attachments" container is created with public blob access, which storage accounts that disallow
-    /// public access reject with 409 PublicAccessNotPermitted.
-    /// </summary>
-    /// <remarks>
-    /// Event Grid validates blobs created in attachments-v2 and deletes any whose attachment is missing or
-    /// already validated, so the unvalidated metadata is saved before the upload, like
-    /// CipherService.CreateAttachmentForDelayedUploadAsync.
-    /// </remarks>
     private async Task SaveToAzureAsync(Cipher cipher, PreparedAttachment attachment)
     {
         attachment.Meta.Validated = false;
