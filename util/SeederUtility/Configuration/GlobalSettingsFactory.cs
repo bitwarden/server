@@ -1,5 +1,4 @@
-﻿using System.Data.Common;
-using Bit.Core.Settings;
+﻿using Bit.Core.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
@@ -14,12 +13,6 @@ public static class GlobalSettingsFactory
 
     private static GlobalSettings? _globalSettings;
 
-    /// <summary>
-    /// The mode chosen with <c>--self-host</c> or <c>--cloud</c>, or null when neither was passed, in which case the
-    /// top-level <c>SelfHost</c> key in the AppHost's user secrets decides. In <see cref="SeederMode.SelfHost"/>,
-    /// every <c>dev:selfHostOverride:globalSettings:*</c> value replaces the matching <c>globalSettings:*</c> value.
-    /// Must be set before <see cref="GlobalSettings"/> is first accessed.
-    /// </summary>
     public static SeederMode? Mode { get; set; }
 
     public static GlobalSettings GlobalSettings
@@ -52,11 +45,6 @@ public static class GlobalSettingsFactory
         var settings = new GlobalSettings();
         builder.Configuration.GetSection("globalSettings").Bind(settings);
 
-        // Surface the active mode so a stale AppHost SelfHost secret can't silently target the wrong database.
-        // Only the database name is printed, never the connection string.
-        Console.Error.WriteLine(
-            $"  Mode: {(mode == SeederMode.SelfHost ? "self-host" : "cloud")} (database: {DatabaseName(settings.SqlServer?.ConnectionString)})");
-
         return settings;
     }
 
@@ -66,32 +54,6 @@ public static class GlobalSettingsFactory
             .AddUserSecrets(AppHostUserSecretsId, reloadOnChange: false)
             .Build();
         return appHostSecrets.GetValue<bool>("SelfHost");
-    }
-
-    private static string DatabaseName(string? connectionString)
-    {
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            return "unknown";
-        }
-
-        try
-        {
-            var csb = new DbConnectionStringBuilder { ConnectionString = connectionString };
-            foreach (var key in new[] { "Database", "Initial Catalog" })
-            {
-                if (csb.TryGetValue(key, out var name))
-                {
-                    return name?.ToString() ?? "unknown";
-                }
-            }
-        }
-        catch (ArgumentException)
-        {
-            // Malformed connection string; fall through.
-        }
-
-        return "unknown";
     }
 
     private static void ApplySelfHostOverride(ConfigurationManager configuration)
