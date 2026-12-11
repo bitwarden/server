@@ -15,9 +15,21 @@ public static class WebAuthnCredentialAlgorithmTestCases
         WebAuthnCredentialAlgorithms.PreferenceOrder.Select(p => p.Alg);
 
     /// <summary>
+    /// Each key algorithm that the server accepts, except EdDSA, in preference order. This is the likely
+    /// <c>globalSettings:fido2:allowedAlgorithms</c> configuration for a deployment that does not allow EdDSA.
+    /// </summary>
+    public static IReadOnlyList<COSE.Algorithm> AllAlgorithmsExceptEdDsa { get; } =
+        PreferenceOrder.Where(algorithm => algorithm != EdDSA).ToArray();
+
+    /// <summary>
     /// Each key algorithm that the server accepts.
     /// </summary>
     public static TheoryData<COSE.Algorithm> AcceptedAlgorithms() => new(PreferenceOrder);
+
+    /// <summary>
+    /// Each algorithm in <see cref="AllAlgorithmsExceptEdDsa"/>.
+    /// </summary>
+    public static TheoryData<COSE.Algorithm> AcceptedAlgorithmsExceptEdDsa() => new(AllAlgorithmsExceptEdDsa);
 
     /// <summary>
     /// Cases of (algorithms the authenticator supports, algorithm it must select). An authenticator selects the first

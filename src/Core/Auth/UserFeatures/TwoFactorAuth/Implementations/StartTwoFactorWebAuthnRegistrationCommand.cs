@@ -1,6 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
-using Bit.Core.Auth.Utilities;
+using Bit.Core.Auth.Services;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -17,17 +17,20 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
     private readonly IGlobalSettings _globalSettings;
     private readonly IHasPremiumAccessQuery _hasPremiumAccessQuery;
     private readonly IUserService _userService;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
     public StartTwoFactorWebAuthnRegistrationCommand(
         IFido2 fido2,
         IGlobalSettings globalSettings,
         IHasPremiumAccessQuery hasPremiumAccessQuery,
-        IUserService userService)
+        IUserService userService,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _globalSettings = globalSettings;
         _hasPremiumAccessQuery = hasPremiumAccessQuery;
         _userService = userService;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
     public async Task<CredentialCreateOptions> StartTwoFactorWebAuthnRegistrationAsync(User user)
@@ -70,7 +73,7 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
             ExcludeCredentials = excludeCredentials,
             AuthenticatorSelection = authenticatorSelection,
             AttestationPreference = AttestationConveyancePreference.None,
-            PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
+            PubKeyCredParams = _webAuthnAlgorithmPolicy.PubKeyCredParams
         });
 
         provider.MetaData["pending"] = options.ToJson();

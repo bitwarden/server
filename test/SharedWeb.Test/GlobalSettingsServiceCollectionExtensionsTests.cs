@@ -117,6 +117,65 @@ public class GlobalSettingsServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddGlobalSettingsServices_NonIndexedAllowedAlgorithms_Throws()
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(new()
+        {
+            { "GlobalSettings:fido2:allowedAlgorithms", "ES256,RS256" },
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => services.AddGlobalSettingsServices(configuration, BuildEnvironment("Production")));
+
+        Assert.Contains("GlobalSettings:fido2:allowedAlgorithms is malformed: the values are not indexed", exception.Message);
+    }
+
+    [Fact]
+    public void AddGlobalSettingsServices_AllowedAlgorithmsNotSet_LeavesTheListNull()
+    {
+        var services = new ServiceCollection();
+
+        var settings = services.AddGlobalSettingsServices(BuildConfiguration(), BuildEnvironment("Production"));
+
+        Assert.Null(settings.Fido2.AllowedAlgorithms);
+    }
+
+    [Theory]
+    [InlineData("ES256")]
+    [InlineData("ES256", "RS256")]
+    [InlineData("ES512", "PS256", "RS256")]
+    public void AddGlobalSettingsServices_IndexedAllowedAlgorithms_BindsTheList(params string[] algorithms)
+    {
+        var services = new ServiceCollection();
+        var configuration = BuildConfiguration(algorithms
+            .Select((algorithm, index) => (algorithm, index))
+            .ToDictionary(e => $"GlobalSettings:fido2:allowedAlgorithms:{e.index}", e => (string?)e.algorithm));
+
+        var settings = services.AddGlobalSettingsServices(configuration, BuildEnvironment("Production"));
+
+        Assert.Equal(algorithms, settings.Fido2.AllowedAlgorithms);
+    }
+
+    [Fact]
+    public void AddGlobalSettings_SelfHostOverrideWithNonIndexedAllowedAlgorithms_Throws()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(BuildConfiguration(new()
+        {
+            { "developSelfHosted", "true" },
+            { "Dev:SelfHostOverride:GlobalSettings:fido2:allowedAlgorithms", "ES256,RS256" },
+        }));
+        services.AddSingleton(BuildEnvironment("Development"));
+
+        services.AddGlobalSettings();
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<GlobalSettings>());
+        Assert.Contains("Dev:SelfHostOverride:GlobalSettings:fido2:allowedAlgorithms is malformed: the values are not indexed", exception.Message);
+    }
+
+    [Fact]
     public void AddGlobalSettingsServices_BindsConfigurationAndExposesAsSingletonInstance()
     {
         var services = new ServiceCollection();

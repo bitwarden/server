@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Implementations;
 using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
@@ -7,6 +8,7 @@ using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Test.Auth.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Fido2NetLib;
@@ -139,6 +141,47 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
     }
 
     /// <summary>
+    /// With an allowlist that leaves out EdDSA, the registration options keep the preference order and leave out every other
+    /// algorithm, so the authenticator cannot select EdDSA.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task StartWebAuthnRegistrationAsync_AlgorithmAllowlist_AdvertisesOnlyAllowedAlgorithms(
+        SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
+    {
+        // Arrange
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(
+                WebAuthnAlgorithmPolicyTestHelpers.Create(WebAuthnAlgorithmPolicyTestHelpers.RestrictedAllowlist),
+                WebAuthnAlgorithmPolicyTestHelpers.ParameterName)
+            .Create();
+        sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings
+        {
+            PremiumMaximumAllowedCredentials = 10,
+            NonPremiumMaximumAllowedCredentials = 5
+        };
+        user.Id = Guid.NewGuid();
+        user.Email = "test@example.com";
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(false);
+        SetupWebAuthnProvider(user, credentialCount: 0);
+        sutProvider.GetDependency<IFido2>().RequestNewCredential(Arg.Any<RequestNewCredentialParams>())
+            .Returns(new CredentialCreateOptions
+            {
+                Challenge = [1, 2, 3],
+                Rp = new PublicKeyCredentialRpEntity("example.com", "example.com", ""),
+                User = new Fido2User { Id = user.Id.ToByteArray(), Name = user.Email, DisplayName = user.Name },
+                PubKeyCredParams = []
+            });
+
+        // Act
+        await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user);
+
+        // Assert
+        sutProvider.GetDependency<IFido2>()
+            .Received(1)
+            .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
+                p.PubKeyCredParams.Select(c => c.Alg).SequenceEqual(WebAuthnAlgorithmPolicyTestHelpers.RestrictedPreferenceOrder())));
+    }
+
+    /// <summary>
     /// The registration options list the server's accepted key algorithms in preference order, so the authenticator
     /// creates the key with the first one it supports.
     /// </summary>
@@ -146,7 +189,9 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
     public async Task StartWebAuthnRegistrationAsync_RequestsAlgorithmsInPreferenceOrder(
         SutProvider<StartTwoFactorWebAuthnRegistrationCommand> sutProvider, User user)
     {
-        // Arrange
+        // Arrange - without an allowlist, the policy offers the whole preference order.
+        sutProvider.SetDependency<IWebAuthnAlgorithmPolicy>(WebAuthnAlgorithmPolicyTestHelpers.Create(null),
+            WebAuthnAlgorithmPolicyTestHelpers.ParameterName).Create();
         user.TwoFactorProviders = null;
         sutProvider.GetDependency<IGlobalSettings>().WebAuthn = new Core.Settings.GlobalSettings.WebAuthnSettings();
         var mockFido2 = sutProvider.GetDependency<IFido2>();

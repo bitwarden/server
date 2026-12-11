@@ -630,6 +630,10 @@ public static class ServiceCollectionExtensions
 
     public static void AddWebAuthn(this IServiceCollection services, GlobalSettings globalSettings)
     {
+        // Parse the allowlist now, so that an unknown algorithm name stops the server at startup.
+        WebAuthnAlgorithmPolicy.ParseAllowedAlgorithms(globalSettings.Fido2?.AllowedAlgorithms);
+        services.TryAddSingleton<IWebAuthnAlgorithmPolicy, WebAuthnAlgorithmPolicy>();
+
         services.AddFido2(options =>
         {
             options.ServerDomain = new Uri(globalSettings.BaseServiceUri.Vault).Host;
