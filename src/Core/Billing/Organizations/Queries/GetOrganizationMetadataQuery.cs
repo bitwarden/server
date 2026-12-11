@@ -3,9 +3,11 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
+using Microsoft.Extensions.Options;
 using Stripe;
 
 namespace Bit.Core.Billing.Organizations.Queries;
@@ -16,6 +18,7 @@ public interface IGetOrganizationMetadataQuery
 }
 
 public class GetOrganizationMetadataQuery(
+    IOptions<BillingCapabilitySettings> billingCapabilitySettings,
     IGlobalSettings globalSettings,
     IOrganizationRepository organizationRepository,
     IPricingClient pricingClient,
@@ -31,7 +34,8 @@ public class GetOrganizationMetadataQuery(
 
         var orgOccupiedSeats = await organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(organization.Id);
 
-        if (string.IsNullOrWhiteSpace(organization.GatewaySubscriptionId))
+        if (!billingCapabilitySettings.Value.HasPaymentProcessor ||
+            string.IsNullOrWhiteSpace(organization.GatewaySubscriptionId))
         {
             return OrganizationMetadata.Default with
             {

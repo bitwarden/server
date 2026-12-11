@@ -47,7 +47,6 @@ public class OrganizationBillingVNextControllerTests
             Substitute.For<IGetBillingAddressQuery>(),
             _getChurnMitigationOfferQuery,
             Substitute.For<IGetCreditQuery>(),
-            Substitute.For<IGetOrganizationMetadataQuery>(),
             Substitute.For<IGetOrganizationWarningsQuery>(),
             Substitute.For<IGetPaymentMethodQuery>(),
             _redeemAnnualUpgradeOfferCommand,

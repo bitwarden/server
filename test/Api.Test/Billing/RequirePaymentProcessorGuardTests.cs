@@ -1,4 +1,5 @@
 ﻿using Bit.Api.Billing.Controllers;
+using Bit.Api.Billing.Controllers.VNext;
 using Bit.Api.Providers.Controllers;
 using Bit.Core.Billing.Filters;
 using Microsoft.AspNetCore.Mvc;
@@ -18,7 +19,8 @@ public class RequirePaymentProcessorGuardTests
             .Where(type => type is { IsClass: true, IsAbstract: false }
                            && typeof(ControllerBase).IsAssignableFrom(type)
                            && IsInBillingControllersNamespace(type)
-                           && type != typeof(PlansController));
+                           && type != typeof(PlansController)
+                           && type != typeof(OrganizationMetadataController));
 
         return new TheoryData<Type>(controllers);
     }
@@ -41,6 +43,13 @@ public class RequirePaymentProcessorGuardTests
     public void PlansController_IsNotGuarded()
     {
         Assert.False(typeof(PlansController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+    }
+
+    [Fact]
+    public void OrganizationMetadataController_IsNotGuarded()
+    {
+        Assert.False(typeof(OrganizationMetadataController).IsDefined(typeof(RequirePaymentProcessorAttribute), inherit: true));
+        Assert.False(typeof(BaseBillingController).IsAssignableFrom(typeof(OrganizationMetadataController)));
     }
 
     [Fact]

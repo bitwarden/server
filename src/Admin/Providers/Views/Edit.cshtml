@@ -1,11 +1,14 @@
 ﻿@inject IAccessControlService AccessControlService
+@inject IOptions<BillingCapabilitySettings> BillingCapability
 
 @using Bit.Admin.Enums
 @using Bit.Admin.Services
 @using Bit.Core.AdminConsole.Enums.Provider
 @using Bit.Core.Billing.Enums
 @using Bit.Core.Billing.Extensions
+@using Bit.Core.Billing.Settings
 @using Bit.Core.Enums
+@using Microsoft.Extensions.Options
 @model ProviderEditModel
 @{
     ViewData["Title"] = "Provider: " + Model.Provider.DisplayName();
@@ -119,30 +122,33 @@
                 </div>
             </div>
         </div>
-        <div class="row">
-            <div class="col-sm">
-                <div class="mb-3">
-                    <label asp-for="GatewayCustomerId" class="form-label"></label>
-                    <div class="input-group">
-                        <input type="text" class="form-control" asp-for="GatewayCustomerId">
-                        <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewayCustomerUrl', '_blank')">
-                            <i class="fa fa-external-link"></i>
-                        </button>
+        @if (BillingCapability.Value.HasPaymentProcessor)
+        {
+            <div class="row">
+                <div class="col-sm">
+                    <div class="mb-3">
+                        <label asp-for="GatewayCustomerId" class="form-label"></label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" asp-for="GatewayCustomerId">
+                            <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewayCustomerUrl', '_blank')">
+                                <i class="fa fa-external-link"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm">
+                    <div class="mb-3">
+                        <label asp-for="GatewaySubscriptionId" class="form-label"></label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" asp-for="GatewaySubscriptionId">
+                            <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewaySubscriptionUrl', '_blank')">
+                                <i class="fa fa-external-link"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
-            <div class="col-sm">
-                <div class="mb-3">
-                    <label asp-for="GatewaySubscriptionId" class="form-label"></label>
-                    <div class="input-group">
-                        <input type="text" class="form-control" asp-for="GatewaySubscriptionId">
-                        <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewaySubscriptionUrl', '_blank')">
-                            <i class="fa fa-external-link"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        }
         @if (Model.Provider.Type == ProviderType.Msp && Model.Provider.IsBillable())
         {
             <div class="row">
