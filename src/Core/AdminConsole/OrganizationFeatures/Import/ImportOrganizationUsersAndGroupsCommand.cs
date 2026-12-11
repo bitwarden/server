@@ -13,6 +13,7 @@ using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.Import;
 
@@ -25,6 +26,7 @@ public class ImportOrganizationUsersAndGroupsCommand : IImportOrganizationUsersA
     private readonly IEventService _eventService;
     private readonly IOrganizationService _organizationService;
     private readonly ICreateStagedOrganizationUsersCommand _createStagedOrganizationUsersCommand;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     private readonly EventSystemUser _EventSystemUser = EventSystemUser.PublicApi;
 
@@ -34,8 +36,10 @@ public class ImportOrganizationUsersAndGroupsCommand : IImportOrganizationUsersA
             IGroupRepository groupRepository,
             IEventService eventService,
             IOrganizationService organizationService,
-            ICreateStagedOrganizationUsersCommand createStagedOrganizationUsersCommand)
+            ICreateStagedOrganizationUsersCommand createStagedOrganizationUsersCommand,
+            IItemSendAccessReconciler itemSendAccessReconciler)
     {
+        _itemSendAccessReconciler = itemSendAccessReconciler;
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
         _paymentService = paymentService;
@@ -120,8 +124,10 @@ public class ImportOrganizationUsersAndGroupsCommand : IImportOrganizationUsersA
             .Where(u => existingUsersDict.ContainsKey(u) && existingUsersDict[u].Type != OrganizationUserType.Owner)
             .Select(u => existingUsersDict[u]);
 
-        await _organizationUserRepository.DeleteManyAsync(removeUsersSet.Select(u => u.Id));
-        events.AddRange(removeUsersSet.Select(u => (
+        var removedUsers = removeUsersSet.ToList();
+        await _organizationUserRepository.DeleteManyAsync(removedUsers.Select(u => u.Id));
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(removedUsers.Where(u => u.UserId.HasValue).Select(u => u.UserId!.Value));
+        events.AddRange(removedUsers.Select(u => (
           u,
           EventType.OrganizationUser_Removed,
           (DateTime?)DateTime.UtcNow
@@ -294,6 +300,7 @@ public class ImportOrganizationUsersAndGroupsCommand : IImportOrganizationUsersA
         }
 
         await _organizationUserRepository.DeleteManyAsync(usersToDelete.Select(u => u.Id));
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(usersToDelete.Where(u => u.UserId.HasValue).Select(u => u.UserId!.Value));
         events.AddRange(usersToDelete.Select(u => (
           u,
           EventType.OrganizationUser_Removed,
@@ -401,6 +408,9 @@ public class ImportOrganizationUsersAndGroupsCommand : IImportOrganizationUsersA
                     existingGroupUsers.ContainsKey(group.Id) ? existingGroupUsers[group.Id] : null);
 
             }
+
+            // Members of updated groups before the sync are the only users whose group-based access can change.
+            await _itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(existingGroupUsers.Values.SelectMany(members => members));
 
             await _eventService.LogGroupEventsAsync(
                 updateGroups.Select(g => (g, EventType.Group_Updated, (EventSystemUser?)_EventSystemUser, (DateTime?)DateTime.UtcNow)));

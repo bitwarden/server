@@ -14,6 +14,7 @@ using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;
 using Bit.Core.Tools.Repositories;
 using Bit.Core.Utilities;
+using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
 
 namespace Bit.Core.Tools.Services;
@@ -171,14 +172,27 @@ public class SendValidationService : ISendValidationService
             throw new BadRequestException("Item not found.");
         }
 
-        // User can share a cipher if they own it or if they have edit and view password permissions on a collection it belongs to
-        // The cipher must furthermore not be archived, deleted, or an SSH key
-        var userOwned = cipherDetails.UserId == userId;
-        var orgSharedWithPermissions = cipherDetails.OrganizationId.HasValue && cipherDetails.Edit && cipherDetails.ViewPassword;
-        if (!(userOwned || orgSharedWithPermissions) || cipherDetails.ArchivedDate.HasValue || cipherDetails.DeletedDate.HasValue || cipherDetails.Type == Vault.Enums.CipherType.SSHKey)
+        // cipherDetails is only loaded when userId has a value.
+        if (!CanShareItem(cipherDetails, userId!.Value))
         {
             throw new BadRequestException("Item not found.");
         }
+    }
+
+    /// <summary>
+    /// Whether a user may share a vault item in an item-type Send. The user must own the cipher, or hold edit and
+    /// view-password rights on an organization cipher. The cipher must not be archived, deleted, or an SSH key.
+    /// </summary>
+    public static bool CanShareItem(CipherDetails cipher, Guid userId)
+    {
+        // User can share a cipher if they own it or if they have edit and view password permissions on a collection it belongs to
+        // The cipher must furthermore not be archived, deleted, or an SSH key
+        var userOwned = cipher.UserId == userId;
+        var orgSharedWithPermissions = cipher.OrganizationId.HasValue && cipher.Edit && cipher.ViewPassword;
+        return (userOwned || orgSharedWithPermissions)
+            && !cipher.ArchivedDate.HasValue
+            && !cipher.DeletedDate.HasValue
+            && cipher.Type != Vault.Enums.CipherType.SSHKey;
     }
 
     private static Guid? ItemIdOf(Send send)

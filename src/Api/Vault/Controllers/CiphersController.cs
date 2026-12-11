@@ -1,6 +1,7 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using System.Globalization;
 using System.Text.Json;
 using Azure.Messaging.EventGrid;
@@ -45,6 +46,7 @@ public class CiphersController : Controller
     private static readonly Version _fido2KeyCipherMinimumVersion = new Version(Constants.Fido2KeyCipherMinimumVersion);
 
     private readonly ICipherRepository _cipherRepository;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
     private readonly ICollectionCipherRepository _collectionCipherRepository;
     private readonly ICipherService _cipherService;
     private readonly IUserService _userService;
@@ -79,9 +81,11 @@ public class CiphersController : Controller
         ICipherLeaseGate cipherLeaseGate,
         ILeasingBypassAudit leasingBypassAudit,
         IAuthorizationService authorizationService,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _cipherRepository = cipherRepository;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
         _collectionCipherRepository = collectionCipherRepository;
         _cipherService = cipherService;
         _userService = userService;
@@ -1124,6 +1128,11 @@ public class CiphersController : Controller
             await _cipherLeaseGate.EnsureCanMutateManyAsync(userId, ciphers);
         }
 
+        // Removing from shared folders can only remove access for users who could see those folders.
+        ICollection<Guid> affectedUserIds = model.RemoveSharedFolders
+            ? await _itemSendAccessReconciler.GetUserIdsWithCollectionAccessAsync(model.SharedFolderIds)
+            : [];
+
         Func<Task> collectionChange = model.RemoveSharedFolders
             ? () => _collectionCipherRepository.RemoveCollectionsForManyCiphersAsync(
                 model.OrganizationId, model.CipherIds, model.SharedFolderIds)
@@ -1132,6 +1141,11 @@ public class CiphersController : Controller
 
         await _leasingBypassAudit.AuditCollectionChangeAsync(
             model.OrganizationId, userId, model.CipherIds, collectionChange);
+
+        if (model.RemoveSharedFolders)
+        {
+            await _itemSendAccessReconciler.ReconcileForUsersAsync(affectedUserIds);
+        }
     }
 
     [HttpPost("bulk-collections")]

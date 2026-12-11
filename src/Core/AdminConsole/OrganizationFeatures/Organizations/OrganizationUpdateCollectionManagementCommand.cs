@@ -42,6 +42,10 @@ public class OrganizationUpdateCollectionManagementCommand : IOrganizationUpdate
         existingOrganization.LimitCollectionCreation = settings.LimitCollectionCreation;
         existingOrganization.LimitCollectionDeletion = settings.LimitCollectionDeletion;
         existingOrganization.LimitItemDeletion = settings.LimitItemDeletion;
+        // No item Send reconciliation is needed here. Switching this setting off removes implicit admin access in the
+        // product layer, but the Send sharing rule reads UserCipherDetails, which has no admin branch, so no item Send
+        // changes validity. Add reconciliation when switching it off, capturing GetUserIdsInOrganizationAsync before
+        // the write and calling ReconcileForUsersAsync after it, if the Send rule ever honours this setting.
         existingOrganization.AllowAdminAccessToAllCollectionItems = settings.AllowAdminAccessToAllCollectionItems;
         existingOrganization.RevisionDate = DateTime.UtcNow;
 

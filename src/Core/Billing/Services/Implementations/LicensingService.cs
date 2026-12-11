@@ -1,6 +1,8 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
@@ -38,6 +40,7 @@ public class LicensingService : ILicensingService
     private readonly HashSet<X509Certificate2> _verificationCertificates;
     private readonly IGlobalSettings _globalSettings;
     private readonly IUserRepository _userRepository;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOrganizationAbilityCacheService _organizationAbilityCacheService;
     private readonly IMailService _mailService;
@@ -58,8 +61,10 @@ public class LicensingService : ILicensingService
         ILicenseClaimsFactory<Organization> organizationLicenseClaimsFactory,
         ILicenseClaimsFactory<User> userLicenseClaimsFactory,
         IPushNotificationService pushNotificationService,
-        IOrganizationAbilityCacheService organizationAbilityCacheService)
+        IOrganizationAbilityCacheService organizationAbilityCacheService,
+        IServiceScopeFactory serviceScopeFactory)
     {
+        _serviceScopeFactory = serviceScopeFactory;
         _userRepository = userRepository;
         _organizationRepository = organizationRepository;
         _mailService = mailService;
@@ -198,11 +203,17 @@ public class LicensingService : ILicensingService
         _logger.LogInformation(Core.Constants.BypassFiltersEventId, null,
             "Organization {0} ({1}) has an invalid license and is being disabled. Reason: {2}",
             org.Id, org.DisplayName(), reason);
+        // Singleton service: resolve the scoped reconciler from a scope rather than injecting it.
+        using var scope = _serviceScopeFactory.CreateScope();
+        var itemSendAccessReconciler = scope.ServiceProvider.GetRequiredService<IItemSendAccessReconciler>();
+        var userIds = await itemSendAccessReconciler.GetUserIdsInOrganizationAsync(org.Id);
+
         org.Enabled = false;
         org.ExpirationDate = license?.Expires ?? DateTime.UtcNow;
         org.RevisionDate = DateTime.UtcNow;
         await _organizationRepository.ReplaceAsync(org);
         await _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(org);
+        await itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
 
         await _mailService.SendLicenseExpiredAsync(new List<string> { org.BillingEmail }, org.DisplayName());
     }

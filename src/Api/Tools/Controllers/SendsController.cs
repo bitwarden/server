@@ -11,6 +11,7 @@ using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Platform.Push;
 using Bit.Core.Services;
+using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;
 using Bit.Core.Tools.Repositories;
@@ -20,6 +21,7 @@ using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Utilities;
+using Bit.Core.Vault.Repositories;
 using Bit.HttpExtensions;
 using Bit.SharedWeb.Swagger;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +44,7 @@ public class SendsController : Controller
     private readonly IEventService _eventService;
     private readonly ISendEventClassifier _sendEventClassifier;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly ICipherRepository _cipherRepository;
 
     public SendsController(
         ISendRepository sendRepository,
@@ -55,9 +58,11 @@ public class SendsController : Controller
         IHasPremiumAccessQuery hasPremiumAccessQuery,
         IEventService eventService,
         ISendEventClassifier sendEventClassifier,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        ICipherRepository cipherRepository
     )
     {
+        _cipherRepository = cipherRepository;
         _sendRepository = sendRepository;
         _userService = userService;
         _sendAuthorizationService = sendAuthorizationService;
@@ -164,6 +169,11 @@ public class SendsController : Controller
             throw new NotFoundException();
         }
 
+        if (send.Type == SendType.Item)
+        {
+            await EnsureOwnerCanStillShareItemAsync(send);
+        }
+
         var sendResponse = new SendAccessResponseModel(send);
         if (send.UserId.HasValue && !send.HideEmail.GetValueOrDefault())
         {
@@ -202,6 +212,25 @@ public class SendsController : Controller
         }
 
         return new ObjectResult(sendResponse);
+    }
+
+    /// <summary>
+    /// An item Send keeps its data after its owner loses access to the vault item, so the owner's right to share the
+    /// item is re-checked on every access. Fails closed when the item cannot be identified.
+    /// </summary>
+    private async Task EnsureOwnerCanStillShareItemAsync(Send send)
+    {
+        var itemId = SendItemData.TryGetItemId(send.Data);
+        if (!itemId.HasValue || !send.UserId.HasValue)
+        {
+            throw new NotFoundException();
+        }
+
+        var cipher = await _cipherRepository.GetByIdAsync(itemId.Value, send.UserId.Value);
+        if (cipher == null || !SendValidationService.CanShareItem(cipher, send.UserId.Value))
+        {
+            throw new NotFoundException();
+        }
     }
 
     [Authorize(Policy = Policies.Send)]

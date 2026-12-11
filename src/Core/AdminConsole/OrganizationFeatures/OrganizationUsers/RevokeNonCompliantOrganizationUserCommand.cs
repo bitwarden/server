@@ -6,13 +6,15 @@ using Bit.Core.Enums;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 
 public class RevokeNonCompliantOrganizationUserCommand(IOrganizationUserRepository organizationUserRepository,
     IEventService eventService,
     IHasConfirmedOwnersExceptQuery confirmedOwnersExceptQuery,
-    TimeProvider timeProvider) : IRevokeNonCompliantOrganizationUserCommand
+    TimeProvider timeProvider,
+    IItemSendAccessReconciler itemSendAccessReconciler) : IRevokeNonCompliantOrganizationUserCommand
 {
     public const string ErrorCannotRevokeSelf = "You cannot revoke yourself.";
     public const string ErrorOnlyOwnersCanRevokeOtherOwners = "Only owners can revoke other owners.";
@@ -31,6 +33,7 @@ public class RevokeNonCompliantOrganizationUserCommand(IOrganizationUserReposito
         }
 
         await organizationUserRepository.RevokeManyAsync(request.OrganizationUsers.Select(x => x.Id), request.RevocationReason);
+        await itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(request.OrganizationUsers.Select(x => x.Id));
 
         var now = timeProvider.GetUtcNow();
 

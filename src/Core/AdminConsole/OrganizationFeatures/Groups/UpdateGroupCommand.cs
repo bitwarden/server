@@ -8,6 +8,7 @@ using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.Groups;
 
@@ -19,6 +20,7 @@ public class UpdateGroupCommand : IUpdateGroupCommand
     private readonly IGroupCollectionAccessValidator _groupCollectionAccessValidator;
     private readonly IGroupMemberAccessValidator _groupMemberAccessValidator;
     private readonly TimeProvider _timeProvider;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     public UpdateGroupCommand(
         IEventService eventService,
@@ -26,7 +28,8 @@ public class UpdateGroupCommand : IUpdateGroupCommand
         IOrganizationUserRepository organizationUserRepository,
         IGroupCollectionAccessValidator groupCollectionAccessValidator,
         IGroupMemberAccessValidator groupMemberAccessValidator,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _eventService = eventService;
         _groupRepository = groupRepository;
@@ -34,6 +37,7 @@ public class UpdateGroupCommand : IUpdateGroupCommand
         _groupCollectionAccessValidator = groupCollectionAccessValidator;
         _groupMemberAccessValidator = groupMemberAccessValidator;
         _timeProvider = timeProvider;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
     }
 
     public async Task UpdateGroupAsync(Group group, Organization organization,
@@ -42,6 +46,8 @@ public class UpdateGroupCommand : IUpdateGroupCommand
     {
         await ValidateAsync(organization, group, collections, userIds);
 
+        // Members before the change are the only users whose item Sends can lose access.
+        var previousMemberIds = await _groupRepository.GetManyUserIdsByIdAsync(group.Id);
         await SaveGroupWithCollectionsAsync(group, collections);
 
         if (userIds != null)
@@ -49,6 +55,7 @@ public class UpdateGroupCommand : IUpdateGroupCommand
             await SaveGroupUsersAsync(group, userIds);
         }
 
+        await _itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(previousMemberIds);
         await _eventService.LogGroupEventAsync(group, Core.Enums.EventType.Group_Updated);
     }
 
@@ -58,6 +65,8 @@ public class UpdateGroupCommand : IUpdateGroupCommand
     {
         await ValidateAsync(organization, group, collections, userIds);
 
+        // Members before the change are the only users whose item Sends can lose access.
+        var previousMemberIds = await _groupRepository.GetManyUserIdsByIdAsync(group.Id);
         await SaveGroupWithCollectionsAsync(group, collections);
 
         if (userIds != null)
@@ -65,6 +74,7 @@ public class UpdateGroupCommand : IUpdateGroupCommand
             await SaveGroupUsersAsync(group, userIds, systemUser);
         }
 
+        await _itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(previousMemberIds);
         await _eventService.LogGroupEventAsync(group, Core.Enums.EventType.Group_Updated, systemUser);
     }
 
