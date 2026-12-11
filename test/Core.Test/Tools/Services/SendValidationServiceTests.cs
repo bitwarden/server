@@ -40,7 +40,7 @@ public class SendValidationServiceTests
 
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().SelfHosted = false;
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
-        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumFromOrganizationAsync(user.Id).Returns(true);
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(true);
 
         var premiumPlan = new Plan
         {
@@ -70,7 +70,7 @@ public class SendValidationServiceTests
         user.MaxStorageGb = 10;
 
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
-        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumFromOrganizationAsync(user.Id).Returns(true);
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(true);
 
         // Act
         var result = await sutProvider.Sut.StorageRemainingForSendAsync(send);
@@ -95,7 +95,7 @@ public class SendValidationServiceTests
         user.EmailVerified = false;
 
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
-        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumFromOrganizationAsync(user.Id).Returns(true);
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(true);
 
         // Act
         var result = await sutProvider.Sut.StorageRemainingForSendAsync(send);
@@ -118,7 +118,7 @@ public class SendValidationServiceTests
 
         sutProvider.GetDependency<Bit.Core.Settings.GlobalSettings>().SelfHosted = true;
         sutProvider.GetDependency<IUserRepository>().GetByIdAsync(user.Id).Returns(user);
-        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumFromOrganizationAsync(user.Id).Returns(true);
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(true);
 
         // Act
         var result = await sutProvider.Sut.StorageRemainingForSendAsync(send);
