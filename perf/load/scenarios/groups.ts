@@ -1,27 +1,27 @@
-import http from "k6/http";
 import { check, fail } from "k6";
-import { authenticate } from "./helpers/auth.js";
+import type { Options } from "k6/options";
 import { uuidv4 } from "https://jslib.k6.io/k6-utils/1.4.0/index.js";
+import { clientCredentialsLogin } from "../framework/auth.ts";
+import { createClient, isJsonObject } from "../framework/client.ts";
+import { requireEnv } from "../framework/env.ts";
+import { selectScenario } from "../framework/profiles.ts";
+import { thresholdsFor } from "../framework/thresholds.ts";
 
-const IDENTITY_URL = __ENV.IDENTITY_URL;
-const API_URL = __ENV.API_URL;
-const CLIENT_ID = __ENV.CLIENT_ID;
-const AUTH_CLIENT_ID = __ENV.AUTH_CLIENT_ID;
-const AUTH_CLIENT_SECRET = __ENV.AUTH_CLIENT_SECRET;
+const env = requireEnv("IDENTITY_URL", "API_URL", "CLIENT_ID", "CLIENT_VERSION", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET");
 
-export const options = {
-  scenarios: {
-    constant_load: {
+export const options: Options = {
+  scenarios: selectScenario({
+    constant: {
       executor: "constant-arrival-rate",
       rate: 30,
-      timeUnit: "1m", // 0.5 requests / second
+      timeUnit: "1m",
       duration: "10m",
       preAllocatedVUs: 5,
     },
-    ramping_load: {
+    ramping: {
       executor: "ramping-arrival-rate",
       startRate: 30,
-      timeUnit: "1m", // 0.5 requests / second to start
+      timeUnit: "1m",
       stages: [
         { duration: "30s", target: 30 },
         { duration: "2m", target: 75 },
@@ -35,35 +35,25 @@ export const options = {
       ],
       preAllocatedVUs: 20,
     },
-  },
-  thresholds: {
-    http_req_failed: ["rate<0.01"],
-    // Provisional: too few completed runs to calibrate against.
-    "http_req_duration{expected_response:true}": ["p(95)<750"],
-  },
+  }),
+  thresholds: thresholdsFor("provisional"),
 };
 
-export function setup() {
-  return authenticate(
-    IDENTITY_URL,
-    CLIENT_ID,
-    null,
-    null,
-    AUTH_CLIENT_ID,
-    AUTH_CLIENT_SECRET
+export function setup(): { accessToken: string } {
+  const { accessToken } = clientCredentialsLogin(
+    { identityUrl: env.IDENTITY_URL, clientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
+    { clientId: env.AUTH_CLIENT_ID, clientSecret: env.AUTH_CLIENT_SECRET },
   );
+  return { accessToken };
 }
 
-export default function (data) {
-  const params = {
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${data.access_token}`,
-      "X-ClientId": CLIENT_ID,
-    },
-    tags: { name: "Groups" },
-  };
+export default function (token: { accessToken: string }): void {
+  const api = createClient({
+    baseUrl: env.API_URL,
+    clientId: env.CLIENT_ID,
+    accessToken: token.accessToken,
+    contentType: "application/json",
+  });
 
   let name = `Name ${uuidv4()}`;
   const createPayload = {
@@ -72,11 +62,7 @@ export default function (data) {
     externalId: `External ${uuidv4()}`,
   };
 
-  const createRes = http.post(
-    `${API_URL}/public/groups`,
-    JSON.stringify(createPayload),
-    params
-  );
+  const createRes = api.postJson("/public/groups", createPayload, "Groups");
   if (
     !check(createRes, {
       "group create status is 200": (r) => r.status === 200,
@@ -86,17 +72,17 @@ export default function (data) {
   }
 
   const createJson = createRes.json();
+  const id = isJsonObject(createJson) ? createJson.id : undefined;
 
   if (
-    !check(createJson, {
-      "group create id is available": (j) => j.id !== "",
+    !check(id, {
+      "group create id is available": (i) => i !== "",
     })
   ) {
     fail("group create id was *not* available");
   }
 
-  const id = createJson.id;
-  const getRes = http.get(`${API_URL}/public/groups/${id}`, params);
+  const getRes = api.get(`/public/groups/${id}`, "Groups");
   if (
     !check(getRes, {
       "group get status is 200": (r) => r.status === 200,
@@ -105,11 +91,9 @@ export default function (data) {
     fail("group get status code was *not* 200");
   }
 
-  const getJson = getRes.json();
-
   if (
-    !check(getJson, {
-      "group get name matches": (j) => j.name === name,
+    !check(getRes.json(), {
+      "group get name matches": (j) => isJsonObject(j) && j.name === name,
     })
   ) {
     fail("group get name did *not* match");
@@ -122,11 +106,7 @@ export default function (data) {
     externalId: createPayload.externalId,
   };
 
-  const updateRes = http.put(
-    `${API_URL}/public/groups/${id}`,
-    JSON.stringify(updatePayload),
-    params
-  );
+  const updateRes = api.putJson(`/public/groups/${id}`, updatePayload, "Groups");
   if (
     !check(updateRes, {
       "group update status is 200": (r) => r.status === 200,
@@ -135,7 +115,7 @@ export default function (data) {
     fail("group update status code was *not* 200");
   }
 
-  const deleteRes = http.del(`${API_URL}/public/groups/${id}`, null, params);
+  const deleteRes = api.del(`/public/groups/${id}`, "Groups");
   if (
     !check(deleteRes, {
       "group delete status is 200": (r) => r.status === 200,
