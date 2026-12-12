@@ -1478,6 +1478,9 @@ namespace Bit.PostgresMigrations.Migrations
                         .IsUnique()
                         .HasAnnotation("SqlServer:Clustered", false);
 
+                    b.HasIndex("UserId", "LastActivityDate", "Type")
+                        .HasAnnotation("SqlServer:Clustered", false);
+
                     b.ToTable("Device", (string)null);
                 });
 
