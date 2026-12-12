@@ -12,7 +12,6 @@ using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.SeederApi.Commands;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Commands;
@@ -28,19 +27,14 @@ public sealed class DestroySceneCommandTests : IDisposable
 
     public DestroySceneCommandTests()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        _connection = InMemorySqliteDatabase.OpenWithSchema();
 
         var services = new ServiceCollection();
         services.AddLogging();
-        // DatabaseContext.OnModelCreating resolves IDataProtectionProvider for the
-        // User.Key / User.MasterPassword field converters, so DI must include it.
-        services.AddDataProtection();
-        services.AddDbContext<DatabaseContext>(opts => opts.UseSqlite(_connection));
+        services.AddInMemorySqliteDatabase(_connection);
         services.AddAutoMapper(typeof(UserRepository));
 
         _provider = services.BuildServiceProvider();
-        _provider.GetRequiredService<DatabaseContext>().Database.EnsureCreated();
 
         _licenseDirectory = Path.Combine(Path.GetTempPath(), $"seeder-license-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(_licenseDirectory, "user"));

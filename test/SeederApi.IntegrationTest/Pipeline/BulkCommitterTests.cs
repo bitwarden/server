@@ -5,7 +5,6 @@ using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Pipeline;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Pipeline;
@@ -26,25 +25,15 @@ public sealed class BulkCommitterTests : IDisposable
 
     public BulkCommitterTests()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        _connection = InMemorySqliteDatabase.OpenWithSchema();
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDataProtection();
-        services.AddDbContext<DatabaseContext>(opts =>
-        {
-            opts.UseSqlite(_connection);
-
-            // EF caches the model per context type, so a cached one would carry the converters of an earlier
-            // test's disposed IDataProtector. The protected-path test is the first to call Protect on non-null values.
-            opts.ReplaceService<IModelCacheKeyFactory, NonCachingModelCacheKeyFactory>();
-        });
+        services.AddInMemorySqliteDatabase(_connection);
         services.AddAutoMapper(typeof(UserRepository));
 
         _provider = services.BuildServiceProvider();
         _db = _provider.GetRequiredService<DatabaseContext>();
-        _db.Database.EnsureCreated();
     }
 
     public void Dispose()
@@ -92,9 +81,4 @@ public sealed class BulkCommitterTests : IDisposable
 
     private string ReadRawMasterPassword() =>
         _db.Database.SqlQueryRaw<string>("SELECT \"MasterPassword\" AS \"Value\" FROM \"User\"").Single();
-
-    private sealed class NonCachingModelCacheKeyFactory : IModelCacheKeyFactory
-    {
-        public object Create(DbContext context, bool designTime) => new object();
-    }
 }
