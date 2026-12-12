@@ -33,6 +33,10 @@ public class FolderRotationValidator : IRotationValidator<IEnumerable<FolderWith
                 throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingFolder,
                     "All existing folders must be included in the rotation.");
             }
+            if (existing.Icon != null && (folder.Icon == null || folder.Icon == existing.Icon))
+            {
+                throw new BadRequestException("Folder icons must be re-encrypted during key rotation. Use an updated client.");
+            }
             result.Add(folder.ToFolder(existing));
         }
         return result;

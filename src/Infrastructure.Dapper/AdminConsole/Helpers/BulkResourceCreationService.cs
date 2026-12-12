@@ -276,6 +276,8 @@ public static class BulkResourceCreationService
         foldersTable.Columns.Add(userIdColumn);
         var nameColumn = new DataColumn(nameof(f.Name), typeof(string));
         foldersTable.Columns.Add(nameColumn);
+        var iconColumn = new DataColumn(nameof(f.Icon), typeof(string));
+        foldersTable.Columns.Add(iconColumn);
         var creationDateColumn = new DataColumn(nameof(f.CreationDate), f.CreationDate.GetType());
         foldersTable.Columns.Add(creationDateColumn);
         var revisionDateColumn = new DataColumn(nameof(f.RevisionDate), f.RevisionDate.GetType());
@@ -297,6 +299,7 @@ public static class BulkResourceCreationService
             row[idColumn] = folder.Id;
             row[userIdColumn] = folder.UserId;
             row[nameColumn] = folder.Name;
+            row[iconColumn] = (object?)folder.Icon ?? DBNull.Value;
             row[creationDateColumn] = folder.CreationDate;
             row[revisionDateColumn] = folder.RevisionDate;
 

@@ -18,10 +18,12 @@ public class FolderResponseModel : ResponseModel
 
         Id = folder.Id;
         Name = folder.Name;
+        Icon = folder.Icon;
         RevisionDate = folder.RevisionDate;
     }
 
     public Guid Id { get; set; }
     public string Name { get; set; }
+    public string Icon { get; set; }
     public DateTime RevisionDate { get; set; }
 }

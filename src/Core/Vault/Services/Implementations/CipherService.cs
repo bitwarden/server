@@ -594,7 +594,7 @@ public class CipherService : ICipherService
         await _pushService.PushSyncCiphersAsync(movingUserId);
     }
 
-    public async Task SaveFolderAsync(Folder folder)
+    public async Task SaveFolderAsync(Folder folder, bool updateIcon = true)
     {
         if (folder.Id == default(Guid))
         {
@@ -606,7 +606,7 @@ public class CipherService : ICipherService
         else
         {
             folder.RevisionDate = DateTime.UtcNow;
-            await _folderRepository.UpsertAsync(folder);
+            await _folderRepository.UpdateAsync(folder, updateIcon);
 
             // push
             await _pushService.PushSyncFolderUpdateAsync(folder);
