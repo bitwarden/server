@@ -248,8 +248,8 @@
       },
       "Braintree": {
         "type": "Transitive",
-        "resolved": "5.36.0",
-        "contentHash": "K43RjhEU5qXoYYxo0C0o54msQxbdRjVP+hDMZwSXsei4fLBHA2xwS1NCooZ9girCQNjoWOM8bygkHTVGgN+sag==",
+        "resolved": "5.42.0",
+        "contentHash": "kkXo9ZDJtPh7aX51BgFKn5mp/7sFgUHijt4sn2sM20nQ+DoqvbBuAB/UIvOlgfyZ0yHS4BnwDl5QPyYNjb1E6Q==",
         "dependencies": {
           "Newtonsoft.Json": "13.0.1",
           "System.Xml.XPath.XmlDocument": "4.3.0"
@@ -1380,7 +1380,7 @@
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
           "Bitwarden.Server.Sdk.PasswordHashing": "[0.1.0, 0.1.0]",
-          "Braintree": "[5.36.0, 5.36.0]",
+          "Braintree": "[5.42.0, 5.42.0]",
           "Clients": "[0.0.1, )",
           "CsvHelper": "[33.1.0, 33.1.0]",
           "Data": "[0.0.1, )",
