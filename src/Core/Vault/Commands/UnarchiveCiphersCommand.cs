@@ -40,14 +40,10 @@ public class UnarchiveCiphersCommand : IUnarchiveCiphersCommand
             .Where(c => cipherIdsSet.Contains(c.Id) && c is { ArchivedDate: not null })
             .ToList();
 
-        var revisionDate =
-            await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
-        // Adding specifyKind because revisionDate is currently coming back as Unspecified from the database
-        revisionDate = DateTime.SpecifyKind(revisionDate, DateTimeKind.Utc);
+        await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
 
         unarchivingCiphers.ForEach(c =>
         {
-            c.RevisionDate = revisionDate;
             c.ArchivedDate = null;
         });
         // Will not log an event because the archive feature is limited to individual ciphers, and event logs only apply to organization ciphers.
