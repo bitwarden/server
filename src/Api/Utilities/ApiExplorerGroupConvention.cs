@@ -7,9 +7,12 @@ namespace Bit.Api.Utilities;
 
 public class ApiExplorerGroupConvention : IControllerModelConvention
 {
+    public const string PublicGroupName = "public";
+    public const string InternalGroupName = "internal";
+
     public void Apply(ControllerModel controller)
     {
         var controllerNamespace = controller.ControllerType.Namespace;
-        controller.ApiExplorer.GroupName = controllerNamespace.Contains(".Public.") ? "public" : "internal";
+        controller.ApiExplorer.GroupName = controllerNamespace.Contains(".Public.") ? PublicGroupName : InternalGroupName;
     }
 }

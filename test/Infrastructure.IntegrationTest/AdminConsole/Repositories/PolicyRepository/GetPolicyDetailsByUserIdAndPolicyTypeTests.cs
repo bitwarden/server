@@ -413,6 +413,67 @@ public class GetPolicyDetailsByUserIdAndPolicyTypeTests
 
     [Theory]
     [DatabaseData]
+    public async Task GetPolicyDetailsByUserIdAndPolicyTypeAsync_WithAcceptedProviderUser_DoesNotSetIsProviderFlag(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        IOrganizationUserRepository organizationUserRepository,
+        IProviderRepository providerRepository,
+        IProviderUserRepository providerUserRepository,
+        IProviderOrganizationRepository providerOrganizationRepository,
+        IPolicyRepository policyRepository)
+    {
+        // Arrange
+        var user = await userRepository.CreateAsync(GetDefaultUser());
+        var org = await CreateEnterpriseOrgAsync(organizationRepository);
+
+        await policyRepository.CreateAsync(new Policy
+        {
+            OrganizationId = org.Id,
+            Type = PolicyType.SingleOrg,
+            Enabled = true
+        });
+
+        await organizationUserRepository.CreateAsync(GetConfirmedOrganizationUser(org, user));
+
+        var provider = await providerRepository.CreateAsync(new Provider
+        {
+            Name = "Test Provider",
+            BusinessName = "Test Provider Business",
+            BusinessAddress1 = "123 Test St",
+            BusinessAddress2 = "Suite 456",
+            BusinessAddress3 = "Floor 7",
+            BusinessCountry = "US",
+            BusinessTaxNumber = "123456789",
+            BillingEmail = $"billing+{Guid.NewGuid()}@example.com"
+        });
+
+        await providerUserRepository.CreateAsync(new ProviderUser
+        {
+            ProviderId = provider.Id,
+            UserId = user.Id,
+            Status = ProviderUserStatusType.Accepted,
+            Type = ProviderUserType.ProviderAdmin
+        });
+
+        await providerOrganizationRepository.CreateAsync(new ProviderOrganization
+        {
+            ProviderId = provider.Id,
+            OrganizationId = org.Id
+        });
+
+        // Act
+        var results = await policyRepository.GetPolicyDetailsByUserIdAndPolicyTypeAsync(
+            user.Id,
+            PolicyType.SingleOrg);
+
+        // Assert
+        var result = Assert.Single(results);
+        Assert.False(result.IsProvider);
+        Assert.Equal(org.Id, result.OrganizationId);
+    }
+
+    [Theory]
+    [DatabaseData]
     public async Task GetPolicyDetailsByUserIdAndPolicyTypeAsync_WithStagedUser_ReturnsEmpty(
         IUserRepository userRepository,
         IOrganizationRepository organizationRepository,
