@@ -417,6 +417,53 @@ public class DynamicAuthenticationSchemeProviderTests
         Assert.Equal(SamlSigningAlgorithms.Sha256, options.IdentityProviders.Default.OutboundSigningAlgorithm);
     }
 
+    [Theory]
+    [BitAutoData("")]
+    [BitAutoData(" ")]
+    public async Task GetSchemeAsync_Saml2ConfigWithEmptyIdpOutboundSigningAlgorithm_IdpUsesSpAlgorithm(
+        string value,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha384;
+            data.IdpOutboundSigningAlgorithm = value;
+        });
+
+        Assert.Equal(SamlSigningAlgorithms.Sha384, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Theory]
+    [BitAutoData("")]
+    [BitAutoData(" ")]
+    public async Task GetSchemeAsync_Saml2ConfigWithEmptySpOutboundSigningAlgorithm_UsesSha256(
+        string value,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = value;
+            data.IdpOutboundSigningAlgorithm = null;
+        });
+
+        Assert.Equal(SamlSigningAlgorithms.Sha256, options.SPOptions.OutboundSigningAlgorithm);
+        Assert.Equal(SamlSigningAlgorithms.Sha256, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
     /// <summary>
     /// Builds the SAML 2.0 scheme for an organization through the provider, and returns its options.
     /// </summary>

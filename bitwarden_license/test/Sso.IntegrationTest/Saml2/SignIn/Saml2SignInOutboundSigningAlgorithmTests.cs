@@ -98,11 +98,17 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     /// not sign with another algorithm in its place, because that algorithm could be weaker than the one the
     /// organization configured.
     /// </summary>
-    [Fact]
-    public async Task SignIn_RedirectBindingWithUnsupportedAlgorithm_ReturnsServerError()
+    [Theory]
+    [InlineData(Saml2BindingType.HttpRedirect)]
+    [InlineData(Saml2BindingType.HttpPost)]
+    public async Task SignIn_WithUnsupportedAlgorithm_ReturnsServerError(Saml2BindingType binding)
     {
         // Arrange
-        using var arrangement = await ArrangeAsync(data => data.IdpOutboundSigningAlgorithm = "not-an-algorithm");
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.IdpBindingType = binding;
+            data.IdpOutboundSigningAlgorithm = "not-an-algorithm";
+        });
 
         // Act
         using var response = await arrangement.Client.GetAsync(SignInUrl(arrangement.OrganizationId));
