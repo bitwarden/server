@@ -343,6 +343,11 @@ public class DynamicAuthenticationSchemeProviderTests
         Assert.False(SamlSigningAlgorithms.IsKnown(used));
     }
 
+    /// <summary>
+    /// An unsupported outbound signing algorithm logs one warning that names the setting and the scheme. The
+    /// warning does not hold the value, because the value is free text that an organization admin saved, and logs
+    /// must not hold SSO configuration content.
+    /// </summary>
     [Theory]
     [BitAutoData(true)]
     [BitAutoData(false)]
@@ -402,6 +407,11 @@ public class DynamicAuthenticationSchemeProviderTests
         Assert.Equal(SamlSigningAlgorithms.Sha256, options.IdentityProviders.Default.OutboundSigningAlgorithm);
     }
 
+    /// <summary>
+    /// A saved configuration can hold an empty identity provider outbound signing algorithm, which means "not set".
+    /// The identity provider then uses the service provider algorithm. The empty value is not replaced and logs no
+    /// warning, because a replaced value makes signing fail.
+    /// </summary>
     [Theory]
     [BitAutoData("")]
     [BitAutoData(" ")]
@@ -420,6 +430,11 @@ public class DynamicAuthenticationSchemeProviderTests
         AssertNoWarningLogged(sutProvider);
     }
 
+    /// <summary>
+    /// A saved configuration can hold an empty service provider outbound signing algorithm, which means "not set".
+    /// Both settings then use SHA-256, the default. The empty value is not replaced and logs no warning, because a
+    /// replaced value makes signing fail.
+    /// </summary>
     [Theory]
     [BitAutoData("")]
     [BitAutoData(" ")]
