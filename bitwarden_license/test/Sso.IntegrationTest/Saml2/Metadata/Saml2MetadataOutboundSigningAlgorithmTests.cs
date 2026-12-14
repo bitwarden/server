@@ -12,19 +12,24 @@ namespace Bit.Sso.IntegrationTest.Saml2.Metadata;
 public class Saml2MetadataOutboundSigningAlgorithmTests
 {
     private const string Sha256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+    private const string Sha384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384";
+    private const string Sha512 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512";
 
     /// <summary>
     /// The metadata page is signed with the service provider outbound signing algorithm, so the identity
     /// provider can verify the metadata that it imports.
     /// </summary>
-    [Fact]
-    public async Task Metadata_WithSha256_ReturnsSignedMetadata()
+    [Theory]
+    [InlineData(Sha256)]
+    [InlineData(Sha384)]
+    [InlineData(Sha512)]
+    public async Task Metadata_WithOfferedAlgorithm_ReturnsSignedMetadata(string algorithm)
     {
         // Arrange
         using var arrangement = await ArrangeAsync(data =>
         {
             data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
-            data.SpOutboundSigningAlgorithm = Sha256;
+            data.SpOutboundSigningAlgorithm = algorithm;
         });
 
         // Act
@@ -32,7 +37,7 @@ public class Saml2MetadataOutboundSigningAlgorithmTests
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(Sha256, await response.Content.ReadAsStringAsync());
+        Assert.Contains(algorithm, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>

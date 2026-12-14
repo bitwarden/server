@@ -72,6 +72,8 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     /// </summary>
     [Theory]
     [InlineData(Sha256)]
+    [InlineData(Sha384)]
+    [InlineData(Sha512)]
     [InlineData(Sha1)]
     public async Task SignIn_PostBinding_ReturnsFormWithRequestSignedWithTheStoredAlgorithm(string algorithm)
     {
