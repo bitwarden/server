@@ -1,4 +1,4 @@
-CREATE OR ALTER PROCEDURE [dbo].[Send_ReadItemSendsByUserIds]
+CREATE PROCEDURE [dbo].[Send_ReadItemSendsByUserIds]
     @UserIds [dbo].[GuidIdArray] READONLY
 AS
 BEGIN
