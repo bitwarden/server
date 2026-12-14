@@ -29,7 +29,7 @@
         (() => {
             const premiumProvidedStorageGb = @Html.Raw(Json.Serialize(Model.PremiumProvidedStorageGb));
 
-            document.getElementById('upgrade-premium').addEventListener('click', () => {
+            document.getElementById('upgrade-premium')?.addEventListener('click', () => {
                 if (document.getElementById('@(nameof(Model.Premium))').checked) {
                     alert('User is already premium.');
                     return;
@@ -51,7 +51,7 @@
                     '@Model.OneYearExpirationDate';
             });
 
-            document.getElementById('gateway-customer-link').addEventListener('click', () => {
+            document.getElementById('gateway-customer-link')?.addEventListener('click', () => {
                 const gateway = document.getElementById('@(nameof(Model.Gateway))');
                 const customerId = document.getElementById('@(nameof(Model.GatewayCustomerId))');
                 if (!gateway || gateway.value === '' || !customerId || customerId.value === '') {
@@ -71,7 +71,7 @@
                 }
             });
 
-            document.getElementById('gateway-subscription-link').addEventListener('click', () => {
+            document.getElementById('gateway-subscription-link')?.addEventListener('click', () => {
                 const gateway = document.getElementById('@(nameof(Model.Gateway))');
                 const subId = document.getElementById('@(nameof(Model.GatewaySubscriptionId))');
                 if (!gateway || gateway.value === '' || !subId || subId.value === '') {

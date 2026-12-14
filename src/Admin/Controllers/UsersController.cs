@@ -23,6 +23,10 @@ namespace Bit.Admin.Controllers;
 [Authorize]
 public class UsersController : Controller
 {
+    // The pricing client sets no timeout of its own, so a stalled pricing service would otherwise hold the edit page
+    // for the HTTP client's default 100 seconds.
+    private static readonly TimeSpan _premiumPlanLookupTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IUserRepository _userRepository;
     private readonly ICipherRepository _cipherRepository;
     private readonly IOrganizationUserRepository _organizationUserRepository;
@@ -34,6 +38,7 @@ public class UsersController : Controller
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly ISubscriberService _subscriberService;
     private readonly IPricingClient _pricingClient;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsersController> _logger;
 
     public UsersController(
@@ -48,6 +53,7 @@ public class UsersController : Controller
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         ISubscriberService subscriberService,
         IPricingClient pricingClient,
+        TimeProvider timeProvider,
         ILogger<UsersController> logger)
     {
         _userRepository = userRepository;
@@ -61,6 +67,7 @@ public class UsersController : Controller
         _featureService = featureService;
         _subscriberService = subscriberService;
         _pricingClient = pricingClient;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -163,13 +170,15 @@ public class UsersController : Controller
         });
     }
 
-    // Base storage the Upgrade Premium button fills in. Null when the available Premium plan can't be loaded or has no
-    // storage allowance, so the page still renders. No fallback number: support can't correct the read-only field.
+    // Base storage the Upgrade Premium button fills in. Null when the available Premium plan can't be loaded in time
+    // or has no storage allowance, so the page still renders. No fallback number: support can't correct the read-only
+    // field.
     private async Task<int?> GetPremiumProvidedStorageGbAsync(Guid userId)
     {
         try
         {
-            var premiumPlan = await _pricingClient.GetAvailablePremiumPlan();
+            var premiumPlan = await _pricingClient.GetAvailablePremiumPlan()
+                .WaitAsync(_premiumPlanLookupTimeout, _timeProvider);
             if (premiumPlan.Storage is { Provided: > 0 })
             {
                 return premiumPlan.Storage.Provided;

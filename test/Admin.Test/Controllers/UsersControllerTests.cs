@@ -17,6 +17,7 @@ using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Stripe;
@@ -265,6 +266,30 @@ public class UsersControllerTests
         Assert.Null(model.PremiumProvidedStorageGb);
         Assert.False(sutProvider.Sut.TempData.ContainsKey("Warning"));
         Assert.False(sutProvider.Sut.TempData.ContainsKey("Error"));
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_PricingServiceDoesNotAnswer_GivesUpAndRendersPageWithNullStorage(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        sutProvider.WithFakeTimeProvider().Create();
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .Returns(new TaskCompletionSource<PremiumPlan>().Task);
+
+        var edit = sutProvider.Sut.Edit(user.Id);
+        sutProvider.GetDependency<FakeTimeProvider>().Advance(TimeSpan.FromMinutes(1));
+        var result = await edit;
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Null(model.PremiumProvidedStorageGb);
     }
 
     [BitAutoData]
