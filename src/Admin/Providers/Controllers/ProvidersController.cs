@@ -579,7 +579,7 @@ public class ProvidersController : Controller
 
         if (model.UsePam)
         {
-            TempData["Error"] = "Organizations managed by a provider can't use Privileged Access Management";
+            TempData["Error"] = "Turn on Privileged Controls from the organization's edit page after it's created.";
             return RedirectToAction("CreateOrganization", new { providerId });
         }
 
