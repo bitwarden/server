@@ -7,6 +7,7 @@ using Bit.Admin.Utilities;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -32,6 +33,7 @@ public class UsersController : Controller
     private readonly IUserService _userService;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly ISubscriberService _subscriberService;
+    private readonly IPricingClient _pricingClient;
     private readonly ILogger<UsersController> _logger;
 
     public UsersController(
@@ -45,6 +47,7 @@ public class UsersController : Controller
         IUserService userService,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         ISubscriberService subscriberService,
+        IPricingClient pricingClient,
         ILogger<UsersController> logger)
     {
         _userRepository = userRepository;
@@ -57,6 +60,7 @@ public class UsersController : Controller
         _userService = userService;
         _featureService = featureService;
         _subscriberService = subscriberService;
+        _pricingClient = pricingClient;
         _logger = logger;
     }
 
@@ -149,8 +153,40 @@ public class UsersController : Controller
         var verifiedDomain = await _userService.IsClaimedByAnyOrganizationAsync(user.Id);
         var deviceVerificationRequired = await _userService.ActiveNewDeviceVerificationException(user.Id);
         var needsRecoveryKeyV2Update = await NeedsRecoveryKeyV2UpdateAsync(user.Id);
+        var premiumProvidedStorageGb = _accessControlService.UserHasPermission(Permission.User_UpgradePremium)
+            ? await GetPremiumProvidedStorageGbAsync(user.Id)
+            : null;
 
-        return View(new UserEditModel(user, isTwoFactorEnabled, ciphers, billingInfo, billingHistoryInfo, _globalSettings, verifiedDomain, deviceVerificationRequired, needsRecoveryKeyV2Update));
+        return View(new UserEditModel(user, isTwoFactorEnabled, ciphers, billingInfo, billingHistoryInfo, _globalSettings, verifiedDomain, deviceVerificationRequired, needsRecoveryKeyV2Update)
+        {
+            PremiumProvidedStorageGb = premiumProvidedStorageGb
+        });
+    }
+
+    // Base storage the Upgrade Premium button fills in. Null when the available Premium plan can't be loaded or has no
+    // storage allowance, so the page still renders. No fallback number: support can't correct the read-only field.
+    private async Task<int?> GetPremiumProvidedStorageGbAsync(Guid userId)
+    {
+        try
+        {
+            var premiumPlan = await _pricingClient.GetAvailablePremiumPlan();
+            if (premiumPlan.Storage is { Provided: > 0 })
+            {
+                return premiumPlan.Storage.Provided;
+            }
+
+            _logger.LogError(
+                "The available Premium plan provides no storage for the Upgrade Premium defaults on user {UserId}.",
+                userId);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "Failed to load the available Premium plan for the Upgrade Premium defaults on user {UserId}.",
+                userId);
+            return null;
+        }
     }
 
     // Enrolled members whose recovery key still awaits an admin's V2 re-wrap, e.g. after a forced key rotation.

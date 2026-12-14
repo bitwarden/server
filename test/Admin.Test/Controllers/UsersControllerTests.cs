@@ -1,9 +1,15 @@
 ﻿using Bit.Admin.Controllers;
+using Bit.Admin.Enums;
 using Bit.Admin.Models;
+using Bit.Admin.Services;
+using Bit.Core.Billing;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.Premium;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
+using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Repositories;
 using Bit.Test.Common.AutoFixture;
@@ -14,6 +20,7 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Stripe;
+using PremiumPlan = Bit.Core.Billing.Pricing.Premium.Plan;
 
 namespace Admin.Test.Controllers;
 
@@ -148,6 +155,116 @@ public class UsersControllerTests
 
         var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
         Assert.True(model.User.Crypto.NeedsRecoveryKeyV2Update);
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_CanUpgradePremium_SetsPremiumProvidedStorageGbFromAvailablePlan(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .Returns(new PremiumPlan { Storage = new Purchasable { Provided = 7 } });
+
+        var result = await sutProvider.Sut.Edit(user.Id);
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Equal(7, model.PremiumProvidedStorageGb);
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_CannotUpgradePremium_DoesNotCallPricingService(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(false);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .Returns(new PremiumPlan { Storage = new Purchasable { Provided = 7 } });
+
+        var result = await sutProvider.Sut.Edit(user.Id);
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Null(model.PremiumProvidedStorageGb);
+        await sutProvider.GetDependency<IPricingClient>().DidNotReceive().GetAvailablePremiumPlan();
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_AvailablePlanProvidesNoStorage_StillRendersPageWithNullStorage(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .Returns(new PremiumPlan { Storage = new Purchasable { Provided = 0 } });
+
+        var result = await sutProvider.Sut.Edit(user.Id);
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Null(model.PremiumProvidedStorageGb);
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_PricingServiceThrows_StillRendersPageWithNullStorage(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .ThrowsAsync(new BillingException());
+
+        var result = await sutProvider.Sut.Edit(user.Id);
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Null(model.PremiumProvidedStorageGb);
+        Assert.False(sutProvider.Sut.TempData.ContainsKey("Warning"));
+        Assert.False(sutProvider.Sut.TempData.ContainsKey("Error"));
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_NoAvailablePremiumPlan_StillRendersPageWithNullStorage(
+        User user,
+        SutProvider<UsersController> sutProvider)
+    {
+        StubEditGetDependencies(sutProvider, user);
+        sutProvider.GetDependency<IAccessControlService>()
+            .UserHasPermission(Permission.User_UpgradePremium)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetAvailablePremiumPlan()
+            .ThrowsAsync(new NotFoundException());
+
+        var result = await sutProvider.Sut.Edit(user.Id);
+
+        var model = Assert.IsType<UserEditModel>(Assert.IsType<ViewResult>(result).Model);
+        Assert.Null(model.PremiumProvidedStorageGb);
+        Assert.False(sutProvider.Sut.TempData.ContainsKey("Warning"));
+        Assert.False(sutProvider.Sut.TempData.ContainsKey("Error"));
     }
 
     [BitAutoData]

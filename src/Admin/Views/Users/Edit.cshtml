@@ -27,14 +27,23 @@
 @section Scripts {
     <script>
         (() => {
+            const premiumProvidedStorageGb = @Html.Raw(Json.Serialize(Model.PremiumProvidedStorageGb));
+
             document.getElementById('upgrade-premium').addEventListener('click', () => {
                 if (document.getElementById('@(nameof(Model.Premium))').checked) {
                     alert('User is already premium.');
                     return;
                 }
 
+                if (premiumProvidedStorageGb === null) {
+                    alert('The Premium storage allowance could not be loaded, so nothing was changed. ' +
+                        'Do not tick Premium manually. Reload the page and try again. ' +
+                        'If it keeps failing, contact the Billing engineering team.');
+                    return;
+                }
+
                 // Premium
-                document.getElementById('@(nameof(Model.MaxStorageGb))').value = '1';
+                document.getElementById('@(nameof(Model.MaxStorageGb))').value = premiumProvidedStorageGb;
                 document.getElementById('@(nameof(Model.Premium))').checked = true;
                 // Licensing
                 document.getElementById('@(nameof(Model.LicenseKey))').value = '@Model.RandomLicenseKey';
