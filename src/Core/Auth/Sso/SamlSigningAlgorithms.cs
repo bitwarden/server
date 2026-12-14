@@ -18,9 +18,14 @@ public static class SamlSigningAlgorithms
     /// </summary>
     public const string LegacySha512 = "http://www.w3.org/2000/09/xmldsig#rsa-sha512";
 
-    private static readonly HashSet<string> _known = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> _knownToCanonical = new(StringComparer.OrdinalIgnoreCase)
     {
-        Sha256, Sha384, Sha512, Sha1, LegacySha384, LegacySha512,
+        [Sha256] = Sha256,
+        [Sha384] = Sha384,
+        [Sha512] = Sha512,
+        [Sha1] = Sha1,
+        [LegacySha384] = Sha384,
+        [LegacySha512] = Sha512,
     };
 
     /// <summary>
@@ -37,11 +42,12 @@ public static class SamlSigningAlgorithms
     /// Returns true if <paramref name="value"/> is a signing algorithm URI that a configuration can hold:
     /// an offered algorithm, SHA-1, or a legacy URI. The comparison ignores case.
     /// </summary>
-    public static bool IsKnown(string? value) => value != null && _known.Contains(value);
+    public static bool IsKnown(string? value) => value != null && _knownToCanonical.ContainsKey(value);
 
     /// <summary>
-    /// Returns the URI as this class defines it, if <paramref name="value"/> is a known URI in any case. Returns any
-    /// other value unchanged.
+    /// Returns the URI as this class defines it for a known algorithm. A legacy URI becomes the URI of the same
+    /// algorithm, and a URI in another case becomes the defined case. Returns any other value unchanged.
     /// </summary>
-    public static string GetCanonicalUri(string value) => _known.TryGetValue(value, out var canonical) ? canonical : value;
+    public static string GetCanonicalUri(string value) =>
+        _knownToCanonical.TryGetValue(value, out var canonical) ? canonical : value;
 }

@@ -30,6 +30,7 @@ public class DynamicAuthenticationSchemeProviderTests
     private const string _sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
     private const string _sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string _sha1UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA1";
+    private const string _legacySha384UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA384";
     private const string _notAnAlgorithm = "not-an-algorithm";
     private const string _typeName = "Example.Payload.Marker, Example.Payload";
 
@@ -271,8 +272,6 @@ public class DynamicAuthenticationSchemeProviderTests
     [BitAutoData(SamlSigningAlgorithms.Sha384)]
     [BitAutoData(SamlSigningAlgorithms.Sha512)]
     [BitAutoData(SamlSigningAlgorithms.Sha1)]
-    [BitAutoData(SamlSigningAlgorithms.LegacySha384)]
-    [BitAutoData(SamlSigningAlgorithms.LegacySha512)]
     public async Task GetSchemeAsync_Saml2ConfigWithKnownOutboundSigningAlgorithm_UsesItAsStored(
         string algorithm,
         Guid organizationId,
@@ -311,6 +310,68 @@ public class DynamicAuthenticationSchemeProviderTests
         Assert.Equal(expected, options.SPOptions.OutboundSigningAlgorithm);
         Assert.Equal(expected, options.IdentityProviders.Default.OutboundSigningAlgorithm);
         AssertNoWarningLogged(sutProvider);
+    }
+
+    /// <summary>
+    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. Both outbound signing
+    /// algorithms use the algorithm that the organization chose, so signing works and the algorithm is not lowered.
+    /// </summary>
+    [Theory]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(_legacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    public async Task GetSchemeAsync_Saml2ConfigWithLegacyOutboundSigningAlgorithm_UsesTheIntendedAlgorithm(
+        string stored,
+        string expected,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = stored;
+            data.IdpOutboundSigningAlgorithm = stored;
+        });
+
+        Assert.Equal(expected, options.SPOptions.OutboundSigningAlgorithm);
+        Assert.Equal(expected, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+        AssertNoWarningLogged(sutProvider);
+    }
+
+    [Theory]
+    [BitAutoData(SamlSigningAlgorithms.Sha256)]
+    [BitAutoData(SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(SamlSigningAlgorithms.Sha1)]
+    public async Task GetSchemeAsync_Saml2ConfigWithMinIncomingSigningAlgorithm_UsesItAsStored(
+        string algorithm,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+            data.SpMinIncomingSigningAlgorithm = algorithm);
+
+        Assert.Equal(algorithm, options.SPOptions.MinIncomingSigningAlgorithm);
+    }
+
+    /// <summary>
+    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. The minimum incoming
+    /// signing algorithm uses the algorithm that the organization chose, so the configuration loads and the minimum
+    /// is not lowered.
+    /// </summary>
+    [Theory]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(_legacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    public async Task GetSchemeAsync_Saml2ConfigWithLegacyMinIncomingSigningAlgorithm_UsesTheIntendedAlgorithm(
+        string stored,
+        string expected,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+            data.SpMinIncomingSigningAlgorithm = stored);
+
+        Assert.Equal(expected, options.SPOptions.MinIncomingSigningAlgorithm);
     }
 
     [Theory]
