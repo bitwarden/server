@@ -1,4 +1,4 @@
-namespace Bit.Core.Vault.Queries;
+﻿namespace Bit.Core.Vault.Queries;
 
 /// <summary>
 /// Answers who owns a default user collection ("My Items") and which ciphers are personal to another member.
