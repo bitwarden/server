@@ -7,6 +7,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Repositories;
+using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Test.Billing.AutoFixture;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
@@ -14,6 +15,7 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Bit.Core.Test.Billing.Services;
@@ -165,5 +167,26 @@ public class LicensingServiceTests
         await sutProvider.GetDependency<IOrganizationAbilityCacheService>().Received(1)
             .UpsertOrganizationAbilityAsync(Arg.Is<Organization>(o => o.Id == organization.Id && !o.Enabled));
         await reconciler.Received(1).ReconcileForUsersAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { userId })));
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateOrganizationsAsync_ReconcileFails_StillSendsLicenseExpiredEmail(Organization organization)
+    {
+        // Arrange
+        var sutProvider = GetSutProvider();
+        organization.Enabled = true;
+        sutProvider.GetDependency<IOrganizationRepository>().GetManyByEnabledAsync().Returns([organization]);
+        var reconciler = Substitute.For<IItemSendAccessReconciler>();
+        reconciler.ReconcileForUsersAsync(Arg.Any<IEnumerable<Guid>>()).ThrowsAsync(new Exception());
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        serviceProvider.GetService(typeof(IItemSendAccessReconciler)).Returns(reconciler);
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(serviceProvider);
+        sutProvider.GetDependency<IServiceScopeFactory>().CreateScope().Returns(scope);
+        // Act
+        await Assert.ThrowsAsync<AggregateException>(() => sutProvider.Sut.ValidateOrganizationsAsync());
+        // Assert
+        await sutProvider.GetDependency<IMailService>().Received(1)
+            .SendLicenseExpiredAsync(Arg.Is<IEnumerable<string>>(e => e.Single() == organization.BillingEmail), organization.DisplayName());
     }
 }

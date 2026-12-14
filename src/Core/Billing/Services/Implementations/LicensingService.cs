@@ -213,9 +213,9 @@ public class LicensingService : ILicensingService
         org.RevisionDate = DateTime.UtcNow;
         await _organizationRepository.ReplaceAsync(org);
         await _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(org);
-        await itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
 
         await _mailService.SendLicenseExpiredAsync(new List<string> { org.BillingEmail }, org.DisplayName());
+        await itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
     }
 
     public async Task ValidateUsersAsync()

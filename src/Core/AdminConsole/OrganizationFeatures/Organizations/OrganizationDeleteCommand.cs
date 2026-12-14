@@ -72,8 +72,13 @@ public class OrganizationDeleteCommand : IOrganizationDeleteCommand
         await _sendFileStorageService.DeleteFilesForOrganizationAsync(organization.Id);
         await _cipherService.DeleteAttachmentsForOrganizationAsync(organization.Id);
         await _organizationRepository.DeleteAndCreateDeleteTasksAsync(organization, [OrganizationDeleteTaskType.EventsCleanup]);
-        await _itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
         await _organizationAbilityCacheService.DeleteOrganizationAbilityAsync(organization.Id);
+        try {
+            await _itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
+        } catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Failed to synchronously reconcile item Send access for {Count} users", userIds.Count);
+        }
     }
 
     private async Task ValidateDeleteOrganizationAsync(Organization organization)

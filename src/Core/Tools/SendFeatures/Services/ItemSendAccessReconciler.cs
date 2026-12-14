@@ -42,15 +42,20 @@ public class ItemSendAccessReconciler : IItemSendAccessReconciler
         using var scope = _serviceScopeFactory.CreateScope();
         var sendCommand = scope.ServiceProvider.GetRequiredService<INonAnonymousSendCommand>();
 
-        foreach (var userId in userIds.Distinct())
+        var sends = await _sendRepository.GetManyItemSendsByUserIdsAsync(userIds.Distinct());
+        foreach (var send in sends)
         {
-            var sends = await _sendRepository.GetManyByUserIdAsync(userId);
-            foreach (var send in sends)
+            try
             {
                 if (await OwnerLostCipherAccessAsync(send))
                 {
                     await sendCommand.DeleteSendAsync(send);
                 }
+            }
+            catch (Exception e)
+            {
+                // Includes "already deleted" on the EF providers (DbUpdateConcurrencyException).
+                _logger.LogWarning(e, "Failed to reconcile item Send {SendId}; the next sweep retries it.", send.Id);
             }
         }
     }
@@ -73,10 +78,18 @@ public class ItemSendAccessReconciler : IItemSendAccessReconciler
             var batch = await _sendRepository.GetManyItemSendsPageAsync(afterId, batchSize);
             foreach (var send in batch)
             {
-                if (await OwnerLostCipherAccessAsync(send))
+                try
                 {
-                    await sendCommand.DeleteSendAsync(send);
-                    deleted++;
+                    if (await OwnerLostCipherAccessAsync(send))
+                    {
+                        await sendCommand.DeleteSendAsync(send);
+                        deleted++;
+                    }
+                }
+                catch (Exception e)
+                {
+                    // Includes "already deleted" on the EF providers (DbUpdateConcurrencyException).
+                    _logger.LogWarning(e, "Failed to reconcile item Send {SendId}; the next sweep retries it.", send.Id);
                 }
             }
 
@@ -141,6 +154,6 @@ public class ItemSendAccessReconciler : IItemSendAccessReconciler
     private async Task<bool> OwnerCanShareCipherAsync(Guid userId, Guid cipherId)
     {
         var cipher = await _cipherRepository.GetByIdAsync(cipherId, userId);
-        return cipher != null && SendValidationService.CanShareItem(cipher, userId);
+        return cipher != null && SendValidationService.HasShareItemAccess(cipher, userId);
     }
 }

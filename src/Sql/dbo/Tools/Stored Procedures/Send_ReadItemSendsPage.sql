@@ -14,7 +14,7 @@ BEGIN
     WHERE
         [Type] = 2
         AND [UserId] IS NOT NULL
-        AND (@AfterId IS NULL OR [Id] > @AfterId)
+        AND [Id] > ISNULL(@AfterId, '00000000-0000-0000-0000-000000000000')
     ORDER BY
         [Id]
 END

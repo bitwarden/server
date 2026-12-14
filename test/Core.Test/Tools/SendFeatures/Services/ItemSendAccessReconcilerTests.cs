@@ -91,7 +91,7 @@ public class ItemSendAccessReconcilerTests
     }
 
     [Theory, BitAutoData]
-    public async Task ReconcileForUsersAsync_CipherArchivedForOwner_DeletesSend(
+    public async Task ReconcileForUsersAsync_CipherArchivedForOwner_KeepsSend(
         SutProvider<ItemSendAccessReconciler> sutProvider, Guid userId, Guid cipherId)
     {
         var send = ItemSend(userId, cipherId);
@@ -102,7 +102,7 @@ public class ItemSendAccessReconcilerTests
 
         await sutProvider.Sut.ReconcileForUsersAsync(new[] { userId });
 
-        await sendCommand.Received(1).DeleteSendAsync(send);
+        await sendCommand.DidNotReceiveWithAnyArgs().DeleteSendAsync(default);
     }
 
     [Theory, BitAutoData]
@@ -160,6 +160,41 @@ public class ItemSendAccessReconcilerTests
 
         await sutProvider.GetDependency<ICipherRepository>().Received(1).GetByIdAsync(cipherId, userId);
         await sendCommand.Received(1).DeleteSendAsync(send);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ReconcileForUsersAsync_MultipleUsers_LoadsAllSendsInOneCall(
+        SutProvider<ItemSendAccessReconciler> sutProvider, Guid cipherId)
+    {
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        var sendA = ItemSend(userA, cipherId);
+        var sendB = ItemSend(userB, cipherId);
+        var sendCommand = ArrangeSendCommand(sutProvider);
+        sutProvider.GetDependency<ISendRepository>()
+            .GetManyItemSendsByUserIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Send> { sendA, sendB });
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userA).Returns(OrgCipher(cipherId, edit: false, viewPassword: true));
+        sutProvider.GetDependency<ICipherRepository>().GetByIdAsync(cipherId, userB).Returns(OrgCipher(cipherId, edit: true, viewPassword: true));
+
+        await sutProvider.Sut.ReconcileForUsersAsync(new[] { userA, userB });
+
+        await sutProvider.GetDependency<ISendRepository>().Received(1)
+            .GetManyItemSendsByUserIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { userA, userB })));
+        await sendCommand.Received(1).DeleteSendAsync(sendA);
+        await sendCommand.DidNotReceive().DeleteSendAsync(sendB);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ReconcileForUsersAsync_DuplicateUserIds_RequestsEachUserOnce(
+        SutProvider<ItemSendAccessReconciler> sutProvider, Guid userId)
+    {
+        ArrangeSendCommand(sutProvider);
+
+        await sutProvider.Sut.ReconcileForUsersAsync(new[] { userId, userId });
+
+        await sutProvider.GetDependency<ISendRepository>().Received(1)
+            .GetManyItemSendsByUserIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { userId })));
     }
 
     [Theory, BitAutoData]
@@ -258,7 +293,9 @@ public class ItemSendAccessReconcilerTests
 
     private static INonAnonymousSendCommand ArrangeUserSends(SutProvider<ItemSendAccessReconciler> sutProvider, Guid userId, params Send[] sends)
     {
-        sutProvider.GetDependency<ISendRepository>().GetManyByUserIdAsync(userId).Returns(sends.ToList());
+        sutProvider.GetDependency<ISendRepository>()
+            .GetManyItemSendsByUserIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.Contains(userId)))
+            .Returns(sends.ToList());
         return ArrangeSendCommand(sutProvider);
     }
 

@@ -269,6 +269,8 @@ public class RemoveOrganizationUserCommand : IRemoveOrganizationUserCommand
             {
                 await DeleteAndPushUserRegistrationAsync(organizationId, orgUser.UserId!.Value);
             }
+            await _itemSendAccessReconciler.ReconcileForUsersAsync(
+                organizationUsersToRemove.Where(ou => ou.UserId.HasValue).Select(ou => ou.UserId!.Value));
         }
 
         return result;

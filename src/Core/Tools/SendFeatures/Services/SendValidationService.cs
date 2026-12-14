@@ -187,19 +187,27 @@ public class SendValidationService : ISendValidationService
     }
 
     /// <summary>
-    /// Whether a user may share a vault item in an item-type Send. The user must own the cipher, or hold edit and
-    /// view-password rights on an organization cipher. The cipher must not be archived, deleted, or an SSH key.
+    /// Whether a user may share a vault item in an item-type Send. The user must have access to the cipher (see below).
+    /// The cipher must not be archived, deleted, or an SSH key.
     /// </summary>
     public static bool CanShareItem(CipherDetails cipher, Guid userId)
     {
-        // User can share a cipher if they own it or if they have edit and view password permissions on a collection it belongs to
-        // The cipher must furthermore not be archived, deleted, or an SSH key
-        var userOwned = cipher.UserId == userId;
-        var orgSharedWithPermissions = cipher.OrganizationId.HasValue && cipher.Edit && cipher.ViewPassword;
-        return (userOwned || orgSharedWithPermissions)
+        var hasAccess = HasShareItemAccess(cipher, userId);
+        return hasAccess
             && !cipher.ArchivedDate.HasValue
             && !cipher.DeletedDate.HasValue
             && cipher.Type != Vault.Enums.CipherType.SSHKey;
+    }
+
+    /// <summary>
+    /// Whether a user has access to share a vault item in an item-type Send. They must either own the cipher or hold
+    /// edit and view-password rights on an organization cipher.
+    /// </summary>
+    public static bool HasShareItemAccess(CipherDetails cipher, Guid userId)
+    {
+        var userOwned = cipher.UserId == userId;
+        var orgSharedWithPermissions = cipher.OrganizationId.HasValue && cipher.Edit && cipher.ViewPassword;
+        return userOwned || orgSharedWithPermissions;
     }
 
     private static Guid? ItemIdOf(Send send)

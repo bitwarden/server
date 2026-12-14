@@ -231,6 +231,20 @@ public class SendRepository : Repository<Core.Tools.Entities.Send, Send, Guid>, 
         return Mapper.Map<List<Core.Tools.Entities.Send>>(results);
     }
 
+    /// <inheritdoc />
+    public async Task<ICollection<Core.Tools.Entities.Send>> GetManyItemSendsByUserIdsAsync(IEnumerable<Guid> userIds)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        var ids = userIds.ToList();
+        var results = await dbContext.Sends
+            .Where(s => s.Type == SendType.Item && s.UserId != null && ids.Contains(s.UserId.Value))
+            .ToListAsync();
+
+        // Don't unprotect here: the reconciler only reads Id, UserId and Data, and must see every row.
+        return Mapper.Map<List<Core.Tools.Entities.Send>>(results);
+    }
+
     private void ProtectData(Core.Tools.Entities.Send send)
     {
         if (string.IsNullOrWhiteSpace(send.Emails) ||
