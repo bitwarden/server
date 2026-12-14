@@ -20,7 +20,8 @@ public class Saml2MetadataOutboundSigningAlgorithmTests
     [InlineData(SamlSigningAlgorithms.Sha256)]
     [InlineData(SamlSigningAlgorithms.Sha384)]
     [InlineData(SamlSigningAlgorithms.Sha512)]
-    public async Task Metadata_WithOfferedAlgorithm_ReturnsSignedMetadata(string algorithm)
+    [InlineData(SamlSigningAlgorithms.Sha1)]
+    public async Task Metadata_WithStoredAlgorithm_ReturnsSignedMetadata(string algorithm)
     {
         // Arrange
         using var arrangement = await ArrangeAsync(data =>
