@@ -4,12 +4,21 @@ This page extends [Integration Testing](INTEGRATION_TEST.md). Follow that guide.
 
 ## Folders
 
-The repo guide names test classes after scenarios. Auth also organizes folders:
+The repo guide names test classes after scenarios. Auth also organizes folders. This section uses these terms:
+
+| Term | Meaning |
+|---|---|
+| Domain | A product area that users know, such as master password, registration, or two-step login. |
+| Protocol folder | A folder for a protocol endpoint, or a group of protocol endpoints, that several domains use through shared code, such as `TokenEndpoint/` or `Saml2/`. |
+| Request type | One kind of request that a protocol folder handles. At the token endpoint, each grant type is a request type. In the SAML module, each endpoint is a request type. |
+| Shared rule | A behavior that one shared code path applies, with the same result, to several request types, such as two-step login at the token endpoint. A behavior that can break for one request type only is not a shared rule. |
 
 1. Name a folder after the domain that its tests cover, such as master password, email, registration, or two-step login. Do not name a folder after a controller or a route prefix: one prefix, such as `/accounts`, can hold many domains.
-2. Exception: name a folder after a protocol surface when that surface serves several domains through shared machinery. The token endpoint (`/connect/token`) issues tokens for user login, session renewal, machine clients, and Send access, and one validation pipeline applies the same login rules (two-step login, new device verification, required SSO, client version, decryption options) to several grant types. Put its tests in one folder for the endpoint, grouped by grant type and by shared rule, so that the shared pipeline stays visible. SAML handler routes follow the same reasoning. The token endpoint layout:
-   1. `TokenEndpoint/Grants/{Grant}/`: one class for each behavior area, such as `Response`, `Rejection`, or `UserClaims`.
-   2. `TokenEndpoint/{Rule}/`: a login rule that several grant types share, such as `TwoFactor`. Test the rule there, not again in each grant folder. Put a part of a shared rule that only one grant type produces in the folder of that grant type. For example, only the `authorization_code` grant returns the trusted device decryption option, so its tests are in `Grants/AuthorizationCode/`.
+2. Exception: use a protocol folder when several domains use a protocol endpoint through shared code. The token endpoint (`/connect/token`) issues tokens for user login, session renewal, machine clients, and Send access, and one validation pipeline applies the same login rules (two-step login, new device verification, required SSO, client version, decryption options) to several grant types. Inside a protocol folder, group the tests by request type and by shared rule, so that the shared code stays visible:
+   1. Request type folders: `TokenEndpoint/Grants/{Grant}/` and `Saml2/Endpoints/{Endpoint}/`. Put one class in each for each behavior area, such as `Response`, `Rejection`, or `UserClaims`.
+   2. Shared rule folders: `TokenEndpoint/{Rule}/`, such as `TwoFactor/`, and `Saml2/{Rule}/`, such as `RequestMatching/`. Test the rule there, not again in each request type folder.
+   3. Put a part of a shared rule that only one request type produces in the folder of that request type. For example, only the `authorization_code` grant returns the trusted device decryption option, so its tests are in `Grants/AuthorizationCode/`.
+   4. When each request type applies a behavior in its own code, test the behavior in each request type folder, because it can break for one request type only. For example, the SAML sign-in and metadata endpoints each sign with the outbound signing algorithm in their own code, so `Endpoints/SignIn/` and `Endpoints/Metadata/` each have tests for it.
 3. A folder name becomes a namespace segment, which hides any type with the same name across the project. For example, a folder named `AuthenticationSchemes` breaks references to the Core `AuthenticationSchemes` class. Choose another name, such as `Authentication`.
 4. Put test code that several suites share, such as data builders, assertions, and host setup, in a `Helpers/` folder.
 
