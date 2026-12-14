@@ -12,6 +12,8 @@ public class SamlSigningAlgorithmsTests
         Assert.Equal("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384", SamlSigningAlgorithms.Sha384);
         Assert.Equal("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", SamlSigningAlgorithms.Sha512);
         Assert.Equal("http://www.w3.org/2000/09/xmldsig#rsa-sha1", SamlSigningAlgorithms.Sha1);
+        Assert.Equal("http://www.w3.org/2000/09/xmldsig#rsa-sha384", SamlSigningAlgorithms.LegacySha384);
+        Assert.Equal("http://www.w3.org/2000/09/xmldsig#rsa-sha512", SamlSigningAlgorithms.LegacySha512);
     }
 
     [Fact]
@@ -51,6 +53,7 @@ public class SamlSigningAlgorithmsTests
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256 ")]
     [InlineData("http://example.com/2001/04/xmldsig-more#rsa-sha256")]
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256")]
+    [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha256")]
     public void IsKnown_OtherValue_ReturnsFalse(string? value)
     {
         Assert.False(SamlSigningAlgorithms.IsKnown(value));
