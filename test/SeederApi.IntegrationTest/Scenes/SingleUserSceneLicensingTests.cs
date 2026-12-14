@@ -71,7 +71,6 @@ public class SingleUserSceneLicensingTests : IClassFixture<ThrowingLicensingSeed
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("cloud mode", await response.Content.ReadAsStringAsync());
 
-        // The mangler prefixes the local part, so match on the suffix.
-        Assert.False(_factory.UserExistsWithEmailEndingWith(email));
+        Assert.False(_factory.UserExistsWithEmailOrMangledEmail(email));
     }
 }

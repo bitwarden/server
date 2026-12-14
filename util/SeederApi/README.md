@@ -60,7 +60,7 @@ curl -X POST http://localhost:5000/seed \
 ```json
 {
   "mangleMap": {
-    "test@example.com": "1854b016+test@example.com",
+    "test@example.com": "test+1854b016@example.com",
     "42bcf05d-7ad0-4e27-8b53-b3b700acc664": "42bcf05d-7ad0-4e27-8b53-b3b700acc664"
   },
   "result": null

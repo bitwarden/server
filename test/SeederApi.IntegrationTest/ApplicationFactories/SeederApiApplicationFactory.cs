@@ -248,11 +248,19 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     internal Task<bool> UserExistsAsync(Guid userId) =>
         QueryAsync(db => db.Users.AnyAsync(u => u.Id == userId));
 
-    internal bool UserExistsWithEmailEndingWith(string email)
+    /// <summary>
+    /// Matches the email as given, or as the mangler writes it (<c>local+id@domain</c>).
+    /// </summary>
+    internal bool UserExistsWithEmailOrMangledEmail(string email)
     {
+        var atIndex = email.IndexOf('@');
+        var mangledLocalPartPrefix = $"{email[..atIndex]}+";
+        var domainSuffix = email[atIndex..];
+
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DatabaseContext>();
-        return db.Users.Any(u => u.Email.EndsWith(email));
+        return db.Users.Any(u =>
+            u.Email == email || (u.Email.StartsWith(mangledLocalPartPrefix) && u.Email.EndsWith(domainSuffix)));
     }
 
     internal Task<bool> EitherUserExistsAsync(Guid userId, Guid otherUserId) =>

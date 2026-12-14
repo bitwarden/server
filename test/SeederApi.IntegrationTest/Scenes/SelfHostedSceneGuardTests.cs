@@ -132,7 +132,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(_factory.UserExistsWithEmailEndingWith(email));
+        Assert.False(_factory.UserExistsWithEmailOrMangledEmail(email));
     }
 
     private static async Task AssertSelfHostRejectionAsync(HttpResponseMessage response, string subject)
