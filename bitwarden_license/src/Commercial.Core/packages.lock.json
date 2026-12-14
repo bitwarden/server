@@ -1286,7 +1286,7 @@
       "exceptionhandling": {
         "type": "Project",
         "dependencies": {
-          "HttpExtensions": "[2026.11.2, )"
+          "HttpExtensions": "[2026.11.3, )"
         }
       },
       "httpextensions": {

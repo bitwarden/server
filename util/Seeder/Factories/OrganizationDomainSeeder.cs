@@ -5,7 +5,8 @@ namespace Bit.Seeder.Factories;
 
 internal static class OrganizationDomainSeeder
 {
-    private const int VerificationIntervalHours = 12;
+    private const int _verificationIntervalHours = 12;
+    private const int _txtRecordLength = 44;
 
     internal static OrganizationDomain Create(Guid organizationId, string domainName)
     {
@@ -14,13 +15,13 @@ internal static class OrganizationDomainSeeder
             Id = CombGuid.Generate(),
             OrganizationId = organizationId,
             DomainName = domainName,
-            Txt = Guid.NewGuid().ToString("N"),
+            Txt = string.Join("=", "bw", CoreHelpers.SecureRandomString(_txtRecordLength)),
             CreationDate = DateTime.UtcNow,
         };
 
         domain.SetVerifiedDate();
         domain.SetLastCheckedDate();
-        domain.SetNextRunDate(12);
+        domain.SetNextRunDate(_verificationIntervalHours);
 
         return domain;
     }

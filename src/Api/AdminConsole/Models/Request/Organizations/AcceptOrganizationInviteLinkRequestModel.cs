@@ -14,4 +14,10 @@ public class AcceptOrganizationInviteLinkRequestModel
     [EncryptedString]
     [EncryptedStringLength(1000)]
     public string? ResetPasswordKey { get; set; }
+
+    /// <summary>
+    /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
+    /// </summary>
+    [KeyId]
+    public string? ResetPasswordKeyContainedKeyId { get; set; }
 }

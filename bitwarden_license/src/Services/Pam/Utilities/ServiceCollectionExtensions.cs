@@ -77,6 +77,7 @@ public static class ServiceCollectionExtensions
         // Side channels the commands emit through.
         services.AddScoped<IApproverInboxNotifier, ApproverInboxNotifier>();
         services.AddScoped<IRequesterNotifier, RequesterNotifier>();
+        services.TryAddScoped<IRuleMemberSyncNotifier, RuleMemberSyncNotifier>();
         services.AddScoped<IAccessAuditEventEmitter, AccessAuditEventEmitter>();
 
         services.TryAddScoped<IAccessMailNotifier, AccessMailNotifier>();

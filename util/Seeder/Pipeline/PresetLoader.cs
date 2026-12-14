@@ -426,8 +426,9 @@ internal static class PresetLoader
                 "loginonly" => CipherTypeDistributions.LoginOnly,
                 "documentationheavy" => CipherTypeDistributions.DocumentationHeavy,
                 "developerfocused" => CipherTypeDistributions.DeveloperFocused,
+                "alltypes" => CipherTypeDistributions.AllTypes,
                 _ => throw new InvalidOperationException(
-                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused."),
+                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused, allTypes."),
             };
         }
 
@@ -436,9 +437,16 @@ internal static class PresetLoader
         var card = cipherTypes.Card ?? 0;
         var identity = cipherTypes.Identity ?? 0;
         var sshKey = cipherTypes.SshKey ?? 0;
+        var bankAccount = cipherTypes.BankAccount ?? 0;
+        var driversLicense = cipherTypes.DriversLicense ?? 0;
+        var passport = cipherTypes.Passport ?? 0;
 
+        // Orphaned ciphers come from the highest indices, so the newer types follow Login to stay in collections
         return new Distribution<CipherType>(
             (CipherType.Login, login),
+            (CipherType.BankAccount, bankAccount),
+            (CipherType.DriversLicense, driversLicense),
+            (CipherType.Passport, passport),
             (CipherType.SecureNote, secureNote),
             (CipherType.Card, card),
             (CipherType.Identity, identity),

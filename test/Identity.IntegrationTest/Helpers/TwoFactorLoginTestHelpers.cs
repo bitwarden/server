@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
@@ -17,6 +18,7 @@ using Bit.Core.Utilities;
 using Bit.IntegrationTestCommon;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.Fakes;
+using Fido2NetLib.Objects;
 using Xunit;
 
 namespace Bit.Identity.IntegrationTest.Helpers;
@@ -53,6 +55,38 @@ public static class TwoFactorLoginTestHelpers
         return "{\"7\":{\"Enabled\":true,\"MetaData\":{\"Key0\":{\"Name\":\"YubiKey\",\"Descriptor\":{\"Id\":\"RtCGgkCX5KOVz/9GaZxzxKHNEDQTW06jb4SlSt96DqA=\",\"Type\":0,\"Transports\":null},"
             + "\"PublicKey\":\"" + publicKey + "\",\"UserHandle\":\"" + userHandle + "\","
             + "\"SignatureCounter\":0,\"RegDate\":\"2024-01-01T00:00:00\",\"Migrated\":false,\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}}}}";
+    }
+
+    /// <summary>
+    /// Returns <c>TwoFactorProviders</c> JSON with <paramref name="authenticator"/> as the user's only WebAuthn
+    /// two-step login key, serialized by the same <see cref="User.SetTwoFactorProviders"/> path that key
+    /// registration uses.
+    /// </summary>
+    public static string BuildWebAuthnTwoFactorProvidersJson(FakeWebAuthnAuthenticator authenticator, string name)
+    {
+        var user = new User();
+        user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        {
+            [TwoFactorProviderType.WebAuthn] = new()
+            {
+                Enabled = true,
+                MetaData = new Dictionary<string, object>
+                {
+                    ["Key1"] = new TwoFactorProvider.WebAuthnData
+                    {
+                        Name = name,
+                        Descriptor = new PublicKeyCredentialDescriptor(authenticator.CredentialId),
+                        PublicKey = authenticator.GetCosePublicKey(),
+                        UserHandle = Guid.NewGuid().ToByteArray(),
+                        SignatureCounter = authenticator.SignatureCounter,
+                        CredType = "none",
+                        RegDate = DateTime.UtcNow,
+                        AaGuid = Guid.Empty,
+                    },
+                },
+            },
+        });
+        return user.TwoFactorProviders;
     }
 
     /// <summary>
@@ -161,14 +195,10 @@ public static class TwoFactorLoginTestHelpers
         var organizationUserRepository = factory.Services.GetRequiredService<IOrganizationUserRepository>();
         var orgUserPermissions =
             (permissions == null) ? null : JsonSerializer.Serialize(permissions, JsonHelpers.CamelCase);
-        var organizationUser = await organizationUserRepository.CreateAsync(new OrganizationUser
-        {
-            UserId = user.Id,
-            OrganizationId = organization.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-            Permissions = orgUserPermissions
-        });
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, "test-key",
+            OrganizationUserType.User);
+        organizationUser.Permissions = orgUserPermissions;
+        await organizationUserRepository.CreateAsync(organizationUser);
 
         // Configure SSO
         var ssoConfigRepository = factory.Services.GetRequiredService<ISsoConfigRepository>();

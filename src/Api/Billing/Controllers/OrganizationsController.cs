@@ -11,6 +11,7 @@ using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Models;
 using Bit.Core.Billing.Organizations.AnnualUpgradeOffer.Queries;
 using Bit.Core.Billing.Organizations.Commands;
@@ -36,6 +37,7 @@ namespace Bit.Api.Billing.Controllers;
 
 [Route("organizations")]
 [Authorize("Application")]
+[RequirePaymentProcessor]
 public class OrganizationsController(
     IOrganizationRepository organizationRepository,
     IOrganizationUserRepository organizationUserRepository,

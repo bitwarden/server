@@ -9,6 +9,14 @@ on:
       - "hotfix-rc"
   pull_request:
 
+# A new push to a pull request cancels the test run that is still in progress for that pull
+# request, because only the newest commit's result counts. Every other event gets a group of its
+# own (keyed on the run ID), so branch pushes and manual dispatches are never cancelled and never
+# dropped from the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   _AZ_REGISTRY: "bitwardenprod.azurecr.io"
 
@@ -32,15 +40,15 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
       - name: Install rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.99.1
 
       - name: Cache cargo registry
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The Rust crate is not at the repository root, so the action cannot find it by default.
           workspaces: "util/RustSdk/rust -> target"

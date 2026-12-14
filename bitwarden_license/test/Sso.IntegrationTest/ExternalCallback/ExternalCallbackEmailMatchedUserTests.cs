@@ -62,10 +62,7 @@ public class ExternalCallbackEmailMatchedUserTests
             {
                 user.UsesKeyConnector = true;
             })
-            .WithOrganizationUser(orgUser =>
-            {
-                orgUser.Status = OrganizationUserStatusType.Invited;
-            })
+            .WithOrganizationUser(status: OrganizationUserStatusType.Invited)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient();
@@ -183,10 +180,7 @@ public class ExternalCallbackEmailMatchedUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
-            .WithOrganizationUser(orgUser =>
-            {
-                orgUser.Status = OrganizationUserStatusType.Invited;
-            })
+            .WithOrganizationUser(status: OrganizationUserStatusType.Invited)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -254,10 +248,7 @@ public class ExternalCallbackEmailMatchedUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
-            .WithOrganizationUser(orgUser =>
-            {
-                orgUser.Status = OrganizationUserStatusType.Revoked;
-            })
+            .WithOrganizationUser(status: OrganizationUserStatusType.Revoked)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient();
@@ -284,10 +275,7 @@ public class ExternalCallbackEmailMatchedUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
-            .WithOrganizationUser(orgUser =>
-            {
-                orgUser.Status = OrganizationUserStatusType.Confirmed;
-            })
+            .WithOrganizationUser(status: OrganizationUserStatusType.Confirmed)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -323,10 +311,7 @@ public class ExternalCallbackEmailMatchedUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithUser()
-            .WithOrganizationUser(orgUser =>
-            {
-                orgUser.Status = OrganizationUserStatusType.Accepted;
-            })
+            .WithOrganizationUser(status: OrganizationUserStatusType.Accepted)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions

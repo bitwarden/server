@@ -183,10 +183,11 @@ public class OrganizationUsersKeysControllerTests : IClassFixture<ApiApplication
         var upgrade = await _client.PostAsJsonAsync(UpgradesUri(), RequestFor(organizationUser.Id, _userKeyId));
         upgrade.EnsureSuccessStatusCode();
 
-        // Assert - the key is replaced and the token is cleared
+        // Assert - the key and its contained key id are replaced, and the token is cleared
         var written = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(written);
         Assert.Equal(_v2AccountRecoveryKey, written.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
 
         var pendingAfter = await _client.GetAsync(PendingUpgradesUri());
@@ -212,10 +213,11 @@ public class OrganizationUsersKeysControllerTests : IClassFixture<ApiApplication
         var upgrade = await _client.PostAsJsonAsync(UpgradesUri(), RequestFor(organizationUser.Id, _userKeyId));
         upgrade.EnsureSuccessStatusCode();
 
-        // Assert - the key is replaced and the token is cleared
+        // Assert - the key and its contained key id are replaced, and the token is cleared
         var written = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(written);
         Assert.Equal(_v2AccountRecoveryKey, written.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
 
         var pendingAfter = await _client.GetAsync(PendingUpgradesUri());

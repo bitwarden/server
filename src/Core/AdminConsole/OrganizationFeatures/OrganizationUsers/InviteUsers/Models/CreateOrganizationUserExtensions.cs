@@ -17,6 +17,7 @@ public static class CreateOrganizationUserExtensions
             string.IsNullOrWhiteSpace(organizationUserInvite.ExternalId) ? null : organizationUserInvite.ExternalId,
             performedAt);
         orgUser.AccessSecretsManager = organizationUserInvite.AccessSecretsManager;
+        orgUser.ExternalName = string.IsNullOrWhiteSpace(organizationUserInvite.ExternalName) ? null : organizationUserInvite.ExternalName;
 
         if (organizationUserInvite.Type == OrganizationUserType.Custom)
         {

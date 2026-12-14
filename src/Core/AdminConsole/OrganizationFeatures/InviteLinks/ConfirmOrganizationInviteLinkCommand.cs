@@ -65,6 +65,17 @@ public class ConfirmOrganizationInviteLinkCommand(
         var organization = validationResult.AsSuccess.Organization;
         var existingOrganizationUser = validationResult.AsSuccess.ExistingOrganizationUser;
 
+        // Checked before the membership is written, so a rejected enrollment leaves nothing written
+        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled &&
+            request.ResetPasswordKeyContainedKeyId is not null)
+        {
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(request.ResetPasswordKeyContainedKeyId))
+            {
+                return new ResetPasswordKeyUserKeyNotCurrentError();
+            }
+        }
+
         var membershipResult = await AddUserToOrganizationAsync(request, existingOrganizationUser, user, organization);
         if (membershipResult.IsError)
         {
@@ -91,7 +102,7 @@ public class ConfirmOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         // The membership now carries the organization key, so notify the user's other devices to sync it.
@@ -139,11 +150,17 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var memberEmail = existingOrganizationUser.Email ?? user.Email;
-        existingOrganizationUser.Status = OrganizationUserStatusType.Confirmed;
-        existingOrganizationUser.UserId = user.Id;
-        existingOrganizationUser.Email = null;
-        existingOrganizationUser.Key = orgUserKey;
-        existingOrganizationUser.ClearInviteReminders();
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Staged)
+        {
+            existingOrganizationUser.Invite();
+        }
+
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Invited)
+        {
+            existingOrganizationUser.Accept(user.Id);
+        }
+
+        existingOrganizationUser.Confirm(orgUserKey);
 
         await organizationUserRepository.ReplaceAsync(existingOrganizationUser);
 
@@ -170,16 +187,9 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var accessSecretsManager = await stripePaymentService.HasSecretsManagerStandalone(organization);
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-            AccessSecretsManager = accessSecretsManager,
-            Key = orgUserKey,
-        };
-        organizationUser.SetNewId();
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, orgUserKey,
+            OrganizationUserType.User);
+        organizationUser.AccessSecretsManager = accessSecretsManager;
 
         await organizationUserRepository.CreateAsync(organizationUser);
 

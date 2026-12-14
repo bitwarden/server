@@ -195,12 +195,9 @@ public class SsoJitProvisionFinishTrustedDeviceTests
     private async Task<(User User, OrganizationUser OrgUser, Device Device)> CreateJitProvisionedMemberAsync(
         bool keepExistingKeypair = false)
     {
-        var (email, orgUser) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
-            _factory, _organization.Id, OrganizationUserType.User);
-
-        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
-        orgUser.Status = OrganizationUserStatusType.Invited;
-        await organizationUserRepository.ReplaceAsync(orgUser);
+        var email = $"integration-test{Guid.NewGuid()}@bitwarden.com";
+        await _factory.LoginWithNewAccount(email);
+        var orgUser = await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, _organization.Id, email);
 
         await _loginHelper.LoginAsync(email);
 

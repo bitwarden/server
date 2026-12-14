@@ -70,7 +70,9 @@ public class OrganizationUserV2UpgradeRequestModel
         {
             OrganizationUserId = OrganizationUserId,
             UserKeyId = UserKeyId,
-            AccountRecoveryKey = AccountRecoveryKey
+            AccountRecoveryKey = AccountRecoveryKey,
+            // The upgrade wraps the member's current user key. The write applies only when UserKeyId is that key's id.
+            AccountRecoveryKeyContainedKeyId = AccountRecoveryKey is null ? null : UserKeyId
         };
     }
 }

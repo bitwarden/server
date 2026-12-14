@@ -153,6 +153,58 @@ public class OrganizationUsersControllerResetPasswordEnrollmentTests
     }
 
     [Fact]
+    public async Task PutResetPasswordEnrollment_WhenUserEnrollsSelfWithV2UpgradeToken_ClearsV2UpgradeToken()
+    {
+        var (memberEmail, memberOrgUser) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
+            _factory, _organization.Id, OrganizationUserType.User);
+
+        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
+        memberOrgUser.ResetPasswordKey = "existing-reset-password-key";
+        memberOrgUser.V2UpgradeToken = "existing-v2-upgrade-token";
+        await organizationUserRepository.ReplaceAsync(memberOrgUser);
+
+        await _loginHelper.LoginAsync(memberEmail);
+
+        var request = new { ResetPasswordKey = ValidResetPasswordKey, MasterPasswordHash = "master_password_hash" };
+
+        var response = await _client.PutAsJsonAsync(
+            $"organizations/{_organization.Id}/users/{memberOrgUser.UserId}/reset-password-enrollment",
+            request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var updated = await organizationUserRepository.GetByIdAsync(memberOrgUser.Id);
+        Assert.Equal(ValidResetPasswordKey, updated!.ResetPasswordKey);
+        Assert.Null(updated.V2UpgradeToken);
+    }
+
+    [Fact]
+    public async Task PutResetPasswordEnrollment_WhenUserWithdrawsSelfWithV2UpgradeToken_ClearsV2UpgradeToken()
+    {
+        var (memberEmail, memberOrgUser) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
+            _factory, _organization.Id, OrganizationUserType.User);
+
+        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
+        memberOrgUser.ResetPasswordKey = ValidResetPasswordKey;
+        memberOrgUser.V2UpgradeToken = "existing-v2-upgrade-token";
+        await organizationUserRepository.ReplaceAsync(memberOrgUser);
+
+        await _loginHelper.LoginAsync(memberEmail);
+
+        var request = new { ResetPasswordKey = (string?)null, MasterPasswordHash = (string?)null };
+
+        var response = await _client.PutAsJsonAsync(
+            $"organizations/{_organization.Id}/users/{memberOrgUser.UserId}/reset-password-enrollment",
+            request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var updated = await organizationUserRepository.GetByIdAsync(memberOrgUser.Id);
+        Assert.Null(updated!.ResetPasswordKey);
+        Assert.Null(updated.V2UpgradeToken);
+    }
+
+    [Fact]
     public async Task PutResetPasswordEnrollment_WhenAutoEnrollEnabledAndKeyIsEmpty_ReturnsBadRequest()
     {
         await SeedResetPasswordPolicyAsync(autoEnrollEnabled: true);

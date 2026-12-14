@@ -132,3 +132,11 @@ public sealed record OnlyOneFreeOrganizationAdminAllowedError()
     public override string PropertyName => "organizationId";
     public override string Type => "only_one_free_organization_admin_allowed";
 }
+
+public sealed record ResetPasswordKeyUserKeyNotCurrentError()
+    : InviteLinkValidationError("The account recovery key does not contain the current user key."),
+        IUnprocessableEntityError
+{
+    public override string PropertyName => "resetPasswordKeyContainedKeyId";
+    public override string Type => "reset_password_key_user_key_not_current";
+}

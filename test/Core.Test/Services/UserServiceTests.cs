@@ -129,6 +129,36 @@ public class UserServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task CanAccessPremium_WhenUserHasPersonalPremium_ReturnsTrueWithoutLookup(
+        SutProvider<UserService> sutProvider, User user)
+    {
+        user.Premium = true;
+
+        Assert.True(await sutProvider.Sut.CanAccessPremium(user));
+
+        await sutProvider.GetDependency<IHasPremiumAccessQuery>().DidNotReceiveWithAnyArgs()
+            .HasPremiumAccessAsync(Arg.Any<Guid>());
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task CanAccessPremium_WhenUserHasNoPersonalPremium_ReturnsQueryResultFromOneLookup(
+        bool hasPremiumAccess, SutProvider<UserService> sutProvider, User user)
+    {
+        // The query result covers organization-granted Premium and an active reverse Premium trial.
+        user.Premium = false;
+        sutProvider.GetDependency<IHasPremiumAccessQuery>().HasPremiumAccessAsync(user.Id).Returns(hasPremiumAccess);
+
+        var result = await sutProvider.Sut.CanAccessPremium(user);
+
+        Assert.Equal(hasPremiumAccess, result);
+        await sutProvider.GetDependency<IHasPremiumAccessQuery>().Received(1).HasPremiumAccessAsync(user.Id);
+        await sutProvider.GetDependency<IHasPremiumAccessQuery>().DidNotReceiveWithAnyArgs()
+            .HasPremiumFromOrganizationAsync(Arg.Any<Guid>());
+    }
+
+    [Theory, BitAutoData]
     public async Task HasPremiumFromOrganization_Returns_False_If_No_Orgs(SutProvider<UserService> sutProvider, User user)
     {
         sutProvider.GetDependency<IOrganizationUserRepository>().GetManyByUserAsync(user.Id).Returns(new List<OrganizationUser>());
