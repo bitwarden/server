@@ -1140,8 +1140,11 @@ public class AccountControllerTest
         return newUserId;
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_ExistingUserStagedWithPrivilegedControls_AtLimit_PromotesWithoutPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
@@ -1149,7 +1152,8 @@ public class AccountControllerTest
         var existingUser = new User { Id = Guid.NewGuid(), Email = email, UsesKeyConnector = false };
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         var sendSeatNeededEmailCommand = ArrangePrivilegedControlsSeatUnavailable(
             sutProvider, organization, new PrivilegedControlsSeatLimitReachedError());
         var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
@@ -1167,15 +1171,19 @@ public class AccountControllerTest
         });
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_NewUserStagedWithPrivilegedControls_AtLimit_ProvisionsWithoutPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
         var email = "staged.new.user@example.com";
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, null, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, null, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         sutProvider.GetDependency<IPolicyQuery>()
             .RunAsync(orgId, PolicyType.TwoFactorAuthentication)
             .Returns(new PolicyStatus(orgId, PolicyType.TwoFactorAuthentication));
@@ -1246,8 +1254,11 @@ public class AccountControllerTest
         await sendSeatNeededEmailCommand.DidNotReceiveWithAnyArgs().RunAsync(default!, default!);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_ExistingUserStagedWithPrivilegedControls_InviteSendFails_RestoresPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
@@ -1255,7 +1266,8 @@ public class AccountControllerTest
         var existingUser = new User { Id = Guid.NewGuid(), Email = email, UsesKeyConnector = false };
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         var sendSeatNeededEmailCommand = ArrangePrivilegedControlsSeatUnavailable(
             sutProvider, organization, new PrivilegedControlsSeatLimitReachedError());
         sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
@@ -1303,8 +1315,12 @@ public class AccountControllerTest
         Organization organization,
         User? existingUser,
         OrganizationUser stagedOrgUser,
-        string email)
+        string email,
+        bool ssoJitProvisionValidOrgUserFlagEnabled = false)
     {
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(ssoJitProvisionValidOrgUserFlagEnabled);
         sutProvider.GetDependency<II18nService>()
             .T(Arg.Any<string>(), Arg.Any<object?[]>())
             .Returns(ci => (string)ci[0]!);

@@ -391,7 +391,7 @@ public class ProvidersControllerTests
         Assert.Equal("CreateOrganization", redirect.ActionName);
         Assert.Equal(provider.Id, redirect.RouteValues!["providerId"]);
         Assert.Equal(
-            "Organizations managed by a provider can't use Privileged Access Management",
+            "Turn on Privileged Controls from the organization's edit page after it's created.",
             (string)sutProvider.Sut.TempData["Error"]);
         await sutProvider.GetDependency<IResellerClientOrganizationSignUpCommand>().DidNotReceiveWithAnyArgs()
             .SignUpResellerClientAsync(default, default);
