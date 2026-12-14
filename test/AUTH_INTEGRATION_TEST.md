@@ -9,6 +9,7 @@ The repo guide names test classes after scenarios. Auth also organizes folders. 
 | Term | Meaning |
 |---|---|
 | Domain | A product area that users know, such as master password, registration, or two-step login. |
+| Protocol endpoint | An endpoint that implements a standard protocol, such as OAuth 2.0 or SAML 2.0. The term is narrower than "endpoint": every protocol endpoint is an endpoint, but a Bitwarden API endpoint, such as `/accounts/register/finish`, is not a protocol endpoint. Only protocol endpoints get a protocol folder (rule 2). Other endpoints follow rule 1. |
 | Protocol folder | A folder for a protocol endpoint, or a group of protocol endpoints, that several domains use through shared code, such as `TokenEndpoint/` or `Saml2/`. |
 | Shared rule | A behavior that one shared code path applies, with the same result, to several grant types or endpoints, such as two-step login at the token endpoint. A behavior that can break for one grant type or endpoint only is not a shared rule. |
 
