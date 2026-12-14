@@ -27,6 +27,16 @@
           "Bitwarden.Server.Sdk.Environment": "0.1.0"
         }
       },
+      "Microsoft.IdentityModel.Tokens.Saml": {
+        "type": "Direct",
+        "requested": "[5.7.1, 5.7.1]",
+        "resolved": "5.7.1",
+        "contentHash": "kAGRgfpTvb60f6Mgj4WOx4UdfNBBY2c6p1bOkOgE3aabdMX1cqit/dRBfwh8Wmc9No4EhTODGjnIXUqcujVLZg==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Tokens": "5.7.1",
+          "Microsoft.IdentityModel.Xml": "5.7.1"
+        }
+      },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {
         "type": "Direct",
         "requested": "[1.19.1, )",
@@ -809,23 +819,12 @@
           "Microsoft.IdentityModel.Logging": "8.19.2"
         }
       },
-      "Microsoft.IdentityModel.Tokens.Saml": {
-        "type": "Transitive",
-        "resolved": "5.2.4",
-        "contentHash": "00JslaTaHAUtMqiv/C/jQBqqrHkYmTe2n08qqrsHW57xVKTu+vOoi75HqDZbK3SAnRuadevDtvGCHf7V5GOQDQ==",
-        "dependencies": {
-          "Microsoft.IdentityModel.Tokens": "5.2.4",
-          "Microsoft.IdentityModel.Xml": "5.2.4",
-          "NETStandard.Library": "1.6.1"
-        }
-      },
       "Microsoft.IdentityModel.Xml": {
         "type": "Transitive",
-        "resolved": "5.2.4",
-        "contentHash": "v0UUzcpzz+mcR+Fzp8wFrcBt0Br0nJH5vuAdmlUmFqoc/DuDt/u5fcXVFRP3D77l22CQ/Rs3FTXUeXrTvi4gPg==",
+        "resolved": "5.7.1",
+        "contentHash": "EhQ024zEfuHOIDMl6bgXbUf8wyRLXGT6HP9bMAv/LchDzXPpuq6945hiW4LeKoz7rB9puzoRUJ/DGz8ERyvcxA==",
         "dependencies": {
-          "Microsoft.IdentityModel.Tokens": "5.2.4",
-          "NETStandard.Library": "1.6.1"
+          "Microsoft.IdentityModel.Tokens": "5.7.1"
         }
       },
       "Microsoft.NETCore.Platforms": {
