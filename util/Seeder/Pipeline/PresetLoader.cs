@@ -426,8 +426,9 @@ internal static class PresetLoader
                 "loginonly" => CipherTypeDistributions.LoginOnly,
                 "documentationheavy" => CipherTypeDistributions.DocumentationHeavy,
                 "developerfocused" => CipherTypeDistributions.DeveloperFocused,
+                "alltypes" => CipherTypeDistributions.AllTypes,
                 _ => throw new InvalidOperationException(
-                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused."),
+                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused, allTypes."),
             };
         }
 

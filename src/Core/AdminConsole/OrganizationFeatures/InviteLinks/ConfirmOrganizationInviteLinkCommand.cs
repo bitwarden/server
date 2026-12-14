@@ -65,6 +65,17 @@ public class ConfirmOrganizationInviteLinkCommand(
         var organization = validationResult.AsSuccess.Organization;
         var existingOrganizationUser = validationResult.AsSuccess.ExistingOrganizationUser;
 
+        // Checked before the membership is written, so a rejected enrollment leaves nothing written
+        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled &&
+            request.ResetPasswordKeyContainedKeyId is not null)
+        {
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(request.ResetPasswordKeyContainedKeyId))
+            {
+                return new ResetPasswordKeyUserKeyNotCurrentError();
+            }
+        }
+
         var membershipResult = await AddUserToOrganizationAsync(request, existingOrganizationUser, user, organization);
         if (membershipResult.IsError)
         {
@@ -91,7 +102,7 @@ public class ConfirmOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         // The membership now carries the organization key, so notify the user's other devices to sync it.

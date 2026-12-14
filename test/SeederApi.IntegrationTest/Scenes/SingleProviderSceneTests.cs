@@ -3,12 +3,16 @@ using System.Text.Json;
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
+using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
+using Bit.Infrastructure.EntityFramework.Billing.Models;
+using Bit.Infrastructure.EntityFramework.Providers.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -76,7 +80,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Single(providerResult.GetProperty("providerOrganizationIds").EnumerateArray());
         Assert.NotEqual(Guid.Empty, providerResult.GetProperty("providerUserId").GetGuid());
 
-        var provider = await _factory.GetProviderAsync(providerId);
+        var provider = await GetProviderAsync(providerId);
         Assert.Equal(ProviderType.Msp, provider.Type);
         Assert.Equal(ProviderStatusType.Billable, provider.Status);
         Assert.True(provider.Enabled);
@@ -85,18 +89,21 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal("cus_test123", provider.GatewayCustomerId);
         Assert.Equal("sub_test123", provider.GatewaySubscriptionId);
 
-        var admin = await _factory.GetProviderAdminAsync(providerId);
+        var admin = await _factory.Data.ReadAsync(db =>
+            db.ProviderUsers.SingleAsync(pu =>
+                pu.ProviderId == providerId && pu.Type == ProviderUserType.ProviderAdmin));
         Assert.Equal(providerAdminUserId, admin.UserId);
         Assert.Equal(ProviderUserStatusType.Confirmed, admin.Status);
         Assert.False(string.IsNullOrEmpty(admin.Key));
 
-        var orgLink = await _factory.GetProviderOrganizationAsync(providerId);
+        var orgLink = await _factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.SingleAsync(po => po.ProviderId == providerId));
         Assert.Equal(organizationId, orgLink.OrganizationId);
         // The organization key is wrapped under the provider key as a type-2 EncString (not the base64
         // text), so a client can unwrap it back into the organization key via unwrap_symmetric_key.
         Assert.StartsWith("2.", orgLink.Key);
 
-        var plans = await _factory.GetProviderPlansAsync(providerId);
+        var plans = await GetProviderPlansAsync(providerId);
         Assert.Equal(2, plans.Count);
         Assert.Contains(plans, pp => pp.PlanType == PlanType.TeamsMonthly);
         Assert.Contains(plans, pp => pp.PlanType == PlanType.EnterpriseMonthly);
@@ -107,13 +114,14 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
 
         // Providers (and their cascading users/orgs/plans links) are deleted first, then the linked
         // owner/org-owner users and the client organization tracked under the same play.
-        Assert.False(await _factory.ProviderExistsAsync(providerId));
-        Assert.False(await _factory.ProviderHasUsersAsync(providerId));
-        Assert.False(await _factory.ProviderHasOrganizationsAsync(providerId));
-        Assert.False(await _factory.ProviderHasPlansAsync(providerId));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Id == providerId)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.ProviderUsers.AnyAsync(pu => pu.ProviderId == providerId)));
+        Assert.False(await ProviderHasOrganizationsAsync(providerId));
+        Assert.False(await _factory.Data.ReadAsync(db => db.ProviderPlans.AnyAsync(pp => pp.ProviderId == providerId)));
 
-        Assert.False(await _factory.EitherUserExistsAsync(providerAdminUserId, orgOwnerUserId));
-        Assert.False(await _factory.OrganizationExistsAsync(organizationId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.Users.AnyAsync(u => u.Id == providerAdminUserId || u.Id == orgOwnerUserId)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Id == organizationId)));
     }
 
     [Theory]
@@ -135,7 +143,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        var provider = await _factory.GetProviderAsync(providerId);
+        var provider = await GetProviderAsync(providerId);
         Assert.Equal(type, provider.Type);
         Assert.Equal(status, provider.Status);
     }
@@ -171,10 +179,10 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
-        Assert.False(await _factory.OrganizationHasProviderAsync(organizationId));
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await OrganizationHasProviderAsync(organizationId));
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Created, organization.Status);
         Assert.Equal(PlanType.EnterpriseAnnually, organization.PlanType);
     }
@@ -206,8 +214,8 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
     }
 
     [Theory]
@@ -236,14 +244,16 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        Assert.True(await _factory.ProviderOrganizationExistsAsync(providerId, organizationId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.AnyAsync(po =>
+                po.ProviderId == providerId && po.OrganizationId == organizationId)));
 
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Created, organization.Status);
         Assert.Equal(PlanType.EnterpriseAnnually, organization.PlanType);
         Assert.Equal("sub_seed", organization.GatewaySubscriptionId);
 
-        var plan = await _factory.GetProviderPlanAsync(providerId);
+        var plan = await GetProviderPlanAsync(providerId);
         Assert.Equal(0, plan.AllocatedSeats);
     }
 
@@ -277,8 +287,8 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        var provider = await _factory.GetProviderAsync(providerId);
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        var provider = await GetProviderAsync(providerId);
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Managed, organization.Status);
         Assert.Equal(PlanType.EnterpriseMonthly, organization.PlanType);
         Assert.Equal("Enterprise (Monthly)", organization.Plan);
@@ -300,7 +310,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         var (organizationId, organizationKeyB64) =
             await SeedClientOrganizationAsync(playId, orgOwnerUserId, PlanType.TeamsAnnually, 6);
 
-        var seeded = await _factory.GetOrganizationAsync(organizationId);
+        var seeded = await GetOrganizationAsync(organizationId);
         Assert.False(seeded.UseSso);
         Assert.False(seeded.UsePolicies);
         Assert.False(seeded.UseResetPassword);
@@ -316,7 +326,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Managed, organization.Status);
         Assert.Equal(PlanType.EnterpriseAnnually, organization.PlanType);
         Assert.Equal("Enterprise (Annually)", organization.Plan);
@@ -325,7 +335,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.True(organization.UseResetPassword);
         Assert.True(organization.UseMyItems);
 
-        var plan = await _factory.GetProviderPlanAsync(providerId);
+        var plan = await GetProviderPlanAsync(providerId);
         Assert.Equal(PlanType.EnterpriseAnnually, plan.PlanType);
         Assert.Equal(6, plan.AllocatedSeats);
     }
@@ -360,7 +370,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        var plans = await _factory.GetProviderPlansAsync(providerId);
+        var plans = await GetProviderPlansAsync(providerId);
 
         var teams = plans.Single(pp => pp.PlanType == PlanType.TeamsMonthly);
         Assert.Equal(20, teams.SeatMinimum);
@@ -392,11 +402,11 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         var providerId = providerResult.GetProperty("providerId").GetGuid();
         Assert.Empty(providerResult.GetProperty("providerOrganizationIds").EnumerateArray());
 
-        var provider = await _factory.GetProviderAsync(providerId);
+        var provider = await GetProviderAsync(providerId);
         Assert.Equal(ProviderStatusType.Billable, provider.Status);
-        Assert.False(await _factory.ProviderHasOrganizationsAsync(providerId));
+        Assert.False(await ProviderHasOrganizationsAsync(providerId));
 
-        var plan = await _factory.GetProviderPlanAsync(providerId);
+        var plan = await GetProviderPlanAsync(providerId);
         Assert.Equal(PlanType.EnterpriseMonthly, plan.PlanType);
         Assert.Equal(10, plan.SeatMinimum);
         Assert.Equal(0, plan.AllocatedSeats);
@@ -430,10 +440,10 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
-        Assert.False(await _factory.OrganizationHasProviderAsync(organizationId));
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await OrganizationHasProviderAsync(organizationId));
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Created, organization.Status);
         Assert.Equal(PlanType.EnterpriseAnnually, organization.PlanType);
     }
@@ -468,10 +478,15 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
-        Assert.False(await _factory.EitherOrganizationHasProviderAsync(valid.OrganizationId, malformed.OrganizationId));
-        var organizations = await _factory.GetOrganizationsAsync(valid.OrganizationId, malformed.OrganizationId);
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.AnyAsync(po =>
+                po.OrganizationId == valid.OrganizationId || po.OrganizationId == malformed.OrganizationId)));
+        var organizations = await _factory.Data.ReadAsync(db =>
+            db.Organizations
+                .Where(o => o.Id == valid.OrganizationId || o.Id == malformed.OrganizationId)
+                .ToListAsync());
         Assert.Equal(2, organizations.Count);
         Assert.All(organizations, o =>
         {
@@ -512,9 +527,9 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("already belongs to a provider", await response.Content.ReadAsStringAsync());
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(secondProviderName));
-        Assert.False(await _factory.UserIsProviderUserAsync(secondAdminUserId));
-        Assert.Equal(1, await _factory.CountProviderOrganizationsAsync(organizationId));
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(secondProviderName));
+        Assert.False(await UserIsProviderUserAsync(secondAdminUserId));
+        Assert.Equal(1, await CountProviderOrganizationsAsync(organizationId));
     }
 
     [Fact]
@@ -538,8 +553,8 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         var providerId = providerResult.GetProperty("providerId").GetGuid();
         Assert.Single(providerResult.GetProperty("providerOrganizationIds").EnumerateArray());
 
-        Assert.Equal(1, await _factory.CountProviderOrganizationsAsync(organizationId));
-        var plan = await _factory.GetProviderPlanAsync(providerId);
+        Assert.Equal(1, await CountProviderOrganizationsAsync(organizationId));
+        var plan = await GetProviderPlanAsync(providerId);
         Assert.Equal(7, plan.AllocatedSeats);
     }
 
@@ -573,10 +588,10 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.DoesNotContain(organizationKeyB64, body);
         Assert.DoesNotContain(otherOrganizationKeyB64, body);
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
-        Assert.False(await _factory.OrganizationHasProviderAsync(organizationId));
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await OrganizationHasProviderAsync(organizationId));
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Created, organization.Status);
     }
 
@@ -600,7 +615,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerId = providerResult.GetProperty("providerId").GetGuid();
 
-        var plan = await _factory.GetProviderPlanAsync(providerId);
+        var plan = await GetProviderPlanAsync(providerId);
         Assert.Equal(PlanType.EnterpriseMonthly, plan.PlanType);
         Assert.Equal(10, plan.SeatMinimum);
     }
@@ -633,10 +648,10 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
             $"Conflicting seat minimums requested for plan {PlanType.EnterpriseMonthly}.",
             await response.Content.ReadAsStringAsync());
 
-        Assert.False(await _factory.ProviderExistsWithNameEndingWithAsync(providerName));
-        Assert.False(await _factory.UserIsProviderUserAsync(providerAdminUserId));
-        Assert.False(await _factory.OrganizationHasProviderAsync(organizationId));
-        var organization = await _factory.GetOrganizationAsync(organizationId);
+        Assert.False(await ProviderExistsWithNameEndingWithAsync(providerName));
+        Assert.False(await UserIsProviderUserAsync(providerAdminUserId));
+        Assert.False(await OrganizationHasProviderAsync(organizationId));
+        var organization = await GetOrganizationAsync(organizationId);
         Assert.Equal(OrganizationStatusType.Created, organization.Status);
     }
 
@@ -670,7 +685,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         });
         var providerUserId = memberResult.GetProperty("providerUserId").GetGuid();
 
-        var member = await _factory.GetProviderUserAsync(providerUserId);
+        var member = await _factory.Data.ReadAsync(db => db.ProviderUsers.SingleAsync(pu => pu.Id == providerUserId));
         Assert.Equal(providerId, member.ProviderId);
         Assert.Equal(type, member.Type);
         Assert.Equal(status, member.Status);
@@ -697,7 +712,7 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         var deleteResponse = await _client.DeleteAsync($"/seed/{playId}");
         await Assert.SuccessResponseAsync(deleteResponse);
 
-        Assert.False(await _factory.ProviderUserExistsAsync(providerUserId));
+        Assert.False(await _factory.Data.ReadAsync(db => db.ProviderUsers.AnyAsync(pu => pu.Id == providerUserId)));
     }
 
     private static SingleProviderScene.OrganizationLink Link(Guid organizationId, string organizationKeyB64) =>
@@ -749,4 +764,31 @@ public class SingleProviderSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.NotNull(model!.Result);
         return (JsonElement)model.Result!;
     }
+
+    private Task<Provider> GetProviderAsync(Guid providerId) =>
+        _factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == providerId));
+
+    private Task<List<ProviderPlan>> GetProviderPlansAsync(Guid providerId) =>
+        _factory.Data.ReadAsync(db => db.ProviderPlans.Where(pp => pp.ProviderId == providerId).ToListAsync());
+
+    private Task<bool> ProviderHasOrganizationsAsync(Guid providerId) =>
+        _factory.Data.ReadAsync(db => db.ProviderOrganizations.AnyAsync(po => po.ProviderId == providerId));
+
+    private Task<bool> ProviderExistsWithNameEndingWithAsync(string providerName) =>
+        _factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name!.EndsWith(providerName)));
+
+    private Task<bool> UserIsProviderUserAsync(Guid userId) =>
+        _factory.Data.ReadAsync(db => db.ProviderUsers.AnyAsync(pu => pu.UserId == userId));
+
+    private Task<bool> OrganizationHasProviderAsync(Guid organizationId) =>
+        _factory.Data.ReadAsync(db => db.ProviderOrganizations.AnyAsync(po => po.OrganizationId == organizationId));
+
+    private Task<Organization> GetOrganizationAsync(Guid organizationId) =>
+        _factory.Data.ReadAsync(db => db.Organizations.SingleAsync(o => o.Id == organizationId));
+
+    private Task<ProviderPlan> GetProviderPlanAsync(Guid providerId) =>
+        _factory.Data.ReadAsync(db => db.ProviderPlans.SingleAsync(pp => pp.ProviderId == providerId));
+
+    private Task<int> CountProviderOrganizationsAsync(Guid organizationId) =>
+        _factory.Data.ReadAsync(db => db.ProviderOrganizations.CountAsync(po => po.OrganizationId == organizationId));
 }

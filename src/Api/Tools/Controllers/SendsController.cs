@@ -75,6 +75,7 @@ public class SendsController : Controller
         _eventService = eventService;
         _sendEventClassifier = sendEventClassifier;
         _featureService = featureService;
+        _cipherRepository = cipherRepository;
     }
 
     #region Anonymous endpoints

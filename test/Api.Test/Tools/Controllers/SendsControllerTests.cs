@@ -23,6 +23,7 @@ using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Utilities;
+using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
@@ -935,6 +936,66 @@ public class SendsControllerTests : IDisposable
     }
 
     [Theory, AutoData]
+    public async Task AccessUsingAuth_ItemSendWithDeletedCipher_ThrowsNotFound(Guid sendId, Guid itemId)
+    {
+        var send = CreateItemSendForAccess(sendId, itemId, cipherId: itemId);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _sendRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(default);
+    }
+
+    [Theory, AutoData]
+    public async Task AccessUsingAuth_LegacyItemSendWithoutCipherId_ReadsItemIdFromData_ThrowsNotFound(Guid sendId, Guid itemId)
+    {
+        // Sends created before CipherId was populated still have the item id in their data.
+        var send = CreateItemSendForAccess(sendId, itemId, cipherId: null);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _cipherRepository.Received(1).GetByIdAsync(itemId);
+    }
+
+    [Theory, AutoData]
+    public async Task AccessUsingAuth_ItemSendWithMalformedData_ThrowsNotFound(Guid sendId)
+    {
+        var send = CreateItemSendForAccess(sendId, Guid.NewGuid(), cipherId: null);
+        send.Data = "{ \"metadata\": ";
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _cipherRepository.DidNotReceiveWithAnyArgs().GetByIdAsync(default);
+    }
+
+    private static Send CreateItemSendForAccess(Guid sendId, Guid itemId, Guid? cipherId)
+    {
+        return new Send
+        {
+            Id = sendId,
+            Type = SendType.Item,
+            CipherId = cipherId,
+            Data = JsonSerializer.Serialize(new SendItemData
+            {
+                Data = "ENCRYPTED_DATA",
+                EncryptionVersion = SendEncryptionType.V1,
+                Metadata = new SendItemMetadata { ItemId = itemId },
+            }),
+            DeletionDate = DateTime.UtcNow.AddDays(7),
+            Disabled = false,
+            AccessCount = 0,
+            MaxAccessCount = null
+        };
+    }
+
+    [Theory, AutoData]
     public async Task AccessUsingAuth_WithHideEmail_DoesNotIncludeCreatorIdentifier(Guid sendId, User creator)
     {
         var send = new Send
@@ -1744,6 +1805,7 @@ public class SendsControllerTests : IDisposable
             Id = sendId,
             UserId = userId,
             Type = SendType.Item,
+            CipherId = itemId,
             Data = JsonSerializer.Serialize(new SendItemData
             {
                 Data = "ENCRYPTED_DATA",

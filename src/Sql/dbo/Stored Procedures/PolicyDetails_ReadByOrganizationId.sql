@@ -67,6 +67,7 @@ BEGIN
                     INNER JOIN [dbo].[ProviderOrganizationView] PO ON PO.[ProviderId] = PU.[ProviderId]
                     WHERE PU.[UserId] = OU.[UserId]
                     AND PO.[OrganizationId] = P.[OrganizationId]
+                    AND PU.[Status] = 2 -- Confirmed
                 ) THEN 1
                 ELSE 0
             END AS [IsProvider]

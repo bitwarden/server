@@ -10,6 +10,7 @@ using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -24,6 +25,9 @@ namespace Bit.Core.Test.AdminConsole.OrganizationFeatures.InviteLinks;
 [SutProviderCustomize]
 public class AcceptOrganizationInviteLinkCommandTests
 {
+    private const string _resetPasswordKeyContainedKeyId = "0123456789abcdef0123456789abcdef";
+    private const string _otherKeyId = "fedcba9876543210fedcba9876543210";
+
     public static IEnumerable<object[]> SeatExpansionFailures() =>
     [
         [new BadRequestException("seat failure")],
@@ -642,7 +646,8 @@ public class AcceptOrganizationInviteLinkCommandTests
             OrganizationId = organization.Id,
             Code = Guid.Parse(inviteLink.Code),
             User = user,
-            ResetPasswordKey = resetPasswordKey
+            ResetPasswordKey = resetPasswordKey,
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId)
         };
 
         // Act
@@ -653,7 +658,50 @@ public class AcceptOrganizationInviteLinkCommandTests
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
             .Received(1)
             .UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, resetPasswordKey, user.Id);
+                organization.Id, user.Id, resetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptAsync_WithAutoEnrollAndStaleContainedKeyId_ReturnsUserKeyNotCurrentBeforeWritingMembership(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AccountRecoveryAutoEnrollEnabled = true,
+        });
+        // A rotation on another device replaced the user key that the client wrapped
+        user.SetUserKeyId(KeyId.FromHexEncodedString(_otherKeyId));
+
+        var request = new AcceptOrganizationInviteLinkRequest
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user,
+            ResetPasswordKey = "valid-key-123",
+            ResetPasswordKeyContainedKeyId = KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId)
+        };
+
+        // Act
+        var result = await sutProvider.Sut.AcceptAsync(request);
+
+        // Assert - nothing is written
+        Assert.True(result.IsError);
+        Assert.IsType<ResetPasswordKeyUserKeyNotCurrentError>(result.AsError);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .CreateAsync(default!);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(default!);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory, BitAutoData]
@@ -681,7 +729,7 @@ public class AcceptOrganizationInviteLinkCommandTests
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
             .DidNotReceiveWithAnyArgs()
             .UpdateUserResetPasswordEnrollmentAsync(
-                Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>());
+                Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<KeyId?>(), Arg.Any<Guid>());
         await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
             .DidNotReceiveWithAnyArgs()
             .DeleteAllByUserIdAsync(Arg.Any<Guid>());

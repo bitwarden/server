@@ -59,6 +59,11 @@ public class OrganizationUserAcceptRequestModel
     [EncryptedString]
     [EncryptedStringLength(1000)]
     public string ResetPasswordKey { get; set; }
+    /// <summary>
+    /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
+    /// </summary>
+    [KeyId]
+    public string ResetPasswordKeyContainedKeyId { get; set; }
 }
 
 public class OrganizationUserConfirmRequestModel
@@ -134,6 +139,11 @@ public class OrganizationUserResetPasswordEnrollmentRequestModel
 {
     [EncryptedStringLength(1000)]
     public string ResetPasswordKey { get; set; }
+    /// <summary>
+    /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
+    /// </summary>
+    [KeyId]
+    public string ResetPasswordKeyContainedKeyId { get; set; }
     public string MasterPasswordHash { get; set; }
 }
 #nullable enable

@@ -4,6 +4,7 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.JitProvisioning;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
@@ -27,6 +28,7 @@ using Bit.Sso.Exceptions;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
 using Bit.Sso.Utilities.Saml2;
+using Bitwarden.Server.Sdk.Features;
 using Duende.IdentityModel;
 using Duende.IdentityServer;
 using Duende.IdentityServer.Services;
@@ -64,6 +66,8 @@ public class AccountController : Controller
     private readonly ISendOrganizationInvitesCommand _sendOrganizationInvitesCommand;
     private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
     private readonly ISendPrivilegedControlsSeatNeededEmailCommand _sendPrivilegedControlsSeatNeededEmailCommand;
+    private readonly IJitProvisionOrganizationUserCommand _jitProvisionOrganizationUserCommand;
+    private readonly IFeatureService _featureService;
 
     public AccountController(
         IAuthenticationSchemeProvider schemeProvider,
@@ -87,7 +91,9 @@ public class AccountController : Controller
         IRegisterUserCommand registerUserCommand,
         ISendOrganizationInvitesCommand sendOrganizationInvitesCommand,
         IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
-        ISendPrivilegedControlsSeatNeededEmailCommand sendPrivilegedControlsSeatNeededEmailCommand)
+        ISendPrivilegedControlsSeatNeededEmailCommand sendPrivilegedControlsSeatNeededEmailCommand,
+        IJitProvisionOrganizationUserCommand jitProvisionOrganizationUserCommand,
+        IFeatureService featureService)
     {
         _schemeProvider = schemeProvider;
         _clientStore = clientStore;
@@ -111,6 +117,8 @@ public class AccountController : Controller
         _sendOrganizationInvitesCommand = sendOrganizationInvitesCommand;
         _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
         _sendPrivilegedControlsSeatNeededEmailCommand = sendPrivilegedControlsSeatNeededEmailCommand;
+        _jitProvisionOrganizationUserCommand = jitProvisionOrganizationUserCommand;
+        _featureService = featureService;
     }
 
     [HttpGet]
@@ -771,14 +779,21 @@ public class AccountController : Controller
         //-----------------------------------------------------------------
         if (possibleOrgUser == null)
         {
-            possibleOrgUser = new OrganizationUser
+            if (_featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser))
             {
-                OrganizationId = organization.Id,
-                UserId = newUser.Id,
-                Type = OrganizationUserType.User,
-                Status = OrganizationUserStatusType.Invited
-            };
-            await _organizationUserRepository.CreateAsync(possibleOrgUser);
+                possibleOrgUser = await _jitProvisionOrganizationUserCommand.RunAsync(organization.Id, email);
+            }
+            else
+            {
+                possibleOrgUser = new OrganizationUser
+                {
+                    OrganizationId = organization.Id,
+                    UserId = newUser.Id,
+                    Type = OrganizationUserType.User,
+                    Status = OrganizationUserStatusType.Invited
+                };
+                await _organizationUserRepository.CreateAsync(possibleOrgUser);
+            }
         }
 
         //-----------------------------------------------------------------
