@@ -5,6 +5,8 @@ namespace Bit.Core.Test.Auth.Sso;
 
 public class SamlSigningAlgorithmsTests
 {
+    private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+
     [Fact]
     public void Constants_MatchTheXmlSignatureAlgorithmUris()
     {
@@ -31,13 +33,13 @@ public class SamlSigningAlgorithmsTests
     }
 
     [Theory]
-    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")]
-    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384")]
-    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512")]
-    [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha1")]
-    [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha384")]
-    [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha512")]
-    [InlineData("HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256")]
+    [InlineData(SamlSigningAlgorithms.Sha256)]
+    [InlineData(SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.Sha512)]
+    [InlineData(SamlSigningAlgorithms.Sha1)]
+    [InlineData(SamlSigningAlgorithms.LegacySha384)]
+    [InlineData(SamlSigningAlgorithms.LegacySha512)]
+    [InlineData(Sha256UpperCase)]
     public void IsKnown_StoredAlgorithmUri_ReturnsTrue(string value)
     {
         Assert.True(SamlSigningAlgorithms.IsKnown(value));
@@ -49,8 +51,8 @@ public class SamlSigningAlgorithmsTests
     [InlineData(" ")]
     [InlineData("not-an-algorithm")]
     [InlineData("Example.Payload.Marker, Example.Payload")]
-    [InlineData(" http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")]
-    [InlineData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256 ")]
+    [InlineData(" " + SamlSigningAlgorithms.Sha256)]
+    [InlineData(SamlSigningAlgorithms.Sha256 + " ")]
     [InlineData("http://example.com/2001/04/xmldsig-more#rsa-sha256")]
     [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256")]
     [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha256")]

@@ -27,6 +27,9 @@ namespace Bit.SSO.Test.Utilities;
 public class DynamicAuthenticationSchemeProviderTests
 {
     private const string _authority = "https://idp.example.com";
+    private const string _sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string _notAnAlgorithm = "not-an-algorithm";
+    private const string _typeName = "Example.Payload.Marker, Example.Payload";
 
     [Fact]
     public void OnMetadataCreated_NonSigningKeyExists_AddsAcceptedAlgorithmsInOrder()
@@ -262,13 +265,13 @@ public class DynamicAuthenticationSchemeProviderTests
     }
 
     [Theory]
-    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")]
-    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384")]
-    [BitAutoData("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512")]
-    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha1")]
-    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha384")]
-    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha512")]
-    [BitAutoData("HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256")]
+    [BitAutoData(SamlSigningAlgorithms.Sha256)]
+    [BitAutoData(SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(SamlSigningAlgorithms.Sha1)]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha384)]
+    [BitAutoData(SamlSigningAlgorithms.LegacySha512)]
+    [BitAutoData(_sha256UpperCase)]
     public async Task GetSchemeAsync_Saml2ConfigWithKnownOutboundSigningAlgorithm_UsesItAsStored(
         string algorithm,
         Guid organizationId,
@@ -285,12 +288,12 @@ public class DynamicAuthenticationSchemeProviderTests
     }
 
     [Theory]
-    [BitAutoData("Example.Payload.Marker, Example.Payload", true)]
-    [BitAutoData("Example.Payload.Marker, Example.Payload", false)]
-    [BitAutoData("not-an-algorithm", true)]
-    [BitAutoData("not-an-algorithm", false)]
-    [BitAutoData(" http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", true)]
-    [BitAutoData(" http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", false)]
+    [BitAutoData(_typeName, true)]
+    [BitAutoData(_typeName, false)]
+    [BitAutoData(_notAnAlgorithm, true)]
+    [BitAutoData(_notAnAlgorithm, false)]
+    [BitAutoData(" " + SamlSigningAlgorithms.Sha256, true)]
+    [BitAutoData(" " + SamlSigningAlgorithms.Sha256, false)]
     public async Task GetSchemeAsync_Saml2ConfigWithUnsupportedOutboundSigningAlgorithm_UsesNoStoredOrKnownAlgorithm(
         string value,
         bool setOnIdp,
@@ -299,16 +302,8 @@ public class DynamicAuthenticationSchemeProviderTests
     {
         var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
         {
-            data.SpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha256;
-            if (setOnIdp)
-            {
-                data.IdpOutboundSigningAlgorithm = value;
-            }
-            else
-            {
-                data.SpOutboundSigningAlgorithm = value;
-                data.IdpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha256;
-            }
+            data.SpOutboundSigningAlgorithm = setOnIdp ? SamlSigningAlgorithms.Sha256 : value;
+            data.IdpOutboundSigningAlgorithm = setOnIdp ? value : SamlSigningAlgorithms.Sha256;
         });
 
         var used = setOnIdp
@@ -323,15 +318,13 @@ public class DynamicAuthenticationSchemeProviderTests
         Guid organizationId,
         SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
     {
-        const string sha384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384";
-
         var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
         {
-            data.SpOutboundSigningAlgorithm = sha384;
+            data.SpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha384;
             data.IdpOutboundSigningAlgorithm = null;
         });
 
-        Assert.Equal(sha384, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+        Assert.Equal(SamlSigningAlgorithms.Sha384, options.IdentityProviders.Default.OutboundSigningAlgorithm);
     }
 
     [Theory, BitAutoData]
@@ -339,16 +332,14 @@ public class DynamicAuthenticationSchemeProviderTests
         Guid organizationId,
         SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
     {
-        const string value = "Example.Payload.Marker, Example.Payload";
-
         var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
         {
-            data.SpOutboundSigningAlgorithm = value;
+            data.SpOutboundSigningAlgorithm = _typeName;
             data.IdpOutboundSigningAlgorithm = null;
         });
 
         var used = options.IdentityProviders.Default.OutboundSigningAlgorithm;
-        Assert.NotEqual(value, used);
+        Assert.NotEqual(_typeName, used);
         Assert.False(SamlSigningAlgorithms.IsKnown(used));
     }
 
@@ -360,15 +351,14 @@ public class DynamicAuthenticationSchemeProviderTests
         Guid organizationId,
         SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
     {
-        const string value = "unsupported-algorithm-value";
         var settingName = setOnIdp
             ? nameof(SsoConfigurationData.IdpOutboundSigningAlgorithm)
             : nameof(SsoConfigurationData.SpOutboundSigningAlgorithm);
 
         await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
         {
-            data.SpOutboundSigningAlgorithm = setOnIdp ? SamlSigningAlgorithms.Sha256 : value;
-            data.IdpOutboundSigningAlgorithm = setOnIdp ? value : SamlSigningAlgorithms.Sha256;
+            data.SpOutboundSigningAlgorithm = setOnIdp ? SamlSigningAlgorithms.Sha256 : _notAnAlgorithm;
+            data.IdpOutboundSigningAlgorithm = setOnIdp ? _notAnAlgorithm : SamlSigningAlgorithms.Sha256;
         });
 
         var logger = sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>();
@@ -380,7 +370,7 @@ public class DynamicAuthenticationSchemeProviderTests
             Arg.Any<Func<object, Exception?, string>>());
         Assert.DoesNotContain(
             logger.ReceivedCalls(),
-            call => call.GetArguments().Any(argument => argument?.ToString()?.Contains(value) == true));
+            call => call.GetArguments().Any(argument => argument?.ToString()?.Contains(_notAnAlgorithm) == true));
     }
 
     [Theory, BitAutoData]
@@ -394,12 +384,7 @@ public class DynamicAuthenticationSchemeProviderTests
             data.IdpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha512;
         });
 
-        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
-            LogLevel.Warning,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        AssertNoWarningLogged(sutProvider);
     }
 
     [Theory, BitAutoData]
@@ -432,12 +417,7 @@ public class DynamicAuthenticationSchemeProviderTests
         });
 
         Assert.Equal(SamlSigningAlgorithms.Sha384, options.IdentityProviders.Default.OutboundSigningAlgorithm);
-        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
-            LogLevel.Warning,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        AssertNoWarningLogged(sutProvider);
     }
 
     [Theory]
@@ -456,12 +436,7 @@ public class DynamicAuthenticationSchemeProviderTests
 
         Assert.Equal(SamlSigningAlgorithms.Sha256, options.SPOptions.OutboundSigningAlgorithm);
         Assert.Equal(SamlSigningAlgorithms.Sha256, options.IdentityProviders.Default.OutboundSigningAlgorithm);
-        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
-            LogLevel.Warning,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        AssertNoWarningLogged(sutProvider);
     }
 
     /// <summary>
@@ -505,6 +480,14 @@ public class DynamicAuthenticationSchemeProviderTests
 
         return Assert.IsType<Saml2Options>(Assert.IsType<DynamicAuthenticationScheme>(scheme).Options);
     }
+
+    private static void AssertNoWarningLogged(SutProvider<DynamicAuthenticationSchemeProvider> sutProvider) =>
+        sutProvider.GetDependency<ILogger<DynamicAuthenticationSchemeProvider>>().DidNotReceive().Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Any<object>(),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
 
     private static EntityDescriptor BuildEntityDescriptor(KeyDescriptor keyDescriptor)
     {

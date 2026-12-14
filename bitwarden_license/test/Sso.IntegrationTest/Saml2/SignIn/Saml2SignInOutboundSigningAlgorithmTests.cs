@@ -2,6 +2,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Bit.Core.Auth.Enums;
+using Bit.Core.Sso;
 using Xunit;
 using static Bit.Sso.IntegrationTest.Helpers.Saml2OutboundSigningTestHelpers;
 
@@ -14,20 +15,18 @@ namespace Bit.Sso.IntegrationTest.Saml2.SignIn;
 /// </summary>
 public class Saml2SignInOutboundSigningAlgorithmTests
 {
-    private const string Sha256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
-    private const string Sha384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384";
-    private const string Sha512 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512";
-    private const string Sha1 = "http://www.w3.org/2000/09/xmldsig#rsa-sha1";
+    private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string NotAnAlgorithm = "not-an-algorithm";
 
     /// <summary>
     /// With the HTTP-Redirect binding, the handler signs the AuthnRequest with the stored identity provider
     /// outbound signing algorithm, so the identity provider gets the algorithm that the organization configured.
     /// </summary>
     [Theory]
-    [InlineData(Sha256)]
-    [InlineData(Sha384)]
-    [InlineData(Sha512)]
-    [InlineData("HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256")]
+    [InlineData(SamlSigningAlgorithms.Sha256)]
+    [InlineData(SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.Sha512)]
+    [InlineData(Sha256UpperCase)]
     public async Task SignIn_RedirectBinding_SignsWithTheStoredAlgorithm(string algorithm)
     {
         // Arrange
@@ -53,7 +52,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         // Arrange
         using var arrangement = await ArrangeAsync(data =>
         {
-            data.SpOutboundSigningAlgorithm = Sha384;
+            data.SpOutboundSigningAlgorithm = SamlSigningAlgorithms.Sha384;
             data.IdpOutboundSigningAlgorithm = null;
         });
 
@@ -62,7 +61,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
 
         // Assert
         Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
-        Assert.Contains("SigAlg=" + Uri.EscapeDataString(Sha384), response.Headers.Location!.OriginalString);
+        Assert.Contains("SigAlg=" + Uri.EscapeDataString(SamlSigningAlgorithms.Sha384), response.Headers.Location!.OriginalString);
     }
 
     /// <summary>
@@ -71,10 +70,10 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     /// SSO logins keep working.
     /// </summary>
     [Theory]
-    [InlineData(Sha256)]
-    [InlineData(Sha384)]
-    [InlineData(Sha512)]
-    [InlineData(Sha1)]
+    [InlineData(SamlSigningAlgorithms.Sha256)]
+    [InlineData(SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.Sha512)]
+    [InlineData(SamlSigningAlgorithms.Sha1)]
     public async Task SignIn_PostBinding_ReturnsFormWithRequestSignedWithTheStoredAlgorithm(string algorithm)
     {
         // Arrange
@@ -109,7 +108,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         using var arrangement = await ArrangeAsync(data =>
         {
             data.IdpBindingType = binding;
-            data.IdpOutboundSigningAlgorithm = "not-an-algorithm";
+            data.IdpOutboundSigningAlgorithm = NotAnAlgorithm;
         });
 
         // Act
@@ -129,7 +128,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         using var arrangement = await ArrangeAsync(data =>
         {
             data.SpSigningBehavior = Saml2SigningBehavior.Never;
-            data.IdpOutboundSigningAlgorithm = "not-an-algorithm";
+            data.IdpOutboundSigningAlgorithm = NotAnAlgorithm;
         });
 
         // Act
