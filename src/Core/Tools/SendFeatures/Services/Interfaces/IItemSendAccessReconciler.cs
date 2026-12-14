@@ -1,4 +1,4 @@
-namespace Bit.Core.Tools.SendFeatures.Services.Interfaces;
+﻿namespace Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 /// <summary>
 /// Deletes item-type Sends whose owner no longer has the access needed to share the referenced cipher.

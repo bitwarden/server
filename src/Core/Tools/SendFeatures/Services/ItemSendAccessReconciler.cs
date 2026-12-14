@@ -1,4 +1,4 @@
-using Bit.Core.Repositories;
+﻿using Bit.Core.Repositories;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;

@@ -1,4 +1,4 @@
-using Bit.Core.Jobs;
+﻿using Bit.Core.Jobs;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Quartz;
 

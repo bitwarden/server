@@ -1,9 +1,10 @@
+﻿using System.Text.Json;
 using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
-using Bit.Core.Tools.Repositories;
 using Bit.Core.Tools.Models.Data;
+using Bit.Core.Tools.Repositories;
 using Bit.Core.Tools.SendFeatures.Commands.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services;
 using Bit.Core.Vault.Enums;
@@ -13,7 +14,6 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
-using System.Text.Json;
 using Xunit;
 
 namespace Bit.Core.Test.Tools.SendFeatures.Services;

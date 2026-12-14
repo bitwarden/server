@@ -23,7 +23,6 @@ using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Utilities;
-using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
@@ -939,10 +938,11 @@ public class SendsControllerTests : IDisposable
     public async Task AccessUsingAuth_ItemSendWithDeletedCipher_ThrowsNotFound(Guid sendId, Guid itemId)
     {
         var send = CreateItemSendForAccess(sendId, itemId, cipherId: itemId);
+        send.UserId = Guid.NewGuid();
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendRepository.GetByIdAsync(sendId).Returns(send);
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
-        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+        _cipherRepository.GetByIdAsync(itemId, send.UserId.Value).Returns((CipherDetails)null);
 
         await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
         await _sendRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(default);
@@ -953,13 +953,14 @@ public class SendsControllerTests : IDisposable
     {
         // Sends created before CipherId was populated still have the item id in their data.
         var send = CreateItemSendForAccess(sendId, itemId, cipherId: null);
+        send.UserId = Guid.NewGuid();
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendRepository.GetByIdAsync(sendId).Returns(send);
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
-        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+        _cipherRepository.GetByIdAsync(itemId, send.UserId.Value).Returns((CipherDetails)null);
 
         await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
-        await _cipherRepository.Received(1).GetByIdAsync(itemId);
+        await _cipherRepository.Received(1).GetByIdAsync(itemId, send.UserId.Value);
     }
 
     [Theory, AutoData]

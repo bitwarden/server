@@ -1,7 +1,6 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
-using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using System.Globalization;
 using System.Text.Json;
 using Azure.Messaging.EventGrid;
@@ -23,6 +22,7 @@ using Bit.Core.Pam.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Authorization;
 using Bit.Core.Vault.Authorization.Ciphers;
