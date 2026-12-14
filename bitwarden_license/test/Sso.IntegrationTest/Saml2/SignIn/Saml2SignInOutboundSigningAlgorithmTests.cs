@@ -2,21 +2,15 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Bit.Core.Auth.Enums;
-using Bit.Core.Auth.Models.Data;
-using Bit.Core.Utilities;
-using Bit.Sso.IntegrationTest.Helpers;
-using Bit.Sso.Utilities;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
+using static Bit.Sso.IntegrationTest.Helpers.Saml2OutboundSigningTestHelpers;
 
 namespace Bit.Sso.IntegrationTest.Saml2.SignIn;
 
 /// <summary>
 /// An anonymous GET to <c>/saml2/{organizationId}/SignIn</c> makes the handler build an AuthnRequest for
 /// the organization's identity provider, and sign it with the configured outbound signing algorithm when
-/// signing applies. An anonymous GET to <c>/saml2/{organizationId}</c> returns the service provider
-/// metadata, which the handler signs with the service provider outbound signing algorithm.
+/// signing applies.
 /// </summary>
 public class Saml2SignInOutboundSigningAlgorithmTests
 {
@@ -121,7 +115,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     /// The organization never signs its AuthnRequests, so the outbound signing algorithm is not used.
     /// </summary>
     [Fact]
-    public async Task SignIn_NotSigningWithUnsupportedAlgorithm_RedirectsWithoutSignature()
+    public async Task SignIn_SigningOffWithUnsupportedAlgorithm_RedirectsWithoutSignature()
     {
         // Arrange
         using var arrangement = await ArrangeAsync(data =>
@@ -139,15 +133,15 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     }
 
     /// <summary>
-    /// The handler does not use an unsupported value in either outbound signing algorithm setting, with either
-    /// binding. The setting holds an algorithm name, so the handler uses only the names that it recognizes.
+    /// The handler does not use an unsupported outbound signing algorithm. The setting holds an algorithm name,
+    /// so the handler uses only the names that it recognizes.
     /// </summary>
     [Theory]
     [InlineData(Saml2BindingType.HttpRedirect, true)]
     [InlineData(Saml2BindingType.HttpRedirect, false)]
     [InlineData(Saml2BindingType.HttpPost, true)]
     [InlineData(Saml2BindingType.HttpPost, false)]
-    public async Task SignIn_WithUnsupportedOutboundSigningAlgorithm_DoesNotUseIt(
+    public async Task SignIn_WithUnsupportedAlgorithm_DoesNotUseIt(
         Saml2BindingType binding, bool setOnIdp)
     {
         // Arrange
@@ -174,104 +168,9 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     }
 
     /// <summary>
-    /// The metadata page is signed with the service provider outbound signing algorithm, so the identity
-    /// provider can verify the metadata that it imports.
-    /// </summary>
-    [Fact]
-    public async Task Metadata_WithSha256_ReturnsSignedMetadata()
-    {
-        // Arrange
-        using var arrangement = await ArrangeAsync(data =>
-        {
-            data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
-            data.SpOutboundSigningAlgorithm = Sha256;
-        });
-
-        // Act
-        using var response = await arrangement.Client.GetAsync(MetadataUrl(arrangement.OrganizationId));
-
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(Sha256, await response.Content.ReadAsStringAsync());
-    }
-
-    /// <summary>
-    /// The organization does not sign its AuthnRequests. The metadata is still signed, because the
-    /// host has a service provider signing certificate.
-    /// </summary>
-    [Fact]
-    public async Task Metadata_WithUnsupportedSpOutboundSigningAlgorithm_DoesNotUseIt()
-    {
-        // Arrange
-        var value = typeof(UnsupportedAlgorithmMarker).AssemblyQualifiedName!;
-        using var arrangement = await ArrangeAsync(data =>
-        {
-            data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
-            data.SpOutboundSigningAlgorithm = value;
-        });
-        var instancesBefore = UnsupportedAlgorithmMarker.Instances;
-
-        // Act
-        using var response = await arrangement.Client.GetAsync(MetadataUrl(arrangement.OrganizationId));
-
-        // Assert
-        Assert.Equal(instancesBefore, UnsupportedAlgorithmMarker.Instances);
-    }
-
-    private static string SignInUrl(Guid organizationId) =>
-        $"{SsoConfigurationData.BuildSaml2ModulePath(null, organizationId.ToString())}/SignIn?scheme={organizationId}";
-
-    private static string MetadataUrl(Guid organizationId) =>
-        SsoConfigurationData.BuildSaml2ModulePath(null, organizationId.ToString());
-
-    /// <summary>
-    /// Seeds an organization whose identity provider uses the HTTP-Redirect binding and always gets
-    /// signed AuthnRequests, applies <paramref name="configure"/>, and loads the organization scheme.
-    /// </summary>
-    private static async Task<SignInArrangement> ArrangeAsync(Action<SsoConfigurationData> configure)
-    {
-        var data = new SsoConfigurationData
-        {
-            ConfigType = SsoType.Saml2,
-            IdpEntityId = Saml2AcsPostHarness.IdpEntityId,
-            IdpSingleSignOnServiceUrl = "https://idp.example.com/sso",
-            IdpX509PublicCert = CoreHelpers.Base64UrlEncode(Saml2AcsPostHarness.BuildIdpCertificate().RawData),
-            IdpBindingType = Saml2BindingType.HttpRedirect,
-            SpSigningBehavior = Saml2SigningBehavior.Always,
-        };
-        configure(data);
-
-        var testData = await new SsoTestDataBuilder()
-            .WithSsoConfig(cfg => cfg!.SetData(data))
-            .WithSamlSigningCertificate(Saml2AcsPostHarness.BuildIdpCertificate())
-            .BuildAsync();
-        var organizationId = testData.Organization!.Id;
-
-        // The request pipeline finds the organization scheme only after the scheme provider has
-        // loaded it by name.
-        var scheme = await testData.Factory.Services.GetRequiredService<IAuthenticationSchemeProvider>()
-            .GetSchemeAsync(organizationId.ToString());
-        Assert.IsType<DynamicAuthenticationScheme>(scheme);
-
-        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false,
-        });
-        return new SignInArrangement(testData.Factory, organizationId, client);
-    }
-
-    private sealed record SignInArrangement(
-        SsoApplicationFactory Factory, Guid OrganizationId, HttpClient Client) : IDisposable
-    {
-        public void Dispose()
-        {
-            Client.Dispose();
-            Factory.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Counts its instances. A test stores its full name as an outbound signing algorithm.
+    /// Counts its instances. A test stores its full name as an outbound signing algorithm. Keep this marker
+    /// inside this class: xUnit runs test classes in parallel, so a marker that another class also uses would
+    /// count that class's instances too.
     /// </summary>
     public sealed class UnsupportedAlgorithmMarker
     {
