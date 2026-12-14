@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Sso;
+using Microsoft.AspNetCore.WebUtilities;
 using Xunit;
 using static Bit.Sso.IntegrationTest.Helpers.Saml2OutboundSigningTestHelpers;
 
@@ -138,6 +139,60 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     }
 
     /// <summary>
+    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. The handler signs with
+    /// the algorithm that the organization chose, so sign-in works and the algorithm is not lowered.
+    /// </summary>
+    [Theory]
+    [InlineData(Saml2BindingType.HttpRedirect, SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Saml2BindingType.HttpRedirect, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    public async Task SignIn_WithLegacyIdpAlgorithm_SignsWithTheIntendedAlgorithm(
+        Saml2BindingType binding, string stored, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.IdpBindingType = binding;
+            data.IdpOutboundSigningAlgorithm = stored;
+        });
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(SignInUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(expected, await ReadSignatureAlgorithmAsync(response, binding));
+    }
+
+    /// <summary>
+    /// Without an identity provider outbound signing algorithm, the handler signs with the service provider
+    /// outbound signing algorithm. An older SHA-384 or SHA-512 URI there also signs with the algorithm that the
+    /// organization chose.
+    /// </summary>
+    [Theory]
+    [InlineData(Saml2BindingType.HttpRedirect, SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Saml2BindingType.HttpRedirect, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    public async Task SignIn_WithLegacySpAlgorithmAndNoIdpAlgorithm_SignsWithTheIntendedAlgorithm(
+        Saml2BindingType binding, string stored, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.IdpBindingType = binding;
+            data.SpOutboundSigningAlgorithm = stored;
+            data.IdpOutboundSigningAlgorithm = null;
+        });
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(SignInUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(expected, await ReadSignatureAlgorithmAsync(response, binding));
+    }
+
+    /// <summary>
     /// Sign-in fails when a stored outbound signing algorithm is not a supported algorithm. The handler does
     /// not sign with another algorithm in its place, because that algorithm could be weaker than the one the
     /// organization configured.
@@ -230,6 +285,25 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         var form = await response.Content.ReadAsStringAsync();
         return Encoding.UTF8.GetString(Convert.FromBase64String(
             Regex.Match(form, "name=\"SAMLRequest\"\\s+value=\"([^\"]*)\"").Groups[1].Value));
+    }
+
+    /// <summary>
+    /// Reads the signature algorithm of the AuthnRequest: the <c>SigAlg</c> query parameter of the redirect, or
+    /// the <c>SignatureMethod</c> of the request in the form.
+    /// </summary>
+    private static async Task<string> ReadSignatureAlgorithmAsync(HttpResponseMessage response, Saml2BindingType binding)
+    {
+        if (binding == Saml2BindingType.HttpRedirect)
+        {
+            Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
+            var query = QueryHelpers.ParseQuery(response.Headers.Location!.Query);
+            Assert.True(query.ContainsKey("Signature"));
+            return query["SigAlg"].ToString();
+        }
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var request = await ReadPostedRequestAsync(response);
+        return Regex.Match(request, "SignatureMethod Algorithm=\"([^\"]*)\"").Groups[1].Value;
     }
 
     /// <summary>
