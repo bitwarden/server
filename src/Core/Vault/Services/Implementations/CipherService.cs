@@ -261,11 +261,25 @@ public class CipherService : ICipherService
 
         // Update the revision date when an attachment is added
         cipher.RevisionDate = DateTime.UtcNow;
-        await _cipherRepository.ReplaceAsync((CipherDetails)cipher);
+        await _cipherRepository.ReplaceAsync(ToCipherDetails(cipher));
 
         await _cipherSyncPushService.PushSyncCipherUpdateAsync(cipher, Array.Empty<Guid>());
 
         return (attachmentId, uploadUrl);
+    }
+
+    /// <summary>
+    /// Admin requests load the cipher as <see cref="CipherOrganizationDetails"/>, which is a base class of
+    /// <see cref="CipherDetails"/>, so a direct cast would throw.
+    /// </summary>
+    private static CipherDetails ToCipherDetails(Cipher cipher)
+    {
+        return cipher switch
+        {
+            CipherDetails details => details,
+            CipherOrganizationDetails orgDetails => new CipherDetails(orgDetails),
+            _ => (CipherDetails)cipher,
+        };
     }
 
     public async Task CreateAttachmentAsync(Cipher cipher, Stream stream, string fileName, string key,
@@ -316,7 +330,7 @@ public class CipherService : ICipherService
 
         // Update the revision date when an attachment is added
         cipher.RevisionDate = DateTime.UtcNow;
-        await _cipherRepository.ReplaceAsync((CipherDetails)cipher);
+        await _cipherRepository.ReplaceAsync(ToCipherDetails(cipher));
 
         // push
         await _cipherSyncPushService.PushSyncCipherUpdateAsync(cipher, Array.Empty<Guid>());
@@ -1056,7 +1070,7 @@ public class CipherService : ICipherService
         }
         else
         {
-            await _cipherRepository.ReplaceAsync((CipherDetails)cipher);
+            await _cipherRepository.ReplaceAsync(ToCipherDetails(cipher));
         }
 
         // push
