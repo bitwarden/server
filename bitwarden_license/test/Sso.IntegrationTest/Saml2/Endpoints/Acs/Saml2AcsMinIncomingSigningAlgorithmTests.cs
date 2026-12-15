@@ -17,17 +17,21 @@ namespace Bit.Sso.IntegrationTest.Saml2.Endpoints.Acs;
 public class Saml2AcsMinIncomingSigningAlgorithmTests
 {
     private const string WeakerThanMinimumMessage = "is weaker than the minimum accepted";
+    private const string Sha384UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA384";
+    private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
 
     /// <summary>
-    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. The handler reads that
-    /// URI as the algorithm that the organization chose, so a response signed with that algorithm or a stronger one
-    /// passes the signature validation.
+    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize, and a stored URI can be in
+    /// another case. The handler reads the stored minimum as the algorithm that the organization chose, so a response
+    /// signed with that algorithm or a stronger one passes the signature validation.
     /// </summary>
     [Theory]
     [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
     [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha512)]
     [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
-    public async Task AcsPost_LegacyMinimumAndAssertionSignedAtOrAboveIt_PassesSignatureValidation(
+    [InlineData(Sha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    public async Task AcsPost_MinimumInAnotherFormAndAssertionSignedAtOrAboveIt_PassesSignatureValidation(
         string minimum, string signingAlgorithm)
     {
         // Arrange
@@ -49,13 +53,15 @@ public class Saml2AcsMinIncomingSigningAlgorithmTests
     }
 
     /// <summary>
-    /// The handler reads an older SHA-384 or SHA-512 URI as that algorithm, and not as a lower one. A response signed
-    /// with a weaker algorithm than the minimum fails the signature validation.
+    /// The handler reads an older SHA-384 or SHA-512 URI, or a URI in another case, as that algorithm, and not as a
+    /// lower one. A response signed with a weaker algorithm than the minimum fails the signature validation.
     /// </summary>
     [Theory]
     [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha256)]
     [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha384)]
-    public async Task AcsPost_LegacyMinimumAndAssertionSignedWithAWeakerAlgorithm_FailsSignatureValidation(
+    [InlineData(Sha384UpperCase, SamlSigningAlgorithms.Sha256)]
+    [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha384)]
+    public async Task AcsPost_MinimumInAnotherFormAndAssertionSignedWithAWeakerAlgorithm_FailsSignatureValidation(
         string minimum, string signingAlgorithm)
     {
         // Arrange

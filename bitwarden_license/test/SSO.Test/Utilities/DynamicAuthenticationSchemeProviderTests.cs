@@ -378,8 +378,28 @@ public class DynamicAuthenticationSchemeProviderTests
     }
 
     /// <summary>
-    /// Only the older SHA-384 and SHA-512 URIs are read as another URI. Any other unsupported minimum incoming
-    /// signing algorithm is not replaced, so the configuration still does not load.
+    /// A stored minimum incoming signing algorithm in another case is the same algorithm. The minimum uses the URI as
+    /// the XML signature standard defines it, so the configuration loads and the minimum is not lowered.
+    /// </summary>
+    [Theory]
+    [BitAutoData(_sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [BitAutoData(_sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(_sha1UpperCase, SamlSigningAlgorithms.Sha1)]
+    public async Task GetSchemeAsync_Saml2ConfigWithMinIncomingSigningAlgorithmInAnotherCase_UsesTheDefinedUri(
+        string stored,
+        string expected,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+            data.SpMinIncomingSigningAlgorithm = stored);
+
+        Assert.Equal(expected, options.SPOptions.MinIncomingSigningAlgorithm);
+    }
+
+    /// <summary>
+    /// A minimum incoming signing algorithm that is not a known URI in any case is not replaced, so the
+    /// configuration still does not load.
     /// </summary>
     [Theory]
     [BitAutoData(_notAnAlgorithm)]
