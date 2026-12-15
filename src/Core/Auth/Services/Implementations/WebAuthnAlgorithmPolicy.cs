@@ -1,4 +1,5 @@
 ﻿using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Bit.Core.Auth.Utilities;
@@ -60,6 +61,13 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
     private readonly IReadOnlySet<COSE.Algorithm>? _allowedAlgorithms;
     private readonly IReadOnlySet<COSE.KeyType>? _allowedKeyTypes;
     private readonly ILogger<WebAuthnAlgorithmPolicy> _logger;
+
+    /// <summary>
+    /// <c>true</c> when <c>globalSettings:fido2:allowedAlgorithms</c> is set. When it is not set, each check allows
+    /// the credential without parsing it, so the server behaves as it did before the allowlist.
+    /// </summary>
+    [MemberNotNullWhen(true, nameof(_allowedAlgorithms), nameof(_allowedKeyTypes))]
+    private bool IsAllowlistSet => _allowedAlgorithms is not null;
 
     public WebAuthnAlgorithmPolicy(GlobalSettings globalSettings, ILogger<WebAuthnAlgorithmPolicy> logger)
     {
@@ -145,7 +153,7 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
 
     public bool IsAttestationAllowed(AuthenticatorAttestationRawResponse attestationResponse)
     {
-        if (_allowedAlgorithms is null)
+        if (!IsAllowlistSet)
         {
             return true;
         }
@@ -173,7 +181,7 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
 
     public bool IsCredentialPublicKeyAllowed(byte[]? credentialPublicKey)
     {
-        if (_allowedAlgorithms is null)
+        if (!IsAllowlistSet)
         {
             return true;
         }
@@ -190,7 +198,7 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
 
     public bool IsCredentialPublicKeyAllowedForChallenge(byte[]? credentialPublicKey)
     {
-        if (_allowedAlgorithms is null)
+        if (!IsAllowlistSet)
         {
             return true;
         }
@@ -218,7 +226,7 @@ public class WebAuthnAlgorithmPolicy : IWebAuthnAlgorithmPolicy
 
     public bool IsAssertionAllowed(AuthenticatorAssertionRawResponse assertionResponse)
     {
-        if (_allowedAlgorithms is null)
+        if (!IsAllowlistSet)
         {
             return true;
         }
