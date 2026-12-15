@@ -252,8 +252,8 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
         return Mapper.Map<Core.SecretsManager.Entities.Secret>(entity);
     }
 
-    public async Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates,
-        SecretAccessPolicies requestedPolicies)
+    public async Task<SecretAccessPoliciesUpdates> UpdateAccessPoliciesAsync(
+        SecretAccessPoliciesUpdates authorizedUpdates, SecretAccessPolicies requestedPolicies)
     {
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
@@ -262,7 +262,7 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
         // A no-op update takes the row's write lock, so concurrent policy updates for the same secret
         // run one after another and each diffs the requested policies against committed state.
         var lockedRows = await dbContext.Secret
-            .Where(s => s.Id == authorizedUpdates.SecretId)
+            .Where(s => s.Id == authorizedUpdates.SecretId && s.DeletedDate == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevisionDate, s => s.RevisionDate));
         if (lockedRows == 0)
         {
@@ -295,6 +295,7 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
         await UpdateSecretAccessPoliciesAsync(dbContext, entity, lockedUpdates);
         await dbContext.SaveChangesAsync();
         await transaction.CommitAsync();
+        return lockedUpdates;
     }
 
     private static bool CreatesUnauthorizedGrant(SecretAccessPoliciesUpdates authorized,
@@ -661,19 +662,23 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
     }
 
     private static async Task UpsertSecretAccessPolicyAsync(DatabaseContext dbContext, BaseAccessPolicy updatedEntity,
-        AccessPolicy? currentEntity, DateTime currentDate)
+        AccessPolicyOperation accessPolicyOperation, AccessPolicy? currentEntity, DateTime currentDate)
     {
-        if (currentEntity == null)
+        switch (accessPolicyOperation)
         {
-            updatedEntity.SetNewId();
-            await dbContext.AddAsync(updatedEntity);
-        }
-        else
-        {
-            dbContext.AccessPolicies.Attach(currentEntity);
-            currentEntity.Read = updatedEntity.Read;
-            currentEntity.Write = updatedEntity.Write;
-            currentEntity.RevisionDate = currentDate;
+            case AccessPolicyOperation.Create when currentEntity == null:
+                updatedEntity.SetNewId();
+                await dbContext.AddAsync(updatedEntity);
+                break;
+
+            case AccessPolicyOperation.Update when currentEntity != null:
+                dbContext.AccessPolicies.Attach(currentEntity);
+                currentEntity.Read = updatedEntity.Read;
+                currentEntity.Write = updatedEntity.Write;
+                currentEntity.RevisionDate = currentDate;
+                break;
+            default:
+                throw new InvalidOperationException("Policy updates failed due to unexpected state.");
         }
     }
 
@@ -690,6 +695,7 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.OrganizationUserId == policyUpdate.AccessPolicy.OrganizationUserId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
+                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }
@@ -701,6 +707,7 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.GroupId == policyUpdate.AccessPolicy.GroupId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
+                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }
@@ -712,6 +719,7 @@ public class SecretRepository : Repository<Core.SecretsManager.Entities.Secret, 
                 e.ServiceAccountId == policyUpdate.AccessPolicy.ServiceAccountId!.Value);
 
             await UpsertSecretAccessPolicyAsync(dbContext, MapToEntity(policyUpdate.AccessPolicy),
+                policyUpdate.Operation,
                 currentEntity,
                 currentDate);
         }

@@ -45,9 +45,13 @@ public interface ISecretRepository
     /// Makes the secret's access policies match <paramref name="requestedPolicies"/>, diffing against the state
     /// committed after the secret's row lock is taken. Throws <see cref="Bit.Core.Exceptions.ConflictException"/> if that
     /// diff creates a grant outside <paramref name="authorizedUpdates"/>. The secret's own fields, projects and
-    /// version history are unchanged.
+    /// version history are unchanged. Throws <see cref="Bit.Core.Exceptions.NotFoundException"/> if the secret does not
+    /// exist or is in the trash.
     /// </summary>
-    Task UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates, SecretAccessPolicies requestedPolicies);
+    /// <returns>The changes that were applied, which can differ from <paramref name="authorizedUpdates"/> if another
+    /// request changed the policies first.</returns>
+    Task<SecretAccessPoliciesUpdates> UpdateAccessPoliciesAsync(SecretAccessPoliciesUpdates authorizedUpdates,
+        SecretAccessPolicies requestedPolicies);
     Task SoftDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task HardDeleteManyByIdAsync(IEnumerable<Guid> ids);
     Task RestoreManyByIdAsync(IEnumerable<Guid> ids);

@@ -1,7 +1,6 @@
 ﻿using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
-using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -306,29 +305,17 @@ public class AccessPoliciesController : Controller
             throw new NotFoundException();
         }
 
-        await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates, requestedPolicies);
+        var appliedUpdates =
+            await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates, requestedPolicies);
 
         // Matches the audit trail of PUT /secrets/{id}, which logs Secret_Edited when it changes access policies.
-        if (accessPoliciesUpdates.HasUpdates())
+        if (appliedUpdates.HasUpdates())
         {
-            await LogSecretEditedAsync(secret, userId);
+            await _eventService.LogUserSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
         }
 
         var results = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, userId);
         return new SecretAccessPoliciesResponseModel(results, userId);
-    }
-
-    private async Task LogSecretEditedAsync(Secret secret, Guid userId)
-    {
-        switch (_currentContext.IdentityClientType)
-        {
-            case IdentityClientType.ServiceAccount:
-                await _eventService.LogServiceAccountSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
-                break;
-            case IdentityClientType.User:
-                await _eventService.LogUserSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
-                break;
-        }
     }
 
     private async Task<(AccessClientType AccessClientType, Guid UserId)> CheckUserHasWriteAccessToProjectAsync(

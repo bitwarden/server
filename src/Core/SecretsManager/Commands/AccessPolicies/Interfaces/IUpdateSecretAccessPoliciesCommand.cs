@@ -11,5 +11,7 @@ public interface IUpdateSecretAccessPoliciesCommand
     /// </summary>
     /// <param name="authorizedUpdates">The authorized diff, computed before the secret is locked.</param>
     /// <param name="requestedPolicies">The desired policies, re-diffed against committed state under the lock.</param>
-    Task UpdateAsync(SecretAccessPoliciesUpdates authorizedUpdates, SecretAccessPolicies requestedPolicies);
+    /// <returns>The changes that were applied. Empty if there was nothing to change.</returns>
+    Task<SecretAccessPoliciesUpdates> UpdateAsync(SecretAccessPoliciesUpdates authorizedUpdates,
+        SecretAccessPolicies requestedPolicies);
 }

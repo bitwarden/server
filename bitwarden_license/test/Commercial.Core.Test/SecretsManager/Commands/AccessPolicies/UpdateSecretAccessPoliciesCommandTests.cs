@@ -25,8 +25,9 @@ public class UpdateSecretAccessPoliciesCommandTests
         data.GroupAccessPolicyUpdates = [];
         data.ServiceAccountAccessPolicyUpdates = [];
 
-        await sutProvider.Sut.UpdateAsync(data, requested);
+        var result = await sutProvider.Sut.UpdateAsync(data, requested);
 
+        Assert.False(result.HasUpdates());
         await sutProvider.GetDependency<ISecretRepository>()
             .DidNotReceiveWithAnyArgs()
             .UpdateAccessPoliciesAsync(Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<SecretAccessPolicies>());
@@ -34,13 +35,19 @@ public class UpdateSecretAccessPoliciesCommandTests
 
     [Theory]
     [BitAutoData]
-    public async Task UpdateAsync_HasUpdates_CallsRepository(
+    public async Task UpdateAsync_HasUpdates_ReturnsChangesAppliedByRepository(
         SutProvider<UpdateSecretAccessPoliciesCommand> sutProvider,
         SecretAccessPoliciesUpdates data,
-        SecretAccessPolicies requested)
+        SecretAccessPolicies requested,
+        SecretAccessPoliciesUpdates applied)
     {
-        await sutProvider.Sut.UpdateAsync(data, requested);
+        sutProvider.GetDependency<ISecretRepository>()
+            .UpdateAccessPoliciesAsync(data, requested)
+            .Returns(applied);
 
+        var result = await sutProvider.Sut.UpdateAsync(data, requested);
+
+        Assert.Same(applied, result);
         await sutProvider.GetDependency<ISecretRepository>()
             .Received(1)
             .UpdateAccessPoliciesAsync(data, requested);

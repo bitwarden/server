@@ -16,14 +16,14 @@ public class UpdateSecretAccessPoliciesCommand : IUpdateSecretAccessPoliciesComm
     }
 
     /// <inheritdoc />
-    public async Task UpdateAsync(SecretAccessPoliciesUpdates authorizedUpdates,
+    public async Task<SecretAccessPoliciesUpdates> UpdateAsync(SecretAccessPoliciesUpdates authorizedUpdates,
         SecretAccessPolicies requestedPolicies)
     {
         if (!authorizedUpdates.HasUpdates())
         {
-            return;
+            return authorizedUpdates;
         }
 
-        await _secretRepository.UpdateAccessPoliciesAsync(authorizedUpdates, requestedPolicies);
+        return await _secretRepository.UpdateAccessPoliciesAsync(authorizedUpdates, requestedPolicies);
     }
 }

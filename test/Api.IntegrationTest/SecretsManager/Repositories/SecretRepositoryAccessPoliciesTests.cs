@@ -1,4 +1,4 @@
-using Bit.Api.IntegrationTest.Factories;
+﻿using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.SecretsManager.Helpers;
 using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Entities;
@@ -115,7 +115,7 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
             ServiceAccountPolicy(secret.Id, addedConcurrently.Id, read: true, write: true)
         ]);
 
-        await _secretRepository.UpdateAccessPoliciesAsync(new SecretAccessPoliciesUpdates
+        var applied = await _secretRepository.UpdateAccessPoliciesAsync(new SecretAccessPoliciesUpdates
         {
             SecretId = secret.Id,
             OrganizationId = _organizationId,
@@ -124,6 +124,35 @@ public class SecretRepositoryAccessPoliciesTests : IClassFixture<ApiApplicationF
                 Update(AccessPolicyOperation.Delete, ServiceAccountPolicy(secret.Id, original.Id, read: true, write: true))
             ]
         }, Requested(secret.Id));
+
+        Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid()));
+        Assert.Equal(
+            new[] { original.Id, addedConcurrently.Id }.Order(),
+            applied.ServiceAccountAccessPolicyUpdates
+                .Where(u => u.Operation == AccessPolicyOperation.Delete)
+                .Select(u => u.AccessPolicy.ServiceAccountId!.Value)
+                .Order());
+    }
+
+    [Fact]
+    public async Task UpdateAccessPoliciesAsync_SecretInTrash_ThrowsNotFoundAndChangesNothing()
+    {
+        var secret = await CreateSecretAsync();
+        var grantee = await CreateServiceAccountAsync();
+        await _secretRepository.SoftDeleteManyByIdAsync([secret.Id]);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _secretRepository.UpdateAccessPoliciesAsync(
+            new SecretAccessPoliciesUpdates
+            {
+                SecretId = secret.Id,
+                OrganizationId = _organizationId,
+                ServiceAccountAccessPolicyUpdates =
+                [
+                    Update(AccessPolicyOperation.Create,
+                        ServiceAccountPolicy(secret.Id, grantee.Id, read: true, write: true))
+                ]
+            },
+            Requested(secret.Id, ServiceAccountPolicy(secret.Id, grantee.Id, read: true, write: true))));
 
         Assert.Null(await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secret.Id, Guid.NewGuid()));
     }
