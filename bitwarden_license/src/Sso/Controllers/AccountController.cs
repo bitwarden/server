@@ -798,18 +798,19 @@ public class AccountController : Controller
 
         //-----------------------------------------------------------------
         // Scenario 3: There is already an existing OrganizationUser
-        // That was established through an invitation OR was staged by admin. We just need to
-        // update the UserId now that we have created a User record.
+        // That was established through an invitation OR was staged by admin. Staged rows are
+        // promoted to Invited, and the row is left without a UserId (the flag-off path still sets it).
         //-----------------------------------------------------------------
         else
         {
+            var ssoJitProvisionValidOrgUserEnabled = _featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser);
 
             if (possibleOrgUser.Status == OrganizationUserStatusType.Staged)
             {
                 // The Password Manager member seat was checked up front, before user creation, so it is safe to
                 // consume it here. If the Privileged Controls seat reservation failed, AccessPam was set to false on
                 // possibleOrgUser in memory, and the ReplaceAsync below saves that change.
-                if (_featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser))
+                if (ssoJitProvisionValidOrgUserEnabled)
                 {
                     possibleOrgUser.Invite();
                 }
@@ -819,7 +820,10 @@ public class AccountController : Controller
                 }
             }
 
-            possibleOrgUser.UserId = newUser.Id;
+            if (!ssoJitProvisionValidOrgUserEnabled)
+            {
+                possibleOrgUser.UserId = newUser.Id;
+            }
             possibleOrgUser.RevisionDate = DateTime.UtcNow;
             await _organizationUserRepository.ReplaceAsync(possibleOrgUser);
 
