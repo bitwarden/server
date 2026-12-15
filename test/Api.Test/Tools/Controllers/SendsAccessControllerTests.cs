@@ -269,7 +269,7 @@ public class SendsAccessControllerTests : IDisposable
     public async Task AccessUsingAuth_WithSendType_Text_IncrementsAccessCount()
     {
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
-        var sendId  = Guid.NewGuid();
+        var sendId = Guid.NewGuid();
         var send = new Send
         {
             Id = sendId,
