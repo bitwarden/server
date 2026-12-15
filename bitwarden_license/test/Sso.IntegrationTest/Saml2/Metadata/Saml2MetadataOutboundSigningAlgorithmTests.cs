@@ -12,6 +12,8 @@ namespace Bit.Sso.IntegrationTest.Saml2.Metadata;
 /// </summary>
 public class Saml2MetadataOutboundSigningAlgorithmTests
 {
+    private const string NotAnAlgorithm = "not-an-algorithm";
+
     /// <summary>
     /// The metadata page is signed with the service provider outbound signing algorithm, so the identity
     /// provider can verify the metadata that it imports.
@@ -39,42 +41,24 @@ public class Saml2MetadataOutboundSigningAlgorithmTests
     }
 
     /// <summary>
-    /// The metadata page does not use an unsupported service provider outbound signing algorithm. The setting
-    /// holds an algorithm name, so the handler uses only the names that it recognizes.
+    /// The metadata page fails when the stored service provider outbound signing algorithm is not a supported
+    /// algorithm. The handler does not sign with another algorithm in its place, because that algorithm could be
+    /// weaker than the one the organization configured.
     /// </summary>
     [Fact]
-    public async Task Metadata_WithUnsupportedSpAlgorithm_DoesNotUseIt()
+    public async Task Metadata_WithUnsupportedSpAlgorithm_ReturnsServerError()
     {
         // Arrange
-        var value = typeof(UnsupportedAlgorithmMarker).AssemblyQualifiedName!;
         using var arrangement = await ArrangeAsync(data =>
         {
             data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
-            data.SpOutboundSigningAlgorithm = value;
+            data.SpOutboundSigningAlgorithm = NotAnAlgorithm;
         });
-        var instancesBefore = UnsupportedAlgorithmMarker.Instances;
 
         // Act
         using var response = await arrangement.Client.GetAsync(MetadataUrl(arrangement.OrganizationId));
 
         // Assert
-        Assert.Equal(instancesBefore, UnsupportedAlgorithmMarker.Instances);
-    }
-
-    /// <summary>
-    /// Counts its instances. A test stores its full name as an outbound signing algorithm. Keep this marker
-    /// inside this class: xUnit runs test classes in parallel, so a marker that another class also uses would
-    /// count that class's instances too.
-    /// </summary>
-    public sealed class UnsupportedAlgorithmMarker
-    {
-        private static int _instances;
-
-        public UnsupportedAlgorithmMarker()
-        {
-            Interlocked.Increment(ref _instances);
-        }
-
-        public static int Instances => Volatile.Read(ref _instances);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
     }
 }

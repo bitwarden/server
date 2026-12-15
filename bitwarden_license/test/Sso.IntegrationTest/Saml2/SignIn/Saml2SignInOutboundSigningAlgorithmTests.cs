@@ -95,20 +95,29 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     }
 
     /// <summary>
-    /// Sign-in fails when the stored outbound signing algorithm is not a supported algorithm. The handler does
+    /// Sign-in fails when a stored outbound signing algorithm is not a supported algorithm. The handler does
     /// not sign with another algorithm in its place, because that algorithm could be weaker than the one the
     /// organization configured.
     /// </summary>
     [Theory]
-    [InlineData(Saml2BindingType.HttpRedirect)]
-    [InlineData(Saml2BindingType.HttpPost)]
-    public async Task SignIn_WithUnsupportedAlgorithm_ReturnsServerError(Saml2BindingType binding)
+    [InlineData(Saml2BindingType.HttpRedirect, true)]
+    [InlineData(Saml2BindingType.HttpRedirect, false)]
+    [InlineData(Saml2BindingType.HttpPost, true)]
+    [InlineData(Saml2BindingType.HttpPost, false)]
+    public async Task SignIn_WithUnsupportedAlgorithm_ReturnsServerError(Saml2BindingType binding, bool setOnIdp)
     {
         // Arrange
         using var arrangement = await ArrangeAsync(data =>
         {
             data.IdpBindingType = binding;
-            data.IdpOutboundSigningAlgorithm = NotAnAlgorithm;
+            if (setOnIdp)
+            {
+                data.IdpOutboundSigningAlgorithm = NotAnAlgorithm;
+            }
+            else
+            {
+                data.SpOutboundSigningAlgorithm = NotAnAlgorithm;
+            }
         });
 
         // Act
@@ -140,22 +149,18 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     }
 
     /// <summary>
-    /// The handler does not use an unsupported outbound signing algorithm. The setting holds an algorithm name,
-    /// so the handler uses only the names that it recognizes.
+    /// With the HTTP-Redirect binding, the handler creates the signing algorithm from its stored name. The handler
+    /// passes only the names that it recognizes, so a stored type name does not create an instance of that type.
     /// </summary>
     [Theory]
-    [InlineData(Saml2BindingType.HttpRedirect, true)]
-    [InlineData(Saml2BindingType.HttpRedirect, false)]
-    [InlineData(Saml2BindingType.HttpPost, true)]
-    [InlineData(Saml2BindingType.HttpPost, false)]
-    public async Task SignIn_WithUnsupportedAlgorithm_DoesNotUseIt(
-        Saml2BindingType binding, bool setOnIdp)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignIn_RedirectBindingWithTypeName_DoesNotCreateTheType(bool setOnIdp)
     {
         // Arrange
         var value = typeof(UnsupportedAlgorithmMarker).AssemblyQualifiedName!;
         using var arrangement = await ArrangeAsync(data =>
         {
-            data.IdpBindingType = binding;
             if (setOnIdp)
             {
                 data.IdpOutboundSigningAlgorithm = value;
