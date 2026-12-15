@@ -1,7 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;

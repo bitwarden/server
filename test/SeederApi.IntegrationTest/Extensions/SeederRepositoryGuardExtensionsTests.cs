@@ -342,6 +342,19 @@ public class SeederRepositoryGuardExtensionsTests
     }
 
     [Fact]
+    public async Task GetSecretsManagerOrganizationOrThrowAsync_SecretsManagerDisabled_Throws()
+    {
+        var organizationRepository = Substitute.For<IOrganizationRepository>();
+        organizationRepository.GetByIdAsync(_ownerId)
+            .Returns(new Organization { Id = _ownerId, UseSecretsManager = false });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => organizationRepository.GetSecretsManagerOrganizationOrThrowAsync(_ownerId));
+
+        Assert.Contains("does not have Secrets Manager enabled", exception.Message);
+    }
+
+    [Fact]
     public async Task GetOrganizationForInviteLinkSeedOrThrowAsync_Eligible_ReturnsOrganization()
     {
         var (organizationRepository, inviteLinkRepository) = InviteLinkGuardRepositories(InviteLinkEligibleOrganization());

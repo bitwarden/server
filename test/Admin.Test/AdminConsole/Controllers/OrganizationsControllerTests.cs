@@ -1950,36 +1950,36 @@ public class OrganizationsControllerTests
     [BitAutoData]
     [SutProviderCustomize]
     [Theory]
-    public async Task Edit_PrivilegedControls_ProviderManaged_TurnsPamOffWithWarning(
+    public async Task Edit_PrivilegedControls_ProviderManaged_UnrelatedChange_KeepsPam(
         Organization organization,
         Provider provider,
         SutProvider<OrganizationsController> sutProvider)
     {
         StubPrivilegedControlsEdit(sutProvider, organization, provider: provider);
+        sutProvider.GetDependency<IAccessControlService>().UserHasPermission(Permission.Org_Name_Edit).Returns(true);
         organization.UsePam = true;
         organization.PamSeats = 5;
-        organization.MaxAutoscalePamSeats = 8;
         var update = new OrganizationEditModel
         {
+            Name = "Renamed",
             PlanType = PlanType.EnterpriseAnnually,
             Seats = 10,
-            UsePam = false
+            UsePam = true,
+            PamSeats = 5
         };
 
         await sutProvider.Sut.Edit(organization.Id, update);
 
         Assert.Null(sutProvider.Sut.TempData["Error"]);
-        Assert.Equal(
-            "Privileged Access Management was turned off because organizations managed by a provider can't use it.",
-            sutProvider.Sut.TempData["Warning"]);
+        Assert.Null(sutProvider.Sut.TempData["Warning"]);
         await sutProvider.GetDependency<IOrganizationRepository>().Received(1).ReplaceAsync(
-            Arg.Is<Organization>(o => !o.UsePam && o.PamSeats == null && o.MaxAutoscalePamSeats == null));
+            Arg.Is<Organization>(o => o.Name == "Renamed" && o.UsePam && o.PamSeats == 5));
     }
 
     [BitAutoData]
     [SutProviderCustomize]
     [Theory]
-    public async Task Edit_PrivilegedControls_ProviderManaged_PostedPamIgnored(
+    public async Task Edit_PrivilegedControls_ProviderManaged_TurnedOn_SavesSeats(
         Organization organization,
         Provider provider,
         SutProvider<OrganizationsController> sutProvider)
@@ -1987,19 +1987,51 @@ public class OrganizationsControllerTests
         StubPrivilegedControlsEdit(sutProvider, organization, provider: provider);
         organization.UsePam = false;
         organization.PamSeats = null;
-        organization.MaxAutoscalePamSeats = null;
         var update = new OrganizationEditModel
         {
             PlanType = PlanType.EnterpriseAnnually,
+            Seats = 10,
             UsePam = true,
-            PamSeats = 25
+            PamSeats = 5
         };
 
         await sutProvider.Sut.Edit(organization.Id, update);
 
-        Assert.Null(sutProvider.Sut.TempData["Warning"]);
+        Assert.Null(sutProvider.Sut.TempData["Error"]);
         await sutProvider.GetDependency<IOrganizationRepository>().Received(1).ReplaceAsync(
-            Arg.Is<Organization>(o => !o.UsePam && o.PamSeats == null && o.MaxAutoscalePamSeats == null));
+            Arg.Is<Organization>(o => o.UsePam && o.PamSeats == 5 && o.MaxAutoscalePamSeats == null));
+        Assert.Empty(sutProvider.GetDependency<IStripeAdapter>().ReceivedCalls());
+    }
+
+    [BitAutoData(false, 5, "Plan does not support Privileged Access Management")]
+    [BitAutoData(true, null, "Privileged Access Management seats must be at least 1")]
+    [BitAutoData(true, 11,
+        "You cannot have more Privileged Controls seats than Password Manager seats. " +
+        "This organization has 11 Privileged Controls seats and 10 Password Manager seats.")]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_PrivilegedControls_ProviderManaged_Invalid_Rejects(
+        bool supportsPrivilegedControls,
+        int? pamSeats,
+        string expectedError,
+        Organization organization,
+        Provider provider,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        StubPrivilegedControlsEdit(sutProvider, organization, supportsPrivilegedControls, provider: provider);
+        organization.UsePam = false;
+        var update = new OrganizationEditModel
+        {
+            PlanType = PlanType.EnterpriseAnnually,
+            Seats = 10,
+            UsePam = true,
+            PamSeats = pamSeats
+        };
+
+        var result = await sutProvider.Sut.Edit(organization.Id, update);
+
+        await AssertPrivilegedControlsRejectedAsync(result, organization, sutProvider);
+        Assert.Equal(expectedError, sutProvider.Sut.TempData["Error"]);
     }
 
     [BitAutoData]
@@ -2910,6 +2942,24 @@ public class OrganizationsControllerTests
         SutProvider<OrganizationsController> sutProvider)
     {
         StubPrivilegedControlsGet(sutProvider, organization);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetOccupiedPamSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(7);
+
+        var model = await GetEditModelAsync(sutProvider, organization);
+
+        Assert.Equal(7, model.OccupiedPamSeatsCount);
+    }
+
+    [BitAutoData]
+    [SutProviderCustomize]
+    [Theory]
+    public async Task Edit_Get_PrivilegedControls_ProviderManaged_SetsOccupiedSeats(
+        Organization organization,
+        Provider provider,
+        SutProvider<OrganizationsController> sutProvider)
+    {
+        StubPrivilegedControlsGet(sutProvider, organization, provider: provider);
         sutProvider.GetDependency<IOrganizationUserRepository>()
             .GetOccupiedPamSeatCountByOrganizationIdAsync(organization.Id)
             .Returns(7);

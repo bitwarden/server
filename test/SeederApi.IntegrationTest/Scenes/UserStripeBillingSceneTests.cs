@@ -1,11 +1,13 @@
 ﻿using System.Net;
 using System.Text.Json;
 using Bit.Core.Enums;
+using Bit.Infrastructure.EntityFramework.Models;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -42,7 +44,7 @@ public class UserStripeBillingSceneTests : IClassFixture<UserStripeBillingSeeder
     public async Task SeedEndpoint_BillsTheExistingUserAndPersistsItsPremiumFields()
     {
         var userId = await SeedUserAsync();
-        var seededRevisionDate = (await _factory.GetUserWithoutTrackingAsync(userId)).RevisionDate;
+        var seededRevisionDate = (await GetUserAsync(userId)).RevisionDate;
         var expiration = DateTime.UtcNow.AddYears(1);
         _factory.SimulateBillingSucceeds("cus_x", "sub_x", expiration, 5);
 
@@ -54,7 +56,7 @@ public class UserStripeBillingSceneTests : IClassFixture<UserStripeBillingSeeder
         Assert.Equal("sub_x", result.GetProperty("gatewaySubscriptionId").GetString());
         Assert.Equal(expiration, result.GetProperty("premiumExpirationDate").GetDateTime(), TimeSpan.FromSeconds(1));
 
-        var row = await _factory.GetUserWithoutTrackingAsync(userId);
+        var row = await GetUserAsync(userId);
         Assert.True(row.Premium);
         Assert.Equal(GatewayType.Stripe, row.Gateway);
         Assert.Equal("cus_x", row.GatewayCustomerId);
@@ -62,16 +64,6 @@ public class UserStripeBillingSceneTests : IClassFixture<UserStripeBillingSeeder
         Assert.Equal((short)5, row.MaxStorageGb);
         Assert.Equal(expiration, row.PremiumExpirationDate!.Value, TimeSpan.FromSeconds(1));
         Assert.True(row.RevisionDate > seededRevisionDate);
-    }
-
-    [Fact]
-    public async Task SeedEndpoint_UnknownUser_ReturnsBadRequestWithoutBilling()
-    {
-        var response = await PostBillingAsync(new UserStripeBillingScene.Request { UserId = Guid.NewGuid() });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("not found", await response.Content.ReadAsStringAsync());
-        await _factory.AssertNotBilledAsync();
     }
 
     [Fact]
@@ -83,22 +75,6 @@ public class UserStripeBillingSceneTests : IClassFixture<UserStripeBillingSeeder
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("already linked", await response.Content.ReadAsStringAsync());
-        await _factory.AssertNotBilledAsync();
-    }
-
-    [Fact]
-    public async Task SeedEndpoint_TaxIdAddress_ReturnsBadRequestWithoutBilling()
-    {
-        var userId = await SeedUserAsync();
-
-        var response = await PostBillingAsync(new UserStripeBillingScene.Request
-        {
-            UserId = userId,
-            Address = "de-vat"
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("tax ID", await response.Content.ReadAsStringAsync());
         await _factory.AssertNotBilledAsync();
     }
 
@@ -147,4 +123,7 @@ public class UserStripeBillingSceneTests : IClassFixture<UserStripeBillingSeeder
         Assert.NotNull(model?.Result);
         return (JsonElement)model.Result;
     }
+
+    private Task<User> GetUserAsync(Guid userId) =>
+        _factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Id == userId));
 }

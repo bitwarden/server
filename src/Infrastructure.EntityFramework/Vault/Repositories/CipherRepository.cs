@@ -857,8 +857,6 @@ public class CipherRepository : Repository<Core.Vault.Entities.Cipher, Cipher, G
                 cipher.Archives = archives.Count == 0
                     ? null
                     : CoreHelpers.ClassToJsonData(archives);
-
-                cipher.RevisionDate = utcNow;
             });
 
             await dbContext.UserBumpAccountRevisionDateAsync(userId);

@@ -819,7 +819,7 @@
         },
         "cipherTypes": {
           "type": "object",
-          "description": "Cipher type distribution for generated ciphers. Use 'preset' for a named distribution or specify custom weights per type.",
+          "description": "Cipher type distribution for generated ciphers. Personal ciphers use the same mix. Use 'preset' for a named distribution or specify custom weights per type.",
           "additionalProperties": false,
           "properties": {
             "preset": {
@@ -828,7 +828,8 @@
                 "realistic",
                 "loginOnly",
                 "documentationHeavy",
-                "developerFocused"
+                "developerFocused",
+                "allTypes"
               ],
               "description": "Named cipher type distribution. Mutually exclusive with custom weights."
             },
