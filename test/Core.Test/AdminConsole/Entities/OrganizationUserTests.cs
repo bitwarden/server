@@ -195,6 +195,30 @@ public class OrganizationUserTests
     }
 
     [Fact]
+    public void CreateInvited_WithCreationDate_SetsCreationAndRevisionDatesInUtc()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateInvited(Guid.NewGuid(), "invitee@example.com", OrganizationUserType.User,
+            creationDate: creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.CreationDate.Kind);
+    }
+
+    [Fact]
+    public void CreateInvited_NoCreationDate_StampsCurrentUtcTime()
+    {
+        var before = DateTime.UtcNow;
+
+        var orgUser = OrganizationUser.CreateInvited(Guid.NewGuid(), "invitee@example.com", OrganizationUserType.User);
+
+        Assert.InRange(orgUser.CreationDate, before, DateTime.UtcNow);
+        Assert.Equal(orgUser.CreationDate, orgUser.RevisionDate);
+    }
+
+    [Fact]
     public void CreateAccepted_ReturnsAcceptedShape()
     {
         var organizationId = Guid.NewGuid();
@@ -234,6 +258,31 @@ public class OrganizationUserTests
     }
 
     [Fact]
+    public void CreateConfirmed_WithCreationDate_SetsCreationAndRevisionDatesInUtc()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateConfirmed(Guid.NewGuid(), Guid.NewGuid(), "org-key",
+            OrganizationUserType.Owner, creationDate: creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.CreationDate.Kind);
+    }
+
+    [Fact]
+    public void CreateConfirmed_NoCreationDate_StampsCurrentUtcTime()
+    {
+        var before = DateTime.UtcNow;
+
+        var orgUser = OrganizationUser.CreateConfirmed(Guid.NewGuid(), Guid.NewGuid(), "org-key",
+            OrganizationUserType.Owner);
+
+        Assert.InRange(orgUser.CreationDate, before, DateTime.UtcNow);
+        Assert.Equal(orgUser.CreationDate, orgUser.RevisionDate);
+    }
+
+    [Fact]
     public void CreateStaged_ReturnsStagedShape()
     {
         var organizationId = Guid.NewGuid();
@@ -250,6 +299,18 @@ public class OrganizationUserTests
         Assert.Null(orgUser.UserId);
         Assert.Null(orgUser.Key);
         Assert.Null(orgUser.StatusNew);
+    }
+
+    [Fact]
+    public void CreateStaged_WithCreationDate_SetsCreationAndRevisionDates()
+    {
+        var creationDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User, creationDate);
+
+        Assert.Equal(creationDate.UtcDateTime, orgUser.CreationDate);
+        Assert.Equal(creationDate.UtcDateTime, orgUser.RevisionDate);
     }
 
     [Fact]
@@ -286,10 +347,44 @@ public class OrganizationUserTests
         var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
             OrganizationUserType.User);
 
+        orgUser.RevisionDate = DateTime.UtcNow.AddDays(-1);
+        var before = DateTime.UtcNow;
+
         orgUser.Invite();
 
         Assert.Equal(OrganizationUserStatusType.Invited, orgUser.Status);
         Assert.Equal("staged@example.com", orgUser.Email);
+        Assert.Null(orgUser.UserId);
+        Assert.Null(orgUser.Key);
+        Assert.InRange(orgUser.RevisionDate, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public void Invite_WithRevisionDate_SetsRevisionDateInUtc()
+    {
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User);
+        var revisionDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        orgUser.Invite(revisionDate);
+
+        Assert.Equal(OrganizationUserStatusType.Invited, orgUser.Status);
+        Assert.Equal(revisionDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.RevisionDate.Kind);
+    }
+
+    [Fact]
+    public void RevertInvite_Invited_MovesBackToStaged()
+    {
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User);
+        orgUser.Invite();
+
+        orgUser.RevertInvite();
+
+        Assert.Equal(OrganizationUserStatusType.Staged, orgUser.Status);
+        Assert.Equal("staged@example.com", orgUser.Email);
+        Assert.Equal("external-id", orgUser.ExternalId);
         Assert.Null(orgUser.UserId);
         Assert.Null(orgUser.Key);
     }
@@ -317,6 +412,8 @@ public class OrganizationUserTests
     {
         var userId = Guid.NewGuid();
         var orgUser = OrganizationUser.CreateAccepted(Guid.NewGuid(), userId, OrganizationUserType.User);
+        orgUser.RevisionDate = DateTime.UtcNow.AddDays(-1);
+        var before = DateTime.UtcNow;
 
         orgUser.Confirm("org-key");
 
@@ -324,6 +421,20 @@ public class OrganizationUserTests
         Assert.Equal("org-key", orgUser.Key);
         Assert.Equal(userId, orgUser.UserId);
         Assert.Null(orgUser.Email);
+        Assert.InRange(orgUser.RevisionDate, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public void Confirm_WithRevisionDate_SetsRevisionDateInUtc()
+    {
+        var orgUser = OrganizationUser.CreateAccepted(Guid.NewGuid(), Guid.NewGuid(), OrganizationUserType.User);
+        var revisionDate = new DateTimeOffset(2026, 11, 18, 9, 30, 0, TimeSpan.FromHours(-6));
+
+        orgUser.Confirm("org-key", revisionDate);
+
+        Assert.Equal(OrganizationUserStatusType.Confirmed, orgUser.Status);
+        Assert.Equal(revisionDate.UtcDateTime, orgUser.RevisionDate);
+        Assert.Equal(DateTimeKind.Utc, orgUser.RevisionDate.Kind);
     }
 
     [Theory]
@@ -489,6 +600,19 @@ public class OrganizationUserTests
         var orgUser = new OrganizationUser { Status = status };
 
         Assert.Throws<InvalidOperationException>(() => orgUser.Invite());
+        Assert.Equal(status, orgUser.Status);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserStatusType.Staged)]
+    [InlineData(OrganizationUserStatusType.Accepted)]
+    [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
+    public void RevertInvite_NotInvited_Throws(OrganizationUserStatusType status)
+    {
+        var orgUser = new OrganizationUser { Status = status };
+
+        Assert.Throws<InvalidOperationException>(orgUser.RevertInvite);
         Assert.Equal(status, orgUser.Status);
     }
 

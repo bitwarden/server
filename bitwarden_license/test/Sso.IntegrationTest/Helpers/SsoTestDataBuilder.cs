@@ -28,7 +28,8 @@ using AuthenticationSchemes = Bit.Core.Auth.IdentityServer.AuthenticationSchemes
 namespace Bit.Sso.IntegrationTest.Helpers;
 
 /// <summary>
-/// Contains the factory and all entities created by <see cref="SsoTestDataBuilder"/> for use in integration tests.
+/// Contains the factory, all entities created by <see cref="SsoTestDataBuilder"/>, and the email and provider user id
+/// claimed by the mocked external login, for use in integration tests.
 /// </summary>
 public record SsoTestData(
     SsoApplicationFactory Factory,
@@ -36,7 +37,9 @@ public record SsoTestData(
     User? User,
     OrganizationUser? OrganizationUser,
     SsoConfig? SsoConfig,
-    SsoUser? SsoUser);
+    SsoUser? SsoUser,
+    string? ClaimedEmail,
+    string ProviderUserId);
 
 /// <summary>
 /// Builder for creating SSO test data with seeded database entities.
@@ -51,6 +54,7 @@ public class SsoTestDataBuilder
     private Action<Organization>? _organizationConfig;
     private Action<User>? _userConfig;
     private Action<OrganizationUser>? _orgUserConfig;
+    private OrganizationUserStatusType _orgUserStatus = OrganizationUserStatusType.Confirmed;
     private Action<OrganizationUser>? _stagedOrgUserConfig;
     private Action<SsoConfig>? _ssoConfigConfig;
     private Action<SsoUser>? _ssoUserConfig;
@@ -75,6 +79,7 @@ public class SsoTestDataBuilder
     private Action<IStripeAdapter>? _stripeAdapterConfig;
     private X509Certificate2? _samlSigningCertificate;
     private bool? _wantAssertionsSignedFlagEnabled;
+    private bool? _ssoJitProvisionValidOrgUserFlagEnabled;
     private bool? _rsa15DeprecationFlagEnabled;
     private int _rsa15DeprecationEmailCooldownInDays = 7;
     private bool _mockMailer = false;
@@ -93,10 +98,12 @@ public class SsoTestDataBuilder
         return this;
     }
 
-    public SsoTestDataBuilder WithOrganizationUser(Action<OrganizationUser>? configure = null)
+    public SsoTestDataBuilder WithOrganizationUser(Action<OrganizationUser>? configure = null,
+        OrganizationUserStatusType status = OrganizationUserStatusType.Confirmed)
     {
         _includeOrganizationUser = true;
         _orgUserConfig = configure;
+        _orgUserStatus = status;
         return this;
     }
 
@@ -212,6 +219,16 @@ public class SsoTestDataBuilder
     public SsoTestDataBuilder WithPM42982WantAssertionsSignedFlag(bool enabled = true)
     {
         _wantAssertionsSignedFlagEnabled = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the <see cref="FeatureFlagKeys.SsoJitProvisionValidOrgUser"/> feature flag for the test.
+    /// An unset flag is off.
+    /// </summary>
+    public SsoTestDataBuilder WithSsoJitProvisionValidOrgUserFlag(bool enabled = true)
+    {
+        _ssoJitProvisionValidOrgUserFlagEnabled = enabled;
         return this;
     }
 
@@ -465,12 +482,16 @@ public class SsoTestDataBuilder
         }
 
         // 1.f Configure IFeatureService to reflect the feature flag the test requests. An unset flag is off.
-        if (_wantAssertionsSignedFlagEnabled.HasValue || _rsa15DeprecationFlagEnabled.HasValue)
+        if (_wantAssertionsSignedFlagEnabled.HasValue
+            || _ssoJitProvisionValidOrgUserFlagEnabled.HasValue
+            || _rsa15DeprecationFlagEnabled.HasValue)
         {
             factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(svc =>
             {
                 svc.IsEnabled(FeatureFlagKeys.PM42982_WantAssertionsSigned)
                     .Returns(_wantAssertionsSignedFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+                    .Returns(_ssoJitProvisionValidOrgUserFlagEnabled ?? false);
                 svc.IsEnabled(FeatureFlagKeys.PM42283_Rsa15Deprecation)
                     .Returns(_rsa15DeprecationFlagEnabled ?? false);
             });
@@ -497,7 +518,7 @@ public class SsoTestDataBuilder
 
         if (!_successfulAuth)
         {
-            return new SsoTestData(factory, null!, null!, null!, null!, null!);
+            return new SsoTestData(factory, null!, null!, null!, null!, null!, userEmail, providerUserId);
         }
 
         // 2. Create Organization with defaults (using pre-generated ID)
@@ -535,13 +556,7 @@ public class SsoTestDataBuilder
         OrganizationUser? orgUser = null;
         if (_includeOrganizationUser)
         {
-            orgUser = new OrganizationUser
-            {
-                OrganizationId = organization.Id,
-                UserId = user!.Id,
-                Status = OrganizationUserStatusType.Confirmed,
-                Type = OrganizationUserType.User
-            };
+            orgUser = CreateOrganizationUser(organization.Id, user!, _orgUserStatus);
             _orgUserConfig?.Invoke(orgUser);
 
             var orgUserRepo = factory.Services.GetRequiredService<IOrganizationUserRepository>();
@@ -551,14 +566,8 @@ public class SsoTestDataBuilder
         // 4.a Create Staged OrganizationUser (directory-import placeholder shape).
         if (_includeStagedOrganizationUser)
         {
-            orgUser = new OrganizationUser
-            {
-                OrganizationId = organization.Id,
-                UserId = null,
-                Email = userEmail,
-                Status = OrganizationUserStatusType.Staged,
-                Type = OrganizationUserType.User
-            };
+            orgUser = OrganizationUser.CreateStaged(organization.Id, userEmail!, Guid.NewGuid().ToString(),
+                OrganizationUserType.User);
             _stagedOrgUserConfig?.Invoke(orgUser);
 
             var orgUserRepo = factory.Services.GetRequiredService<IOrganizationUserRepository>();
@@ -582,14 +591,8 @@ public class SsoTestDataBuilder
                 };
                 var createdAdditionalUser = await userRepo.CreateAsync(additionalUser);
 
-                var additionalOrgUser = new OrganizationUser
-                {
-                    OrganizationId = organization.Id,
-                    UserId = createdAdditionalUser.Id,
-                    Status = OrganizationUserStatusType.Confirmed,
-                    Type = OrganizationUserType.User
-                };
-                additionalOrgUsers.Add(additionalOrgUser);
+                additionalOrgUsers.Add(OrganizationUser.CreateConfirmed(organization.Id, createdAdditionalUser.Id,
+                    "test-key", OrganizationUserType.User));
             }
             await orgUserRepo.CreateManyAsync(additionalOrgUsers);
         }
@@ -626,6 +629,31 @@ public class SsoTestDataBuilder
             ssoUser = await ssoUserRepo.CreateAsync(ssoUser);
         }
 
-        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser);
+        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser, userEmail, providerUserId);
+    }
+
+    private static OrganizationUser CreateOrganizationUser(Guid organizationId, User user,
+        OrganizationUserStatusType status)
+    {
+        switch (status)
+        {
+            case OrganizationUserStatusType.Invited:
+                // SSO JIT provisioning links Invited members by UserId today (PM-34092); the SSO login flow still
+                // finds them that way until PM-45130.
+                var invited = OrganizationUser.CreateInvited(organizationId, user.Email, OrganizationUserType.User);
+                invited.UserId = user.Id;
+                return invited;
+            case OrganizationUserStatusType.Accepted:
+                return OrganizationUser.CreateAccepted(organizationId, user.Id, OrganizationUserType.User);
+            case OrganizationUserStatusType.Confirmed:
+                return OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key", OrganizationUserType.User);
+            case OrganizationUserStatusType.Revoked:
+                var revoked = OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key",
+                    OrganizationUserType.User);
+                revoked.Revoke(RevocationReason.Manual);
+                return revoked;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(status), status, null);
+        }
     }
 }

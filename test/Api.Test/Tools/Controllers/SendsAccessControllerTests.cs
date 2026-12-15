@@ -16,6 +16,8 @@ using Bit.Core.Tools.SendFeatures.Commands.Interfaces;
 using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Utilities;
+using Bit.Core.Vault.Entities;
+using Bit.Core.Vault.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
@@ -32,6 +34,7 @@ public class SendsAccessControllerTests : IDisposable
     private readonly IEventService _eventService;
     private readonly ISendEventClassifier _sendEventClassifier;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly ICipherRepository _cipherRepository;
 
     public SendsAccessControllerTests()
     {
@@ -41,6 +44,7 @@ public class SendsAccessControllerTests : IDisposable
         _eventService = Substitute.For<IEventService>();
         _sendEventClassifier = Substitute.For<ISendEventClassifier>();
         _featureService = Substitute.For<Bitwarden.Server.Sdk.Features.IFeatureService>();
+        _cipherRepository = Substitute.For<ICipherRepository>();
 
         _sut = new SendsAccessController(
             _sendAccessQuery,
@@ -48,7 +52,8 @@ public class SendsAccessControllerTests : IDisposable
             _sendAccessCommand,
             _eventService,
             _sendEventClassifier,
-            _featureService
+            _featureService,
+            _cipherRepository
         );
     }
 
@@ -87,6 +92,66 @@ public class SendsAccessControllerTests : IDisposable
         Assert.Equal(creator.Email, response.CreatorIdentifier);
         await _sendAccessQuery.Received(1).Get(sendId);
         await _userService.Received(1).GetUserByIdAsync(creator.Id);
+    }
+
+    [Theory, AutoData]
+    public async Task AccessUsingAuth_ItemSendWithDeletedCipher_ThrowsNotFound(Guid sendId, Guid itemId)
+    {
+        var send = CreateItemSendForAccess(sendId, itemId, cipherId: itemId);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendAccessQuery.Get(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _sendAccessCommand.DidNotReceiveWithAnyArgs().IncrementAccessCountAsync(default);
+    }
+
+    [Theory, AutoData]
+    public async Task AccessUsingAuth_LegacyItemSendWithoutCipherId_ReadsItemIdFromData_ThrowsNotFound(Guid sendId, Guid itemId)
+    {
+        // Sends created before CipherId was populated still have the item id in their data.
+        var send = CreateItemSendForAccess(sendId, itemId, cipherId: null);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendAccessQuery.Get(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _cipherRepository.Received(1).GetByIdAsync(itemId);
+    }
+
+    [Theory, AutoData]
+    public async Task AccessUsingAuth_ItemSendWithMalformedData_ThrowsNotFound(Guid sendId)
+    {
+        var send = CreateItemSendForAccess(sendId, Guid.NewGuid(), cipherId: null);
+        send.Data = "{ \"metadata\": ";
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendAccessQuery.Get(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+        await _cipherRepository.DidNotReceiveWithAnyArgs().GetByIdAsync(default);
+    }
+
+    private static Send CreateItemSendForAccess(Guid sendId, Guid itemId, Guid? cipherId)
+    {
+        return new Send
+        {
+            Id = sendId,
+            Type = SendType.Item,
+            CipherId = cipherId,
+            Data = JsonSerializer.Serialize(new SendItemData
+            {
+                Data = "ENCRYPTED_DATA",
+                EncryptionVersion = SendEncryptionType.V1,
+                Metadata = new SendItemMetadata { ItemId = itemId },
+            }),
+            DeletionDate = DateTime.UtcNow.AddDays(7),
+            Disabled = false,
+            AccessCount = 0,
+            MaxAccessCount = null
+        };
     }
 
     [Theory, AutoData]
@@ -199,20 +264,36 @@ public class SendsAccessControllerTests : IDisposable
         Assert.Equal(creator.Email, response.CreatorIdentifier);
     }
 
-    [Theory]
-    [InlineAutoData(SendType.Text)]
-    [InlineAutoData(SendType.Item)]
-    public async Task AccessUsingAuth_WithCountableSendType_IncrementsAccessCount(SendType sendType, Guid sendId)
+
+    [Fact]
+    public async Task AccessUsingAuth_WithSendType_Text_IncrementsAccessCount()
     {
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        var sendId  = Guid.NewGuid();
         var send = new Send
         {
             Id = sendId,
-            Type = sendType,
+            Type = SendType.Text,
             Data = JsonSerializer.Serialize(new SendTextData("Test", "Notes", "Text", false)),
             DeletionDate = DateTime.UtcNow.AddDays(7),
             Disabled = false,
         };
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendAccessQuery.Get(sendId).Returns(send);
+
+        await _sut.AccessUsingAuth();
+
+        await _sendAccessCommand.Received(1).IncrementAccessCountAsync(send);
+    }
+
+    [Fact]
+    public async Task AccessUsingAuth_WithSendType_Item_IncrementsAccessCount()
+    {
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        var sendId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        _cipherRepository.GetByIdAsync(itemId).Returns(new Cipher { Id = itemId });
+        var send = CreateItemSendForAccess(sendId, itemId, cipherId: itemId);
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendAccessQuery.Get(sendId).Returns(send);
 
@@ -567,18 +648,21 @@ public class SendsAccessControllerTests : IDisposable
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
         var sendId = Guid.NewGuid();
         var userId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        _cipherRepository.GetByIdAsync(itemId).Returns(new Cipher { Id = itemId });
         var send = new Send
         {
             Id = sendId,
             UserId = userId,
             Type = SendType.Item,
+            CipherId = itemId,
             Data = JsonSerializer.Serialize(new SendItemData
             {
                 Data = "ENCRYPTED_DATA",
                 EncryptionVersion = SendEncryptionType.V1,
                 Metadata = new SendItemMetadata
                 {
-                    ItemId = Guid.NewGuid(),
+                    ItemId = itemId,
                 }
             }),
             AuthType = AuthType.Email,

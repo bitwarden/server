@@ -51,6 +51,15 @@ public class ValidationErrorTypedResultsExtensionsTests
     }
 
     [Fact]
+    public void BitwardenValidationProblem_WithUnprocessableEntityError_Returns422()
+    {
+        var result = TypedResults.BitwardenValidationProblem(new TestUnprocessableEntityValidationError());
+
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, result.StatusCode);
+        Assert.Equal("validation_error", result.ProblemDetails.Type);
+    }
+
+    [Fact]
     public void BitwardenValidationProblem_WithEmailValidationError_Returns400()
     {
         var result = TypedResults.BitwardenValidationProblem(new MemberNotClaimedError());
@@ -77,5 +86,12 @@ public class ValidationErrorTypedResultsExtensionsTests
         public string PropertyName => "resource";
         public string Message => "Not found";
         public string Type => "notFound";
+    }
+
+    private sealed record TestUnprocessableEntityValidationError : IValidationError, IUnprocessableEntityError
+    {
+        public string PropertyName => "resource";
+        public string Message => "Invalid";
+        public string Type => "invalid";
     }
 }

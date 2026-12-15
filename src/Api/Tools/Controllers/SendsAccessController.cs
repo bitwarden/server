@@ -5,11 +5,13 @@ using Bit.Core.Auth.UserFeatures.SendAccess;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
+using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;
 using Bit.Core.Tools.SendFeatures.Commands.Interfaces;
 using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
+using Bit.Core.Vault.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,6 +26,7 @@ public class SendsAccessController : Controller
     private readonly IEventService _eventService;
     private readonly ISendEventClassifier _sendEventClassifier;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly ICipherRepository _cipherRepository;
 
     public SendsAccessController(
         ISendAccessQuery sendAccessQuery,
@@ -31,7 +34,8 @@ public class SendsAccessController : Controller
         ISendAccessCommand sendAccessCommand,
         IEventService eventService,
         ISendEventClassifier sendEventClassifier,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        ICipherRepository cipherRepository
     )
     {
         _sendAccessQuery = sendAccessQuery;
@@ -40,6 +44,7 @@ public class SendsAccessController : Controller
         _eventService = eventService;
         _sendEventClassifier = sendEventClassifier;
         _featureService = featureService;
+        _cipherRepository = cipherRepository;
     }
 
     [Authorize(Policy = Policies.Send)]
@@ -57,6 +62,12 @@ public class SendsAccessController : Controller
         }
 
         if (!ISendAccessCommand.SendCanBeAccessed(send) || (send.Type == SendType.Item && !_featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing)))
+        {
+            throw new NotFoundException();
+        }
+
+        // An item Send whose vault item was deleted is denied until a background job removes it.
+        if (await ItemCipherIsMissingAsync(send))
         {
             throw new NotFoundException();
         }
@@ -97,6 +108,21 @@ public class SendsAccessController : Controller
         }
 
         return new ObjectResult(sendResponse);
+    }
+
+    /// <summary>
+    /// Whether an item-type Send's vault item is gone. The item id is read from the Send's data, so Sends created
+    /// before the CipherId column was populated are still checked. Malformed data counts as missing.
+    /// </summary>
+    private async Task<bool> ItemCipherIsMissingAsync(Send send)
+    {
+        if (send.Type != SendType.Item)
+        {
+            return false;
+        }
+
+        var itemId = SendItemData.TryGetItemId(send.Data);
+        return !itemId.HasValue || await _cipherRepository.GetByIdAsync(itemId.Value) == null;
     }
 
     [Authorize(Policy = Policies.Send)]

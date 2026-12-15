@@ -21,7 +21,7 @@ dotnet test test/SeederApi.IntegrationTest/
 dotnet test test/SeederApi.IntegrationTest/ --filter "FullyQualifiedName~TestMethodName"
 ```
 
-Put each test in the `test/SeederApi.IntegrationTest/` folder named after the top-level source folder of the code it tests (a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`). Only shared test infrastructure belongs at the project root.
+Rules for where tests go and how they use the SeederApi fixtures are in `test/SeederApi.IntegrationTest/CLAUDE.md`.
 
 ## Pattern Decision Tree
 
@@ -57,6 +57,8 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 
 **Step order**: steps run in the order the builder registers them. `Pipeline/PresetLoader.cs` sets it for presets, and `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
 
+**Output streams**: stdout carries only the CLI result, which is the summary rows or the `--output json` credentials document. A step never writes to stdout, and the CLI's logger writes to stderr, so a later change must not send either back to stdout.
+
 **Individual user presets** use the Pipeline with `CreateIndividualUserStep` (no org, no groups, no collections). These presets live in `Seeds/fixtures/presets/individual/` and are identified by having a `"user"` key instead of `"organization"`. They support `folderNames`, `folderAssignments`, and `favoriteAssignments` for fixture-driven personal vault organization. See `Seeds/docs/presets.md` for the catalog.
 
 See `Pipeline/` folder for implementation.
@@ -67,7 +69,7 @@ Steps execute sequentially (phase order preserved by RecipeExecutor). Async step
 
 **Thread-safety requirements:**
 
-- `GeneratorContext` lazy properties (`??=`) must be force-initialized before any `Parallel.For` loop to prevent a data race
+- `GeneratorContext` lazy properties (`??=`) must be force-initialized with `GeneratorContext.InitializeGenerators()` before any `Parallel.For` loop to prevent a data race
 - Faker-backed cipher data generators use `ThreadLocal<Faker>` for thread-safe deterministic data generation
 - `ManglerService` and `SeederContext` are NOT thread-safe. Pre-compute their outputs before entering parallel loops
 
@@ -170,7 +172,7 @@ Every login URI must carry `uriChecksum` (set in `LoginCipherSeeder`): the SDK s
 
 ## Rust Crypto Dependency
 
-The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto` and no other Bitwarden SDK crate. It does **not** depend on `bitwarden_vault`, because the seeder drives field selection via `[EncryptProperty]` attributes, not SDK cipher types.
+The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto`, plus `bitwarden_organization_crypto` for the sealed invite behind `OrganizationInviteLinkScene` (`organization_invite.rs`). Pin both crates to the same sdk-internal rev. It does **not** depend on `bitwarden_vault`, because the seeder drives field selection via `[EncryptProperty]` attributes, not SDK cipher types.
 
 Before modifying encryption integration, run `RustSdkCipherTests` to validate roundtrip encryption.
 
@@ -181,7 +183,7 @@ Seeded data spans two orthogonal encryption axes, defined in `Enums/CipherEncryp
 - **Cipher encryption** (`cipherEncryption`): `userKey` (no cipher key; `Cipher.Key` null) or `cipherKey` (per-cipher key wrapped by the vault key).
 - **Attachment scheme version** (`attachmentVersion`): `v0` (no attachment key), `v1` (attachment key wrapped by the vault key), `v2` (attachment key wrapped by the cipher key).
 
-**Invariant:** a cipher and its attachments use the same strategy: `v2` requires a `cipherKey` host. `Steps/CreateCipherAttachmentsStep.cs` and `Seeds/schemas/cipher.schema.json` both enforce this; keep them in sync.
+**Invariant:** a cipher and its attachments use the same strategy: `v2` requires a `cipherKey` host. `AttachmentSeeder.WrappedCipherKeyFor` (used by `CreateCipherAttachmentsStep` and `CipherAttachmentScene`) and `Seeds/schemas/cipher.schema.json` both enforce this; keep them in sync.
 
 **Wire mapping:** `AttachmentSchemeType.{V0,V1,V2}` casts to `u32 {0,1,2}` and is matched verbatim in `util/RustSdk/rust/src/attachment.rs`. The value *is* the version number. Do not reintroduce an offset.
 
@@ -224,7 +226,7 @@ Developer-facing documentation in `Seeds/docs/scenarios/`. Each file maps an eng
 - When adding a new preset, check if an existing scenario should reference it as a variation
 - When renaming or removing a preset, update the cases in `.claude/skills/seeding-bitwarden-data/evals/evals.json` and the preset names in `.claude/skills/live-testing-seeder-changes/` (`SKILL.md` and `evals/evals.json`)
 - When adding a new command or flag, check if it enables a new scenario or changes an existing one
-- When CLI flags, commands, preset names, or console output change, scan all `*.md` files under `Seeds/` and `SeederUtility/`, plus `.claude/skills/live-testing-seeder-changes/` (`SKILL.md` and `evals/evals.json`), for stale references
+- When CLI flags, commands, preset names, or console output change, scan all `*.md` files under `Seeds/` and `SeederUtility/`, plus `.claude/skills/live-testing-seeder-changes/` (`SKILL.md` and `evals/evals.json`), `AppHost/Resources/SeederResource.cs` (its hand-copied choice lists, input names used as flag names, `Error:` prefix match, and preset folder scan), and the Seeding section of `AppHost/README.md`, for stale references
 - Scenario files follow the template in `Seeds/docs/scenarios/README.md`
 - Never duplicate CLI flag documentation; link to `SeederUtility/README.md`
 - Never duplicate preset catalog details; link to `Seeds/docs/presets.md`

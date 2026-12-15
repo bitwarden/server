@@ -156,7 +156,8 @@ public class SyncController : Controller
         var response = new SyncResponseModel(_globalSettings, user, userAccountKeys, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationAbilities,
             organizationIdsClaimingActiveUser, organizationUserDetails, providerUserDetails, providerUserOrganizationDetails,
             folders, collections, ciphers, collectionCiphersGroupDict, excludeDomains, policies, sends, webAuthnCredentials,
-            policiesNew, organizationUserDetailsNew, fullCipherAccess);
+            policiesNew, organizationUserDetailsNew, fullCipherAccess,
+            reversePremiumTrialEnabled: _featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial));
         return response;
     }
 

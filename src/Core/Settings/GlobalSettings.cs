@@ -4,6 +4,7 @@
 using System.Globalization;
 
 using Bit.Core.Auth.Settings;
+using Fido2NetLib.Objects;
 
 namespace Bit.Core.Settings;
 
@@ -48,6 +49,7 @@ public class GlobalSettings : IGlobalSettings
     public virtual string HibpApiKey { get; set; }
     public virtual bool DisableUserRegistration { get; set; }
     public virtual int SalesAssistedRegistrationTokenLifetimeDays { get; set; } = 5;
+    public virtual int RegistrationEmailVerificationTokenLifetimeMinutes { get; set; } = 15;
     public virtual bool SuppressOnboardingInterstitials { get; set; }
     public virtual bool DisableEmailNewDevice { get; set; }
     public virtual bool EnableNewDeviceVerification { get; set; }
@@ -730,6 +732,51 @@ public class GlobalSettings : IGlobalSettings
     {
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
+
+        private const string _algorithmsNeedingReviewKey =
+            $"{nameof(GlobalSettings)}:{nameof(GlobalSettings.WebAuthn)}:{nameof(AlgorithmsNeedingReview)}";
+        private string[] _algorithmsNeedingReview = [];
+
+        /// <summary>
+        /// Case-insensitive <see cref="COSE.Algorithm"/> names of the key algorithms whose WebAuthn credentials need
+        /// user review. Read <see cref="CoseAlgorithmsNeedingReview"/> for the parsed values.
+        /// </summary>
+        /// <remarks>
+        /// A string array so that a wrong entry stops startup of every service that binds <see cref="GlobalSettings"/>.
+        /// Binding an enum array skips entries that it cannot convert, with no error.
+        /// </remarks>
+        /// <exception cref="ArgumentException">A value is not a COSE algorithm name, for example a number.</exception>
+        public string[] AlgorithmsNeedingReview
+        {
+            get => _algorithmsNeedingReview;
+            set
+            {
+                var names = value ?? [];
+                CoseAlgorithmsNeedingReview = names.Select(ParseCoseAlgorithmName).ToList();
+                _algorithmsNeedingReview = names;
+            }
+        }
+
+        /// <summary>
+        /// The algorithms named in <see cref="AlgorithmsNeedingReview"/>.
+        /// </summary>
+        public IReadOnlyList<COSE.Algorithm> CoseAlgorithmsNeedingReview { get; private set; } = [];
+
+        private static COSE.Algorithm ParseCoseAlgorithmName(string name)
+        {
+            // Enum.TryParse also accepts numbers, so match against the names.
+            var trimmedName = name?.Trim();
+            var match = Enum.GetNames<COSE.Algorithm>()
+                .FirstOrDefault(n => string.Equals(n, trimmedName, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                throw new ArgumentException(
+                    $"'{name}' in {_algorithmsNeedingReviewKey} is not a COSE algorithm name. " +
+                    "Use a name such as RS256.");
+            }
+
+            return Enum.Parse<COSE.Algorithm>(match);
+        }
     }
 
     public class BraintreeSettings

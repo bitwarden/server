@@ -14,6 +14,7 @@ using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
+using OtpNet;
 
 namespace Bit.Seeder.Scenes;
 
@@ -30,6 +31,8 @@ public struct SingleUserSceneResult
     public bool PremiumLicenseWritten { get; init; }
     public string? PremiumLicenseWarning { get; init; }
     public string? TwoFactorRecoveryCode { get; init; }
+    public string? AuthenticatorKey { get; init; }
+    public string? YubiKeyId { get; init; }
 }
 
 /// <summary>
@@ -65,9 +68,24 @@ public class SingleUserScene(
         /// </summary>
         public bool EnrollInEmail2Fa { get; set; } = false;
         /// <summary>
+        /// Enrolls the user in authenticator app (TOTP) two-factor authentication, a free provider.
+        /// </summary>
+        public bool EnrollInAuthenticator2Fa { get; set; } = false;
+        /// <summary>
+        /// Enrolls the user in YubiKey OTP two-factor authentication, a premium provider. With
+        /// <see cref="Premium"/> false this models a user whose premium has lapsed: the provider stays
+        /// stored and listed but is not usable to log in.
+        /// </summary>
+        public bool EnrollInYubiKey2Fa { get; set; } = false;
+        /// <summary>
         /// Stores an undecryptable private key, the state the web Data Recovery tool detects and replaces.
         /// </summary>
         public bool CorruptPrivateKey { get; set; } = false;
+        /// <summary>
+        /// Backdates the account by this many days (CreationDate = now - N). 0 (default) seeds a present-day account.
+        /// Accounts under 24 hours old skip new device verification, so use 1 or more to exercise it.
+        /// </summary>
+        public int AccountAgeDays { get; set; } = 0;
     }
 
     private const int MinKdfIterations = 5_000;
@@ -79,6 +97,12 @@ public class SingleUserScene(
         {
             throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
                 $"KdfIterations must be between {MinKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
+        }
+
+        if (request.AccountAgeDays < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request.AccountAgeDays), request.AccountAgeDays,
+                "AccountAgeDays must be 0 or greater.");
         }
 
         if (request.SelfHosted && request.Premium)
@@ -99,21 +123,16 @@ public class SingleUserScene(
                 Gateway = request.Gateway,
                 GatewayCustomerId = request.GatewayCustomerId,
                 GatewaySubscriptionId = request.GatewaySubscriptionId,
-                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations
+                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations,
+                CreationDate = request.AccountAgeDays > 0 ? DateTime.UtcNow.AddDays(-request.AccountAgeDays) : null
             },
             passwordHasher,
             manglerService);
 
-        if (request.EnrollInEmail2Fa)
+        var twoFactorProviders = BuildTwoFactorProviders(request, user.Email);
+        if (twoFactorProviders.Count > 0)
         {
-            user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
-            {
-                [TwoFactorProviderType.Email] = new TwoFactorProvider
-                {
-                    MetaData = new Dictionary<string, object> { ["Email"] = user.Email.ToLowerInvariant() },
-                    Enabled = true
-                }
-            });
+            user.SetTwoFactorProviders(twoFactorProviders);
             // UserService.SetTwoFactorProvider generates a recovery code on enrollment; mirror it.
             user.TwoFactorRecoveryCode = CoreHelpers.SecureRandomString(32, upper: false, special: false);
         }
@@ -140,6 +159,8 @@ public class SingleUserScene(
                 PremiumLicenseWarning = licenseOutcome.Warning,
                 UserId = user.Id,
                 TwoFactorRecoveryCode = user.TwoFactorRecoveryCode,
+                AuthenticatorKey = GetMetaData(twoFactorProviders, TwoFactorProviderType.Authenticator, "Key"),
+                YubiKeyId = GetMetaData(twoFactorProviders, TwoFactorProviderType.YubiKey, "Key1"),
                 Kdf = user.Kdf.ToString(),
                 KdfIterations = user.KdfIterations,
                 Key = user.Key!,
@@ -151,4 +172,53 @@ public class SingleUserScene(
             mangleMap: manglerService.GetMangleMap());
     }
 
+    private static Dictionary<TwoFactorProviderType, TwoFactorProvider> BuildTwoFactorProviders(
+        Request request, string email)
+    {
+        var providers = new Dictionary<TwoFactorProviderType, TwoFactorProvider>();
+
+        if (request.EnrollInEmail2Fa)
+        {
+            providers[TwoFactorProviderType.Email] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object> { ["Email"] = email.ToLowerInvariant() },
+                Enabled = true
+            };
+        }
+
+        if (request.EnrollInAuthenticator2Fa)
+        {
+            providers[TwoFactorProviderType.Authenticator] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object>
+                {
+                    ["Key"] = Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20))
+                },
+                Enabled = true
+            };
+        }
+
+        if (request.EnrollInYubiKey2Fa)
+        {
+            providers[TwoFactorProviderType.YubiKey] = new TwoFactorProvider
+            {
+                MetaData = new Dictionary<string, object?>
+                {
+                    ["Key1"] = CoreHelpers.SecureRandomString(12, upper: false, numeric: false),
+                    ["Key2"] = null,
+                    ["Key3"] = null,
+                    ["Key4"] = null,
+                    ["Key5"] = null,
+                    ["Nfc"] = false
+                }!,
+                Enabled = true
+            };
+        }
+
+        return providers;
+    }
+
+    private static string? GetMetaData(
+        Dictionary<TwoFactorProviderType, TwoFactorProvider> providers, TwoFactorProviderType type, string key) =>
+        providers.TryGetValue(type, out var provider) ? provider.MetaData[key] as string : null;
 }

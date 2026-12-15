@@ -526,6 +526,12 @@
           "type": "string",
           "enum": ["oidc", "saml"],
           "description": "Identity provider protocol."
+        },
+        "keyConnectorUrl": {
+          "type": "string",
+          "minLength": 1,
+          "format": "uri",
+          "description": "Key Connector service URL. Required when encryptionType is 'keyConnector'; not allowed otherwise."
         }
       }
     },
@@ -813,7 +819,7 @@
         },
         "cipherTypes": {
           "type": "object",
-          "description": "Cipher type distribution for generated ciphers. Use 'preset' for a named distribution or specify custom weights per type.",
+          "description": "Cipher type distribution for generated ciphers. Personal ciphers use the same mix. Use 'preset' for a named distribution or specify custom weights per type.",
           "additionalProperties": false,
           "properties": {
             "preset": {
@@ -822,7 +828,8 @@
                 "realistic",
                 "loginOnly",
                 "documentationHeavy",
-                "developerFocused"
+                "developerFocused",
+                "allTypes"
               ],
               "description": "Named cipher type distribution. Mutually exclusive with custom weights."
             },
@@ -855,6 +862,24 @@
               "minimum": 0.0,
               "maximum": 1.0,
               "description": "Weight for SSH Key ciphers."
+            },
+            "bankAccount": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Bank Account ciphers."
+            },
+            "driversLicense": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Driver's License ciphers."
+            },
+            "passport": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "description": "Weight for Passport ciphers."
             }
           }
         },

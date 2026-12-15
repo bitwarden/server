@@ -10,6 +10,9 @@ namespace Bit.Core.Platform.Mail.Delivery;
 
 internal class AmazonSesMailDeliveryService : IMailDeliveryService, IDisposable
 {
+    private const int MaxSendAttempts = 2;
+    private const int RetryDelayMilliseconds = 2000;
+
     private readonly IHostEnvironment _hostingEnvironment;
     private readonly ILogger<AmazonSesMailDeliveryService> _logger;
     private readonly IAmazonSimpleEmailService _client;
@@ -121,25 +124,24 @@ internal class AmazonSesMailDeliveryService : IMailDeliveryService, IDisposable
             request.Tags.Add(new MessageTag { Name = "Category", Value = message.Category });
         }
 
-        try
+        for (var attempt = 1; attempt <= MaxSendAttempts; attempt++)
         {
-            await SendAsync(request, false);
-        }
-        catch (Exception e)
-        {
-            _logger.LogWarning(e, "Failed to send email. Retrying...");
-            await SendAsync(request, true);
-            throw;
-        }
-    }
+            try
+            {
+                await _client.SendEmailAsync(request);
+                return;
+            }
+            catch (Exception e) when (attempt < MaxSendAttempts)
+            {
+                _logger.LogWarning(e, "Failed to send email. Retrying...");
+            }
+            catch (Exception e)
+            {
+                throw new MailDeliveryException(
+                    $"Amazon SES failed to send the email after {MaxSendAttempts} attempts.", e);
+            }
 
-    private async Task SendAsync(SendEmailRequest request, bool retry)
-    {
-        if (retry)
-        {
-            // wait and try again
-            await Task.Delay(2000);
+            await Task.Delay(RetryDelayMilliseconds);
         }
-        await _client.SendEmailAsync(request);
     }
 }

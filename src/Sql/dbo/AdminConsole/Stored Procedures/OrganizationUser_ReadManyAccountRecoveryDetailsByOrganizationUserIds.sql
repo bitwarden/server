@@ -13,7 +13,8 @@ BEGIN
         U.[KdfParallelism],
         U.[MasterPasswordSalt],
         OU.[ResetPasswordKey],
-        O.[PrivateKey] AS EncryptedPrivateKey
+        O.[PrivateKey] AS EncryptedPrivateKey,
+        OU.[V2UpgradeToken]
     FROM
         @OrganizationUserIds AS OUIDs
     INNER JOIN
