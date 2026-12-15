@@ -4,10 +4,11 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine3.21 AS node-build
 
 WORKDIR /app
-COPY src/Admin/package*.json ./
+COPY src/Admin/package.json src/Admin/pnpm-lock.yaml src/Admin/pnpm-workspace.yaml ./
 COPY /src/Admin/ .
-RUN npm ci
-RUN npm run build
+RUN corepack enable
+RUN pnpm install --frozen-lockfile
+RUN pnpm run build
 
 ###############################################
 #                 Build stage                 #

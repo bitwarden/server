@@ -18,22 +18,23 @@ There is no change to how we create the `txt.hbs`. MJML does not impact how we c
 ## Building `MJML` files
 
 ```shell
-npm ci
+corepack enable
+pnpm install --frozen-lockfile
 
 # Build *.html to ./out directory
-npm run build
+pnpm run build
 
 # To build on changes to *.mjml and *.js files, new files will not be tracked, you will need to run again
-npm run build:watch
+pnpm run build:watch
 
 # Build *.html.hbs to ./out directory
-npm run build:hbs
+pnpm run build:hbs
 
 # Build minified *.html.hbs to ./out directory
-npm run build:minify
+pnpm run build:minify
 
 # apply prettier formatting
-npm run prettier
+pnpm run prettier
 ```
 
 ## Development process
@@ -47,7 +48,7 @@ Not all `MJML` tags have the same attributes, it is highly recommended to review
 ### Developing the mail template
 
 1. Create `cool-email.mjml` in appropriate team directory.
-2. Run `npm run build:watch`.
+2. Run `pnpm run build:watch`.
 3. View compiled `HTML` output in a web browser.
 4. Iterate through your development. While running `build:watch` you should be able to refresh the browser page after the `mjml/js` recompile to see the changes.
 
@@ -55,7 +56,7 @@ Not all `MJML` tags have the same attributes, it is highly recommended to review
 
 After the email is developed in the [initial step](#developing-the-mail-template), we need to make sure that the email `{{variables}}` are populated properly by Handlebars. We can do this by running it through an `IMailer` implementation. The `IMailer`, documented [here](../../Platform/Mail/README.md#step-3-create-handlebars-templates), requires that the ViewModel, the `.html.hbs` `MJML` build artifact, and `.text.hbs` files be in the same directory.
 
-1. Run `npm run build:hbs`.
+1. Run `pnpm run build:hbs`.
 2. Copy built `*.html.hbs` files from the build directory to the directory that the `IMailer` expects. All files in the `Core/MailTemplates/Mjml/out` directory should be copied to the `/src/Core/MailTemplates/Mjml` directory, ensuring that the files are in the same directory as the corresponding ViewModels. If a shared component is modified it is important to copy and overwrite all files in that directory to capture changes in the `*.html.hbs` files.
 3. Run code that will send the email.
 
@@ -68,7 +69,7 @@ The minified `html.hbs` artifacts are deliverables and must be placed into the c
 
 After the email is developed from the [initial step](#developing-the-mail-template), make sure the email `{{variables}}` are populated properly by running it through an `IMailService` implementation.
 
-1. Run `npm run build:hbs`
+1. Run `pnpm run build:hbs`
 2. Copy built `*.html.hbs` files from the build directory to a location the mail service can consume them.
    - All files in the `Core/MailTemplates/Mjml/out` directory should be copied to the `src/Core/MailTemplates/Handlebars/MJML` directory. If a shared component is modified it is important to copy and overwrite all files in that directory to capture changes in the `*.html.hbs`.
 3. Run code that will send the email.

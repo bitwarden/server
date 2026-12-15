@@ -199,13 +199,13 @@
       addLabels: ["hold"],
     },
     {
-      groupName: "Admin and SSO npm dependencies",
+      groupName: "Admin and SSO Node dependencies",
       matchFileNames: [
         "src/Admin/package.json",
         "bitwarden_license/src/Sso/package.json",
       ],
       matchUpdateTypes: ["minor", "patch"],
-      description: "Admin & SSO npm packages",
+      description: "Admin & SSO Node packages",
       commitMessagePrefix: "[deps] Auth:",
       reviewers: ["team:team-auth-dev"],
     },
