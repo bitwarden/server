@@ -59,6 +59,7 @@ public class AutomaticUserConfirmationPolicyEnforcementHandlerTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task IsCompliantAsync_WithPolicyEnabledOnOtherOrganization_ReturnsOtherOrganizationDoesNotAllowOtherMembershipError(
         OrganizationUserStatusType status,
         SutProvider<AutomaticUserConfirmationPolicyEnforcementHandler> sutProvider,

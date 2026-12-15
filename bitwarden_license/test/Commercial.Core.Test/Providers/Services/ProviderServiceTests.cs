@@ -138,6 +138,7 @@ public class ProviderServiceTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task CompleteSetupAsync_WithAutoConfirmEnabled_ThrowsUserCannotJoinProviderError(
         OrganizationUserStatusType status, User user, Provider provider,
         string key,
@@ -698,6 +699,7 @@ public class ProviderServiceTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task AcceptUserAsync_WithAutoConfirmEnabledAndPolicyExists_Throws(
         OrganizationUserStatusType status,
         [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser,
@@ -828,6 +830,7 @@ public class ProviderServiceTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task ConfirmUsersAsync_WithAutoConfirmEnabledAndPolicyExists_ReturnsError(
         OrganizationUserStatusType status,
         [ProviderUser(ProviderUserStatusType.Accepted)] ProviderUser pu1, User u1,

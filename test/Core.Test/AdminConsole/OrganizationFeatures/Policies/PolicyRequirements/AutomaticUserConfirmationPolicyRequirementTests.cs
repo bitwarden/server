@@ -157,6 +157,7 @@ public class AutomaticUserConfirmationPolicyRequirementTests
     [Theory]
     [InlineData(OrganizationUserStatusType.Accepted)]
     [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotCreateNewOrganization_WithMemberStatus_ReturnsTrue(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -166,7 +167,6 @@ public class AutomaticUserConfirmationPolicyRequirementTests
 
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited)]
-    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotCreateNewOrganization_WithNonMemberStatus_ReturnsFalse(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -177,6 +177,7 @@ public class AutomaticUserConfirmationPolicyRequirementTests
     [Theory]
     [InlineData(OrganizationUserStatusType.Accepted)]
     [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotJoinProvider_WithMemberStatus_ReturnsTrue(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -186,7 +187,6 @@ public class AutomaticUserConfirmationPolicyRequirementTests
 
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited)]
-    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotJoinProvider_WithNonMemberStatus_ReturnsFalse(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -197,6 +197,7 @@ public class AutomaticUserConfirmationPolicyRequirementTests
     [Theory]
     [InlineData(OrganizationUserStatusType.Accepted)]
     [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotCreateProvider_WithMemberStatus_ReturnsTrue(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -206,7 +207,6 @@ public class AutomaticUserConfirmationPolicyRequirementTests
 
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited)]
-    [InlineData(OrganizationUserStatusType.Revoked)]
     public void CannotCreateProvider_WithNonMemberStatus_ReturnsFalse(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -217,6 +217,7 @@ public class AutomaticUserConfirmationPolicyRequirementTests
     [Theory]
     [InlineData(OrganizationUserStatusType.Accepted)]
     [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
     public void IsEnabledForOrganizationsOtherThan_OtherOrgMember_ReturnsTrue(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -226,7 +227,6 @@ public class AutomaticUserConfirmationPolicyRequirementTests
 
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited)]
-    [InlineData(OrganizationUserStatusType.Revoked)]
     public void IsEnabledForOrganizationsOtherThan_OtherOrgNonMember_ReturnsFalse(OrganizationUserStatusType status)
     {
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(Guid.NewGuid(), status)]);
@@ -246,8 +246,10 @@ public class AutomaticUserConfirmationPolicyRequirementTests
 
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited)]
+    [InlineData(OrganizationUserStatusType.Accepted)]
+    [InlineData(OrganizationUserStatusType.Confirmed)]
     [InlineData(OrganizationUserStatusType.Revoked)]
-    public void IsEnabled_NonMemberStatus_ReturnsTrue(OrganizationUserStatusType status)
+    public void IsEnabled_AnyStatus_ReturnsTrue(OrganizationUserStatusType status)
     {
         var organizationId = Guid.NewGuid();
         var sut = new AutomaticUserConfirmationPolicyRequirement([CreatePolicyDetails(organizationId, status)]);

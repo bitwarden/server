@@ -215,6 +215,7 @@ public class InitPendingOrganizationValidatorTests
     [Theory]
     [BitAutoData(OrganizationUserStatusType.Accepted)]
     [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task ValidateAsync_AutoConfirmPolicyViolation_ReturnsError(
         OrganizationUserStatusType status,
         User user,
