@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Services;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -51,7 +52,7 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
         if (provider.MetaData.Count(k => k.Key.StartsWith("Key")) >=
             maximumAllowedCredentialCount)
         {
-            throw new BadRequestException("Maximum allowed WebAuthn credential count exceeded.");
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded);
         }
 
         var fidoUser = new Fido2User { DisplayName = user.Name, Name = user.Email, Id = user.Id.ToByteArray(), };

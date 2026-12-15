@@ -2,6 +2,7 @@
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Services;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Implementations;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -155,7 +156,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
             sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 11, "NewKey", deviceResponse));
 
-        Assert.Equal("Maximum allowed WebAuthn credential count exceeded.", exception.Message);
+        Assert.Equal(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded, exception.Message);
     }
 
     [Theory]
@@ -196,7 +197,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
             sutProvider.Sut.CompleteTwoFactorWebAuthnRegistrationAsync(user, 5, "NewKey", deviceResponse));
 
-        Assert.Equal("WebAuthn credential creation failed.", exception.Message);
+        Assert.Equal(WebAuthnRegistrationErrorMessages.VerificationFailed, exception.Message);
     }
 
     /// <summary>
@@ -252,7 +253,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommandTests
         else
         {
             var exception = await Assert.ThrowsAsync<BadRequestException>(act);
-            Assert.Equal("WebAuthn credential algorithm is not allowed.", exception.Message);
+            Assert.Equal(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, exception.Message);
             await sutProvider.GetDependency<IFido2>().DidNotReceiveWithAnyArgs().MakeNewCredentialAsync(default!, default);
             await sutProvider.GetDependency<IUserService>().DidNotReceiveWithAnyArgs()
                 .UpdateTwoFactorProviderAsync(default!, default);

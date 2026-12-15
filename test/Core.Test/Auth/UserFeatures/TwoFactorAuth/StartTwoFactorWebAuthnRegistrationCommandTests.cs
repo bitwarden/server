@@ -137,7 +137,7 @@ public class StartTwoFactorWebAuthnRegistrationCommandTests
         // Act & Assert
         var exception = await Assert.ThrowsAsync<BadRequestException>(async () =>
             await sutProvider.Sut.StartTwoFactorWebAuthnRegistrationAsync(user));
-        Assert.Equal("Maximum allowed WebAuthn credential count exceeded.", exception.Message);
+        Assert.Equal(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded, exception.Message);
     }
 
     /// <summary>
