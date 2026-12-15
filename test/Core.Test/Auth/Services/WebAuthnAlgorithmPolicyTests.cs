@@ -334,6 +334,22 @@ public class WebAuthnAlgorithmPolicyTests
             authenticator.MakeAssertion(new byte[16], _rpId, _origin, userHandle: null)));
     }
 
+    /// <summary>
+    /// A PRF passkey login sets the ED flag and puts an <c>hmac-secret</c> output after the signature counter.
+    /// The policy checks only the AT flag, so the extension data does not cause a rejection.
+    /// </summary>
+    [Fact]
+    public void IsAssertionAllowed_ExtensionData_ReturnsTrue()
+    {
+        var policy = CreatePolicy(_restrictedAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        var assertion = authenticator.MakeAssertion(new byte[16], _rpId, _origin, userHandle: null,
+            withPrfExtension: true);
+
+        Assert.True(policy.IsAssertionAllowed(assertion));
+    }
+
     [Fact]
     public void IsAssertionAllowed_AttestedCredentialDataWithDisallowedKey_ReturnsFalseAndLogsWarning()
     {
@@ -400,6 +416,36 @@ public class WebAuthnAlgorithmPolicyTests
         using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
 
         Assert.False(policy.IsAttestationAllowed(authenticator.MakeAttestation(new byte[16], _rpId, _origin)));
+    }
+
+    /// <summary>
+    /// A PRF passkey registration sets the ED flag and puts a <c>credProtect</c> and <c>hmac-secret</c> map after the
+    /// credential public key. The policy reads only the first CBOR item, as fido2-net-lib does, so it accepts this
+    /// data. A strict decoder that rejects trailing data would make this test fail.
+    /// </summary>
+    [Fact]
+    public void IsAttestationAllowed_ExtensionDataAfterPublicKey_AllowedAlgorithm_ReturnsTrue()
+    {
+        var policy = CreatePolicy(_restrictedAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        var attestation = authenticator.MakeAttestation(new byte[16], _rpId, _origin, withPrfExtension: true);
+
+        Assert.True(policy.IsAttestationAllowed(attestation));
+    }
+
+    /// <summary>
+    /// The extension map after the credential public key does not hide the key algorithm from the policy.
+    /// </summary>
+    [Fact]
+    public void IsAttestationAllowed_ExtensionDataAfterPublicKey_DisallowedAlgorithm_ReturnsFalse()
+    {
+        var policy = CreatePolicy(_restrictedAllowlist);
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var attestation = authenticator.MakeAttestation(new byte[16], _rpId, _origin, withPrfExtension: true);
+
+        Assert.False(policy.IsAttestationAllowed(attestation));
     }
 
     [Fact]

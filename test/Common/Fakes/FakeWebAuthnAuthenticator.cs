@@ -28,6 +28,11 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// </summary>
     public const uint CarriedOverU2fCounter = 7;
 
+    /// <summary>
+    /// The ED flag in the authenticator data: extension data follows the fixed fields and any attested credential data.
+    /// </summary>
+    private const byte _extensionDataFlag = 0x80;
+
     private readonly KeyPair _keyPair;
 
     public byte[] CredentialId { get; }
@@ -240,13 +245,17 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// When <paramref name="appId"/> is set, the authenticator data is scoped to that AppID
     /// instead of <paramref name="rpId"/> and the client extension results report
     /// <c>appid: true</c>, as a browser does after falling back to a U2F-scoped credential.
+    /// When <paramref name="withPrfExtension"/> is <c>true</c>, the authenticator data has the ED flag and an
+    /// <c>hmac-secret</c> extension output after the signature counter, and the client extension results report a
+    /// PRF result, as a PRF passkey login does.
     /// </summary>
     public AuthenticatorAssertionRawResponse MakeAssertion(
         byte[] challenge,
         string rpId,
         string origin,
         byte[]? userHandle,
-        string? appId = null)
+        string? appId = null,
+        bool withPrfExtension = false)
     {
         // clientDataJSON per WebAuthn spec
         var clientData = new
@@ -258,17 +267,19 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         };
         var clientDataJson = JsonSerializer.SerializeToUtf8Bytes(clientData);
 
-        // authenticatorData: rpIdHash (32) || flags (1) || signCount (4, big-endian)
+        // authenticatorData: rpIdHash (32) || flags (1) || signCount (4, big-endian) || extensions (optional)
         var rpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes(appId ?? rpId));
-        const byte flags = 0x05; // UP (0x01) | UV (0x04)
+        var flags = (byte)(0x05 | (withPrfExtension ? _extensionDataFlag : 0)); // UP (0x01) | UV (0x04) | ED (0x80)
         SignatureCounter++;
         var counterBytes = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(counterBytes, SignatureCounter);
+        var extensions = withPrfExtension ? GetAssertionExtensions() : [];
 
-        var authenticatorData = new byte[rpIdHash.Length + 1 + counterBytes.Length];
+        var authenticatorData = new byte[rpIdHash.Length + 1 + counterBytes.Length + extensions.Length];
         Buffer.BlockCopy(rpIdHash, 0, authenticatorData, 0, rpIdHash.Length);
         authenticatorData[rpIdHash.Length] = flags;
         Buffer.BlockCopy(counterBytes, 0, authenticatorData, rpIdHash.Length + 1, counterBytes.Length);
+        Buffer.BlockCopy(extensions, 0, authenticatorData, rpIdHash.Length + 1 + counterBytes.Length, extensions.Length);
 
         // Signature covers authenticatorData || SHA256(clientDataJson), encoded as DER
         var clientDataHash = SHA256.HashData(clientDataJson);
@@ -286,6 +297,12 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
             ClientExtensionResults = new AuthenticationExtensionsClientOutputs
             {
                 AppID = appId is not null,
+                PRF = withPrfExtension
+                    ? new AuthenticationExtensionsPRFOutputs
+                    {
+                        Results = new AuthenticationExtensionsPRFValues { First = RandomNumberGenerator.GetBytes(32) },
+                    }
+                    : null,
             },
             Response = new AuthenticatorAssertionRawResponse.AssertionResponse
             {
@@ -300,11 +317,15 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
     /// <summary>
     /// Produce a valid "none"-format attestation for the given challenge and relying-party context,
     /// as returned by a fresh credential registration ceremony.
+    /// When <paramref name="withPrfExtension"/> is <c>true</c>, the authenticator data has the ED flag and a
+    /// <c>credProtect</c> and <c>hmac-secret</c> extension map after the credential public key, and the client
+    /// extension results report <c>prf.enabled</c>, as a PRF passkey registration does.
     /// </summary>
     public AuthenticatorAttestationRawResponse MakeAttestation(
         byte[] challenge,
         string rpId,
-        string origin)
+        string origin,
+        bool withPrfExtension = false)
     {
         // clientDataJSON per WebAuthn spec
         var clientData = new
@@ -317,8 +338,10 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         var clientDataJson = JsonSerializer.SerializeToUtf8Bytes(clientData);
 
         // authenticatorData: rpIdHash (32) || flags (1) || signCount (4, big-endian) || attestedCredentialData
+        //   || extensions (optional)
         var rpIdHash = SHA256.HashData(Encoding.UTF8.GetBytes(rpId));
-        const byte flags = 0x45; // UP (0x01) | UV (0x04) | AT (0x40, attested credential data included)
+        // UP (0x01) | UV (0x04) | AT (0x40, attested credential data included) | ED (0x80, extension data included)
+        var flags = (byte)(0x45 | (withPrfExtension ? _extensionDataFlag : 0));
         var signCountBytes = new byte[4]; // 0 for a freshly registered credential
 
         var aaguid = new byte[16];
@@ -332,13 +355,17 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         Buffer.BlockCopy(credentialIdLength, 0, attestedCredentialData, offset, credentialIdLength.Length); offset += credentialIdLength.Length;
         Buffer.BlockCopy(CredentialId, 0, attestedCredentialData, offset, CredentialId.Length); offset += CredentialId.Length;
         Buffer.BlockCopy(cosePublicKey, 0, attestedCredentialData, offset, cosePublicKey.Length);
+        var extensions = withPrfExtension ? GetRegistrationExtensions() : [];
 
-        var authenticatorData = new byte[rpIdHash.Length + 1 + signCountBytes.Length + attestedCredentialData.Length];
+        var authenticatorData = new byte[rpIdHash.Length + 1 + signCountBytes.Length + attestedCredentialData.Length
+            + extensions.Length];
         offset = 0;
         Buffer.BlockCopy(rpIdHash, 0, authenticatorData, offset, rpIdHash.Length); offset += rpIdHash.Length;
         authenticatorData[offset] = flags; offset += 1;
         Buffer.BlockCopy(signCountBytes, 0, authenticatorData, offset, signCountBytes.Length); offset += signCountBytes.Length;
         Buffer.BlockCopy(attestedCredentialData, 0, authenticatorData, offset, attestedCredentialData.Length);
+        offset += attestedCredentialData.Length;
+        Buffer.BlockCopy(extensions, 0, authenticatorData, offset, extensions.Length);
 
         var attestationObject = GetNoneAttestationObject(authenticatorData);
 
@@ -347,7 +374,10 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
             Id = Base64UrlEncode(CredentialId),
             RawId = CredentialId,
             Type = PublicKeyCredentialType.PublicKey,
-            ClientExtensionResults = new AuthenticationExtensionsClientOutputs(),
+            ClientExtensionResults = new AuthenticationExtensionsClientOutputs
+            {
+                PRF = withPrfExtension ? new AuthenticationExtensionsPRFOutputs { Enabled = true } : null,
+            },
             Response = new AuthenticatorAttestationRawResponse.AttestationResponse
             {
                 AttestationObject = attestationObject,
@@ -355,6 +385,36 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
                 Transports = [],
             },
         };
+    }
+
+    /// <summary>
+    /// The authenticator extension map of a PRF passkey registration: <c>{"credProtect": 2, "hmac-secret": true}</c>,
+    /// with the keys in CTAP2 canonical order.
+    /// </summary>
+    private static byte[] GetRegistrationExtensions()
+    {
+        var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
+        writer.WriteStartMap(2);
+        writer.WriteTextString("credProtect");
+        writer.WriteInt32(2);
+        writer.WriteTextString("hmac-secret");
+        writer.WriteBoolean(true);
+        writer.WriteEndMap();
+        return writer.Encode();
+    }
+
+    /// <summary>
+    /// The authenticator extension map of a PRF passkey login: <c>{"hmac-secret": &lt;32 bytes&gt;}</c>. A real
+    /// authenticator encrypts the output for the client. The server does not read it.
+    /// </summary>
+    private static byte[] GetAssertionExtensions()
+    {
+        var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
+        writer.WriteStartMap(1);
+        writer.WriteTextString("hmac-secret");
+        writer.WriteByteString(RandomNumberGenerator.GetBytes(32));
+        writer.WriteEndMap();
+        return writer.Encode();
     }
 
     /// <summary>

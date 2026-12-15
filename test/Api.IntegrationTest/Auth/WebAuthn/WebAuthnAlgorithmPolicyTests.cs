@@ -12,6 +12,7 @@ using Bit.Core.Auth.Utilities;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
+using Bit.Test.Common.Constants;
 using Bit.Test.Common.Fakes;
 using Bit.Test.Common.Helpers;
 using Fido2NetLib;
@@ -192,6 +193,35 @@ public class WebAuthnAlgorithmPolicyTests :
     }
 
     /// <summary>
+    /// A PRF passkey puts a <c>credProtect</c> and <c>hmac-secret</c> extension map after the credential public key.
+    /// With the allowlist, the server reads the key algorithm, accepts the registration, and saves the PRF keys.
+    /// </summary>
+    [Fact]
+    public async Task PasskeyRegistration_WithAllowlist_PrfExtensionData_CreatesPrfCredential()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator();
+
+        var response = await RegisterPrfPasskeyAsync(_restrictedClient, authenticator);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var passkey = Assert.Single(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
+        Assert.Equal(CoreHelpers.Base64UrlEncode(authenticator.GetCosePublicKey()), passkey.PublicKey);
+        Assert.Equal(WebAuthnPrfStatus.Enabled, passkey.GetPrfStatus());
+    }
+
+    [Fact]
+    public async Task PasskeyRegistration_WithAllowlist_PrfExtensionData_EdDsa_IsRejected()
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+
+        var response = await RegisterPrfPasskeyAsync(_restrictedClient, authenticator);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed, await response.Content.ReadAsStringAsync());
+        Assert.Empty(await GetPasskeysAsync(_restrictedFactory, _restrictedEmail));
+    }
+
+    /// <summary>
     /// An authenticator that supports EdDSA and ES256 selects the first of them that the server offers. Without an
     /// allowlist, EdDSA comes before ES256 in the preference order. With the allowlist, the server does not
     /// offer EdDSA, so the same authenticator selects ES256 and the registration succeeds. The server saves the public key
@@ -305,6 +335,38 @@ public class WebAuthnAlgorithmPolicyTests :
         Assert.True(await HasTwoFactorKeyAsync(_defaultFactory, _defaultEmail));
     }
 
+    /// <summary>
+    /// A user whose only two-step login key has a disallowed algorithm can register an allowed key and then delete
+    /// the disallowed key. The server does not delete the last key, so the user registers the new key first.
+    /// </summary>
+    [Fact]
+    public async Task TwoFactorKeys_WithAllowlist_DisallowedKey_CanBeReplacedAndDeleted()
+    {
+        // Arrange
+        using var disallowedAuthenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.EdDSA);
+        await SeedTwoFactorKeyAsync(_restrictedFactory, _restrictedEmail, disallowedAuthenticator);
+        using var allowedAuthenticator = new FakeWebAuthnAuthenticator();
+
+        // Act
+        var registerResponse = await RegisterTwoFactorKeyAsync(_restrictedClient, allowedAuthenticator, id: 2);
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(_restrictedClient);
+        var deleteResponse = await SendJsonAsync(_restrictedClient, HttpMethod.Delete, "/two-factor/webauthn",
+            new TwoFactorWebAuthnDeleteRequestModel { Id = 1, UserVerificationToken = userVerificationToken });
+
+        // Assert
+        Assert.True(registerResponse.IsSuccessStatusCode, await registerResponse.Content.ReadAsStringAsync());
+        Assert.True(deleteResponse.IsSuccessStatusCode, await deleteResponse.Content.ReadAsStringAsync());
+        var user = await _restrictedFactory.GetService<IUserRepository>().GetByEmailAsync(_restrictedEmail);
+        Assert.NotNull(user);
+        var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
+        Assert.NotNull(provider);
+        Assert.True(provider.Enabled);
+        var key = Assert.Single(provider.MetaData, k => k.Key.StartsWith("Key"));
+        Assert.Equal("Key2", key.Key);
+        Assert.Equal(allowedAuthenticator.GetCosePublicKey(),
+            new TwoFactorProvider.WebAuthnData((dynamic)key.Value).PublicKey);
+    }
+
     private static async Task<WebAuthnCredentialCreateOptionsResponseModel> PostPasskeyAttestationOptionsAsync(
         HttpClient client)
     {
@@ -330,14 +392,39 @@ public class WebAuthnAlgorithmPolicyTests :
         });
     }
 
-    private static async Task<(string UserVerificationToken, CredentialCreateOptions Options)>
-        StartTwoFactorRegistrationAsync(HttpClient client)
+    /// <summary>
+    /// Registers a PRF passkey: the attestation has PRF extension data and the request has the PRF keys.
+    /// </summary>
+    private static async Task<HttpResponseMessage> RegisterPrfPasskeyAsync(
+        HttpClient client, FakeWebAuthnAuthenticator authenticator)
+    {
+        var options = await PostPasskeyAttestationOptionsAsync(client);
+        var attestation = authenticator.MakeAttestation(options.Options.Challenge, _rpId, _origin,
+            withPrfExtension: true);
+        return await client.PostAsJsonAsync("/webauthn", new WebAuthnLoginCredentialCreateRequestModel
+        {
+            DeviceResponse = attestation,
+            Name = "Test PRF Passkey",
+            Token = options.Token,
+            SupportsPrf = true,
+            EncryptedUserKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+            EncryptedPublicKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+            EncryptedPrivateKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+        });
+    }
+
+    private static async Task<string> GetTwoFactorUserVerificationTokenAsync(HttpClient client)
     {
         var getResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn",
             new { MasterPasswordHash = MasterPasswordHash });
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-        var userVerificationToken = (await ReadJsonRootAsync(getResponse))
-            .GetProperty("userVerificationToken").GetString()!;
+        return (await ReadJsonRootAsync(getResponse)).GetProperty("userVerificationToken").GetString()!;
+    }
+
+    private static async Task<(string UserVerificationToken, CredentialCreateOptions Options)>
+        StartTwoFactorRegistrationAsync(HttpClient client)
+    {
+        var userVerificationToken = await GetTwoFactorUserVerificationTokenAsync(client);
 
         var challengeResponse = await client.PostAsJsonAsync("/two-factor/get-webauthn-challenge",
             new TwoFactorWebAuthnChallengeRequestModel { UserVerificationToken = userVerificationToken });
@@ -349,13 +436,13 @@ public class WebAuthnAlgorithmPolicyTests :
     }
 
     private static async Task<HttpResponseMessage> RegisterTwoFactorKeyAsync(
-        HttpClient client, FakeWebAuthnAuthenticator authenticator)
+        HttpClient client, FakeWebAuthnAuthenticator authenticator, int id = 1)
     {
         var (userVerificationToken, options) = await StartTwoFactorRegistrationAsync(client);
         var attestation = authenticator.MakeAttestation(options.Challenge, _rpId, _origin);
         return await client.PutAsJsonAsync("/two-factor/webauthn", new TwoFactorWebAuthnUpdateRequestModel
         {
-            Id = 1,
+            Id = id,
             Name = "Test Key",
             DeviceResponse = attestation,
             UserVerificationToken = userVerificationToken,
@@ -368,6 +455,40 @@ public class WebAuthnAlgorithmPolicyTests :
         var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
         Assert.NotNull(user);
         return await factory.GetService<IWebAuthnCredentialRepository>().GetManyByUserIdAsync(user.Id);
+    }
+
+    /// <summary>
+    /// Saves <paramref name="authenticator"/> as the user's only two-step login key ("Key1"), as a registration before
+    /// the allowlist saved it.
+    /// </summary>
+    private static async Task SeedTwoFactorKeyAsync(
+        ApiApplicationFactory factory, string email, FakeWebAuthnAuthenticator authenticator)
+    {
+        var userRepository = factory.GetService<IUserRepository>();
+        var user = await userRepository.GetByEmailAsync(email);
+        Assert.NotNull(user);
+        user.SetTwoFactorProviders(new Dictionary<TwoFactorProviderType, TwoFactorProvider>
+        {
+            [TwoFactorProviderType.WebAuthn] = new()
+            {
+                Enabled = true,
+                MetaData = new Dictionary<string, object>
+                {
+                    ["Key1"] = new TwoFactorProvider.WebAuthnData
+                    {
+                        Name = "Disallowed Key",
+                        Descriptor = new PublicKeyCredentialDescriptor(authenticator.CredentialId),
+                        PublicKey = authenticator.GetCosePublicKey(),
+                        UserHandle = user.Id.ToByteArray(),
+                        SignatureCounter = 0,
+                        CredType = "none",
+                        RegDate = DateTime.UtcNow,
+                        AaGuid = Guid.Empty,
+                    },
+                },
+            },
+        });
+        await userRepository.ReplaceAsync(user);
     }
 
     private static async Task<bool> HasTwoFactorKeyAsync(ApiApplicationFactory factory, string email)
