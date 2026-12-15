@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models;
 using Bit.Core.Entities;
 using Bit.Core.Services;
 
@@ -20,7 +21,7 @@ public class DeleteTwoFactorWebAuthnCredentialCommand : IDeleteTwoFactorWebAuthn
             return false;
         }
 
-        var keyName = $"Key{id}";
+        var keyName = WebAuthnKeyName.ToKeyName(id);
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         if (provider?.MetaData == null || !provider.MetaData.ContainsKey(keyName))
         {
@@ -30,7 +31,7 @@ public class DeleteTwoFactorWebAuthnCredentialCommand : IDeleteTwoFactorWebAuthn
         // Do not delete the last registered key credential.
         // This prevents accidental account lockout (factor enabled, no credentials registered).
         // To remove the last (or single) registered credential, disable the WebAuthn 2fa provider.
-        if (provider.MetaData.Count(k => k.Key.StartsWith("Key")) < 2)
+        if (provider.MetaData.Count(k => WebAuthnKeyName.IsKeyName(k.Key)) < 2)
         {
             return false;
         }

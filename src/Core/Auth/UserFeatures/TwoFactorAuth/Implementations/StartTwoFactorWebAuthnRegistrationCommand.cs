@@ -45,7 +45,7 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
             : _globalSettings.WebAuthn.NonPremiumMaximumAllowedCredentials;
 
         // Count only saved credentials ("Key{id}") toward the limit.
-        if (provider.MetaData.Count(k => k.Key.StartsWith("Key")) >=
+        if (provider.MetaData.Count(k => WebAuthnKeyName.IsKeyName(k.Key)) >=
             maximumAllowedCredentialCount)
         {
             throw new BadRequestException("Maximum allowed WebAuthn credential count exceeded.");
@@ -54,7 +54,7 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
         var fidoUser = new Fido2User { DisplayName = user.Name, Name = user.Email, Id = user.Id.ToByteArray(), };
 
         var excludeCredentials = provider.MetaData
-            .Where(k => k.Key.StartsWith("Key"))
+            .Where(k => WebAuthnKeyName.IsKeyName(k.Key))
             .Select(k => new TwoFactorProvider.WebAuthnData((dynamic)k.Value).Descriptor)
             .ToList();
 
