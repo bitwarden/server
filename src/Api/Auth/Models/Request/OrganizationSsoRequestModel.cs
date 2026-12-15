@@ -170,6 +170,16 @@ public class SsoConfigurationDataRequest : IValidatableObject
                 }
             }
         }
+
+        foreach (var (fieldName, value) in GetSamlSigningAlgorithmFields())
+        {
+            if (!string.IsNullOrEmpty(value) && !SamlSigningAlgorithms.IsKnown(value))
+            {
+                yield return new ValidationResult(
+                    i18nService.GetLocalizedHtmlString("SamlSigningAlgorithmValidationError", fieldName),
+                    new[] { fieldName });
+            }
+        }
     }
 
     public SsoConfigurationData ToConfigurationData()
@@ -191,17 +201,17 @@ public class SsoConfigurationDataRequest : IValidatableObject
             IdpSingleLogoutServiceUrl = IdpSingleLogoutServiceUrl,
             IdpArtifactResolutionServiceUrl = null,
             IdpX509PublicCert = StripPemCertificateElements(IdpX509PublicCert),
-            IdpOutboundSigningAlgorithm = IdpOutboundSigningAlgorithm,
+            IdpOutboundSigningAlgorithm = GetCanonicalSigningAlgorithm(IdpOutboundSigningAlgorithm),
             IdpAllowUnsolicitedAuthnResponse = IdpAllowUnsolicitedAuthnResponse.GetValueOrDefault(),
             IdpDisableOutboundLogoutRequests = IdpDisableOutboundLogoutRequests.GetValueOrDefault(),
             IdpWantAuthnRequestsSigned = IdpWantAuthnRequestsSigned.GetValueOrDefault(),
             SpUniqueEntityId = SpUniqueEntityId.GetValueOrDefault(),
             SpNameIdFormat = SpNameIdFormat,
-            SpOutboundSigningAlgorithm = SpOutboundSigningAlgorithm ?? SamlSigningAlgorithms.Sha256,
+            SpOutboundSigningAlgorithm = GetCanonicalSigningAlgorithm(SpOutboundSigningAlgorithm ?? SamlSigningAlgorithms.Sha256),
             SpSigningBehavior = SpSigningBehavior,
             SpWantAssertionsSigned = SpWantAssertionsSigned.GetValueOrDefault(),
             SpValidateCertificates = SpValidateCertificates.GetValueOrDefault(),
-            SpMinIncomingSigningAlgorithm = SpMinIncomingSigningAlgorithm,
+            SpMinIncomingSigningAlgorithm = GetCanonicalSigningAlgorithm(SpMinIncomingSigningAlgorithm),
             AdditionalScopes = AdditionalScopes,
             AdditionalUserIdClaimTypes = AdditionalUserIdClaimTypes,
             AdditionalEmailClaimTypes = AdditionalEmailClaimTypes,
@@ -210,6 +220,20 @@ public class SsoConfigurationDataRequest : IValidatableObject
             ExpectedReturnAcrValue = ExpectedReturnAcrValue,
         };
     }
+
+    /// <summary>
+    /// The SAML signing algorithm fields. A save stores these fields for every config type, so each config type checks
+    /// them.
+    /// </summary>
+    private IEnumerable<(string FieldName, string Value)> GetSamlSigningAlgorithmFields()
+    {
+        yield return (nameof(SpOutboundSigningAlgorithm), SpOutboundSigningAlgorithm);
+        yield return (nameof(SpMinIncomingSigningAlgorithm), SpMinIncomingSigningAlgorithm);
+        yield return (nameof(IdpOutboundSigningAlgorithm), IdpOutboundSigningAlgorithm);
+    }
+
+    private static string GetCanonicalSigningAlgorithm(string value) =>
+        value == null ? null : SamlSigningAlgorithms.GetCanonicalUri(value);
 
     private string StripPemCertificateElements(string certificateText)
     {
