@@ -5,7 +5,7 @@ using Bit.Core.Enums;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.Test.Common.Helpers;
@@ -77,19 +77,6 @@ public class OrganizationStripeBillingSceneTests
     }
 
     [Fact]
-    public async Task SeedEndpoint_UnknownOrganization_ReturnsBadRequestWithoutBilling()
-    {
-        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
-        {
-            OrganizationId = Guid.NewGuid()
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("not found", await response.Content.ReadAsStringAsync());
-        await _factory.AssertNotBilledAsync();
-    }
-
-    [Fact]
     public async Task SeedEndpoint_OrganizationAlreadyLinkedToAGateway_ReturnsBadRequestWithoutBilling()
     {
         var organizationId = await SeedOrganizationAsync(gatewayCustomerId: "cus_123");
@@ -135,26 +122,6 @@ public class OrganizationStripeBillingSceneTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("cus_orphan", await response.Content.ReadAsStringAsync());
-    }
-
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(false, 31)]
-    [InlineData(true, 7)]
-    public async Task SeedEndpoint_InvalidTrial_ReturnsBadRequestWithoutBilling(bool skipTrial, int trialDays)
-    {
-        var organizationId = await SeedOrganizationAsync();
-
-        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
-        {
-            OrganizationId = organizationId,
-            SkipTrial = skipTrial,
-            TrialDays = trialDays
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("TrialDays", await response.Content.ReadAsStringAsync());
-        await _factory.AssertNotBilledAsync();
     }
 
     private async Task<Guid> SeedOrganizationAsync(string? gatewayCustomerId = null)

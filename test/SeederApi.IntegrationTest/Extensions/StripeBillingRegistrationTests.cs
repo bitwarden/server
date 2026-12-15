@@ -1,5 +1,5 @@
 ﻿using Bit.Seeder.Services;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Extensions;

@@ -374,6 +374,22 @@ public class OrganizationUserTests
     }
 
     [Fact]
+    public void RevertInvite_Invited_MovesBackToStaged()
+    {
+        var orgUser = OrganizationUser.CreateStaged(Guid.NewGuid(), "staged@example.com", "external-id",
+            OrganizationUserType.User);
+        orgUser.Invite();
+
+        orgUser.RevertInvite();
+
+        Assert.Equal(OrganizationUserStatusType.Staged, orgUser.Status);
+        Assert.Equal("staged@example.com", orgUser.Email);
+        Assert.Equal("external-id", orgUser.ExternalId);
+        Assert.Null(orgUser.UserId);
+        Assert.Null(orgUser.Key);
+    }
+
+    [Fact]
     public void Accept_Invited_MovesToAccepted()
     {
         var userId = Guid.NewGuid();
@@ -584,6 +600,19 @@ public class OrganizationUserTests
         var orgUser = new OrganizationUser { Status = status };
 
         Assert.Throws<InvalidOperationException>(() => orgUser.Invite());
+        Assert.Equal(status, orgUser.Status);
+    }
+
+    [Theory]
+    [InlineData(OrganizationUserStatusType.Staged)]
+    [InlineData(OrganizationUserStatusType.Accepted)]
+    [InlineData(OrganizationUserStatusType.Confirmed)]
+    [InlineData(OrganizationUserStatusType.Revoked)]
+    public void RevertInvite_NotInvited_Throws(OrganizationUserStatusType status)
+    {
+        var orgUser = new OrganizationUser { Status = status };
+
+        Assert.Throws<InvalidOperationException>(orgUser.RevertInvite);
         Assert.Equal(status, orgUser.Status);
     }
 

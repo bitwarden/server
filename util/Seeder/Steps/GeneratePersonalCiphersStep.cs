@@ -17,6 +17,8 @@ namespace Bit.Seeder.Steps;
 /// <c>UserId</c> set and <c>OrganizationId</c> null. Personal ciphers are not assigned
 /// to collections. When a <see cref="DensityProfile.PersonalCipherDistribution"/> is set,
 /// each user's count varies according to the distribution instead of using a flat count.
+/// Cipher types come from <c>typeDist</c>, then <see cref="DensityProfile.CipherTypeDistribution"/>,
+/// then <see cref="CipherTypeDistributions.Realistic"/>.
 /// </remarks>
 internal sealed class GeneratePersonalCiphersStep(
     int countPerUser,
@@ -36,7 +38,7 @@ internal sealed class GeneratePersonalCiphersStep(
         var progress = context.Progress;
 
         var userDigests = context.Registry.UserDigests;
-        var typeDistribution = typeDist ?? CipherTypeDistributions.Realistic;
+        var typeDistribution = typeDist ?? density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = pwDist ?? PasswordDistributions.Realistic;
         var companies = Companies.All;
         var personalDist = density?.PersonalCipherDistribution;

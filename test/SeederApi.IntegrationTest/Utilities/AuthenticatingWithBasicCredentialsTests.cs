@@ -1,6 +1,6 @@
 ﻿using System.Net;
 using System.Text;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Duende.IdentityModel.Client;
 using Xunit;

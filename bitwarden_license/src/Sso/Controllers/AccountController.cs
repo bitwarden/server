@@ -809,7 +809,14 @@ public class AccountController : Controller
                 // The Password Manager member seat was checked up front, before user creation, so it is safe to
                 // consume it here. If the Privileged Controls seat reservation failed, AccessPam was set to false on
                 // possibleOrgUser in memory, and the ReplaceAsync below saves that change.
-                possibleOrgUser.Status = OrganizationUserStatusType.Invited;
+                if (_featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser))
+                {
+                    possibleOrgUser.Invite();
+                }
+                else
+                {
+                    possibleOrgUser.Status = OrganizationUserStatusType.Invited;
+                }
             }
 
             possibleOrgUser.UserId = newUser.Id;
@@ -891,6 +898,7 @@ public class AccountController : Controller
     {
         await EnsureSeatAvailableAsync(organization);
 
+        var ssoJitProvisionValidOrgUserEnabled = _featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser);
         var previousStatus = orgUser.Status;
         var previousRevisionDate = orgUser.RevisionDate;
         var previousAccessPam = orgUser.AccessPam;
@@ -905,8 +913,15 @@ public class AccountController : Controller
             }
         }
 
-        orgUser.Status = OrganizationUserStatusType.Invited;
-        orgUser.RevisionDate = DateTime.UtcNow;
+        if (ssoJitProvisionValidOrgUserEnabled)
+        {
+            orgUser.Invite();
+        }
+        else
+        {
+            orgUser.Status = OrganizationUserStatusType.Invited;
+            orgUser.RevisionDate = DateTime.UtcNow;
+        }
         await _organizationUserRepository.ReplaceAsync(orgUser);
 
         try
@@ -924,7 +939,14 @@ public class AccountController : Controller
             // "accept your invite" redirect for an invite that was never delivered.
             _logger.LogError(e, "Failed to send org invite for SSO Staged org user promotion");
 
-            orgUser.Status = previousStatus;
+            if (ssoJitProvisionValidOrgUserEnabled)
+            {
+                orgUser.RevertInvite();
+            }
+            else
+            {
+                orgUser.Status = previousStatus;
+            }
             orgUser.RevisionDate = previousRevisionDate;
             orgUser.AccessPam = previousAccessPam;
             await _organizationUserRepository.ReplaceAsync(orgUser);
