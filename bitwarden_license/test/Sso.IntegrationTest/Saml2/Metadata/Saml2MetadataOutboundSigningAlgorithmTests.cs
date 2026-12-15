@@ -12,6 +12,8 @@ namespace Bit.Sso.IntegrationTest.Saml2.Metadata;
 /// </summary>
 public class Saml2MetadataOutboundSigningAlgorithmTests
 {
+    private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string NotAnAlgorithm = "not-an-algorithm";
 
     /// <summary>
@@ -38,6 +40,30 @@ public class Saml2MetadataOutboundSigningAlgorithmTests
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(algorithm, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// A stored algorithm URI in another case is the same algorithm. The metadata page is signed with the URI in
+    /// the case that the XML signature standard defines.
+    /// </summary>
+    [Theory]
+    [InlineData(Sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    public async Task Metadata_WithAlgorithmInAnotherCase_SignsWithTheDefinedUri(string algorithm, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
+            data.SpOutboundSigningAlgorithm = algorithm;
+        });
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(MetadataUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"SignatureMethod Algorithm=\"{expected}\"", await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>

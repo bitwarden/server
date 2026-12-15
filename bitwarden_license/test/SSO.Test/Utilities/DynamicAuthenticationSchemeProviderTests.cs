@@ -28,6 +28,8 @@ public class DynamicAuthenticationSchemeProviderTests
 {
     private const string _authority = "https://idp.example.com";
     private const string _sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string _sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
+    private const string _sha1UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA1";
     private const string _notAnAlgorithm = "not-an-algorithm";
     private const string _typeName = "Example.Payload.Marker, Example.Payload";
 
@@ -271,7 +273,6 @@ public class DynamicAuthenticationSchemeProviderTests
     [BitAutoData(SamlSigningAlgorithms.Sha1)]
     [BitAutoData(SamlSigningAlgorithms.LegacySha384)]
     [BitAutoData(SamlSigningAlgorithms.LegacySha512)]
-    [BitAutoData(_sha256UpperCase)]
     public async Task GetSchemeAsync_Saml2ConfigWithKnownOutboundSigningAlgorithm_UsesItAsStored(
         string algorithm,
         Guid organizationId,
@@ -285,6 +286,31 @@ public class DynamicAuthenticationSchemeProviderTests
 
         Assert.Equal(algorithm, options.SPOptions.OutboundSigningAlgorithm);
         Assert.Equal(algorithm, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+    }
+
+    /// <summary>
+    /// A stored algorithm URI in another case is the same algorithm. Both fields use the URI as the XML signature
+    /// standard defines it, because Sustainsys.Saml2 does not accept other cases on every binding.
+    /// </summary>
+    [Theory]
+    [BitAutoData(_sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [BitAutoData(_sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    [BitAutoData(_sha1UpperCase, SamlSigningAlgorithms.Sha1)]
+    public async Task GetSchemeAsync_Saml2ConfigWithKnownOutboundSigningAlgorithmInAnotherCase_UsesTheDefinedUri(
+        string algorithm,
+        string expected,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var options = await GetSaml2OptionsAsync(sutProvider, organizationId, data =>
+        {
+            data.SpOutboundSigningAlgorithm = algorithm;
+            data.IdpOutboundSigningAlgorithm = algorithm;
+        });
+
+        Assert.Equal(expected, options.SPOptions.OutboundSigningAlgorithm);
+        Assert.Equal(expected, options.IdentityProviders.Default.OutboundSigningAlgorithm);
+        AssertNoWarningLogged(sutProvider);
     }
 
     [Theory]

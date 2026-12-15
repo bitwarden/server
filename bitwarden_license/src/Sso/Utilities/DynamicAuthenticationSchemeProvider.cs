@@ -453,8 +453,9 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
     }
 
     /// <summary>
-    /// Returns the configured outbound signing algorithm if it is a known algorithm URI. Any other value is
-    /// not passed to Sustainsys.Saml2: <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing
+    /// Returns the configured outbound signing algorithm if it is a known algorithm URI, as
+    /// <see cref="SamlSigningAlgorithms"/> defines it, so a URI stored in another case signs with every binding.
+    /// Any other value is not passed to Sustainsys.Saml2: <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing
     /// fails the same way as for an unsupported algorithm. No other algorithm is substituted, so an
     /// unsupported value can never lower the signing algorithm.
     /// </summary>
@@ -462,7 +463,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
     {
         if (SamlSigningAlgorithms.IsKnown(value))
         {
-            return value;
+            return SamlSigningAlgorithms.GetCanonicalUri(value);
         }
 
         _logger.LogWarning(

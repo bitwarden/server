@@ -16,6 +16,7 @@ namespace Bit.Sso.IntegrationTest.Saml2.SignIn;
 public class Saml2SignInOutboundSigningAlgorithmTests
 {
     private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string NotAnAlgorithm = "not-an-algorithm";
 
     /// <summary>
@@ -26,7 +27,6 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     [InlineData(SamlSigningAlgorithms.Sha256)]
     [InlineData(SamlSigningAlgorithms.Sha384)]
     [InlineData(SamlSigningAlgorithms.Sha512)]
-    [InlineData(Sha256UpperCase)]
     public async Task SignIn_RedirectBinding_SignsWithTheStoredAlgorithm(string algorithm)
     {
         // Arrange
@@ -40,6 +40,52 @@ public class Saml2SignInOutboundSigningAlgorithmTests
         var location = response.Headers.Location!.OriginalString;
         Assert.Contains("SigAlg=" + Uri.EscapeDataString(algorithm), location);
         Assert.Contains("&Signature=", location);
+    }
+
+    /// <summary>
+    /// A stored algorithm URI in another case is the same algorithm. With the HTTP-Redirect binding, the handler
+    /// signs with the URI as it is defined, so the identity provider gets the standard URI.
+    /// </summary>
+    [Theory]
+    [InlineData(Sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    public async Task SignIn_RedirectBindingWithAlgorithmInAnotherCase_SignsWithTheDefinedUri(
+        string algorithm, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data => data.IdpOutboundSigningAlgorithm = algorithm);
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(SignInUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
+        Assert.Contains("SigAlg=" + Uri.EscapeDataString(expected), response.Headers.Location!.OriginalString);
+    }
+
+    /// <summary>
+    /// A stored algorithm URI in another case is the same algorithm. With the HTTP-POST binding, the handler signs
+    /// with the URI as it is defined, because signing with the POST binding does not accept other cases.
+    /// </summary>
+    [Theory]
+    [InlineData(Sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
+    public async Task SignIn_PostBindingWithAlgorithmInAnotherCase_SignsWithTheDefinedUri(
+        string algorithm, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.IdpBindingType = Saml2BindingType.HttpPost;
+            data.IdpOutboundSigningAlgorithm = algorithm;
+        });
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(SignInUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"SignatureMethod Algorithm=\"{expected}\"", await ReadPostedRequestAsync(response));
     }
 
     /// <summary>
@@ -88,10 +134,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var form = await response.Content.ReadAsStringAsync();
-        var request = Encoding.UTF8.GetString(Convert.FromBase64String(
-            Regex.Match(form, "name=\"SAMLRequest\"\\s+value=\"([^\"]*)\"").Groups[1].Value));
-        Assert.Contains($"SignatureMethod Algorithm=\"{algorithm}\"", request);
+        Assert.Contains($"SignatureMethod Algorithm=\"{algorithm}\"", await ReadPostedRequestAsync(response));
     }
 
     /// <summary>
@@ -177,6 +220,16 @@ public class Saml2SignInOutboundSigningAlgorithmTests
 
         // Assert
         Assert.Equal(instancesBefore, UnsupportedAlgorithmMarker.Instances);
+    }
+
+    /// <summary>
+    /// Reads the AuthnRequest XML from the form that the HTTP-POST binding returns.
+    /// </summary>
+    private static async Task<string> ReadPostedRequestAsync(HttpResponseMessage response)
+    {
+        var form = await response.Content.ReadAsStringAsync();
+        return Encoding.UTF8.GetString(Convert.FromBase64String(
+            Regex.Match(form, "name=\"SAMLRequest\"\\s+value=\"([^\"]*)\"").Groups[1].Value));
     }
 
     /// <summary>

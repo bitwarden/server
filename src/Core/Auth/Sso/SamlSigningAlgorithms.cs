@@ -38,4 +38,10 @@ public static class SamlSigningAlgorithms
     /// an offered algorithm, SHA-1, or a legacy URI. The comparison ignores case.
     /// </summary>
     public static bool IsKnown(string? value) => value != null && _known.Contains(value);
+
+    /// <summary>
+    /// Returns the URI as this class defines it, if <paramref name="value"/> is a known URI in any case. Returns any
+    /// other value unchanged.
+    /// </summary>
+    public static string GetCanonicalUri(string value) => _known.TryGetValue(value, out var canonical) ? canonical : value;
 }
