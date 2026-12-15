@@ -4,7 +4,7 @@
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
-using Bit.Core.Auth.Identity;
+using Bit.Api.SecretsManager.Utilities;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -204,16 +204,7 @@ public class ProjectsController : Controller
     private async Task LogProjectsEventAsync(IEnumerable<Project> projects, EventType eventType)
     {
         var userId = _userService.GetProperUserId(User)!.Value;
-
-        switch (_currentContext.IdentityClientType)
-        {
-            case IdentityClientType.ServiceAccount:
-                await _eventService.LogServiceAccountProjectsEventAsync(userId, projects, eventType);
-                break;
-            case IdentityClientType.User:
-                await _eventService.LogUserProjectsEventAsync(userId, projects, eventType);
-                break;
-        }
+        await _eventService.LogProjectsEventAsync(_currentContext.IdentityClientType, userId, projects, eventType);
     }
 
     private Task LogProjectEventAsync(Project project, EventType eventType) =>
