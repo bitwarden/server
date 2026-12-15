@@ -287,6 +287,37 @@ public class ConfirmOrganizationInviteLinkCommandTests
 
     [Theory]
     [BitMemberAutoData(nameof(SeatConsumingMemberships))]
+    public async Task ConfirmAsync_AutoAddBlocked_ReturnsSeatAddFailedError(
+        OrganizationUser? existingOrganizationUser,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider);
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 5;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        sutProvider.GetDependency<IOrganizationService>()
+            .AutoAddSeatsAsync(organization, 1)
+            .ThrowsAsync(new BadRequestException(SubscriptionChangesBlockedErrors.Message));
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
+        AssertNoMembershipWritten(sutProvider);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(SeatConsumingMemberships))]
     public async Task ConfirmAsync_WithSeatConsumingMembership_NoSeatsAvailable_ReturnsErrorAndDoesNotWrite(
         OrganizationUser? existingOrganizationUser,
         Organization organization,
