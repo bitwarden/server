@@ -20,13 +20,14 @@ public class Saml2AcsMinIncomingSigningAlgorithmTests
 
     /// <summary>
     /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. The handler reads that
-    /// URI as the algorithm that the organization chose, so a response signed with that algorithm passes the
-    /// signature validation.
+    /// URI as the algorithm that the organization chose, so a response signed with that algorithm or a stronger one
+    /// passes the signature validation.
     /// </summary>
     [Theory]
     [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha512)]
     [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
-    public async Task AcsPost_LegacyMinimumAndAssertionSignedWithThatAlgorithm_PassesSignatureValidation(
+    public async Task AcsPost_LegacyMinimumAndAssertionSignedAtOrAboveIt_PassesSignatureValidation(
         string minimum, string signingAlgorithm)
     {
         // Arrange

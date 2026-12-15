@@ -31,6 +31,7 @@ public class DynamicAuthenticationSchemeProviderTests
     private const string _sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string _sha1UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA1";
     private const string _legacySha384UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA384";
+    private const string _legacySha512UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA512";
     private const string _notAnAlgorithm = "not-an-algorithm";
     private const string _typeName = "Example.Payload.Marker, Example.Payload";
 
@@ -320,6 +321,7 @@ public class DynamicAuthenticationSchemeProviderTests
     [BitAutoData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
     [BitAutoData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
     [BitAutoData(_legacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(_legacySha512UpperCase, SamlSigningAlgorithms.Sha512)]
     public async Task GetSchemeAsync_Saml2ConfigWithLegacyOutboundSigningAlgorithm_UsesTheIntendedAlgorithm(
         string stored,
         string expected,
@@ -362,6 +364,7 @@ public class DynamicAuthenticationSchemeProviderTests
     [BitAutoData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
     [BitAutoData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
     [BitAutoData(_legacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    [BitAutoData(_legacySha512UpperCase, SamlSigningAlgorithms.Sha512)]
     public async Task GetSchemeAsync_Saml2ConfigWithLegacyMinIncomingSigningAlgorithm_UsesTheIntendedAlgorithm(
         string stored,
         string expected,
@@ -372,6 +375,25 @@ public class DynamicAuthenticationSchemeProviderTests
             data.SpMinIncomingSigningAlgorithm = stored);
 
         Assert.Equal(expected, options.SPOptions.MinIncomingSigningAlgorithm);
+    }
+
+    /// <summary>
+    /// Only the older SHA-384 and SHA-512 URIs are read as another URI. Any other unsupported minimum incoming
+    /// signing algorithm is not replaced, so the configuration still does not load.
+    /// </summary>
+    [Theory]
+    [BitAutoData(_notAnAlgorithm)]
+    [BitAutoData(" " + SamlSigningAlgorithms.LegacySha384)]
+    [BitAutoData("http://www.w3.org/2000/09/xmldsig#rsa-sha256")]
+    public async Task GetSchemeAsync_Saml2ConfigWithUnsupportedMinIncomingSigningAlgorithm_DoesNotLoad(
+        string value,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var scheme = await GetSaml2SchemeAsync(sutProvider, organizationId, data =>
+            data.SpMinIncomingSigningAlgorithm = value);
+
+        Assert.Null(scheme);
     }
 
     [Theory]
@@ -549,6 +571,19 @@ public class DynamicAuthenticationSchemeProviderTests
         Guid organizationId,
         Action<SsoConfigurationData> configure)
     {
+        var scheme = await GetSaml2SchemeAsync(sutProvider, organizationId, configure);
+
+        return Assert.IsType<Saml2Options>(Assert.IsType<DynamicAuthenticationScheme>(scheme).Options);
+    }
+
+    /// <summary>
+    /// Builds the SAML 2.0 scheme for an organization through the provider. Returns null if the scheme does not load.
+    /// </summary>
+    private static async Task<AuthenticationScheme?> GetSaml2SchemeAsync(
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider,
+        Guid organizationId,
+        Action<SsoConfigurationData> configure)
+    {
         sutProvider.SetDependency<IOptions<AuthenticationOptions>>(
             Options.Create(new AuthenticationOptions()));
         sutProvider.SetDependency<IOptionsMonitorCache<Saml2Options>>(
@@ -578,9 +613,7 @@ public class DynamicAuthenticationSchemeProviderTests
             .GetByOrganizationIdAsync(organizationId)
             .Returns(ssoConfig);
 
-        var scheme = await sutProvider.Sut.GetSchemeAsync(organizationId.ToString());
-
-        return Assert.IsType<Saml2Options>(Assert.IsType<DynamicAuthenticationScheme>(scheme).Options);
+        return await sutProvider.Sut.GetSchemeAsync(organizationId.ToString());
     }
 
     private static void AssertNoWarningLogged(SutProvider<DynamicAuthenticationSchemeProvider> sutProvider) =>

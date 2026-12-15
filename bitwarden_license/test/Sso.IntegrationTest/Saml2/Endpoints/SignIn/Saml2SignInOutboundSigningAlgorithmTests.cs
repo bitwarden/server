@@ -19,6 +19,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
     private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string NotAnAlgorithm = "not-an-algorithm";
+    private const string LegacySha512UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA512";
 
     /// <summary>
     /// With the HTTP-Redirect binding, the handler signs the AuthnRequest with the stored identity provider
@@ -147,6 +148,7 @@ public class Saml2SignInOutboundSigningAlgorithmTests
     [InlineData(Saml2BindingType.HttpRedirect, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
     [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
     [InlineData(Saml2BindingType.HttpPost, SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    [InlineData(Saml2BindingType.HttpRedirect, LegacySha512UpperCase, SamlSigningAlgorithms.Sha512)]
     public async Task SignIn_WithLegacyIdpAlgorithm_SignsWithTheIntendedAlgorithm(
         Saml2BindingType binding, string stored, string expected)
     {
