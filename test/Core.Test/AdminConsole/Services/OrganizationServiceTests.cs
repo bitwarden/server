@@ -1857,7 +1857,10 @@ public class OrganizationServiceTests
     private void InviteUser_ArrangeExistingOrgUsers(Organization organization, OrganizationUserInvite invite,
         List<OrganizationUser> existingOrgUsers, SutProvider<OrganizationService> sutProvider)
     {
+        // The organization fixture picks both seat values at random.
+        // Pin them so that the seat checks give the same result on every run.
         organization.Seats = 100;
+        organization.MaxAutoscaleSeats = 120;
 
         invite.Emails = existingOrgUsers
             .Select((_, index) => $"existing-{index}-{Guid.NewGuid()}@example.com")
