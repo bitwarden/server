@@ -1,6 +1,6 @@
-﻿using Bit.Core.Context;
+﻿using Bit.Core;
+using Bit.Core.Context;
 using Bit.Core.Entities;
-using Bit.Core;
 using Bit.Core.Enums;
 using Bit.Identity.IdentityServer.RequestValidators;
 using Bit.Test.Common.Constants;
