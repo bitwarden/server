@@ -258,6 +258,105 @@ public class DataMigrationRunnerTests
         Assert.DoesNotContain(await table.ReadAllAsync(), r => r.Value == new string('X', 50));
     }
 
+    [Theory, DatabaseData]
+    public async Task RunToCompletionAsync_ToADestination_ConvertsIntoItAndLeavesTheColumn(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(4).Append(null));
+        var migration = new SampleMigration(table) { Copies = true };
+
+        Assert.True(await Runner(services, migration).RunToCompletionAsync(migration.Name, Ct));
+
+        var rows = await table.ReadCopiesAsync();
+        Assert.Equal(Values(4).Append(null).Order(), rows.Select(r => r.Value).Order());
+        Assert.All(rows, r => Assert.Equal(r.Value?.ToUpperInvariant() ?? "was-null", r.Copy));
+        Assert.Equal(5L, Assert.Single(await Repository(services).GetManyAsync(migration.Name, Ct)).RowsConverted);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_ToADestination_ColumnChangedAfterRead_LeavesTheDestination(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var raced = (await table.ReadAllAsync()).Single(r => r.Value == "v0").Id;
+        var migration = new SampleMigration(table)
+        {
+            Copies = true,
+            OnTransform = value =>
+            {
+                if (value == "v0")
+                {
+                    table.UpdateAsync(raced, "changed").GetAwaiter().GetResult();
+                }
+            },
+        };
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((2L, 1L), (result.Converted, result.Skipped));
+        Assert.Null((await table.ReadCopiesAsync()).Single(r => r.Id == raced).Copy);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_ToADestination_DestinationChangedAfterRead_IsOverwrittenFromTheColumn(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var raced = (await table.ReadAllAsync()).Single(r => r.Value == "v0").Id;
+        var migration = new SampleMigration(table)
+        {
+            Copies = true,
+            OnTransform = value =>
+            {
+                if (value == "v0")
+                {
+                    table.UpdateAsync(raced, "changed", "Copy").GetAwaiter().GetResult();
+                }
+            },
+        };
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((3L, 0L), (result.Converted, result.Skipped));
+        Assert.Equal("V0", (await table.ReadCopiesAsync()).Single(r => r.Id == raced).Copy);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_ToADestination_AgainAfterCompleting_WritesNothing(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(4));
+        var migration = new SampleMigration(table) { Copies = true };
+        var runner = Runner(services, migration);
+        await runner.RunToCompletionAsync(migration.Name, Ct);
+
+        await runner.ResetAsync(migration.Name, Ct);
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((4L, 0L, 4L), (result.Scanned, result.Converted, result.Skipped));
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_BinaryValues_ConvertOnceAndAgainWritesNothing(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(4));
+        foreach (var (row, i) in (await table.ReadAllAsync()).Select((row, i) => (row, i)))
+        {
+            await table.SetBytesAsync(row.Id, [(byte)i, 1, 2]);
+        }
+
+        var migration = new BinaryMigration(table);
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var first = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+        await runner.ResetAsync(migration.Name, Ct);
+        var again = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((4L, 0L), (first.Converted, again.Converted));
+        Assert.All(await table.ReadBytesAsync(), r => Assert.All(r.Bytes!, b => Assert.True(b >= 0x80)));
+    }
+
     private static IEnumerable<string?> Values(int count) => Enumerable.Range(0, count).Select(i => $"v{i}");
 
     private static DataMigrationStateRepository Repository(IServiceProvider services) =>

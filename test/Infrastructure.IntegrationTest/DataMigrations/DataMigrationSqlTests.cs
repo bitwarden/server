@@ -6,27 +6,50 @@ namespace Bit.Infrastructure.IntegrationTest.DataMigrations;
 
 public class DataMigrationSqlTests
 {
-    private static DataMigrationSql Sql(bool sqlServer) => new(identifier => $"[{identifier}]", sqlServer, "T", "Id", "A");
+    private static DataMigrationSql Sql(bool sqlServer, string destination = "A") =>
+        new(identifier => $"[{identifier}]", sqlServer, "T", "Id", "A", destination);
 
     [Fact]
-    public void UpdateFromJson_TypesTheColumnFromTheTable()
+    public void UpdateFromJson_UpdatesFromAKeyedTableVariableTypedFromTheTable()
     {
         Assert.Equal(
-            "UPDATE t SET [A] = j.n FROM [T] t JOIN OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(30) '$.n', " +
-            "o varchar(30) '$.o') j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL))",
-            Sql(sqlServer: true).UpdateFromJson("varchar(30)"));
+            """
+            SET NOCOUNT ON;
+            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n varchar(30), o varchar(30));
+            INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(30) '$.n', o varchar(30) '$.o');
+            SET NOCOUNT OFF;
+            UPDATE t SET [A] = j.n FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL));
+            """,
+            Sql(sqlServer: true).UpdateFromJson("varchar(30)", "varchar(30)"));
+    }
+
+    [Fact]
+    public void UpdateFromJson_ToADestination_WritesItIfTheColumnIsUnchanged()
+    {
+        Assert.Equal(
+            """
+            SET NOCOUNT ON;
+            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n varchar(max), o nvarchar(max));
+            INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(max) '$.n', o nvarchar(max) '$.o');
+            SET NOCOUNT OFF;
+            UPDATE t SET [B] = j.n FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL));
+            """,
+            Sql(sqlServer: true, destination: "B").UpdateFromJson("varchar(max)", "nvarchar(max)"));
     }
 
     [Theory]
-    [InlineData("a", "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}")]
-    [InlineData(null, "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] IS NULL")]
-    [InlineData("a", null, "UPDATE [T] SET [A] = NULL WHERE [Id] = {0} AND [A] = {1}")]
-    public void UpdateRow_MatchesAndWritesNullsAsLiterals(string? before, string? after, string expected)
+    [InlineData("A", "a", "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}")]
+    [InlineData("A", null, "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] IS NULL")]
+    [InlineData("A", "a", null, "UPDATE [T] SET [A] = NULL WHERE [Id] = {0} AND [A] = {1}")]
+    [InlineData("B", "a", "b", "UPDATE [T] SET [B] = {1} WHERE [Id] = {0} AND [A] = {2}")]
+    [InlineData("B", null, null, "UPDATE [T] SET [B] = NULL WHERE [Id] = {0} AND [A] IS NULL")]
+    public void UpdateRow_WritesTheDestinationIfTheColumnIsUnchanged_NullsAsLiterals(string destination, string? value,
+        string? after, string expected)
     {
-        var (sql, args) = Sql(sqlServer: false).UpdateRow(Guid.Empty, before, after);
+        var (sql, args) = Sql(sqlServer: false, destination).UpdateRow(Guid.Empty, value, after);
 
         Assert.Equal(expected, sql);
-        Assert.Equal(new object?[] { Guid.Empty, after, before }.OfType<object>(), args);
+        Assert.Equal(new object?[] { Guid.Empty, after, value }.OfType<object>(), args);
     }
 
     [Fact]
@@ -36,6 +59,23 @@ public class DataMigrationSqlTests
             Sql(sqlServer: true).Select(5));
         Assert.Equal("SELECT [Id] AS [Id], [A] AS [Value] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id] LIMIT 5",
             Sql(sqlServer: false).Select(5));
+    }
+
+    [Fact]
+    public void Select_ToADestination_AlsoReadsItsCurrentValue()
+    {
+        Assert.Equal(
+            "SELECT TOP (5) [Id] AS [Id], [A] AS [Value], [B] AS [Current] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id]",
+            Sql(sqlServer: true, destination: "B").Select(5));
+    }
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("B", false)]
+    [InlineData("a", false)]
+    public void InPlace_OnlyWhenTheDestinationIsExactlyTheColumn(string destination, bool inPlace)
+    {
+        Assert.Equal(inPlace, Sql(sqlServer: true, destination).InPlace);
     }
 
     [Theory]

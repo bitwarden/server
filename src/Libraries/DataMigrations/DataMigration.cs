@@ -40,28 +40,41 @@ internal record DataMigrationFailure(string Key, string Error);
 internal record DataMigrationBatch(string Cursor, int Scanned, int Converted, int Skipped,
     IReadOnlyList<DataMigrationFailure> Failures, bool Done);
 
-internal record DataMigrationRow<TValue>(Guid Id, TValue Value);
+internal record DataMigrationValue<TValue>(Guid Id, TValue Value);
+
+/// <param name="Current">The destination's value, which is <paramref name="Value"/> itself when converting in place.</param>
+internal record DataMigrationRow<TValue>(Guid Id, TValue Value, TValue Current);
 
 /// <summary>
-/// A data migration of one <see cref="Column"/> of <see cref="Table"/>. It runs at its marker against the schema as it
-/// was there, so it names the table and column as they were then, and never uses repositories or entity models. Each
-/// converted value is written with check-and-set: a value changed since it was read keeps its new value and counts as
-/// skipped.
+/// A data migration of one <see cref="Column"/> of <see cref="Table"/>, converted in place or into
+/// <see cref="Destination"/>. It runs at its marker against the schema as it was there, so it names the table and
+/// columns as they were then, and never uses repositories or entity models. Each converted value is written with
+/// check-and-set: a row whose column changed since it was read keeps its new value and counts as skipped.
 /// </summary>
-/// <typeparam name="TValue">The column's type, nullable if the column is.</typeparam>
+/// <typeparam name="TValue">The type of the column and the destination, nullable if either column is.</typeparam>
 public abstract class DataMigration<TValue> : DataMigration
 {
     private string? _sqlServerUpdate;
 
     protected abstract string Table { get; }
 
+    /// <summary>The column read and converted.</summary>
     protected abstract string Column { get; }
+
+    /// <summary>
+    /// The column the converted value is written to, of the same type as <see cref="Column"/>. Defaults to
+    /// <see cref="Column"/>, converting in place. Otherwise the destination is overwritten from <see cref="Column"/>,
+    /// so while the migration runs every writer must keep writing <see cref="Column"/>; the marker must come after the
+    /// schema migration adding the destination, and the one dropping <see cref="Column"/> after the marker.
+    /// </summary>
+    protected virtual string Destination => Column;
 
     /// <summary>The table's Guid primary key column.</summary>
     protected virtual string Key => "Id";
 
     /// <summary>
-    /// Returns the converted value, or the same value if it's already converted. Throw to count the row as failed.
+    /// Returns the converted value, which isn't written if the destination already holds it, so an already converted
+    /// value converts to itself. Throw to count the row as failed.
     /// </summary>
     protected abstract ValueTask<TValue> TransformAsync(TValue value, CancellationToken cancellationToken);
 
@@ -83,8 +96,7 @@ public abstract class DataMigration<TValue> : DataMigration
         bool dryRun, ILogger logger, CancellationToken cancellationToken)
     {
         // One row past the batch, whose key is the next batch's cursor.
-        var read = await db.Database.SqlQueryRaw<DataMigrationRow<TValue>>(Sql(db).Select(BatchSize + 1),
-            Guid.Parse(cursor), Guid.Parse(rangeEnd)).ToListAsync(cancellationToken);
+        var read = await ReadAsync(db, Guid.Parse(cursor), Guid.Parse(rangeEnd), cancellationToken);
         var rows = read.Take(BatchSize).ToList();
 
         var changed = new List<Change>();
@@ -94,7 +106,7 @@ public abstract class DataMigration<TValue> : DataMigration
             try
             {
                 var converted = await TransformAsync(row.Value, cancellationToken);
-                if (!EqualityComparer<TValue>.Default.Equals(converted, row.Value))
+                if (!Same(converted, row.Current))
                 {
                     changed.Add(new(row.Id, row.Value, converted));
                 }
@@ -115,6 +127,20 @@ public abstract class DataMigration<TValue> : DataMigration
         var done = read.Count <= BatchSize;
         return new(done ? cursor : read[^1].Id.ToString(), rows.Count, written, rows.Count - written - failures.Count,
             failures, done);
+    }
+
+    private async Task<List<DataMigrationRow<TValue>>> ReadAsync(DbContext db, Guid from, Guid to,
+        CancellationToken cancellationToken)
+    {
+        var sql = Sql(db);
+        var select = sql.Select(BatchSize + 1);
+        if (!sql.InPlace)
+        {
+            return await db.Database.SqlQueryRaw<DataMigrationRow<TValue>>(select, from, to).ToListAsync(cancellationToken);
+        }
+
+        var values = await db.Database.SqlQueryRaw<DataMigrationValue<TValue>>(select, from, to).ToListAsync(cancellationToken);
+        return values.Select(v => new DataMigrationRow<TValue>(v.Id, v.Value, v.Value)).ToList();
     }
 
     private async Task<(int Written, List<DataMigrationFailure> Failures)> WriteAsync(DbContext db, List<Change> changes,
@@ -156,28 +182,37 @@ public abstract class DataMigration<TValue> : DataMigration
     private async Task<int> WriteSqlServerAsync(DbContext db, List<Change> changes, ILogger logger,
         CancellationToken cancellationToken)
     {
+        var sql = Sql(db);
         if (_sqlServerUpdate is null)
         {
-            var type = await db.Database.SqlQueryRaw<string>(DataMigrationSql.ColumnType, Table, Column)
-                .SingleAsync(cancellationToken);
-            _sqlServerUpdate = Sql(db).UpdateFromJson(type);
+            var type = await ColumnTypeAsync(db, Destination, cancellationToken);
+            var sourceType = sql.InPlace ? type : await ColumnTypeAsync(db, Column, cancellationToken);
+            _sqlServerUpdate = sql.UpdateFromJson(type, sourceType);
             logger.LogInformation("Data migration {Name} writes batches with: {Sql}", Name, _sqlServerUpdate);
         }
 
-        var json = JsonSerializer.Serialize(changes.Select(c => new { k = c.Id, n = c.After, o = c.Before }));
+        var json = JsonSerializer.Serialize(changes.Select(c => new { k = c.Id, n = c.After, o = c.Value }));
         return await db.Database.ExecuteSqlRawAsync(_sqlServerUpdate, [json], cancellationToken);
     }
 
+    private Task<string> ColumnTypeAsync(DbContext db, string column, CancellationToken cancellationToken) =>
+        db.Database.SqlQueryRaw<string>(DataMigrationSql.ColumnType, Table, column).SingleAsync(cancellationToken);
+
     private Task<int> WriteRowAsync(DbContext db, Change change, CancellationToken cancellationToken)
     {
-        var (sql, args) = Sql(db).UpdateRow(change.Id, change.Before, change.After);
+        var (sql, args) = Sql(db).UpdateRow(change.Id, change.Value, change.After);
         return db.Database.ExecuteSqlRawAsync(sql, args, cancellationToken);
     }
 
     private DataMigrationSql Sql(DbContext db) =>
-        new(db.GetService<ISqlGenerationHelper>().DelimitIdentifier, IsSqlServer(db), Table, Key, Column);
+        new(db.GetService<ISqlGenerationHelper>().DelimitIdentifier, IsSqlServer(db), Table, Key, Column, Destination);
 
     private static bool IsSqlServer(DbContext db) => db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
 
-    private record Change(Guid Id, TValue Before, TValue After);
+    // Arrays compare by reference, so without this a binary value would always look changed and be rewritten.
+    private static bool Same(TValue a, TValue b) =>
+        a is byte[] x && b is byte[] y ? x.AsSpan().SequenceEqual(y) : EqualityComparer<TValue>.Default.Equals(a, b);
+
+    /// <param name="Value">The column's value when read, which the write requires it still holds.</param>
+    private record Change(Guid Id, TValue Value, TValue After);
 }

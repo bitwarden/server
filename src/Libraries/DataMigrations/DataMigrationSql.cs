@@ -3,9 +3,10 @@
 /// <summary>
 /// The SQL a <see cref="DataMigration{TValue}"/> runs against its table, with identifiers quoted for the provider and
 /// values passed as EF's <c>{n}</c> parameters. Examples show SQL Server's output for table <c>T</c>, key <c>Id</c> and
-/// column <c>A</c>.
+/// column <c>A</c>, converted in place or into destination <c>B</c>.
 /// </summary>
-internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, string table, string key, string column)
+internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, string table, string key, string column,
+    string destination)
 {
     // OPENJSON silently truncates values to a declared length, so string and binary columns are declared (max) and the
     // UPDATE itself rejects a value too long for its column.
@@ -38,10 +39,19 @@ internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, stri
             TotalRows = i == (bounds.Count - 1) / 2 ? count - step * i : step,
         }).ToList();
 
+    /// <summary>
+    /// Whether the destination is the column itself. Compared case-sensitively: identifiers differing only in case are
+    /// distinct columns on Postgres, and the same column treated as a copy is still written correctly.
+    /// </summary>
+    internal bool InPlace => string.Equals(column, destination, StringComparison.Ordinal);
+
     private string Table => field ??= quote(table);
     private string Key => field ??= quote(key);
     private string Column => field ??= quote(column);
-    private string SelectList => field ??= $"{Key} AS {quote("Id")}, {Column} AS {quote("Value")}";
+    private string Destination => field ??= quote(destination);
+
+    private string SelectList => field ??= $"{Key} AS {quote("Id")}, {Column} AS {quote("Value")}" +
+        (InPlace ? "" : $", {Destination} AS {quote("Current")}");
 
     /// <example>SELECT COUNT_BIG(*) AS [Value] FROM [T]</example>
     internal string Count => $"SELECT {(sqlServer ? "COUNT_BIG" : "COUNT")}(*) AS {quote("Value")} FROM {Table}";
@@ -58,36 +68,61 @@ internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, stri
         $"SELECT {Key} AS {quote("Value")} FROM (SELECT {Key}, ROW_NUMBER() OVER (ORDER BY {Key}) AS rn, COUNT(*) OVER () AS n " +
         $"FROM {Table}) x WHERE rn % {step} IN (0, 1) OR rn = n ORDER BY rn";
 
-    /// <example>SELECT TOP (1001) [Id] AS [Id], [A] AS [Value] FROM [T] WHERE [Id] >= {0} AND [Id] &lt;= {1} ORDER BY [Id]</example>
+    /// <example>
+    /// SELECT TOP (1001) [Id] AS [Id], [A] AS [Value] FROM [T] WHERE [Id] >= {0} AND [Id] &lt;= {1} ORDER BY [Id], with
+    /// <c>[B] AS [Current]</c> also selected when copying
+    /// </example>
     internal string Select(int take) => sqlServer
         ? $"SELECT TOP ({take}) {SelectList} FROM {Table} WHERE {Key} >= {{0}} AND {Key} <= {{1}} ORDER BY {Key}"
         : $"SELECT {SelectList} FROM {Table} WHERE {Key} >= {{0}} AND {Key} <= {{1}} ORDER BY {Key} LIMIT {take}";
 
-    /// <example>UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}, with NULL and IS NULL for null values</example>
-    internal (string Sql, object[] Args) UpdateRow(Guid id, object? before, object? after)
+    /// <summary>
+    /// Writes <paramref name="after"/> to the destination if the column still holds <paramref name="value"/>.
+    /// </summary>
+    /// <example>
+    /// UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}, with NULL and IS NULL for null values; into destination
+    /// [B], UPDATE [T] SET [B] = {1} WHERE [Id] = {0} AND [A] = {2}
+    /// </example>
+    internal (string Sql, object[] Args) UpdateRow(Guid id, object? value, object? after)
     {
         var args = new List<object> { id };
-        string Param(object? value)
+
+        var set = Param(after);
+        var cas = value is null ? "IS NULL" : $"= {Param(value)}";
+        return ($"UPDATE {Table} SET {Destination} = {set} WHERE {Key} = {{0}} AND {Column} {cas}", args.ToArray());
+
+        string Param(object? argument)
         {
-            if (value is null)
+            if (argument is null)
             {
                 return "NULL";
             }
 
-            args.Add(value);
+            args.Add(argument);
             return $"{{{args.Count - 1}}}";
         }
-
-        var set = Param(after);
-        var cas = before is null ? "IS NULL" : $"= {Param(before)}";
-        return ($"UPDATE {Table} SET {Column} = {set} WHERE {Key} = {{0}} AND {Column} {cas}", args.ToArray());
     }
 
+    /// <summary>
+    /// Writes a batch passed as one JSON parameter of <c>k</c> (key), <c>n</c> (new value) and <c>o</c> (the column's
+    /// value when read), to each row whose column still holds <c>o</c>. The rows are parsed into a keyed table variable
+    /// first: joining <c>OPENJSON</c> directly leaves SQL Server unaware the keys are unique, so it sorts every row,
+    /// <c>(max)</c> values included, to update each once. <paramref name="type"/> types the destination's values and
+    /// <paramref name="sourceType"/> the column's.
+    /// </summary>
     /// <example>
-    /// UPDATE t SET [A] = j.n FROM [T] t JOIN OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(max) '$.n',
-    /// o varchar(max) '$.o') j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL))
+    /// SET NOCOUNT ON;
+    /// DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n varchar(max), o varchar(max));
+    /// INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(max) '$.n', o varchar(max) '$.o');
+    /// SET NOCOUNT OFF;
+    /// UPDATE t SET [A] = j.n FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL));
     /// </example>
-    internal string UpdateFromJson(string type) =>
-        $"UPDATE t SET {Column} = j.n FROM {Table} t JOIN OPENJSON({{0}}) WITH (k uniqueidentifier '$.k', n {type} '$.n', " +
-        $"o {type} '$.o') j ON t.{Key} = j.k AND (t.{Column} = j.o OR (t.{Column} IS NULL AND j.o IS NULL))";
+    internal string UpdateFromJson(string type, string sourceType) =>
+        $$"""
+        SET NOCOUNT ON;
+        DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n {{type}}, o {{sourceType}});
+        INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n {{type}} '$.n', o {{sourceType}} '$.o');
+        SET NOCOUNT OFF;
+        UPDATE t SET {{Destination}} = j.n FROM {{Table}} t JOIN @c j ON t.{{Key}} = j.k AND (t.{{Column}} = j.o OR (t.{{Column}} IS NULL AND j.o IS NULL));
+        """;
 }
