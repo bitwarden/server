@@ -1,103 +1,88 @@
-﻿using System.Globalization;
-using Bit.DataMigrations;
+﻿using Bit.DataMigrations;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.DataMigrations;
 
 public class DataMigrationSqlTests
 {
-    private static DataMigrationSql Sql(bool sqlServer, string destination = "A") =>
-        new(identifier => $"[{identifier}]", sqlServer, "T", "Id", "A", destination);
+    private static DataMigrationSql Sql(bool sqlServer, string[] inputs, string[] outputs) =>
+        new(identifier => $"[{identifier}]", sqlServer, "T", inputs, outputs);
 
     [Fact]
-    public void UpdateFromJson_UpdatesFromAKeyedTableVariableTypedFromTheTable()
+    public void UpdateFromJson_InPlace_UpdatesFromAKeyedTableVariableTypedFromTheTable()
     {
         Assert.Equal(
             """
             SET NOCOUNT ON;
-            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n varchar(30), o varchar(30));
-            INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(30) '$.n', o varchar(30) '$.o');
+            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n0 varchar(30), o0 varchar(30));
+            INSERT @c (k, n0, o0) SELECT k, n0, o0 FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n0 varchar(30) '$.n0', o0 varchar(30) '$.o0');
             SET NOCOUNT OFF;
-            UPDATE t SET [A] = j.n FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL));
+            UPDATE t SET [A] = j.n0 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o0 OR (t.[A] IS NULL AND j.o0 IS NULL));
             """,
-            Sql(sqlServer: true).UpdateFromJson("varchar(30)", "varchar(30)"));
+            Sql(sqlServer: true, ["A"], ["A"]).UpdateFromJson(new Dictionary<string, string> { ["A"] = "varchar(30)" }));
     }
 
     [Fact]
-    public void UpdateFromJson_ToADestination_WritesItIfTheColumnIsUnchanged()
+    public void UpdateFromJson_SetsEveryOutputIfEveryInputIsUnchanged()
     {
         Assert.Equal(
             """
             SET NOCOUNT ON;
-            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n varchar(max), o nvarchar(max));
-            INSERT @c (k, n, o) SELECT k, n, o FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n varchar(max) '$.n', o nvarchar(max) '$.o');
+            DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n0 nvarchar(max), n1 int, o0 varchar(max), o1 nvarchar(max));
+            INSERT @c (k, n0, n1, o0, o1) SELECT k, n0, n1, o0, o1 FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n0 nvarchar(max) '$.n0', n1 int '$.n1', o0 varchar(max) '$.o0', o1 nvarchar(max) '$.o1');
             SET NOCOUNT OFF;
-            UPDATE t SET [B] = j.n FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o OR (t.[A] IS NULL AND j.o IS NULL));
+            UPDATE t SET [B] = j.n0, [C] = j.n1 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o0 OR (t.[A] IS NULL AND j.o0 IS NULL)) AND (t.[B] = j.o1 OR (t.[B] IS NULL AND j.o1 IS NULL));
             """,
-            Sql(sqlServer: true, destination: "B").UpdateFromJson("varchar(max)", "nvarchar(max)"));
+            Sql(sqlServer: true, ["A", "B"], ["B", "C"]).UpdateFromJson(
+                new Dictionary<string, string> { ["A"] = "varchar(max)", ["B"] = "nvarchar(max)", ["C"] = "int" }));
+    }
+
+    [Fact]
+    public void Json_NamesEachOutputAndInputForUpdateFromJson()
+    {
+        var id = Guid.Parse("00000000-0000-0000-0000-000000000001");
+
+        Assert.Equal("""[{"k":"00000000-0000-0000-0000-000000000001","n0":"b","n1":1,"o0":"a","o1":null}]""",
+            DataMigrationSql.Json([new(id, ["b", 1], ["a", null])]));
     }
 
     [Theory]
-    [InlineData("A", "a", "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}")]
-    [InlineData("A", null, "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] IS NULL")]
-    [InlineData("A", "a", null, "UPDATE [T] SET [A] = NULL WHERE [Id] = {0} AND [A] = {1}")]
-    [InlineData("B", "a", "b", "UPDATE [T] SET [B] = {1} WHERE [Id] = {0} AND [A] = {2}")]
-    [InlineData("B", null, null, "UPDATE [T] SET [B] = NULL WHERE [Id] = {0} AND [A] IS NULL")]
-    public void UpdateRow_WritesTheDestinationIfTheColumnIsUnchanged_NullsAsLiterals(string destination, string? value,
+    [InlineData("A", "A", "a", "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] = {2}")]
+    [InlineData("A", "A", null, "b", "UPDATE [T] SET [A] = {1} WHERE [Id] = {0} AND [A] IS NULL")]
+    [InlineData("A", "A", "a", null, "UPDATE [T] SET [A] = NULL WHERE [Id] = {0} AND [A] = {1}")]
+    [InlineData("A", "B", "a", "b", "UPDATE [T] SET [B] = {1} WHERE [Id] = {0} AND [A] = {2}")]
+    [InlineData("A", "B", null, null, "UPDATE [T] SET [B] = NULL WHERE [Id] = {0} AND [A] IS NULL")]
+    public void UpdateRow_WritesTheOutputIfTheInputIsUnchanged_NullsAsLiterals(string input, string output, string? value,
         string? after, string expected)
     {
-        var (sql, args) = Sql(sqlServer: false, destination).UpdateRow(Guid.Empty, value, after);
+        var (sql, args) = Sql(sqlServer: false, [input], [output]).UpdateRow(new(Guid.Empty, [after], [value]));
 
         Assert.Equal(expected, sql);
         Assert.Equal(new object?[] { Guid.Empty, after, value }.OfType<object>(), args);
     }
 
     [Fact]
-    public void Select_ReadsFromTheCursorThroughTheRangeEndPerProvider()
+    public void UpdateRow_SetsEveryOutputIfEveryInputIsUnchanged()
     {
-        Assert.Equal("SELECT TOP (5) [Id] AS [Id], [A] AS [Value] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id]",
-            Sql(sqlServer: true).Select(5));
-        Assert.Equal("SELECT [Id] AS [Id], [A] AS [Value] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id] LIMIT 5",
-            Sql(sqlServer: false).Select(5));
+        var (sql, args) = Sql(sqlServer: false, ["A", "B"], ["B", "C"]).UpdateRow(new(Guid.Empty, ["x", null], [null, "y"]));
+
+        Assert.Equal("UPDATE [T] SET [B] = {1}, [C] = NULL WHERE [Id] = {0} AND [A] IS NULL AND [B] = {2}", sql);
+        Assert.Equal([Guid.Empty, "x", "y"], args);
     }
 
     [Fact]
-    public void Select_ToADestination_AlsoReadsItsCurrentValue()
+    public void Select_ReadsFromTheCursorThroughTheRangeEndPerProvider()
     {
-        Assert.Equal(
-            "SELECT TOP (5) [Id] AS [Id], [A] AS [Value], [B] AS [Current] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id]",
-            Sql(sqlServer: true, destination: "B").Select(5));
+        Assert.Equal("SELECT TOP (5) [Id], [A] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id]",
+            Sql(sqlServer: true, ["A"], ["A"]).Select(5));
+        Assert.Equal("SELECT [Id], [A] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id] LIMIT 5",
+            Sql(sqlServer: false, ["A"], ["A"]).Select(5));
     }
 
-    [Theory]
-    [InlineData("A", true)]
-    [InlineData("B", false)]
-    [InlineData("a", false)]
-    public void InPlace_OnlyWhenTheDestinationIsExactlyTheColumn(string destination, bool inPlace)
+    [Fact]
+    public void Select_ReadsEveryInputAndOutputOnce()
     {
-        Assert.Equal(inPlace, Sql(sqlServer: true, destination).InPlace);
+        Assert.Equal("SELECT TOP (5) [Id], [A], [B], [C] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id]",
+            Sql(sqlServer: true, ["A", "B"], ["B", "C"]).Select(5));
     }
-
-    [Theory]
-    [InlineData(10, 3, new long[] { 4, 4, 2 })]
-    [InlineData(9, 3, new long[] { 3, 3, 3 })]
-    [InlineData(13, 3, new long[] { 5, 5, 3 })]
-    [InlineData(2, 3, new long[] { 2 })]
-    [InlineData(1, 1, new long[] { 1 })]
-    public void Partitions_CoverEveryRowOnce(int count, int partitions, long[] sizes)
-    {
-        var step = DataMigrationSql.Step(count, partitions);
-        // What Bounds returns for keys 1..count.
-        var bounds = Enumerable.Range(1, count).Where(rn => rn % step is 0 or 1 || rn == count).Select(rn => $"{rn}").ToList();
-
-        var result = DataMigrationSql.Partitions("M", count, step, bounds);
-
-        var ranges = result.Select(p => Enumerable.Range(1, count).Where(k => k >= Key(p.RangeStart) && k <= Key(p.RangeEnd))).ToList();
-        Assert.Equal(sizes, result.Select(p => p.TotalRows));
-        Assert.Equal(sizes, ranges.Select(r => (long)r.Count()));
-        Assert.Equal(Enumerable.Range(1, count), ranges.SelectMany(r => r));
-        Assert.All(result, p => Assert.Equal(p.RangeStart, p.Cursor));
-    }
-
-    private static int Key(string key) => int.Parse(key, CultureInfo.InvariantCulture);
 }

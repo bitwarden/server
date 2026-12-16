@@ -1,4 +1,5 @@
-﻿using Bit.DataMigrations;
+﻿using System.Linq.Expressions;
+using Bit.DataMigrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -6,11 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bit.Infrastructure.IntegrationTest.DataMigrations;
 
-public record ScratchRow(Guid Id, string? Value);
+public record ScratchRow(Guid Id, string? Value) : IDataMigrationEntity;
 
-public record ScratchCopyRow(Guid Id, string? Value, string? Copy);
+public record ScratchCopyRow(Guid Id, string? Value, string? Copy) : IDataMigrationEntity;
 
-public record ScratchBytesRow(Guid Id, byte[]? Bytes);
+public record ScratchBytesRow(Guid Id, byte[]? Bytes) : IDataMigrationEntity;
 
 /// <summary>
 /// A throwaway table for one test, with a <c>Value</c> column that rejects <c>'boom'</c> so writes can be made to fail,
@@ -95,49 +96,73 @@ public sealed class ScratchTable(IServiceProvider services) : IAsyncDisposable
 }
 
 /// <summary>
-/// Uppercases <see cref="ScratchRow.Value"/>, in place or into <c>Copy</c> when <see cref="Copies"/>, swapping
-/// <c>null</c> and <c>"to-null"</c> for <c>"was-null"</c> and <c>null</c>; <c>"throw"</c> fails to transform, and
-/// <c>"cas-throw"</c> and <c>"too-long"</c> fail to write in place.
+/// Uppercases <see cref="ScratchRow.Value"/> in place, swapping <c>null</c> and <c>"to-null"</c> for <c>"was-null"</c>
+/// and <c>null</c>; <c>"throw"</c> fails to transform, and <c>"cas-throw"</c> and <c>"too-long"</c> fail to write.
 /// </summary>
 public class SampleMigration(ScratchTable table, int batchSize = 3, int partitionCount = 1, int maxParallelBatches = 1)
-    : DataMigration<string?>
+    : DataMigration<ScratchRow>
 {
     public override string Name => table.Name;
-    protected override string Table => table.Name;
-    protected override string Column => "Value";
-    protected override string Destination => Copies ? "Copy" : Column;
+    public override string Table => table.Name;
+    public override Expression<Func<ScratchRow, object?>> Inputs => r => r.Value;
+    public override Expression<Func<ScratchRow, object?>> Outputs => r => r.Value;
     public override int BatchSize => batchSize;
     public override int PartitionCount => partitionCount;
     public override int MaxParallelBatches => maxParallelBatches;
-    public bool Copies { get; init; }
     public Action<string?>? OnTransform { get; init; }
 
-    protected override ValueTask<string?> TransformAsync(string? value, CancellationToken cancellationToken)
+    public override ValueTask<ScratchRow> TransformAsync(ScratchRow entity, CancellationToken cancellationToken)
     {
-        OnTransform?.Invoke(value);
-        return ValueTask.FromResult(value switch
-        {
-            "throw" => throw new InvalidOperationException(),
-            "cas-throw" => "boom",
-            "too-long" => new string('X', 51),
-            "to-null" => null,
-            null => "was-null",
-            _ => value.ToUpperInvariant(),
-        });
+        OnTransform?.Invoke(entity.Value);
+        return ValueTask.FromResult(entity with { Value = Convert(entity.Value) });
     }
+
+    public static string? Convert(string? value) => value switch
+    {
+        "throw" => throw new InvalidOperationException(),
+        "cas-throw" => "boom",
+        "too-long" => new string('X', 51),
+        "to-null" => null,
+        null => "was-null",
+        _ => value.ToUpperInvariant(),
+    };
+}
+
+/// <summary>Converts <see cref="ScratchCopyRow"/> with the given inputs, outputs and transform, three rows per batch.</summary>
+public class ScratchCopyMigration(string table, Expression<Func<ScratchCopyRow, object?>> inputs,
+    Expression<Func<ScratchCopyRow, object?>> outputs, Func<ScratchCopyRow, ScratchCopyRow> transform)
+    : DataMigration<ScratchCopyRow>
+{
+    public override string Name => table;
+    public override string Table => table;
+    public override Expression<Func<ScratchCopyRow, object?>> Inputs => inputs;
+    public override Expression<Func<ScratchCopyRow, object?>> Outputs => outputs;
+    public override int BatchSize => 3;
+
+    public override ValueTask<ScratchCopyRow> TransformAsync(ScratchCopyRow entity, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(transform(entity));
+
+    /// <summary>Converts <c>Value</c> into <c>Copy</c> like <see cref="SampleMigration"/>.</summary>
+    public static ScratchCopyMigration Copies(ScratchTable table, Action<string?>? onTransform = null) =>
+        new(table.Name, r => r.Value, r => r.Copy, r =>
+        {
+            onTransform?.Invoke(r.Value);
+            return r with { Copy = SampleMigration.Convert(r.Value) };
+        });
 }
 
 /// <summary>
 /// Sets the high bit of every byte of <see cref="ScratchBytesRow.Bytes"/>, returning a new array each time, so a value
 /// already converted converts to an equal but distinct array.
 /// </summary>
-public class BinaryMigration(ScratchTable table) : DataMigration<byte[]?>
+public class BinaryMigration(ScratchTable table) : DataMigration<ScratchBytesRow>
 {
     public override string Name => table.Name;
-    protected override string Table => table.Name;
-    protected override string Column => "Bytes";
+    public override string Table => table.Name;
+    public override Expression<Func<ScratchBytesRow, object?>> Inputs => r => r.Bytes;
+    public override Expression<Func<ScratchBytesRow, object?>> Outputs => r => r.Bytes;
     public override int BatchSize => 3;
 
-    protected override ValueTask<byte[]?> TransformAsync(byte[]? value, CancellationToken cancellationToken) =>
-        ValueTask.FromResult(value?.Select(b => (byte)(b | 0x80)).ToArray());
+    public override ValueTask<ScratchBytesRow> TransformAsync(ScratchBytesRow entity, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(entity with { Bytes = entity.Bytes?.Select(b => (byte)(b | 0x80)).ToArray() });
 }

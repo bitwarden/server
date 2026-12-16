@@ -1,5 +1,9 @@
 ﻿using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +27,12 @@ public enum PartitionRunStatus
 public record PartitionRunResult(int Partition, PartitionRunStatus Status, long Scanned, long Converted, long Skipped,
     long Failed, IReadOnlyList<string> FailedKeys, IReadOnlyList<TimeSpan> BatchDurations);
 
+internal record DataMigrationFailure(string Key, string Error);
+
+/// <param name="Cursor">The key of the next batch's first row, or the same cursor once <paramref name="Done"/>.</param>
+internal record DataMigrationBatch(string Cursor, int Scanned, int Converted, int Skipped,
+    IReadOnlyList<DataMigrationFailure> Failures, bool Done);
+
 public interface IDataMigrationRunner
 {
     IEnumerable<string> Names { get; }
@@ -37,7 +47,9 @@ public interface IDataMigrationRunner
     Task ResetAsync(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Runs a migration's incomplete partitions.</summary>
-    Task<IReadOnlyList<PartitionRunResult>> RunAsync(string name, DataMigrationRunOptions options,
+    Task<IReadOnlyList<PartitionRunResult>> RunAsync(
+        string name,
+        DataMigrationRunOptions options,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -53,6 +65,12 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
 {
     private readonly Dictionary<string, DataMigration> _migrations = migrations.ToDictionary(m => m.Name);
 
+    // Built here so a mistake in a migration's inputs or outputs fails at startup rather than mid-run.
+    private readonly Dictionary<string, Columns> _columns =
+        migrations.ToDictionary(m => m.Name, m => (Columns)Typed(nameof(ColumnsOf), m, null, [m])!);
+
+    private readonly ConcurrentDictionary<string, string> _sqlServerUpdates = new();
+
     internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(5);
     internal TimeSpan ErrorDelay { get; set; } = TimeSpan.FromSeconds(20);
 
@@ -66,7 +84,7 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         }
 
         await using var scope = scopeFactory.CreateAsyncScope();
-        var partitions = await _migrations[name].SplitAsync(scope.ServiceProvider.GetRequiredService<DbContext>(), cancellationToken);
+        var partitions = await SplitAsync(_migrations[name], scope.ServiceProvider.GetRequiredService<DbContext>(), cancellationToken);
         var now = timeProvider.GetUtcNow().UtcDateTime;
         partitions.ForEach(p => p.PausedDate = now);
         await repository.CreateManyAsync(partitions, cancellationToken);
@@ -147,7 +165,8 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
             for (var batches = 0; batches < (options.MaxBatches ?? int.MaxValue); batches++)
             {
                 var start = timeProvider.GetTimestamp();
-                var batch = await migration.RunBatchAsync(db, cursor, state.RangeEnd, options.DryRun, logger, cancellationToken);
+                var batch = await (Task<DataMigrationBatch>)Typed(nameof(RunBatchAsync), migration, this,
+                    [migration, db, cursor, state.RangeEnd, options.DryRun, cancellationToken])!;
 
                 cursor = batch.Cursor;
                 scanned += batch.Scanned;
@@ -203,4 +222,226 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
             }
         }
     }
+
+    private async Task<List<DataMigrationState>> SplitAsync(DataMigration migration, DbContext db,
+        CancellationToken cancellationToken)
+    {
+        var sql = Sql(db, migration);
+        var count = await db.Database.SqlQueryRaw<long>(sql.Count).SingleAsync(cancellationToken);
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var step = Step(count, migration.PartitionCount);
+        var bounds = await db.Database.SqlQueryRaw<Guid>(sql.Bounds(step)).ToListAsync(cancellationToken);
+        return Partitions(migration.Name, count, step, bounds.Select(b => b.ToString()).ToList());
+    }
+
+    /// <summary>
+    /// Rows per partition. <see cref="DataMigrationSql.Bounds"/> returns each partition's first and last row in pairs,
+    /// so it's at least two.
+    /// </summary>
+    internal static long Step(long count, int partitionCount) => Math.Max(2, (count + partitionCount - 1) / partitionCount);
+
+    /// <summary>
+    /// Partitions from the keys <see cref="DataMigrationSql.Bounds"/> returns; the last partition's pair is one key if it
+    /// has one row.
+    /// </summary>
+    internal static List<DataMigrationState> Partitions(string name, long count, long step, IReadOnlyList<string> bounds) =>
+        bounds.Chunk(2).Select((range, i) => new DataMigrationState
+        {
+            Name = name,
+            Partition = i,
+            RangeStart = range[0],
+            RangeEnd = range[^1],
+            Cursor = range[0],
+            TotalRows = i == (bounds.Count - 1) / 2 ? count - step * i : step,
+        }).ToList();
+
+    /// <summary>Runs the batch of rows from <paramref name="cursor"/> through <paramref name="rangeEnd"/>, inclusive.</summary>
+    private async Task<DataMigrationBatch> RunBatchAsync<TEntity>(DataMigration<TEntity> migration, DbContext db,
+        string cursor, string rangeEnd, bool dryRun, CancellationToken cancellationToken) where TEntity : IDataMigrationEntity
+    {
+        var columns = _columns[migration.Name];
+
+        // One row past the batch, whose key is the next batch's cursor.
+        var read = await db.Database.SqlQueryRaw<TEntity>(Sql(db, migration).Select(migration.BatchSize + 1),
+            Guid.Parse(cursor), Guid.Parse(rangeEnd)).ToListAsync(cancellationToken);
+        var rows = read.Take(migration.BatchSize).ToList();
+
+        var changes = new List<DataMigrationChange>();
+        var failures = new List<DataMigrationFailure>();
+        foreach (var before in rows)
+        {
+            try
+            {
+                var after = await migration.TransformAsync(before, cancellationToken);
+                if (Changed(columns.NonOutputs, before, after))
+                {
+                    failures.Add(new(before.Id.ToString(), "NonOutputChanged"));
+                }
+                else if (Changed(columns.Outputs, before, after))
+                {
+                    changes.Add(new(before.Id, Values(columns.Outputs, after), Values(columns.Inputs, before)));
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                failures.Add(new(before.Id.ToString(), ex.GetType().Name));
+            }
+        }
+
+        var written = changes.Count;
+        if (!dryRun && changes.Count > 0)
+        {
+            (written, var writeFailures) = await WriteAsync(db, migration, changes, cancellationToken);
+            failures.AddRange(writeFailures);
+        }
+
+        var done = read.Count <= migration.BatchSize;
+        return new(done ? cursor : read[^1].Id.ToString(), rows.Count, written, rows.Count - written - failures.Count,
+            failures, done);
+    }
+
+    private async Task<(int Written, List<DataMigrationFailure> Failures)> WriteAsync(DbContext db,
+        DataMigration migration, List<DataMigrationChange> changes, CancellationToken cancellationToken)
+    {
+        var sqlServer = IsSqlServer(db);
+        if (sqlServer && changes.Count > 1)
+        {
+            try
+            {
+                return (await WriteSqlServerAsync(db, migration, changes, cancellationToken), []);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Data migration {Name} failed to write a batch ({Error}); writing it row by row",
+                    migration.Name, ex.GetType().Name);
+            }
+        }
+
+        var written = 0;
+        var failures = new List<DataMigrationFailure>();
+        foreach (var change in changes)
+        {
+            try
+            {
+                written += sqlServer
+                    ? await WriteSqlServerAsync(db, migration, [change], cancellationToken)
+                    : await WriteRowAsync(db, migration, change, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failures.Add(new(change.Id.ToString(), ex.GetType().Name));
+            }
+        }
+
+        return (written, failures);
+    }
+
+    private async Task<int> WriteSqlServerAsync(DbContext db, DataMigration migration, List<DataMigrationChange> changes,
+        CancellationToken cancellationToken)
+    {
+        if (!_sqlServerUpdates.TryGetValue(migration.Name, out var update))
+        {
+            var sql = Sql(db, migration);
+            var types = new Dictionary<string, string>();
+            foreach (var column in sql.Columns)
+            {
+                types[column] = await db.Database.SqlQueryRaw<string>(DataMigrationSql.ColumnType, migration.Table, column)
+                    .SingleAsync(cancellationToken);
+            }
+
+            update = _sqlServerUpdates.GetOrAdd(migration.Name, sql.UpdateFromJson(types));
+            logger.LogInformation("Data migration {Name} writes batches with: {Sql}", migration.Name, update);
+        }
+
+        return await db.Database.ExecuteSqlRawAsync(update, [DataMigrationSql.Json(changes)], cancellationToken);
+    }
+
+    private Task<int> WriteRowAsync(DbContext db, DataMigration migration, DataMigrationChange change,
+        CancellationToken cancellationToken)
+    {
+        var (sql, args) = Sql(db, migration).UpdateRow(change);
+        return db.Database.ExecuteSqlRawAsync(sql, args, cancellationToken);
+    }
+
+    private DataMigrationSql Sql(DbContext db, DataMigration migration) =>
+        new(db.GetService<ISqlGenerationHelper>().DelimitIdentifier, IsSqlServer(db), migration.Table,
+            _columns[migration.Name].Inputs.Select(p => p.Name).ToList(),
+            _columns[migration.Name].Outputs.Select(p => p.Name).ToList());
+
+    /// <summary>
+    /// The properties a migration selects as <see cref="DataMigration{TEntity}.Inputs"/> and
+    /// <see cref="DataMigration{TEntity}.Outputs"/>, and every other, which its transform mustn't change.
+    /// </summary>
+    internal static Columns ColumnsOf<TEntity>(DataMigration<TEntity> migration) where TEntity : IDataMigrationEntity
+    {
+        var all = typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var inputs = Selected(migration.Inputs);
+        var outputs = Selected(migration.Outputs);
+        var unused = all.Select(p => p.Name).Except([nameof(IDataMigrationEntity.Id), .. inputs, .. outputs]).ToList();
+        if (unused.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Data migration {migration.Name} reads {string.Join(", ", unused)} but neither inputs nor outputs it.");
+        }
+
+        return new(Of(inputs), Of(outputs), all.Where(p => !outputs.Contains(p.Name)).ToArray());
+
+        PropertyInfo[] Of(List<string> names) => names.Select(name => all.Single(p => p.Name == name)).ToArray();
+
+        List<string> Selected(Expression<Func<TEntity, object?>> selector)
+        {
+            var body = selector.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert
+                ? convert.Operand
+                : selector.Body;
+            IEnumerable<Expression> members = body is NewExpression create ? create.Arguments : [body];
+            var names = members.Select(member =>
+                    member is MemberExpression { Member: PropertyInfo property } access && access.Expression == selector.Parameters[0]
+                        ? property.Name
+                        : throw new InvalidOperationException(
+                            $"Data migration {migration.Name} must select properties, like t => t.Foo or t => new {{ t.Foo, t.Bar }}, not {selector}."))
+                .Distinct().ToList();
+
+            if (names.Count == 0 || names.Contains(nameof(IDataMigrationEntity.Id)))
+            {
+                throw new InvalidOperationException(
+                    $"Data migration {migration.Name} must select at least one property besides Id, which is always read, not {selector}.");
+            }
+
+            return names;
+        }
+    }
+
+    // Migrations are registered untyped, so the generic methods above are called typed by each one's entity. Every
+    // migration derives from DataMigration<TEntity>; its private protected constructor sees to that.
+    private static object? Typed(string method, DataMigration migration, object? target, object?[] args)
+    {
+        var type = migration.GetType();
+        while (!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(DataMigration<>))
+        {
+            type = type.BaseType!;
+        }
+
+        return typeof(DataMigrationRunner)
+            .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)!
+            .MakeGenericMethod(type.GetGenericArguments()[0])
+            .Invoke(target, BindingFlags.DoNotWrapExceptions, null, args, null);
+    }
+
+    private static object?[] Values(PropertyInfo[] properties, object entity) =>
+        properties.Select(p => p.GetValue(entity)).ToArray();
+
+    private static bool Changed(PropertyInfo[] properties, object before, object after) =>
+        properties.Any(p => !Same(p.GetValue(before), p.GetValue(after)));
+
+    // Arrays compare by reference, so without this a binary value would always look changed and be rewritten.
+    private static bool Same(object? a, object? b) =>
+        a is byte[] x && b is byte[] y ? x.AsSpan().SequenceEqual(y) : Equals(a, b);
+
+    private static bool IsSqlServer(DbContext db) => db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
+
+    internal record Columns(PropertyInfo[] Inputs, PropertyInfo[] Outputs, PropertyInfo[] NonOutputs);
 }

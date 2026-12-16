@@ -1,4 +1,6 @@
-﻿using Bit.DataMigrations;
+﻿using System.Globalization;
+using System.Linq.Expressions;
+using Bit.DataMigrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
@@ -262,7 +264,7 @@ public class DataMigrationRunnerTests
     public async Task RunToCompletionAsync_ToADestination_ConvertsIntoItAndLeavesTheColumn(IServiceProvider services)
     {
         await using var table = await ScratchTable.CreateAsync(services, Values(4).Append(null));
-        var migration = new SampleMigration(table) { Copies = true };
+        var migration = ScratchCopyMigration.Copies(table);
 
         Assert.True(await Runner(services, migration).RunToCompletionAsync(migration.Name, Ct));
 
@@ -277,17 +279,13 @@ public class DataMigrationRunnerTests
     {
         await using var table = await ScratchTable.CreateAsync(services, Values(3));
         var raced = (await table.ReadAllAsync()).Single(r => r.Value == "v0").Id;
-        var migration = new SampleMigration(table)
+        var migration = ScratchCopyMigration.Copies(table, value =>
         {
-            Copies = true,
-            OnTransform = value =>
+            if (value == "v0")
             {
-                if (value == "v0")
-                {
-                    table.UpdateAsync(raced, "changed").GetAwaiter().GetResult();
-                }
-            },
-        };
+                table.UpdateAsync(raced, "changed").GetAwaiter().GetResult();
+            }
+        });
         var runner = Runner(services, migration);
         await runner.EnsurePartitionsAsync(migration.Name, Ct);
 
@@ -302,17 +300,13 @@ public class DataMigrationRunnerTests
     {
         await using var table = await ScratchTable.CreateAsync(services, Values(3));
         var raced = (await table.ReadAllAsync()).Single(r => r.Value == "v0").Id;
-        var migration = new SampleMigration(table)
+        var migration = ScratchCopyMigration.Copies(table, value =>
         {
-            Copies = true,
-            OnTransform = value =>
+            if (value == "v0")
             {
-                if (value == "v0")
-                {
-                    table.UpdateAsync(raced, "changed", "Copy").GetAwaiter().GetResult();
-                }
-            },
-        };
+                table.UpdateAsync(raced, "changed", "Copy").GetAwaiter().GetResult();
+            }
+        });
         var runner = Runner(services, migration);
         await runner.EnsurePartitionsAsync(migration.Name, Ct);
 
@@ -326,7 +320,7 @@ public class DataMigrationRunnerTests
     public async Task RunAsync_ToADestination_AgainAfterCompleting_WritesNothing(IServiceProvider services)
     {
         await using var table = await ScratchTable.CreateAsync(services, Values(4));
-        var migration = new SampleMigration(table) { Copies = true };
+        var migration = ScratchCopyMigration.Copies(table);
         var runner = Runner(services, migration);
         await runner.RunToCompletionAsync(migration.Name, Ct);
 
@@ -356,6 +350,114 @@ public class DataMigrationRunnerTests
         Assert.Equal((4L, 0L), (first.Converted, again.Converted));
         Assert.All(await table.ReadBytesAsync(), r => Assert.All(r.Bytes!, b => Assert.True(b >= 0x80)));
     }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_AnotherInputChangedAfterRead_LeavesTheOutputs(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var raced = (await table.ReadAllAsync()).Single(r => r.Value == "v0").Id;
+        var migration = new ScratchCopyMigration(table.Name, r => new { r.Value, r.Copy }, r => r.Value, r =>
+        {
+            if (r.Value == "v0")
+            {
+                table.UpdateAsync(raced, "changed", "Copy").GetAwaiter().GetResult();
+            }
+
+            return r with { Value = r.Value + (r.Copy ?? "-") };
+        });
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((2L, 1L), (result.Converted, result.Skipped));
+        Assert.Equal(["v0", "v1-", "v2-"], (await table.ReadAllAsync()).Select(r => r.Value).Order(StringComparer.Ordinal));
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunToCompletionAsync_TwoOutputs_WritesBoth(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(5));
+        var migration = new ScratchCopyMigration(table.Name, r => r.Value, r => new { r.Value, r.Copy },
+            r => r with { Value = r.Value!.ToUpperInvariant(), Copy = r.Value });
+
+        Assert.True(await Runner(services, migration).RunToCompletionAsync(migration.Name, Ct));
+
+        Assert.All(await table.ReadCopiesAsync(), r => Assert.Equal(r.Copy!.ToUpperInvariant(), r.Value));
+        Assert.Equal(Values(5).Order(), (await table.ReadCopiesAsync()).Select(r => r.Copy).Order());
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_TransformChangesANonOutput_FailsTheRow(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var migration = new ScratchCopyMigration(table.Name, r => r.Value, r => r.Copy,
+            r => r with { Value = "changed", Copy = "copied" });
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((0L, 3L), (result.Converted, result.Failed));
+        Assert.All(await table.ReadCopiesAsync(), r => Assert.Null(r.Copy));
+        Assert.Equal(Values(3).Order(), (await table.ReadAllAsync()).Select(r => r.Value).Order());
+    }
+
+    [Theory]
+    [InlineData(10, 3, new long[] { 4, 4, 2 })]
+    [InlineData(9, 3, new long[] { 3, 3, 3 })]
+    [InlineData(13, 3, new long[] { 5, 5, 3 })]
+    [InlineData(2, 3, new long[] { 2 })]
+    [InlineData(1, 1, new long[] { 1 })]
+    public void Partitions_CoverEveryRowOnce(int count, int partitions, long[] sizes)
+    {
+        var step = DataMigrationRunner.Step(count, partitions);
+        // What Bounds returns for keys 1..count.
+        var bounds = Enumerable.Range(1, count).Where(rn => rn % step is 0 or 1 || rn == count).Select(rn => $"{rn}").ToList();
+
+        var result = DataMigrationRunner.Partitions("M", count, step, bounds);
+
+        var ranges = result.Select(p => Enumerable.Range(1, count).Where(k => k >= Key(p.RangeStart) && k <= Key(p.RangeEnd))).ToList();
+        Assert.Equal(sizes, result.Select(p => p.TotalRows));
+        Assert.Equal(sizes, ranges.Select(r => (long)r.Count()));
+        Assert.Equal(Enumerable.Range(1, count), ranges.SelectMany(r => r));
+        Assert.All(result, p => Assert.Equal(p.RangeStart, p.Cursor));
+    }
+
+    private static int Key(string key) => int.Parse(key, CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void ColumnsOf_InputsAndOutputsOfProperties_Builds()
+    {
+        Columns(r => new { r.Value, r.Copy }, r => r.Copy);
+    }
+
+    [Fact]
+    public void ColumnsOf_SelectingAnythingButProperties_Throws()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => r.Value + "x"));
+
+        Assert.Contains("must select properties", ex.Message);
+    }
+
+    [Fact]
+    public void ColumnsOf_SelectingNothingOrId_Throws()
+    {
+        Assert.Contains("besides Id", Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => new { })).Message);
+        Assert.Contains("besides Id", Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => r.Id)).Message);
+    }
+
+    [Fact]
+    public void ColumnsOf_PropertyNeitherInputNorOutput_Throws()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => Columns(r => r.Value, r => r.Value));
+
+        Assert.Contains("reads Copy but neither inputs nor outputs it", ex.Message);
+    }
+
+    private static DataMigrationRunner.Columns Columns(Expression<Func<ScratchCopyRow, object?>> inputs,
+        Expression<Func<ScratchCopyRow, object?>> outputs) =>
+        DataMigrationRunner.ColumnsOf(new ScratchCopyMigration("M", inputs, outputs, r => r));
 
     private static IEnumerable<string?> Values(int count) => Enumerable.Range(0, count).Select(i => $"v{i}");
 
