@@ -25,6 +25,7 @@ BEGIN
             AND [Action] IN (0, 1) -- None (open) or Approved
             AND [NotAfter] > @Now
             AND NOT EXISTS (SELECT 1 FROM [dbo].[AccessLease] L WHERE L.[AccessRequestId] = @AccessRequestId)
+            AND [ExtensionOfLeaseId] IS NULL
 
         DECLARE @Rows INT = @@ROWCOUNT
 

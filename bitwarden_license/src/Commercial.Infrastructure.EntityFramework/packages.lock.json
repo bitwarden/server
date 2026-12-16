@@ -1488,10 +1488,17 @@
       "data": {
         "type": "Project"
       },
+      "datamigrations": {
+        "type": "Project",
+        "dependencies": {
+          "Data": "[0.0.1, )",
+          "Microsoft.EntityFrameworkCore.Relational": "[8.0.11, 8.0.11]"
+        }
+      },
       "exceptionhandling": {
         "type": "Project",
         "dependencies": {
-          "HttpExtensions": "[2026.12.0, )"
+          "HttpExtensions": "[2026.11.4, )"
         }
       },
       "httpextensions": {
@@ -1501,12 +1508,13 @@
         "type": "Project",
         "dependencies": {
           "AutoMapper": "[14.0.0, 14.0.0]",
-          "Core": "[2026.12.0, )",
+          "Core": "[2026.11.4, )",
+          "DataMigrations": "[0.0.1, )",
           "Microsoft.EntityFrameworkCore.Relational": "[8.0.11, 8.0.11]",
           "Microsoft.EntityFrameworkCore.SqlServer": "[8.0.11, 8.0.11]",
           "Microsoft.EntityFrameworkCore.Sqlite": "[8.0.11, 8.0.11]",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[8.0.11, 8.0.11]",
-          "Pam.Domain": "[2026.12.0, )",
+          "Pam.Domain": "[2026.11.4, )",
           "Pomelo.EntityFrameworkCore.MySql": "[8.0.2, 8.0.2]",
           "linq2db": "[6.5.1, 6.5.1]",
           "linq2db.EntityFrameworkCore": "[8.9.0, 8.9.0]"

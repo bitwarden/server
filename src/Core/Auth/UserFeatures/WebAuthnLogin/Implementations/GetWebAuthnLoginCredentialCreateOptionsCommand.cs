@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Utilities;
 using Fido2NetLib;
@@ -47,7 +48,8 @@ internal class GetWebAuthnLoginCredentialCreateOptionsCommand : IGetWebAuthnLogi
             ExcludeCredentials = excludeCredentials,
             AuthenticatorSelection = authenticatorSelection,
             AttestationPreference = AttestationConveyancePreference.None,
-            Extensions = extensions
+            Extensions = extensions,
+            PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
         });
 
         return options;

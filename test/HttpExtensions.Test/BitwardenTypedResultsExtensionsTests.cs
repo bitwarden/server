@@ -81,6 +81,22 @@ public class BitwardenTypedResultsExtensionsTests
     }
 
     [Fact]
+    public void BitwardenValidationProblem_WithUnprocessableEntityStatus_ReturnsValidationErrorTypeAndTitle()
+    {
+        var errors = new Dictionary<string, ErrorCode[]>
+        {
+            { "resetPasswordKeyContainedKeyId", [new ErrorCode("invalid", "Invalid.")] }
+        };
+
+        var result = TypedResults.BitwardenValidationProblem(errors,
+            statusCode: StatusCodes.Status422UnprocessableEntity);
+
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, result.StatusCode);
+        Assert.Equal("validation_error", result.ProblemDetails.Type);
+        Assert.Equal("One or more validation errors occurred.", result.ProblemDetails.Title);
+    }
+
+    [Fact]
     public void BitwardenValidationProblem_WithExplicitTypeAndTitle_UsesThem()
     {
         var errors = new Dictionary<string, ErrorCode[]>

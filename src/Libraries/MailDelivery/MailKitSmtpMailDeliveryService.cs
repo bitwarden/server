@@ -19,17 +19,20 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
     private readonly Func<ISmtpClient> _smtpClientFactory;
     private readonly string? _replyDomain;
     private readonly string _replyEmail;
+    private readonly ISmtpCredentialProvider _credentialProvider;
 
     public MailKitSmtpMailDeliveryService(
         IOptions<MailDeliveryOptions> options,
-        ILogger<MailKitSmtpMailDeliveryService> logger)
-        : this(options, logger, () => new SmtpClient())
+        ILogger<MailKitSmtpMailDeliveryService> logger,
+        ISmtpCredentialProvider credentialProvider)
+        : this(options, logger, credentialProvider, () => new SmtpClient())
     {
     }
 
     internal MailKitSmtpMailDeliveryService(
         IOptions<MailDeliveryOptions> options,
         ILogger<MailKitSmtpMailDeliveryService> logger,
+        ISmtpCredentialProvider credentialProvider,
         Func<ISmtpClient> smtpClientFactory)
     {
         var settings = options.Value;
@@ -56,6 +59,7 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
         _siteName = settings.SiteName;
         _logger = logger;
         _smtpClientFactory = smtpClientFactory;
+        _credentialProvider = credentialProvider;
     }
 
     public async Task SendEmailAsync(Models.Mail.MailMessage message)
@@ -152,13 +156,40 @@ internal class MailKitSmtpMailDeliveryService : IMailDeliveryService
             );
         }
 
-        if (!string.IsNullOrWhiteSpace(_smtp.Username) && !string.IsNullOrWhiteSpace(_smtp.Password))
+        switch (_smtp.AuthType)
         {
-            await client.AuthenticateAsync(
-                _smtp.Username,
-                _smtp.Password,
-                cancellationToken
-            );
+            case SmtpAuthType.Password:
+                {
+                    if (!string.IsNullOrWhiteSpace(_smtp.Username) && !string.IsNullOrWhiteSpace(_smtp.Password))
+                    {
+                        await client.AuthenticateAsync(
+                            _smtp.Username,
+                            _smtp.Password,
+                            cancellationToken
+                        );
+                    }
+
+                    break;
+                }
+            case SmtpAuthType.MicrosoftOAuth:
+            case SmtpAuthType.CustomOAuth:
+                {
+                    var credentials = await _credentialProvider.GetCredentialsAsync(cancellationToken);
+                    try
+                    {
+                        await client.AuthenticateAsync(credentials, cancellationToken);
+                    }
+                    catch (MailKit.Security.AuthenticationException)
+                    {
+                        // Drop the rejected token so the send loop's next attempt fetches a fresh one.
+                        await _credentialProvider.InvalidateAsync(credentials, cancellationToken);
+                        throw;
+                    }
+
+                    break;
+                }
+            default:
+                throw new ArgumentOutOfRangeException();
         }
 
         await client.SendAsync(mimeMessage, cancellationToken);

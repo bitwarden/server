@@ -1351,7 +1351,7 @@
       "exceptionhandling": {
         "type": "Project",
         "dependencies": {
-          "HttpExtensions": "[2026.12.0, )"
+          "HttpExtensions": "[2026.11.4, )"
         }
       },
       "httpextensions": {
@@ -1368,7 +1368,7 @@
       "migrator": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.12.0, )",
+          "Core": "[2026.11.4, )",
           "Microsoft.Extensions.Logging": "[10.0.14, 10.0.14]",
           "dbup-sqlserver": "[7.2.0, 7.2.0]"
         }

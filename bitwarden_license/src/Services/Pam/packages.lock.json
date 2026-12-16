@@ -989,7 +989,7 @@
       "exceptionhandling": {
         "type": "Project",
         "dependencies": {
-          "HttpExtensions": "[2026.12.0, )"
+          "HttpExtensions": "[2026.11.4, )"
         }
       },
       "httpextensions": {
@@ -1006,7 +1006,7 @@
       "organizationauthorization": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.12.0, )",
+          "Core": "[2026.11.4, )",
           "CurrentUser": "[0.0.1, )"
         }
       },

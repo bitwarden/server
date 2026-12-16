@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Billing.Premium.Queries;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -68,7 +69,8 @@ public class StartTwoFactorWebAuthnRegistrationCommand : IStartTwoFactorWebAuthn
             User = fidoUser,
             ExcludeCredentials = excludeCredentials,
             AuthenticatorSelection = authenticatorSelection,
-            AttestationPreference = AttestationConveyancePreference.None
+            AttestationPreference = AttestationConveyancePreference.None,
+            PubKeyCredParams = WebAuthnCredentialAlgorithms.PreferenceOrder
         });
 
         provider.MetaData["pending"] = options.ToJson();

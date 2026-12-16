@@ -103,14 +103,11 @@ public class CancelAccessRequestCommandTests
             .NotifyRequesterAsync(request.RequesterId);
     }
 
-    [Theory]
-    [BitAutoData(AccessRequestAction.None)]
-    [BitAutoData(AccessRequestAction.Approved)]
-    public async Task CancelAsync_ManagerNoLease_DeniesWithDecisionAndNotifies(
-        AccessRequestAction action, Guid managerId, AccessRequest request)
+    [Theory, BitAutoData]
+    public async Task CancelAsync_ManagerNoLease_DeniesWithDecisionAndNotifies(Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = action;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
@@ -196,7 +193,7 @@ public class CancelAccessRequestCommandTests
             .CancelAsync(default, default);
     }
     [Theory, BitAutoData]
-    public async Task CancelAsync_RequesterRevokesAnExtension_ThrowsBadRequestWithoutWriting(
+    public async Task CancelAsync_RequesterRevokesAnExtension_ThrowsConflictWithoutWriting(
         AccessRequest request, Guid leaseId)
     {
         var sutProvider = Setup();
@@ -205,14 +202,15 @@ public class CancelAccessRequestCommandTests
         SetupRequest(sutProvider, request);
         request.ExtensionOfLeaseId = leaseId;
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => sutProvider.Sut.CancelAsync(request.RequesterId, request.Id, null));
+        Assert.Contains("revoke the lease instead", ex.Message);
 
         await AssertNoRetractionAsync(sutProvider);
     }
 
     [Theory, BitAutoData]
-    public async Task CancelAsync_ManagerRevokesAnExtension_ThrowsBadRequestWithoutWriting(
+    public async Task CancelAsync_ManagerRevokesAnExtension_ThrowsConflictWithoutWriting(
         Guid managerId, AccessRequest request, Guid leaseId)
     {
         var sutProvider = Setup();
@@ -223,8 +221,48 @@ public class CancelAccessRequestCommandTests
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
             .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
 
-        await Assert.ThrowsAsync<BadRequestException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => sutProvider.Sut.CancelAsync(managerId, request.Id, "no longer needed"));
+        Assert.Contains("revoke the lease instead", ex.Message);
+
+        await AssertNoRetractionAsync(sutProvider);
+    }
+
+    [Theory, BitAutoData]
+    public async Task CancelAsync_RequesterCancelsADeniedExtension_ReportsAlreadyResolvedRatherThanPointingAtRevoke(
+        AccessRequest request, Guid leaseId)
+    {
+        // An extension is recorded Denied when its lease had already ended; it never extended anything.
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.Denied;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        request.ExtensionOfLeaseId = leaseId;
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(request.RequesterId, request.Id, null));
+        Assert.Contains("already been resolved", ex.Message);
+        Assert.DoesNotContain("revoke the lease instead", ex.Message);
+
+        await AssertNoRetractionAsync(sutProvider);
+    }
+
+    [Theory, BitAutoData]
+    public async Task CancelAsync_ManagerCancelsADeniedExtension_ReportsAlreadyResolvedRatherThanPointingAtRevoke(
+        Guid managerId, AccessRequest request, Guid leaseId)
+    {
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.Denied;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        request.ExtensionOfLeaseId = leaseId;
+        sutProvider.GetDependency<IApproverCollectionAccessQuery>()
+            .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(managerId, request.Id, "no longer needed"));
+        Assert.Contains("already been resolved", ex.Message);
+        Assert.DoesNotContain("revoke the lease instead", ex.Message);
 
         await AssertNoRetractionAsync(sutProvider);
     }
@@ -237,7 +275,7 @@ public class CancelAccessRequestCommandTests
         string? reason, Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = AccessRequestAction.None;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()
@@ -249,6 +287,33 @@ public class CancelAccessRequestCommandTests
         Assert.Equal("A reason is required when revoking a request.", exception.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
             .CancelWithDecisionAsync(default!, default!, default);
+    }
+
+    [Theory]
+    [BitAutoData((string?)null)]
+    [BitAutoData("")]
+    [BitAutoData("no longer needed")]
+    public async Task CancelAsync_ManagerOnPendingRequest_ThrowsConflictWithoutRetracting(
+        string? reason, Guid managerId, AccessRequest request)
+    {
+        // A pending request is decided, not retracted, so a deny always carries Decide's reason, audit kind and mail.
+        var sutProvider = Setup();
+        request.Action = AccessRequestAction.None;
+        SetOpenWindow(request);
+        SetupRequest(sutProvider, request);
+        sutProvider.GetDependency<IApproverCollectionAccessQuery>()
+            .CanManageCollectionAsync(managerId, request.CollectionId).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.CancelAsync(managerId, request.Id, reason));
+
+        Assert.Equal("This request is pending; decide it instead.", exception.Message);
+        await AssertNoRetractionAsync(sutProvider);
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
+        await sutProvider.GetDependency<IApproverInboxNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionApproversAsync(default);
+        await sutProvider.GetDependency<IRequesterNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyRequesterAsync(default);
     }
 
     [Theory]
@@ -286,7 +351,7 @@ public class CancelAccessRequestCommandTests
     public async Task CancelAsync_ManagerLosesTheRace_ThrowsConflict(Guid managerId, AccessRequest request)
     {
         var sutProvider = Setup();
-        request.Action = AccessRequestAction.None;
+        request.Action = AccessRequestAction.Approved;
         SetOpenWindow(request);
         SetupRequest(sutProvider, request);
         sutProvider.GetDependency<IApproverCollectionAccessQuery>()

@@ -13,6 +13,7 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.UserFeatures.Registration.Implementations;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -26,6 +27,7 @@ using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -71,6 +73,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.Other);
     }
 
     [Theory]
@@ -138,6 +143,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SsoProvisioned);
     }
 
     [Theory, BitAutoData]
@@ -382,6 +390,9 @@ public class RegisterUserCommandTests
 
         Assert.True(result.Succeeded);
 
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.OrganizationInvite);
     }
 
     [Theory]
@@ -688,7 +699,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials, emailSent: true);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials, emailSent: true);
                 return true;
             });
 
@@ -709,6 +720,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard);
     }
 
     [Theory]
@@ -736,7 +750,9 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name) { EmailSent = emailSent };
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
                 return true;
             });
 
@@ -770,7 +786,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -828,7 +844,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -880,7 +896,9 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name) { EmailSent = emailSent };
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name);
+                tokenable.EmailSent = emailSent;
+                callInfo[1] = tokenable;
                 return true;
             });
 
@@ -980,7 +998,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1028,7 +1046,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1072,7 +1090,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("wrongEmail@test.com", user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1110,7 +1128,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1175,7 +1193,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1234,7 +1252,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1268,6 +1286,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendOrganizationUserWelcomeEmailAsync(user, organization.Name);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
     }
 
     [Theory]
@@ -1297,7 +1318,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1384,7 +1405,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1467,7 +1488,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -1539,6 +1560,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SponsoredFamilies);
     }
 
     [Theory]
@@ -1629,6 +1653,17 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.EmergencyAccessInvite);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmergencyAccessInvite);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
     }
 
     [Theory]
@@ -1740,6 +1775,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
             .SendWelcomeEmailAsync(user);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.ProviderInvite);
     }
 
     [Theory]
@@ -1911,6 +1949,9 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(Arg.Is<User>(u => u.Name == name && u.EmailVerified && u.ApiKey != null), registerFinishData);
+
+        // The reverse Premium trial outcome is decided once, for this registration path.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SalesAssisted);
     }
 
     // Keystone regression test: this path MUST bypass the open-registration check. When
@@ -2206,7 +2247,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2343,7 +2384,7 @@ public class RegisterUserCommandTests
             .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
             .Returns(callInfo =>
             {
-                callInfo[1] = new RegistrationEmailVerificationTokenable(user.Email, user.Name, receiveMarketingMaterials);
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, receiveMarketingMaterials);
                 return true;
             });
 
@@ -2589,5 +2630,96 @@ public class RegisterUserCommandTests
         await sutProvider.GetDependency<IUserService>()
             .Received(1)
             .CreateUserAsync(user);
+    }
+
+    [Theory]
+    [BitAutoData(RegistrationSource.Standard)]
+    [BitAutoData(RegistrationSource.PremiumIntent)]
+    [BitAutoData(RegistrationSource.PaidPlanTrial)]
+    public async Task RegisterUserViaEmailVerificationToken_PassesTokenRegistrationSourceToEnrollmentBeforeCreatingUser(
+        RegistrationSource registrationSource, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(
+                    user.Email, user.Name, emailSent: true, registrationSource: registrationSource);
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // The outcome must be on the user before it is saved, so one write stores it.
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+                .Assign(user, RegistrationPath.EmailVerification, registrationSource);
+            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task RegisterUserViaEmailVerificationToken_TokenWithoutRegistrationSource_PassesNullToEnrollment(
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                // The shape of a token minted before the source was recorded.
+                var tokenable = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                tokenable.RegistrationSource = null;
+                callInfo[1] = tokenable;
+                return true;
+            });
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // Null must reach the enrollment service as null. Defaulting it to Standard would enroll the account.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(1).Assign(user, RegistrationPath.EmailVerification, null);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task RegisterUserViaEmailVerificationToken_RecordsEnrollmentOnlyWhenUserIsCreated(
+        bool created, SutProvider<RegisterUserCommand> sutProvider, User user,
+        RegisterFinishData registerFinishData, string emailVerificationToken)
+    {
+        user.Email = $"test+{Guid.NewGuid()}@example.com";
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create(user.Email, user.Name, emailSent: true);
+                return true;
+            });
+        var assignment = new ReversePremiumTrialAssignment(
+            ReversePremiumTrialGroup.Trial, "eligible", RegistrationPath.EmailVerification);
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard)
+            .Returns(assignment);
+        // Creation can fail after the outcome is assigned, for example on password validation.
+        sutProvider.GetDependency<IUserService>()
+            .CreateUserAsync(user, registerFinishData)
+            .Returns(created ? IdentityResult.Success : IdentityResult.Failed());
+
+        await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
+
+        // A signup that fails must not be counted as an enrollment.
+        sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
+            .Received(created ? 1 : 0).RecordEnrollment(assignment);
     }
 }

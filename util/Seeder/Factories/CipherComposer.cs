@@ -88,7 +88,8 @@ internal static class CipherComposer
     /// the whole distribution. Must be positive.
     /// </param>
     /// <param name="cipherType">
-    /// The type to compose: Login, Card, Identity, SecureNote or SSHKey. Any other type throws.
+    /// The type to compose: Login, Card, Identity, SecureNote, SSHKey, BankAccount, DriversLicense or Passport. Any
+    /// other type throws.
     /// </param>
     /// <param name="encryptionKey">
     /// The org key or user key that encrypts the cipher. For a cipher with its own item key, it wraps that key.
@@ -99,7 +100,7 @@ internal static class CipherComposer
     /// </param>
     /// <param name="generator">
     /// The source of generated data: usernames, notes, custom fields, TOTP secrets, unique passwords, cards,
-    /// identities and secure notes.
+    /// identities, secure notes, bank accounts, driver's licenses and passports.
     /// </param>
     /// <param name="passwordDistribution">
     /// The mix of password strengths for logins. The slot <c>index % total</c> picks the strength, and with it the
@@ -135,6 +136,9 @@ internal static class CipherComposer
             CipherType.Identity => ComposeIdentity(index, encryptionKey, generator, organizationId, userId, reprompt),
             CipherType.SecureNote => ComposeSecureNote(index, encryptionKey, generator, organizationId, userId, reprompt),
             CipherType.SSHKey => ComposeSshKey(index, encryptionKey, organizationId, userId, reprompt),
+            CipherType.BankAccount => ComposeBankAccount(index, encryptionKey, generator, organizationId, userId, reprompt),
+            CipherType.DriversLicense => ComposeDriversLicense(index, encryptionKey, generator, organizationId, userId, reprompt),
+            CipherType.Passport => ComposePassport(index, encryptionKey, generator, organizationId, userId, reprompt),
             _ => throw new ArgumentException($"Unsupported cipher type: {cipherType}")
         };
     }
@@ -387,6 +391,72 @@ internal static class CipherComposer
             UserId = userId,
             Reprompt = reprompt,
             SshKey = sshKey
+        });
+    }
+
+    private static Cipher ComposeBankAccount(
+        int index,
+        string encryptionKey,
+        GeneratorContext generator,
+        Guid? organizationId = null,
+        Guid? userId = null,
+        CipherRepromptType reprompt = CipherRepromptType.None)
+    {
+        var bankAccount = generator.BankAccount.GenerateByIndex(index);
+        return BankAccountCipherSeeder.Create(new CipherSeed
+        {
+            Type = CipherType.BankAccount,
+            Name = $"{bankAccount.BankName} ({bankAccount.NameOnAccount})",
+            EncryptionKey = encryptionKey,
+            CipherEncryption = EncryptionFor(index),
+            OrganizationId = organizationId,
+            UserId = userId,
+            Reprompt = reprompt,
+            BankAccount = bankAccount
+        });
+    }
+
+    private static Cipher ComposeDriversLicense(
+        int index,
+        string encryptionKey,
+        GeneratorContext generator,
+        Guid? organizationId = null,
+        Guid? userId = null,
+        CipherRepromptType reprompt = CipherRepromptType.None)
+    {
+        var driversLicense = generator.DriversLicense.GenerateByIndex(index);
+        return DriversLicenseCipherSeeder.Create(new CipherSeed
+        {
+            Type = CipherType.DriversLicense,
+            Name = $"{driversLicense.FirstName} {driversLicense.LastName}'s Driver's License",
+            EncryptionKey = encryptionKey,
+            CipherEncryption = EncryptionFor(index),
+            OrganizationId = organizationId,
+            UserId = userId,
+            Reprompt = reprompt,
+            DriversLicense = driversLicense
+        });
+    }
+
+    private static Cipher ComposePassport(
+        int index,
+        string encryptionKey,
+        GeneratorContext generator,
+        Guid? organizationId = null,
+        Guid? userId = null,
+        CipherRepromptType reprompt = CipherRepromptType.None)
+    {
+        var passport = generator.Passport.GenerateByIndex(index);
+        return PassportCipherSeeder.Create(new CipherSeed
+        {
+            Type = CipherType.Passport,
+            Name = $"{passport.GivenName} {passport.Surname}'s Passport",
+            EncryptionKey = encryptionKey,
+            CipherEncryption = EncryptionFor(index),
+            OrganizationId = organizationId,
+            UserId = userId,
+            Reprompt = reprompt,
+            Passport = passport
         });
     }
 

@@ -1,4 +1,5 @@
 ﻿using Bit.Admin.Auth.Models.SalesAssistedTrial;
+using Bit.Admin.Billing.Filters;
 using Bit.Admin.Enums;
 using Bit.Admin.Utilities;
 using Bit.Core.Billing.Constants;
@@ -21,6 +22,7 @@ namespace Bit.Admin.Auth.Controllers;
 // prospect who has no account yet, in an environment where they cannot self-register.
 [Authorize]
 [Route("sales-assisted-trial")]
+[RequirePaymentProcessorPortal]
 public class SalesAssistedTrialController(
     ISendSalesAssistedTrialInvitationCommand sendCommand,
     ILogger<SalesAssistedTrialController> logger) : Controller

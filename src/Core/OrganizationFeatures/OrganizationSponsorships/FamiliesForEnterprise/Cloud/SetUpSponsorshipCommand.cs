@@ -1,10 +1,12 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Interfaces;
@@ -23,6 +25,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
     private readonly IPricingClient _pricingClient;
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand;
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
     private readonly ILogger<SetUpSponsorshipCommand> _logger;
 
     public SetUpSponsorshipCommand(
@@ -33,6 +36,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         IPricingClient pricingClient,
         IUpdateOrganizationSubscriptionCommand updateOrganizationSubscriptionCommand,
         IPriceIncreaseScheduler priceIncreaseScheduler,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
         ILogger<SetUpSponsorshipCommand> logger)
     {
         _organizationSponsorshipRepository = organizationSponsorshipRepository;
@@ -42,6 +46,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         _pricingClient = pricingClient;
         _updateOrganizationSubscriptionCommand = updateOrganizationSubscriptionCommand;
         _priceIncreaseScheduler = priceIncreaseScheduler;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
         _logger = logger;
     }
 
@@ -108,6 +113,11 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
         if (!string.IsNullOrEmpty(sponsoredOrganization.GatewaySubscriptionId)
             && !string.IsNullOrEmpty(sponsoredOrganization.GatewayCustomerId))
         {
+            if (await _subscriptionChangesBlockedQuery.Run(sponsoredOrganization))
+            {
+                throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
+            }
+
             await _priceIncreaseScheduler.Release(
                 sponsoredOrganization.GatewayCustomerId,
                 sponsoredOrganization.GatewaySubscriptionId);
@@ -127,7 +137,7 @@ public class SetUpSponsorshipCommand : ISetUpSponsorshipCommand
                 .Build();
 
             var result = await _updateOrganizationSubscriptionCommand.Run(sponsoredOrganization, changeSet);
-            var updatedSubscription = result.GetValueOrThrow();
+            var updatedSubscription = result.GetValueOrThrowHttpException();
             var currentPeriodEnd = updatedSubscription.GetCurrentPeriodEnd();
             sponsoredOrganization.ExpirationDate = currentPeriodEnd;
             sponsorship.ValidUntil = currentPeriodEnd;

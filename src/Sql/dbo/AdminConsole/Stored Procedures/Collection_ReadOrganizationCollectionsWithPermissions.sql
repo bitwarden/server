@@ -13,14 +13,19 @@ BEGIN
     DECLARE @OrgId [UNIQUEIDENTIFIER] = @OrganizationId;
 
     -- STEP 2. Find the caller's membership row in this organization.
+    -- Only a confirmed member of an enabled organization gets permissions.
     DECLARE @OrganizationUserId [UNIQUEIDENTIFIER] = (
         SELECT TOP 1
-            [Id]
+            [OU].[Id]
         FROM
-            [dbo].[OrganizationUser]
+            [dbo].[OrganizationUser] [OU]
+        INNER JOIN
+            [dbo].[Organization] [O] ON [O].[Id] = [OU].[OrganizationId]
         WHERE
-            [OrganizationId] = @OrganizationId
-            AND [UserId] = @UserId
+            [OU].[OrganizationId] = @OrganizationId
+            AND [OU].[UserId] = @UserId
+            AND [OU].[Status] = 2 -- 2 = Confirmed
+            AND [O].[Enabled] = 1
     );
 
     -- STEP 3. Load every direct member grant in the organization into a work table.

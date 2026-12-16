@@ -17,7 +17,7 @@ using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.Helpers;
 using Core.Auth.Enums;
 using Xunit;
-using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorIntegrationTestHelpers;
+using static Bit.Api.IntegrationTest.Auth.Helpers.TwoFactorTestHelpers;
 
 namespace Bit.Api.IntegrationTest.Auth.Helpers;
 
@@ -125,13 +125,8 @@ internal static class TwoFactorEmailTestHelpers
             Use2fa = true,
         });
 
-        await factory.GetService<IOrganizationUserRepository>().CreateAsync(new OrganizationUser
-        {
-            UserId = user.Id,
-            OrganizationId = organization.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-        });
+        await factory.GetService<IOrganizationUserRepository>().CreateAsync(
+            OrganizationUser.CreateConfirmed(organization.Id, user.Id, "test-key", OrganizationUserType.User));
 
         await factory.GetService<ISsoConfigRepository>().CreateAsync(new SsoConfig
         {

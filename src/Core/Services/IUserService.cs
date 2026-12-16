@@ -60,7 +60,8 @@ public interface IUserService
         int? version = null);
     Task<bool> CheckPasswordAsync(User user, string password);
     /// <summary>
-    /// Checks if the user has access to premium features, either through a personal subscription or through an organization.
+    /// Checks if the user has access to premium features, through a personal subscription, an organization,
+    /// or an active reverse Premium trial.
     ///
     /// This is the preferred way to definitively know if a user has access to premium features when you already have the User object.
     /// </summary>

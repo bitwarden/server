@@ -11,10 +11,11 @@ Prefer these over hand-rolled joins — they encode member status, org enablemen
 | What ciphers can user X see                                    | `src/Sql/dbo/Vault/Functions/UserCipherDetails.sql`             |
 | Per-user cipher projection (computed per-user ArchivedDate)    | `src/Sql/dbo/Vault/Functions/CipherDetails.sql`                 |
 | What collections can user X access, with effective permissions | `src/Sql/dbo/AdminConsole/Functions/UserCollectionDetails.sql`  |
-| Per-Id permission merge over UserCipherDetails                 | `src/Sql/dbo/Vault/Stored Procedures/Cipher/CipherDetails_ReadByIdUserId.sql` |
-| Per-Id permission merge over UserCollectionDetails             | `src/Sql/dbo/AdminConsole/Stored Procedures/Collection_ReadByUserId.sql` |
+| Highest-ranked grant per Id over UserCipherDetails             | `src/Sql/dbo/Vault/Stored Procedures/Cipher/CipherDetails_ReadByIdUserId.sql` |
+| Highest-ranked grant per Id over UserCollectionDetails         | `src/Sql/dbo/AdminConsole/Stored Procedures/Collection_ReadByUserId.sql` |
 | How archive state is written (JSON_MODIFY on Archives)         | `src/Sql/dbo/Vault/Stored Procedures/Cipher/Cipher_Archive.sql` |
 | Some org feature flags (no `UseGroups`, `UseApi`)              | `src/Sql/dbo/Views/OrganizationAbilityView.sql`                 |
+| Occupied-seat count, with admin-initiated sponsorships         | `src/Sql/dbo/Stored Procedures/OrganizationUser_ReadOccupiedSeatCountByOrganizationId.sql` |
 
 `OrganizationAbilityView` carries only a subset of the feature flags. The full set is the `Organization.Use*` columns.
 

@@ -44,9 +44,8 @@ public class CreateOwnerStepTests
 
         new CreateOwnerStep().Execute(context);
 
-        // Mangler prepends `{8hexChars}+` to the local part; original literal is gone.
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
-        Assert.Matches(new Regex(@"^[a-f0-9]{8}\+jared@bw\.example$"), context.Owner.Email);
+        Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
     }
 
     [Fact]
@@ -60,7 +59,7 @@ public class CreateOwnerStepTests
 
         new CreateOwnerStep().Execute(context);
 
-        Assert.Matches(new Regex($@"^[a-f0-9]{{8}}\+owner@{Regex.Escape(TestDomain)}$"), context.Owner!.Email);
+        Assert.Matches(new Regex($@"^owner\+[a-f0-9]{{8}}@{Regex.Escape(TestDomain)}$"), context.Owner!.Email);
     }
 
     [Fact]

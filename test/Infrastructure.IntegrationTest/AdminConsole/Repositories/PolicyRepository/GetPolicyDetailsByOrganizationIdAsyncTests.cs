@@ -62,6 +62,47 @@ public class GetPolicyDetailsByOrganizationIdAsyncTests
     }
 
     [DatabaseTheory, DatabaseData]
+    public async Task ShouldNotContainProviderData_WhenProviderUserIsAccepted(
+        IUserRepository userRepository,
+        IOrganizationUserRepository organizationUserRepository,
+        IOrganizationRepository organizationRepository,
+        IProviderRepository providerRepository,
+        IProviderUserRepository providerUserRepository,
+        IProviderOrganizationRepository providerOrganizationRepository,
+        IPolicyRepository policyRepository)
+    {
+        // Arrange
+        var user = await userRepository.CreateTestUserAsync();
+        const PolicyType policyType = PolicyType.SingleOrg;
+
+        var userOrgConnectedDirectly = await ArrangeDirectlyConnectedOrgByUserIdAsync(organizationUserRepository, organizationRepository, policyRepository, user, policyType);
+
+        var provider = await providerRepository.CreateAsync(new Provider
+        {
+            Name = Guid.NewGuid().ToString(),
+            Enabled = true
+        });
+        await providerUserRepository.CreateAsync(new ProviderUser
+        {
+            ProviderId = provider.Id,
+            UserId = user.Id,
+            Status = ProviderUserStatusType.Accepted
+        });
+        await providerOrganizationRepository.CreateAsync(new ProviderOrganization
+        {
+            OrganizationId = userOrgConnectedDirectly.OrganizationId,
+            ProviderId = provider.Id
+        });
+
+        // Act
+        var results = (await policyRepository.GetPolicyDetailsByOrganizationIdAsync(userOrgConnectedDirectly.OrganizationId, policyType)).ToList();
+
+        // Assert
+        var result = Assert.Single(results);
+        Assert.False(result.IsProvider);
+    }
+
+    [DatabaseTheory, DatabaseData]
     public async Task ShouldNotReturnOtherOrganizations_WhenUserIsNotConnected(
         IUserRepository userRepository,
         IOrganizationUserRepository organizationUserRepository,

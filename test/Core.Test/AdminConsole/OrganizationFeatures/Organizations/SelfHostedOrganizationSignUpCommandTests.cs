@@ -70,11 +70,15 @@ public class SelfHostedOrganizationSignUpCommandTests
         await sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
             .CreateAsync(Arg.Is<OrganizationUser>(user =>
+                user.Id != Guid.Empty &&
                 user.OrganizationId == result.organization.Id &&
                 user.UserId == owner.Id &&
                 user.Key == ownerKey &&
+                user.Email == null &&
                 user.Type == OrganizationUserType.Owner &&
-                user.Status == OrganizationUserStatusType.Confirmed));
+                user.Status == OrganizationUserStatusType.Confirmed &&
+                user.CreationDate == result.organization.CreationDate &&
+                user.RevisionDate == result.organization.CreationDate));
 
         await sutProvider.GetDependency<ICollectionRepository>()
             .Received(1)

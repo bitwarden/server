@@ -1,6 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -78,7 +78,7 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_AuthenticationSaltMismatch_ThrowsInvalidOperationException(User user)
+    public void ValidateForUser_AuthenticationSaltMismatch_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var validModel = CreateValidModel(user.Email, ValidKdf);
@@ -96,12 +96,13 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
             BaseData = validModel.BaseData
         };
 
-        Assert.Throws<InvalidOperationException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_UnlockSaltMismatch_ThrowsInvalidOperationException(User user)
+    public void ValidateForUser_UnlockSaltMismatch_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var validModel = CreateValidModel(user.Email, ValidKdf);
@@ -119,12 +120,13 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
             BaseData = validModel.BaseData
         };
 
-        Assert.Throws<InvalidOperationException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_AuthenticationKdfMismatch_ThrowsInvalidOperationException(User user)
+    public void ValidateForUser_AuthenticationKdfMismatch_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var validModel = CreateValidModel(user.Email, ValidKdf);
@@ -143,12 +145,13 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
             BaseData = CreateValidModel(user.Email, ValidKdf).BaseData
         };
 
-        Assert.Throws<InvalidOperationException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_UnlockKdfMismatch_ThrowsInvalidOperationException(User user)
+    public void ValidateForUser_UnlockKdfMismatch_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var validModel = CreateValidModel(user.Email, ValidKdf);
@@ -172,7 +175,8 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
             BaseData = validModel.BaseData
         };
 
-        Assert.Throws<InvalidOperationException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.MasterPasswordSaltOrKdfChanged, exception.Reason);
     }
 
     [Theory]
@@ -187,32 +191,35 @@ public class PasswordChangeAndRotateUserAccountKeysDataTests
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_UnlockKeyIdDoesNotMatchNewUserKeyId_ThrowsBadRequestException(User user)
+    public void ValidateForUser_UnlockKeyIdDoesNotMatchNewUserKeyId_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var model = CreateModelWithKeyIds(user.Email, _mockKeyId, _mockOtherKeyId);
 
-        Assert.Throws<BadRequestException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.UnlockKeyIdMismatch, exception.Reason);
     }
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_UnlockKeyIdWithoutNewUserKeyId_ThrowsBadRequestException(User user)
+    public void ValidateForUser_UnlockKeyIdWithoutNewUserKeyId_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var model = CreateModelWithKeyIds(user.Email, _mockKeyId, null);
 
-        Assert.Throws<BadRequestException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.UnlockKeyIdMismatch, exception.Reason);
     }
 
     [Theory]
     [BitAutoData]
-    public void ValidateForUser_NewUserKeyIdWithoutUnlockKeyId_ThrowsBadRequestException(User user)
+    public void ValidateForUser_NewUserKeyIdWithoutUnlockKeyId_ThrowsAccountKeyRotationException(User user)
     {
         SetupValidUser(user);
         var model = CreateModelWithKeyIds(user.Email, null, _mockKeyId);
 
-        Assert.Throws<BadRequestException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.UnlockKeyIdMismatch, exception.Reason);
     }
 
     private static PasswordChangeAndRotateUserAccountKeysData CreateModelWithKeyIds(string salt,
