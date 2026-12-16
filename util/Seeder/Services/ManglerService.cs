@@ -3,7 +3,9 @@
 namespace Bit.Seeder.Services;
 
 /// <summary>
-/// Scoped stateful implementation that mangles strings with a unique prefix.
+/// Scoped stateful implementation that mangles strings with a unique id.
+/// An email gets the id as a plus-address tag (<c>local+id@domain</c>), so mail to it reaches the original mailbox.
+/// Any other string gets the id as a prefix (<c>id-value</c>).
 /// Each instance generates its own MangleId and tracks all manglings in an internal map.
 /// </summary>
 public class ManglerService : IManglerService
@@ -15,7 +17,7 @@ public class ManglerService : IManglerService
     {
         var atIndex = value.IndexOf('@');
         var mangled = atIndex >= 0
-            ? $"{_mangleId}+{value[..atIndex]}{value[atIndex..]}"
+            ? $"{value[..atIndex]}+{_mangleId}{value[atIndex..]}"
             : $"{_mangleId}-{value}";
 
         _mangleMap[value] = mangled;

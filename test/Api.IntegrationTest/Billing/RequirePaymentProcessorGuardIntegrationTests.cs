@@ -94,7 +94,7 @@ public class RequirePaymentProcessorGuardIntegrationTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var metadata = await response.Content.ReadFromJsonAsync<OrganizationMetadata>();
-        Assert.Equal(new OrganizationMetadata(false, 1), metadata);
+        Assert.Equal(new OrganizationMetadata(false, 1, false), metadata);
     }
 
     /// <summary>

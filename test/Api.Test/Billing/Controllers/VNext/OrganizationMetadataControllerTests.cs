@@ -23,7 +23,7 @@ public class OrganizationMetadataControllerTests
     [Theory, BitAutoData]
     public async Task GetMetadataAsync_MetadataFound_ReturnsOk(Organization organization)
     {
-        var metadata = new OrganizationMetadata(false, 3);
+        var metadata = new OrganizationMetadata(false, 3, false);
         _getOrganizationMetadataQuery.Run(organization).Returns(metadata);
 
         var result = await _sut.GetMetadataAsync(organization);
