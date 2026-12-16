@@ -22,8 +22,8 @@ internal readonly record struct ReversePremiumTrialValues(
         DateTime now,
         int? accountAgeDays,
         int? trialDaysLeft,
-        DateTime? endDate,
-        ReversePremiumTrialGroup? group,
+        DateTime? requestedEndDate,
+        ReversePremiumTrialGroup? requestedGroup,
         ReversePremiumTrialGroup? currentGroup = null,
         DateTime? currentEndDate = null)
     {
@@ -33,7 +33,8 @@ internal readonly record struct ReversePremiumTrialValues(
                 "AccountAgeDays must be 0 or greater.");
         }
 
-        endDate = endDate is { } explicitEnd ? ToUtc(explicitEnd) : null;
+        var endDate = requestedEndDate is { } explicitEnd ? ToUtc(explicitEnd) : (DateTime?)null;
+        var group = requestedGroup;
 
         var creationDate = accountAgeDays > 0 ? now.AddDays(-accountAgeDays.Value) : (DateTime?)null;
 
