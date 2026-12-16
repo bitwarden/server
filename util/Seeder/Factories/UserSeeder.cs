@@ -54,7 +54,9 @@ internal static class UserSeeder
             UsesKeyConnector = seed.UsesKeyConnector,
             ApiKey = CoreHelpers.SecureRandomString(30),
             Kdf = KdfType.PBKDF2_SHA256,
-            KdfIterations = seed.KdfIterations
+            KdfIterations = seed.KdfIterations,
+            ReversePremiumTrialGroup = seed.ReversePremiumTrialGroup,
+            ReversePremiumTrialEndDate = seed.ReversePremiumTrialEndDate
         };
 
         // Set only when supplied so the entity's own default ("en-US") survives.

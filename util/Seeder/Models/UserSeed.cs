@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.RustSDK;
@@ -123,4 +124,14 @@ internal record UserSeed
     /// (UtcNow). RevisionDate/AccountRevisionDate are unaffected.
     /// </summary>
     public DateTime? CreationDate { get; init; }
+
+    /// <summary>
+    /// Written on insert only. Null means the account was never evaluated for the reverse Premium trial.
+    /// </summary>
+    public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; init; }
+
+    /// <summary>
+    /// Written on insert only. Set only with <see cref="Core.Billing.Enums.ReversePremiumTrialGroup.Trial"/>.
+    /// </summary>
+    public DateTime? ReversePremiumTrialEndDate { get; init; }
 }

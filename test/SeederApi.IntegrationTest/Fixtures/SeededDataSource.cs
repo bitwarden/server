@@ -1,11 +1,16 @@
 ﻿using System.Text.Json;
+using Bit.Core;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Billing.Premium.Queries;
+using Bit.Core.Repositories;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Pam.Enums;
 using Bit.Seeder.Queries;
 using Bit.SeederApi.Models.Request;
 using Bit.Test.Common.Helpers;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Fixtures;
@@ -45,6 +50,20 @@ internal sealed class SeededDataSource(IServiceProvider services, Lazy<HttpClien
         WithServicesAsync(services => services
             .GetRequiredService<IOrganizationInviteLinkRepository>()
             .GetByOrganizationIdAsync(organizationId));
+
+    /// <summary>
+    /// Whether <see cref="HasPremiumAccessQuery"/> grants the user premium access now, with the reverse Premium trial
+    /// feature flag on or off.
+    /// </summary>
+    internal Task<bool> HasPremiumAccessAsync(Guid userId, bool reverseTrialFlagEnabled) =>
+        WithServicesAsync(services =>
+        {
+            var featureService = Substitute.For<IFeatureService>();
+            featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial).Returns(reverseTrialFlagEnabled);
+            var query = new HasPremiumAccessQuery(
+                services.GetRequiredService<IUserRepository>(), featureService, TimeProvider.System);
+            return query.HasPremiumAccessAsync(userId);
+        });
 
     /// <summary>
     /// The status the server derives now for the access request and the lease it produced, if any.
