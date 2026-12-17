@@ -14,6 +14,69 @@ namespace Bit.Services.Pam.Test.Governance.Api;
 [SutProviderCustomize]
 public class GovernanceEndpointsHandlerTests
 {
+    private static GovernanceSummary Summary(
+        GovernanceRotationSummary? rotation = null, GovernanceRuleChangeCounts? changes = null) => new(
+        GeneratedDate: Now,
+        WindowStart: Now.AddDays(-30),
+        WindowEnd: Now,
+        Coverage: new GovernanceCoverage(42, 30, 3, 900, 700, 40, 6, 5, 4, 1, []),
+        CredentialAccessIncluded: true,
+        GatingGapCount: 7,
+        Leases: new GovernanceLeaseSummary(11, 2),
+        Approvals: new GovernanceApprovalSummary(4, 1, new DateTime(2026, 11, 1, 8, 30, 0, DateTimeKind.Unspecified)),
+        Rotation: rotation,
+        RuleChanges: changes);
+
+    [Theory, BitAutoData]
+    public async Task GetSummary_MapsEveryFigure(Guid orgId, SutProvider<GovernanceEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<IGetGovernanceSummaryQuery>().GetAsync(orgId, null, null).Returns(Summary(
+            new GovernanceRotationSummary(10, 5, 1, 2, 1, 3, 4),
+            new GovernanceRuleChangeCounts(2, 3, 1, false)));
+
+        var model = await sutProvider.Sut.GetSummary(orgId, new GovernanceRangeRequestModel());
+
+        Assert.Equal("governanceSummary", model.Object);
+        Assert.Equal(42, model.Collections.Total);
+        Assert.Equal(30, model.Collections.Governed);
+        Assert.Equal(12, model.Collections.Ungoverned);
+        Assert.Equal(3, model.Collections.CoveredOnlyByDisabledRule);
+        Assert.Equal(900, model.Items.Total);
+        Assert.Equal(200, model.Items.Ungoverned);
+        Assert.Equal(6, model.Items.SensitiveAndUngoverned);
+        Assert.True(model.Items.CredentialAccessIncluded);
+        Assert.Equal(1, model.Rules.Disabled);
+        Assert.Equal(7, model.GatingGaps.Count);
+        Assert.Equal(300, model.Leases.EndingSoonThresholdSeconds);
+        Assert.Equal(86400, model.Approvals.OverdueAfterSeconds);
+        Assert.Equal(DateTimeKind.Utc, model.Approvals.OldestPendingAt!.Value.Kind);
+        Assert.Equal(3, model.Rotation!.Overdue);
+        Assert.Equal(3, model.RuleChanges!.Updated);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSummary_NotEntitledOrWithdrawnSections_AreNull(
+        Guid orgId, SutProvider<GovernanceEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<IGetGovernanceSummaryQuery>().GetAsync(orgId, null, null).Returns(Summary());
+
+        var model = await sutProvider.Sut.GetSummary(orgId, new GovernanceRangeRequestModel());
+
+        Assert.Null(model.Rotation);
+        Assert.Null(model.RuleChanges);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSummary_PassesTheRequestedRangeAsUtc(Guid orgId, SutProvider<GovernanceEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<IGetGovernanceSummaryQuery>()
+            .GetAsync(orgId, Arg.Any<DateTime?>(), Arg.Any<DateTime?>()).Returns(Summary());
+
+        await sutProvider.Sut.GetSummary(orgId, new GovernanceRangeRequestModel { Start = Now.AddDays(-3), End = Now });
+
+        await sutProvider.GetDependency<IGetGovernanceSummaryQuery>().Received(1).GetAsync(orgId, Now.AddDays(-3), Now);
+    }
+
     [Theory, BitAutoData]
     public async Task GetCollectionCoverage_MapsRowsTotalsAndNextToken(
         Guid orgId, SutProvider<GovernanceEndpointsHandler> sutProvider)

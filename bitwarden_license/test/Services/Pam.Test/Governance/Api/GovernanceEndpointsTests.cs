@@ -52,16 +52,17 @@ public class GovernanceEndpointsTests
             .ToList();
 
     [Fact]
-    public void MapPamEndpoints_RegistersTheGovernanceRoutes_InTheInternalDoc()
+    public void MapPamEndpoints_RegistersTheFiveGovernanceRoutes_InTheInternalDoc()
     {
         var endpoints = GovernanceEndpoints();
 
-        Assert.Equal(4, endpoints.Count);
+        Assert.Equal(5, endpoints.Count);
         Assert.All(endpoints, endpoint =>
             Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName));
     }
 
     [Theory]
+    [InlineData("Pam_Governance_GetSummary", "organizations/{orgId:guid}/pam/governance/summary")]
     [InlineData("Pam_Governance_GetCollectionCoverage", "organizations/{orgId:guid}/pam/governance/coverage/collections")]
     [InlineData("Pam_Governance_GetGatingGaps", "organizations/{orgId:guid}/pam/governance/gating-gaps")]
     [InlineData("Pam_Governance_GetActivity", "organizations/{orgId:guid}/pam/governance/activity")]
@@ -107,6 +108,7 @@ public class GovernanceEndpointsTests
     }
 
     [Theory]
+    [InlineData(nameof(GovernanceEndpointsHandler.GetSummary), typeof(Task<GovernanceSummaryResponseModel>))]
     [InlineData(nameof(GovernanceEndpointsHandler.GetCollectionCoverage), typeof(Task<GovernanceCoverageListResponseModel>))]
     [InlineData(nameof(GovernanceEndpointsHandler.GetGatingGaps), typeof(Task<GovernanceListResponseModel<GovernanceGatingGapResponseModel>>))]
     [InlineData(nameof(GovernanceEndpointsHandler.GetActivity), typeof(Task<GovernanceActivityResponseModel>))]

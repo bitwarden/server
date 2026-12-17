@@ -31,10 +31,11 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
 
     public static TheoryData<string> Routes => new()
     {
-        "gating-gaps",
+        "summary",
         "coverage/collections",
-        "rule-changes",
+        "gating-gaps",
         "activity",
+        "rule-changes",
     };
 
     public override async Task InitializeAsync()
@@ -244,6 +245,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     // Validation ------------------------------------------------------------------------------------------------
 
     [Theory]
+    [InlineData("summary")]
     [InlineData("coverage/collections")]
     [InlineData("activity")]
     [InlineData("rule-changes")]
@@ -272,7 +274,24 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     // Behaviour over real rows ------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task GatingGaps_OverRealRows_ListsTheItemsThatStraddleAGatedAndAnUngatedCollection()
+    public async Task Summary_EmptyOrganization_IsAllZero()
+    {
+        var summary = await GetJsonAsync("summary");
+
+        Assert.Equal("governanceSummary", summary["object"]!.GetValue<string>());
+        Assert.Equal(0, summary["collections"]!["total"]!.GetValue<int>());
+        Assert.Equal(0, summary["items"]!["total"]!.GetValue<int>());
+        Assert.Equal(0, summary["gatingGaps"]!["count"]!.GetValue<int>());
+        Assert.Equal(0, summary["leases"]!["active"]!.GetValue<int>());
+        Assert.Equal(300, summary["leases"]!["endingSoonThresholdSeconds"]!.GetValue<int>());
+        Assert.Equal(0, summary["approvals"]!["pending"]!.GetValue<int>());
+        Assert.Null(summary["approvals"]!["oldestPendingAt"]);
+        Assert.Equal(0, summary["rotation"]!["configs"]!.GetValue<int>());
+        Assert.EndsWith("Z", summary["generatedAt"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Summary_OverRealRows_CountsCoverageGapsAndRules()
     {
         var gated = await CreateCollectionAsync();
         var onlyDisabled = await CreateCollectionAsync();
@@ -286,24 +305,26 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         await Factory.GetService<ICipherRepository>()
             .SoftDeleteByIdsOrganizationIdAsync([trashed.Id], Organization.Id);
 
-        var gaps = await GetJsonAsync("gating-gaps");
+        var summary = await GetJsonAsync("summary");
 
+        Assert.Equal(3, summary["collections"]!["total"]!.GetValue<int>());
+        Assert.Equal(1, summary["collections"]!["governed"]!.GetValue<int>());
+        Assert.Equal(2, summary["collections"]!["ungoverned"]!.GetValue<int>());
+        Assert.Equal(1, summary["collections"]!["coveredOnlyByDisabledRule"]!.GetValue<int>());
+        Assert.Equal(3, summary["items"]!["total"]!.GetValue<int>());
+        Assert.Equal(2, summary["items"]!["governed"]!.GetValue<int>());
+        Assert.Equal(2, summary["rules"]!["total"]!.GetValue<int>());
+        Assert.Equal(1, summary["rules"]!["enabled"]!.GetValue<int>());
         // The trashed twin of the gapped item is excluded.
-        Assert.Equal(1, gaps["totalCount"]!.GetValue<int>());
-        var gap = Assert.Single(gaps["data"]!.AsArray())!;
+        Assert.Equal(1, summary["gatingGaps"]!["count"]!.GetValue<int>());
+        Assert.Equal(2, summary["ruleChanges"]!["created"]!.GetValue<int>());
+
+        var gaps = (await GetJsonAsync("gating-gaps"))["data"]!.AsArray();
+        var gap = Assert.Single(gaps)!;
         Assert.Equal(gapped.Id, gap["cipherId"]!.GetValue<Guid>());
         Assert.Equal([gated.Id], gap["gatedCollectionIds"]!.AsArray().Select(n => n!.GetValue<Guid>()));
         Assert.Equal([bare.Id], gap["ungatedCollectionIds"]!.AsArray().Select(n => n!.GetValue<Guid>()));
         Assert.Single(gap["gatingRuleIds"]!.AsArray());
-    }
-
-    [Fact]
-    public async Task GatingGaps_EmptyOrganization_IsAnEmptyList()
-    {
-        var gaps = await GetJsonAsync("gating-gaps");
-
-        Assert.Equal(0, gaps["totalCount"]!.GetValue<int>());
-        Assert.Empty(gaps["data"]!.AsArray());
     }
 
     [Fact]
@@ -371,15 +392,26 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     }
 
     [Fact]
-    public async Task WithTheAuditKillSwitchOn_RuleChangesAreWithdrawn_AndCoverageFlagsTheCredentialAccessGap()
+    public async Task WithTheAuditKillSwitchOn_RuleChangesAreWithdrawn_AndTheSummaryOmitsThem()
     {
         FeatureService.IsEnabled(FeatureFlagKeys.PamDisableSqlAuditLogging).Returns(true);
 
         var response = await Client.GetAsync($"{GovernanceUrl}/rule-changes");
-        var coverage = await GetJsonAsync("coverage/collections");
+        var summary = await GetJsonAsync("summary");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.False(coverage["credentialAccessIncluded"]!.GetValue<bool>());
+        Assert.Null(summary["ruleChanges"]);
+        Assert.False(summary["items"]!["credentialAccessIncluded"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task WithRotationNotEntitled_TheSummaryRotationIsNull()
+    {
+        FeatureService.IsEnabled(FeatureFlagKeys.PamAccessConnector).Returns(false);
+
+        var summary = await GetJsonAsync("summary");
+
+        Assert.Null(summary["rotation"]);
     }
 
     [Fact]
@@ -405,6 +437,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         await Factory.GetService<IAccessRequestRepository>().CreateAsync(request);
 
         var activity = await GetJsonAsync("activity");
+        var summary = await GetJsonAsync("summary");
 
         Assert.Equal("day", activity["bucket"]!.GetValue<string>());
         var points = activity["data"]!.AsArray();
@@ -412,5 +445,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         Assert.Equal(DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), points[^1]!["date"]!.GetValue<string>());
         Assert.Equal(1, points[^1]!["requested"]!.GetValue<int>());
         Assert.Equal(0, points.Sum(p => p!["approved"]!.GetValue<int>()));
+        Assert.Equal(1, summary["approvals"]!["pending"]!.GetValue<int>());
+        Assert.NotNull(summary["approvals"]!["oldestPendingAt"]);
     }
 }

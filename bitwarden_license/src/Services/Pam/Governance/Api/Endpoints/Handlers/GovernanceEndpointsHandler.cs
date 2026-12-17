@@ -11,11 +11,18 @@ namespace Bit.Services.Pam.Governance.Api.Endpoints.Handlers;
 /// so the handler only maps requests to queries and results to response models.
 /// </summary>
 public class GovernanceEndpointsHandler(
+    IGetGovernanceSummaryQuery summaryQuery,
     IListGovernanceCoverageQuery coverageQuery,
     IListGatingGapsQuery gatingGapsQuery,
     IGetGovernanceActivityQuery activityQuery,
     IListGovernanceRuleChangesQuery ruleChangesQuery)
 {
+    public async Task<GovernanceSummaryResponseModel> GetSummary(Guid orgId, GovernanceRangeRequestModel range)
+    {
+        var (start, end) = range.ToRange();
+        return new GovernanceSummaryResponseModel(await summaryQuery.GetAsync(orgId, start, end));
+    }
+
     public async Task<GovernanceCoverageListResponseModel> GetCollectionCoverage(
         Guid orgId, GovernanceCoverageRequestModel request)
     {
