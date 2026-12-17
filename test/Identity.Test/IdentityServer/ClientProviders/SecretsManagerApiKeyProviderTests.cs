@@ -22,7 +22,8 @@ public class SecretsManagerApiKeyProviderTests
         _apiKeyRepository = Substitute.For<IApiKeyRepository>();
         _organizationRepository = Substitute.For<IOrganizationRepository>();
 
-        _sut = new SecretsManagerApiKeyProvider(_apiKeyRepository, _organizationRepository);
+        _sut = new SecretsManagerApiKeyProvider(
+            new ApiKeyServiceAccountLoader(_apiKeyRepository, _organizationRepository));
     }
 
     [Fact]
