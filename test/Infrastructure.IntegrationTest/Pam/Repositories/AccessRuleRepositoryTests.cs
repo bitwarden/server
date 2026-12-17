@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessRuleRepositoryTests
 {
     private const string _conditions = """{"kind":"human_approval"}""";

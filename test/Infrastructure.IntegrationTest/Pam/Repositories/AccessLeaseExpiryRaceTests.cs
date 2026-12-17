@@ -15,6 +15,7 @@ namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 /// revoke or extend a lease. The test holds one due lease the way AccessRequest_CreateApprovedExtension does, then
 /// moves its NotAfter while the sweep waits, which deadlocks a sweep that reaches the rows through the index.
 /// </summary>
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessLeaseExpiryRaceTests
 {
     /// <summary>

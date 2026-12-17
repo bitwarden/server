@@ -13,6 +13,7 @@ namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 /// Concurrent submits and activations for one requester and item must leave at most one open request and one live
 /// lease (PAM-223).
 /// </summary>
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessRequestSubmitRaceTests
 {
     private const int Contenders = 8;

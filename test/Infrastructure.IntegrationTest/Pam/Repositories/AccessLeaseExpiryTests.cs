@@ -12,6 +12,7 @@ namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 /// <summary>
 /// <see cref="IAccessLeaseRepository.ExpireDueAsync"/> is set-based, so assertions scope to this test's lease ids.
 /// </summary>
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessLeaseExpiryTests
 {
     private static readonly TimeSpan _sweepWindow = TimeSpan.FromDays(30);

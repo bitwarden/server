@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessAuditEventRepositoryTests
 {
     // The store is append-only, so both halves persist and the read collapses them.

@@ -16,6 +16,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class PamRotationJobRepositoryTests
 {
     private static readonly TimeSpan _releaseDelay = TimeSpan.FromMinutes(15);

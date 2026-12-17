@@ -14,6 +14,7 @@ namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 /// this test's config ids. The expiry side lives in <see cref="AccessLeaseExpiryTests"/>, whose tests must not run
 /// beside another class's expiry sweep.
 /// </summary>
+[Collection(PamRepositoryTestCollection.Name)]
 public class PamPendingAccessEndTests
 {
     [DatabaseTheory, DatabaseData]

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class LeaseRepositoryTests
 {
     [DatabaseTheory, DatabaseData]

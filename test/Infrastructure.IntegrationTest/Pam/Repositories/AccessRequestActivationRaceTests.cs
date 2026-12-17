@@ -19,6 +19,7 @@ namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 /// Each test holds the row in an uncommitted transaction, since a <c>Task.WhenAll</c> race rarely hits the losing
 /// interleaving.
 /// </summary>
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessRequestActivationRaceTests
 {
     /// <summary>Long enough that a passing run isn't luck, well under every provider's lock wait timeout.</summary>

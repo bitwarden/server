@@ -14,6 +14,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class AccessRequestExtensionRepositoryTests
 {
     /// <summary>Recorded on the automatic Deny when the parent lease has ended.</summary>

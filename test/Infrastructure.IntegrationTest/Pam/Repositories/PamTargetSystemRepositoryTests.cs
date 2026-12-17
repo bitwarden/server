@@ -14,6 +14,7 @@ using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
+[Collection(PamRepositoryTestCollection.Name)]
 public class PamTargetSystemRepositoryTests
 {
     [DatabaseTheory, DatabaseData]
