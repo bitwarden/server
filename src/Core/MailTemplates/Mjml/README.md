@@ -17,6 +17,8 @@ There is no change to how we create the `txt.hbs`. MJML does not impact how we c
 
 ## Building `MJML` files
 
+This project uses [pnpm](https://pnpm.io), provisioned through [Corepack](https://github.com/nodejs/corepack) from the `packageManager` field in `package.json`. The Corepack bundled with Node.js can't run pnpm 12, so install Corepack 0.37.0 or later first, whatever your Node.js version (for example `npm install --global corepack@latest` or `brew install corepack`).
+
 ```shell
 corepack enable
 pnpm install --frozen-lockfile

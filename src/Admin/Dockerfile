@@ -1,14 +1,16 @@
 ###############################################
 #           Node.js build stage               #
 ###############################################
-FROM --platform=$BUILDPLATFORM node:24-alpine3.21 AS node-build
+FROM --platform=$BUILDPLATFORM node:24-alpine3.24 AS node-build
+
+# The Corepack bundled with Node can't run pnpm 12, so pin a known-good Corepack.
+RUN npm install --global --ignore-scripts corepack@0.37.0
 
 WORKDIR /app
 COPY src/Admin/package.json src/Admin/pnpm-lock.yaml src/Admin/pnpm-workspace.yaml ./
 COPY /src/Admin/ .
-RUN corepack enable
-RUN pnpm install --frozen-lockfile
-RUN pnpm run build
+RUN corepack pnpm install --frozen-lockfile
+RUN corepack pnpm run build
 
 ###############################################
 #                 Build stage                 #

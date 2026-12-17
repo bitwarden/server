@@ -11,9 +11,8 @@ echo "Clean"
 dotnet clean $dir\Admin.csproj -c "Release" -o $dir\obj\Azure\publish
 echo "Node Build"
 cd $dir
-corepack enable
-pnpm install --frozen-lockfile
-pnpm run build
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
 cd $curDir
 echo "Publish"
 dotnet publish $dir\Admin.csproj -c "Release" -o $dir\obj\Azure\publish

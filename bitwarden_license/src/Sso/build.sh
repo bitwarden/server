@@ -14,9 +14,8 @@ echo "Clean"
 dotnet clean "$DIR/Sso.csproj" -c "Release" -o "$DIR/obj/build-output/publish"
 echo "Node Build"
 cd "$DIR"
-corepack enable
-pnpm install --frozen-lockfile
-pnpm run build
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
 cd "$CUR_DIR"
 echo "Publish"
 dotnet publish "$DIR/Sso.csproj" -c "Release" -o "$DIR/obj/build-output/publish"
