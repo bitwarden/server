@@ -22,12 +22,17 @@ public class SendControlsPolicyRequirement : IPolicyRequirement
     public bool DisableHideEmail { get; init; }
 
     /// <summary>
-    /// Indicates the access control that a user must specify on their Sends
+    /// Indicates the access control that a user must specify on their Sends.
+    /// Across multiple organizations, the most restrictive value applies
+    /// (<see cref="SendWhoCanAccessType.SpecificPeople"/> &gt; <see cref="SendWhoCanAccessType.PasswordProtected"/>
+    /// &gt; <see cref="SendWhoCanAccessType.Any"/>). Null if no policy specifies it.
     /// </summary>
     public SendWhoCanAccessType? WhoCanAccess { get; init; }
 
     /// <summary>
-    /// Indicates the domains the emails of an email-protected Send must use
+    /// Indicates the domains the emails of an email-protected Send must use, as a comma-separated list.
+    /// Across multiple organizations, this is the union of all specified domains: trimmed, lowercased,
+    /// de-duplicated and sorted. Null if no policy specifies any domains.
     /// </summary>
     public string? AllowedDomains { get; init; }
 
@@ -37,7 +42,8 @@ public class SendControlsPolicyRequirement : IPolicyRequirement
     public SendType[]? AllowedSendTypes { get; init; }
 
     /// <summary>
-    /// Indicates the deletion date interval that Sends must use
+    /// Indicates the maximum deletion date interval, in hours, that Sends must use.
+    /// Across multiple organizations, the smallest specified value applies. Null if no policy specifies it.
     /// </summary>
     public int? DeletionHours { get; init; }
 }
@@ -56,10 +62,30 @@ public class SendControlsPolicyRequirementFactory : BasePolicyRequirementFactory
                 {
                     DisableSend = result.DisableSend || data.DisableSend,
                     DisableHideEmail = result.DisableHideEmail || data.DisableHideEmail,
-                    WhoCanAccess = result.WhoCanAccess ?? data.WhoCanAccess,
-                    AllowedDomains = result.AllowedDomains ?? data.AllowedDomains,
+                    WhoCanAccess = MostRestrictive(result.WhoCanAccess, data.WhoCanAccess),
+                    AllowedDomains = UnionDomains(result.AllowedDomains, data.AllowedDomains),
                     AllowedSendTypes = result.AllowedSendTypes ?? data.AllowedSendTypes,
-                    DeletionHours = result.DeletionHours ?? data.DeletionHours,
+                    DeletionHours = Minimum(result.DeletionHours, data.DeletionHours),
                 });
+    }
+
+    // Relies on SendWhoCanAccessType being declared from least to most restrictive.
+    private static SendWhoCanAccessType? MostRestrictive(SendWhoCanAccessType? a, SendWhoCanAccessType? b)
+        => a.HasValue && b.HasValue ? (a.Value > b.Value ? a : b) : a ?? b;
+
+    private static int? Minimum(int? a, int? b)
+        => a.HasValue && b.HasValue ? Math.Min(a.Value, b.Value) : a ?? b;
+
+    // Lowercased so the result is independent of policy order when organizations differ only in casing.
+    private static string? UnionDomains(string? a, string? b)
+    {
+        var domains = new[] { a, b }
+            .SelectMany(d => (d ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Select(d => d.ToLowerInvariant())
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        return domains.Length == 0 ? null : string.Join(", ", domains);
     }
 }
