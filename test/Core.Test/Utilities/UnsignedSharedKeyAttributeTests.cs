@@ -49,4 +49,32 @@ public class UnsignedSharedKeyAttributeTests
 
         Assert.False(actual);
     }
+
+    private const int _maxLength = 10000;
+
+    [Fact]
+    public void IsValid_ReturnsTrue_AtMaxLength()
+    {
+        var sut = new UnsignedSharedKeyAttribute();
+
+        // COSE_Encrypt header followed by base64 padding, e.g. "2GCEAAAA…".
+        var input = "2GCE" + new string('A', _maxLength - 4);
+
+        Assert.True(sut.IsValid(input));
+    }
+
+    [Theory]
+    [InlineData("2GCE")] // COSE_Encrypt
+    [InlineData("4.")] // Rsa2048_OaepSha1_B64
+    public void IsValid_ReturnsFalse_OverMaxLength(string prefix)
+    {
+        var sut = new UnsignedSharedKeyAttribute();
+
+        // Valid base64 one block past the limit.
+        var padding = _maxLength - prefix.Length + 4 - (_maxLength - prefix.Length) % 4;
+        var input = prefix + new string('A', padding);
+
+        Assert.True(input.Length > _maxLength);
+        Assert.False(sut.IsValid(input));
+    }
 }
