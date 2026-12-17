@@ -16,7 +16,7 @@ public class WebAuthnLoginCredentialUpdateRequestModel
     public string Token { get; set; }
 
     [Required]
-    [EncryptedString]
+    [UnsignedSharedKey]
     [EncryptedStringLength(2000)]
     public string EncryptedUserKey { get; set; }
 
