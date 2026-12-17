@@ -50,6 +50,8 @@ SELECT
     [V2UpgradeToken],
     [MasterPasswordSalt],
     [LastApiKeyRotationDate],
-    [UserKeyId]
+    [UserKeyId],
+    [ReversePremiumTrialGroup],
+    [ReversePremiumTrialEndDate]
 FROM
     [dbo].[User]

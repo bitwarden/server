@@ -1,0 +1,15 @@
+{
+  "abacus_version": 1,
+  "default_branch": "main",
+  "gate": "dotnet test ./test",
+  "fast_check": "dotnet format --verify-no-changes",
+  "fix_rounds": {
+    "lite": 1,
+    "full": 2
+  },
+  "escalation_list": [],
+  "doctrine_docs": [".claude/CLAUDE.md"],
+  "context_ceiling_pct": 60,
+  "project": "server",
+  "landing": "draft-pr"
+}

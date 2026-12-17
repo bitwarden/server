@@ -38,6 +38,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
     private static readonly string _mockEncryptedType2String2 =
         "2.06CDSJjTZaigYHUuswIq5A==|trxgZl2RCkYrrmCvGE9WNA==|w5p05eI5wsaYeSyWtsAPvBX63vj798kIMxBTfSB0BQg=";
     private static readonly string _mockEncryptedType7String = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    private static readonly string _mockUnsignedSharedKey = "4.06CDSJjTZaigYHUuswIq5A==";
     private static readonly string _mockEncryptedType7String2 = "7.Mi1iaXR3YXJkZW4tZGF0YQo=";
     private static readonly string _mockEncryptedType7WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
     private const string _mockKeyId = "0123456789abcdef0123456789abcdef";
@@ -946,7 +947,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_V1ToV2Rotation_WithAccountRecoveryKey_BadRequest(
+    public async Task RotateUserKeysAsync_V1ToV2Rotation_WithAccountRecoveryKey_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         // Arrange
@@ -964,7 +965,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
             new OrganizationUserAccountRecoveryRequestModel
             {
                 OrganizationId = organization.Id,
-                ResetPasswordKey = _mockEncryptedType2String2
+                ResetPasswordKey = _mockUnsignedSharedKey
             }
         ];
 
@@ -972,7 +973,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
         // Assert - Sending a key during an upgrade is a client bug, so the whole rotation is refused
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
 
         var membership = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(membership);
@@ -1008,7 +1009,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdDoesNotMatchNewUserKeyId_BadRequest(
+    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdDoesNotMatchNewUserKeyId_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         var user = await SetupUserForKeyRotationAsync(_mockEncryptedType7String, true);
@@ -1017,12 +1018,12 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Theory]
     [BitAutoData]
-    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdWithoutNewUserKeyId_BadRequest(
+    public async Task RotateUserKeysAsync_MasterPasswordUnlockDataKeyIdWithoutNewUserKeyId_UnprocessableEntity(
         RotateUserKeysRequestModel request)
     {
         var user = await SetupUserForKeyRotationAsync(_mockEncryptedType7String, true);
@@ -1031,7 +1032,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
 
         var response = await _client.PostAsJsonAsync("/accounts/key-management/rotate-user-keys", request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Theory]
@@ -1281,8 +1282,15 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
         await _factory.LoginWithNewAccount(ssoUserEmail);
         await _loginHelper.LoginAsync(ssoUserEmail);
 
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
-            OrganizationUserType.User, userStatusType: userStatusType);
+        if (userStatusType == OrganizationUserStatusType.Invited)
+        {
+            await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, ssoUserEmail);
+        }
+        else
+        {
+            await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
+                OrganizationUserType.User, userStatusType: userStatusType);
+        }
 
         return (ssoUserEmail, organization);
     }

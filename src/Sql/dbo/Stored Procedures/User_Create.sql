@@ -48,7 +48,9 @@
     @V2UpgradeToken VARCHAR(MAX) = NULL,
     @MasterPasswordSalt NVARCHAR(256) = NULL,
     @LastApiKeyRotationDate DATETIME2(7) = NULL,
-    @UserKeyId VARCHAR(32) = NULL
+    @UserKeyId VARCHAR(32) = NULL,
+    @ReversePremiumTrialGroup TINYINT = NULL,
+    @ReversePremiumTrialEndDate DATETIME2(7) = NULL
 AS
 BEGIN
     SET NOCOUNT ON
@@ -105,7 +107,9 @@ BEGIN
         [V2UpgradeToken],
         [MasterPasswordSalt],
         [LastApiKeyRotationDate],
-        [UserKeyId]
+        [UserKeyId],
+        [ReversePremiumTrialGroup],
+        [ReversePremiumTrialEndDate]
     )
     VALUES
     (
@@ -159,6 +163,8 @@ BEGIN
         @V2UpgradeToken,
         @MasterPasswordSalt,
         @LastApiKeyRotationDate,
-        @UserKeyId
+        @UserKeyId,
+        @ReversePremiumTrialGroup,
+        @ReversePremiumTrialEndDate
     )
 END

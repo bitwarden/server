@@ -32,7 +32,6 @@ public class OrganizationBillingVNextController(
     IGetBillingAddressQuery getBillingAddressQuery,
     IGetChurnMitigationOfferQuery getChurnMitigationOfferQuery,
     IGetCreditQuery getCreditQuery,
-    IGetOrganizationMetadataQuery getOrganizationMetadataQuery,
     IGetOrganizationWarningsQuery getOrganizationWarningsQuery,
     IGetPaymentMethodQuery getPaymentMethodQuery,
     IRedeemAnnualUpgradeOfferCommand redeemAnnualUpgradeOfferCommand,
@@ -121,22 +120,6 @@ public class OrganizationBillingVNextController(
             .AndThenAsync(_ => updateBillingAddressCommand.Run(organization, billingAddress))
             .AndThenAsync(_ => restartSubscriptionCommand.Run(organization));
         return Handle(result);
-    }
-
-    [Authorize<MemberOrProviderRequirement>]
-    [HttpGet("metadata")]
-    [InjectOrganization]
-    public async Task<IResult> GetMetadataAsync(
-        [BindNever] Organization organization)
-    {
-        var metadata = await getOrganizationMetadataQuery.Run(organization);
-
-        if (metadata == null)
-        {
-            return TypedResults.NotFound();
-        }
-
-        return TypedResults.Ok(metadata);
     }
 
     [Authorize<MemberOrProviderRequirement>]

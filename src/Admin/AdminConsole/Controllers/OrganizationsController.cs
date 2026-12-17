@@ -358,16 +358,13 @@ public class OrganizationsController : Controller
             Trial = await GetTrialAsync(organization),
         };
 
-        if (provider == null)
+        if (provider == null && _featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support))
         {
-            if (_featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support))
-            {
-                model.PrivilegedControlsStripeSeats = await GetPrivilegedControlsStripeSeatsAsync(organization);
-            }
-
-            model.OccupiedPamSeatsCount =
-                await _organizationUserRepository.GetOccupiedPamSeatCountByOrganizationIdAsync(organization.Id);
+            model.PrivilegedControlsStripeSeats = await GetPrivilegedControlsStripeSeatsAsync(organization);
         }
+
+        model.OccupiedPamSeatsCount =
+            await _organizationUserRepository.GetOccupiedPamSeatCountByOrganizationIdAsync(organization.Id);
 
         return View(model);
     }
@@ -456,8 +453,7 @@ public class OrganizationsController : Controller
             PlanType = organization.PlanType,
             Seats = organization.Seats,
             UseAutomaticUserConfirmation = organization.UseAutomaticUserConfirmation,
-            Enabled = organization.Enabled,
-            UsePam = organization.UsePam
+            Enabled = organization.Enabled
         };
 
         if (model.PlanType.HasValue)
@@ -485,8 +481,7 @@ public class OrganizationsController : Controller
             }
         }
 
-        var isProviderManaged = await _providerRepository.GetByOrganizationIdAsync(organization.Id) != null;
-        UpdateOrganization(organization, model, isProviderManaged);
+        UpdateOrganization(organization, model);
         var plan = await _pricingClient.GetPlanOrThrow(organization.PlanType);
         if (organization.UseSecretsManager && !plan.SupportsSecretsManager)
         {
@@ -495,7 +490,6 @@ public class OrganizationsController : Controller
         }
 
         if (_accessControlService.UserHasPermission(Permission.Org_Plan_Edit)
-            && !isProviderManaged
             && ValidatePrivilegedControls(
                 organization,
                 plan,
@@ -524,12 +518,6 @@ public class OrganizationsController : Controller
         await HandlePotentialProviderSeatScalingAsync(
             existingOrganizationData,
             model);
-
-        if (isProviderManaged && existingOrganizationData.UsePam)
-        {
-            TempData["Warning"] =
-                "Privileged Access Management was turned off because organizations managed by a provider can't use it.";
-        }
 
         await _organizationRepository.ReplaceAsync(organization);
 
@@ -908,17 +896,8 @@ public class OrganizationsController : Controller
         return null;
     }
 
-    private void UpdatePrivilegedControls(Organization organization, OrganizationEditModel model, bool isProviderManaged)
+    private void UpdatePrivilegedControls(Organization organization, OrganizationEditModel model)
     {
-        // Organizations managed by a provider can't use Privileged Access Management, so a save turns it off.
-        if (isProviderManaged)
-        {
-            organization.UsePam = false;
-            organization.PamSeats = null;
-            organization.MaxAutoscalePamSeats = null;
-            return;
-        }
-
         organization.UsePam = model.UsePam;
 
         // Autoscaling is self-serve, so the Admin Portal never stores a limit.
@@ -933,7 +912,7 @@ public class OrganizationsController : Controller
         organization.PamSeats = model.PamSeats;
     }
 
-    private void UpdateOrganization(Organization organization, OrganizationEditModel model, bool isProviderManaged)
+    private void UpdateOrganization(Organization organization, OrganizationEditModel model)
     {
         if (_accessControlService.UserHasPermission(Permission.Org_Name_Edit))
         {
@@ -985,7 +964,7 @@ public class OrganizationsController : Controller
             organization.SmServiceAccounts = model.SmServiceAccounts;
             organization.MaxAutoscaleSmServiceAccounts = model.MaxAutoscaleSmServiceAccounts;
 
-            UpdatePrivilegedControls(organization, model, isProviderManaged);
+            UpdatePrivilegedControls(organization, model);
         }
 
         if (_accessControlService.UserHasPermission(Permission.Org_Licensing_Edit))

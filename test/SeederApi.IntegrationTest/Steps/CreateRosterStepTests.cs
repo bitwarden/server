@@ -24,6 +24,19 @@ public class CreateRosterStepTests
     }
 
     [Fact]
+    public void EveryRosterUserIsRecordedInCredentials()
+    {
+        var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
+        var context = NewContext(new SeederSettings(), reader);
+        PreloadOrganization(context);
+
+        new CreateRosterStep("test").Execute(context);
+
+        var credentialEmails = context.Registry.UserCredentials.Select(c => c.Email).OrderBy(e => e).ToList();
+        Assert.Equal(context.Users.Select(u => u.Email).OrderBy(e => e).ToList(), credentialEmails);
+    }
+
+    [Fact]
     public void RosterUsersGetFirstAndLastNameAsDisplayName()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
@@ -92,11 +105,11 @@ public class CreateRosterStepTests
         new CreateRosterStep("test").Execute(context);
 
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
-        Assert.Matches(new Regex(@"^[a-f0-9]{8}\+jared@bw\.example$"), context.Owner.Email);
+        Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
 
         // Non-owner roster users still get the mangled {prefix}@{domain} form, not the override.
         var nonOwner = context.Users.Single(u => u.Id != context.Owner.Id);
-        Assert.Matches(new Regex($@"^[a-f0-9]{{8}}\+member\.one@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
+        Assert.Matches(new Regex($@"^member\.one\+[a-f0-9]{{8}}@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
     }
 
     [Fact]

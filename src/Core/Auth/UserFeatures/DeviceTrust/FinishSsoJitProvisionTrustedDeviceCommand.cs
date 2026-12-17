@@ -85,7 +85,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommand(
         }
 
         await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-            data.OrganizationId, user.Id, data.ResetPasswordKey, user.Id);
+            data.OrganizationId, user.Id, data.ResetPasswordKey, data.UserKeyId, user.Id);
 
         if (orgUser.Status == OrganizationUserStatusType.Invited)
         {

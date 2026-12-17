@@ -23,7 +23,7 @@ public class UserSeederTests
         var (user, _) = UserSeeder.Create(new UserSeed { Email = _email }, _passwordHasher, new ManglerService());
 
         Assert.NotEqual(_email, user.Email);
-        Assert.Matches(@"^[a-f0-9]{8}\+jim\.halpert@dundermifflin\.test$", user.Email);
+        Assert.Matches(@"^jim\.halpert\+[a-f0-9]{8}@dundermifflin\.test$", user.Email);
     }
 
     [Fact]

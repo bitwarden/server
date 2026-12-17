@@ -1,5 +1,5 @@
 ﻿using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 
 namespace Bit.Api.KeyManagement.Validators;
 
@@ -17,6 +17,6 @@ public interface IRotationValidator<T, R>
     /// </summary>
     /// <param name="user">Request model</param>
     /// <param name="data">Domain model</param>
-    /// <exception cref="BadRequestException">Throws if data fails validation</exception>
+    /// <exception cref="AccountKeyRotationException">Throws if data fails validation</exception>
     Task<R> ValidateAsync(User user, T data);
 }

@@ -104,8 +104,14 @@ server {
     proxy_pass http://web:5000/sso-connector.html;
   }
 
+  # Send files only. Vault item attachments are downloaded through the API
+  # (/api/ciphers/attachment/download).
+  location /attachments/send/ {
+    proxy_pass http://attachments:5000/send/;
+  }
+
   location /attachments/ {
-    proxy_pass http://attachments:5000/;
+    return 404;
   }
 
   location /api/ {

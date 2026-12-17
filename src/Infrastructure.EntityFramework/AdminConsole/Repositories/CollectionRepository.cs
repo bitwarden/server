@@ -450,17 +450,20 @@ public class CollectionRepository : Repository<Core.Entities.Collection, Collect
         }
     }
 
-    public async Task<ICollection<CollectionAdminDetails>> GetManyOrganizationCollectionsWithPermissionsAsync(
-        Guid organizationId, Guid userId)
+    public async Task<ICollection<CollectionAdminDetails>> GetManyByIdsWithPermissionsAsync(
+        Guid organizationId, IEnumerable<Guid> collectionIds, Guid? userId, bool includeAccessRelationships)
     {
         using (var scope = ServiceScopeFactory.CreateScope())
         {
             var dbContext = GetDatabaseContext(scope);
-            var query = CollectionAdminDetailsQuery.ByOrganizationIdAllTypes(organizationId, userId).Run(dbContext);
+            var query = new BulkCollectionAdminDetailsQuery(organizationId, collectionIds, userId).Run(dbContext);
+
+            ICollection<CollectionAdminDetails> collections;
 
             // SQLite does not support the GROUP BY clause
-            var collections = dbContext.Database.IsSqlite()
-                ? (await query.ToListAsync())
+            if (dbContext.Database.IsSqlite())
+            {
+                collections = (await query.ToListAsync())
                     .GroupBy(c => new
                     {
                         c.Id,
@@ -469,9 +472,9 @@ public class CollectionRepository : Repository<Core.Entities.Collection, Collect
                         c.CreationDate,
                         c.RevisionDate,
                         c.ExternalId,
-                        c.Type,
                         c.Unmanaged,
                         c.DefaultUserCollectionEmail,
+                        c.Type,
                         c.HasEnabledAccessRule
                     }).Select(collectionGroup => new CollectionAdminDetails
                     {
@@ -481,83 +484,96 @@ public class CollectionRepository : Repository<Core.Entities.Collection, Collect
                         CreationDate = collectionGroup.Key.CreationDate,
                         RevisionDate = collectionGroup.Key.RevisionDate,
                         ExternalId = collectionGroup.Key.ExternalId,
-                        Type = collectionGroup.Key.Type,
                         ReadOnly = (HighestRank(collectionGroup) & PermissionRank.Edit) == 0,
                         HidePasswords = (HighestRank(collectionGroup) & PermissionRank.ViewPassword) == 0,
                         Manage = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Manage))),
                         Assigned = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Assigned))),
                         Unmanaged = collectionGroup.Key.Unmanaged,
                         DefaultUserCollectionEmail = collectionGroup.Key.DefaultUserCollectionEmail,
+                        Type = collectionGroup.Key.Type,
                         HasEnabledAccessRule = collectionGroup.Key.HasEnabledAccessRule
-                    }).ToList()
-                : await (from c in query
-                         group c by new
-                         {
-                             c.Id,
-                             c.OrganizationId,
-                             c.Name,
-                             c.CreationDate,
-                             c.RevisionDate,
-                             c.ExternalId,
-                             c.Type,
-                             c.Unmanaged,
-                             c.DefaultUserCollectionEmail,
-                             c.HasEnabledAccessRule
-                         }
+                    }).ToList();
+            }
+            else
+            {
+                collections = await (from c in query
+                                     group c by new
+                                     {
+                                         c.Id,
+                                         c.OrganizationId,
+                                         c.Name,
+                                         c.CreationDate,
+                                         c.RevisionDate,
+                                         c.ExternalId,
+                                         c.Unmanaged,
+                                         c.DefaultUserCollectionEmail,
+                                         c.Type,
+                                         c.HasEnabledAccessRule
+                                     }
                     into collectionGroup
-                         select new
-                         {
-                             collectionGroup.Key,
-                             Rank = collectionGroup.Max(c => c.Assigned ? (c.Manage ? PermissionRank.Manage : 0) + (c.ReadOnly ? 0 : PermissionRank.Edit) + (c.HidePasswords ? 0 : PermissionRank.ViewPassword) : (int?)null) ?? PermissionRank.Unassigned,
-                             Manage = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Manage))),
-                             Assigned = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Assigned))),
-                         }
-                         into ranked
-                         select new CollectionAdminDetails
-                         {
-                             Id = ranked.Key.Id,
-                             OrganizationId = ranked.Key.OrganizationId,
-                             Name = ranked.Key.Name,
-                             CreationDate = ranked.Key.CreationDate,
-                             RevisionDate = ranked.Key.RevisionDate,
-                             ExternalId = ranked.Key.ExternalId,
-                             Type = ranked.Key.Type,
-                             ReadOnly = (ranked.Rank & PermissionRank.Edit) == 0,
-                             HidePasswords = (ranked.Rank & PermissionRank.ViewPassword) == 0,
-                             Manage = ranked.Manage,
-                             Assigned = ranked.Assigned,
-                             Unmanaged = ranked.Key.Unmanaged,
-                             DefaultUserCollectionEmail = ranked.Key.DefaultUserCollectionEmail,
-                             HasEnabledAccessRule = ranked.Key.HasEnabledAccessRule,
-                         }).ToListAsync();
+                                     select new
+                                     {
+                                         collectionGroup.Key,
+                                         Rank = collectionGroup.Max(c => c.Assigned ? (c.Manage ? PermissionRank.Manage : 0) + (c.ReadOnly ? 0 : PermissionRank.Edit) + (c.HidePasswords ? 0 : PermissionRank.ViewPassword) : (int?)null) ?? PermissionRank.Unassigned,
+                                         Manage = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Manage))),
+                                         Assigned = Convert.ToBoolean(collectionGroup.Max(c => Convert.ToInt32(c.Assigned))),
+                                     }
+                                     into ranked
+                                     select new CollectionAdminDetails
+                                     {
+                                         Id = ranked.Key.Id,
+                                         OrganizationId = ranked.Key.OrganizationId,
+                                         Name = ranked.Key.Name,
+                                         CreationDate = ranked.Key.CreationDate,
+                                         RevisionDate = ranked.Key.RevisionDate,
+                                         ExternalId = ranked.Key.ExternalId,
+                                         ReadOnly = (ranked.Rank & PermissionRank.Edit) == 0,
+                                         HidePasswords = (ranked.Rank & PermissionRank.ViewPassword) == 0,
+                                         Manage = ranked.Manage,
+                                         Assigned = ranked.Assigned,
+                                         Unmanaged = ranked.Key.Unmanaged,
+                                         DefaultUserCollectionEmail = ranked.Key.DefaultUserCollectionEmail,
+                                         Type = ranked.Key.Type,
+                                         HasEnabledAccessRule = ranked.Key.HasEnabledAccessRule,
+                                     }).ToListAsync();
+            }
 
-            var collectionIds = collections.Select(c => c.Id).ToHashSet();
+            if (!includeAccessRelationships)
+            {
+                return collections;
+            }
 
-            var groups = (from cg in dbContext.CollectionGroups
-                          where collectionIds.Contains(cg.CollectionId)
-                          select cg).ToLookup(cg => cg.CollectionId);
+            // Filter in the database. Joining the in-memory list against the DbSet reads every row in the table.
+            var resolvedIds = collections.Select(c => c.Id).ToList();
 
-            var users = (from cu in dbContext.CollectionUsers
-                         where collectionIds.Contains(cu.CollectionId)
-                         select cu).ToLookup(cu => cu.CollectionId);
+            // A lookup returns an empty sequence for a collection with no rows.
+            var groups = (await dbContext.CollectionGroups
+                    .Where(cg => resolvedIds.Contains(cg.CollectionId))
+                    .ToListAsync())
+                .ToLookup(cg => cg.CollectionId);
+
+            var users = (await dbContext.CollectionUsers
+                    .Where(cu => resolvedIds.Contains(cu.CollectionId))
+                    .ToListAsync())
+                .ToLookup(cu => cu.CollectionId);
 
             foreach (var collection in collections)
             {
                 collection.Groups = groups[collection.Id]
-                    .Select(g => new CollectionAccessSelection
+                    .Select(cg => new CollectionAccessSelection
                     {
-                        Id = g.GroupId,
-                        HidePasswords = g.HidePasswords,
-                        ReadOnly = g.ReadOnly,
-                        Manage = g.Manage,
+                        Id = cg.GroupId,
+                        HidePasswords = cg.HidePasswords,
+                        ReadOnly = cg.ReadOnly,
+                        Manage = cg.Manage,
                     }).ToList();
                 collection.Users = users[collection.Id]
-                    .Select(c => new CollectionAccessSelection
+                    .Select(cu => new CollectionAccessSelection
                     {
-                        Id = c.OrganizationUserId,
-                        HidePasswords = c.HidePasswords,
-                        ReadOnly = c.ReadOnly,
-                        Manage = c.Manage
+                        Id = cu.OrganizationUserId,
+                        HidePasswords = cu.HidePasswords,
+                        ReadOnly = cu.ReadOnly,
+                        Manage = cu.Manage
                     }).ToList();
             }
 

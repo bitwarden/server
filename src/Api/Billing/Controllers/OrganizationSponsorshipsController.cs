@@ -8,6 +8,7 @@ using Bit.Api.Models.Response.Organizations;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationConnections.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
@@ -25,6 +26,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Bit.Api.Billing.Controllers;
 
 [Route("organization/sponsorship")]
+[RequirePaymentProcessor]
 public class OrganizationSponsorshipsController : Controller
 {
     private readonly IOrganizationSponsorshipRepository _organizationSponsorshipRepository;

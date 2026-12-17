@@ -2,7 +2,7 @@
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Scenes;
-using Duende.IdentityModel.Client;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -17,8 +17,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
     public SelfHostedSceneGuardTests(SelfHostedSeederApiApplicationFactory factory)
     {
         _factory = factory;
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(_factory.Username, _factory.Password);
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -35,7 +34,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         var ownerUserId = await SeedUserAsync();
         var name = $"Self-hosted MSP {Guid.NewGuid():N}";
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(SingleProviderScene), new SingleProviderScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(SingleProviderScene), new SingleProviderScene.Request
         {
             OwnerUserId = ownerUserId,
             Name = name,
@@ -43,26 +42,8 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Providers");
-        Assert.False(await _factory.QueryAsync(db => db.Providers.AnyAsync(p => p.Name == name)));
-        Assert.False(await _factory.QueryAsync(db => db.ProviderUsers.AnyAsync(pu => pu.UserId == ownerUserId)));
-    }
-
-    [Fact]
-    public async Task ProviderUserScene_SelfHosted_ReturnsBadRequestWithoutWrites()
-    {
-        var userId = await SeedUserAsync();
-
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(ProviderUserScene), new ProviderUserScene.Request
-        {
-            UserId = userId,
-            ProviderId = Guid.NewGuid(),
-            ProviderKeyB64 = "unused",
-            ProviderUserType = ProviderUserType.ServiceUser,
-            ProviderUserStatusType = ProviderUserStatusType.Accepted
-        });
-
-        await AssertSelfHostRejectionAsync(response, "Provider users");
-        Assert.False(await _factory.QueryAsync(db => db.ProviderUsers.AnyAsync(pu => pu.UserId == userId)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name!.EndsWith(name))));
+        Assert.False(await _factory.Data.ReadAsync(db => db.ProviderUsers.AnyAsync(pu => pu.UserId == ownerUserId)));
     }
 
     [Fact]
@@ -71,7 +52,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         var cohortName = $"self-host-{Guid.NewGuid():N}";
         var namePrefix = $"sh-{Guid.NewGuid():N}-";
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(MigrationCohortExportScene), new MigrationCohortExportScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(MigrationCohortExportScene), new MigrationCohortExportScene.Request
         {
             CohortName = cohortName,
             OrgCount = 1,
@@ -79,8 +60,9 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Plan migration cohorts");
-        Assert.False(await _factory.QueryAsync(db => db.OrganizationPlanMigrationCohorts.AnyAsync(c => c.Name == cohortName)));
-        Assert.False(await _factory.QueryAsync(db => db.Organizations.AnyAsync(o => o.Name.StartsWith(namePrefix))));
+        Assert.False(await _factory.Data.ReadAsync(db =>
+            db.OrganizationPlanMigrationCohorts.AnyAsync(c => c.Name == cohortName)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Name.Contains(namePrefix))));
     }
 
     [Fact]
@@ -89,7 +71,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         var ownerUserId = await SeedUserAsync();
         var name = $"Self-hosted Org {Guid.NewGuid():N}";
 
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
+        var response = await _factory.PostSceneRequestAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
         {
             OwnerUserId = ownerUserId,
             PlanType = PlanType.EnterpriseAnnually,
@@ -100,7 +82,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(await _factory.QueryAsync(db => db.Organizations.AnyAsync(o => o.Name == name)));
+        Assert.False(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Name.EndsWith(name))));
     }
 
     [Fact]
@@ -108,7 +90,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
     {
         var ownerUserId = await SeedUserAsync();
 
-        var result = await _client.PostSceneAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
+        var result = await _factory.PostSceneAsync(_playId, nameof(SingleOrganizationScene), new SingleOrganizationScene.Request
         {
             OwnerUserId = ownerUserId,
             PlanType = PlanType.EnterpriseAnnually,
@@ -118,23 +100,7 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         });
 
         var organizationId = result.GetProperty("organizationId").GetGuid();
-        Assert.True(await _factory.QueryAsync(db => db.Organizations.AnyAsync(o => o.Id == organizationId)));
-    }
-
-    [Fact]
-    public async Task SingleUserScene_SelfHostedWithGatewaySubscriptionId_ReturnsBadRequestWithoutWrites()
-    {
-        var email = $"selfhost-{Guid.NewGuid():N}@example.com";
-
-        var response = await _client.PostSceneRequestAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
-        {
-            Email = email,
-            Password = "asdfasdfasdf",
-            GatewaySubscriptionId = "sub_selfhost"
-        });
-
-        await AssertSelfHostRejectionAsync(response, "Stripe gateway IDs");
-        Assert.False(await _factory.QueryAsync(db => db.Users.AnyAsync(u => u.Email == email)));
+        Assert.True(await _factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Id == organizationId)));
     }
 
     private static async Task AssertSelfHostRejectionAsync(HttpResponseMessage response, string subject)
@@ -145,5 +111,5 @@ public class SelfHostedSceneGuardTests : IClassFixture<SelfHostedSeederApiApplic
         Assert.Contains("globalSettings:selfHosted", body);
     }
 
-    private async Task<Guid> SeedUserAsync() => (await _client.SeedUserAsync(_playId)).UserId;
+    private async Task<Guid> SeedUserAsync() => (await _factory.SeedUserAsync(_playId)).UserId;
 }

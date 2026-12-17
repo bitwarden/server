@@ -21,6 +21,9 @@ public enum AccessAuditEventKind : byte
     LeaseRevoked = 13,
     LeaseExpired = 14,
 
+    /// <summary>The lease's holder ended it early. <see cref="LeaseRevoked"/> is an approver revoking it.</summary>
+    LeaseEndedByRequestor = 15,
+
     // Credential access
     CredentialAccessed = 20, // not emitted yet
     CredentialAccessDenied = 21, // not emitted yet
