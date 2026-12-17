@@ -219,6 +219,13 @@ public class CipherService : ICipherService
             throw new BadRequestException("Cipher attachment does not exist");
         }
 
+        // Only a pending upload may receive file content. Accepting a validated attachment would let a
+        // member who can edit, but not delete, overwrite its content or trigger the size-mismatch cleanup.
+        if (attachment.Validated)
+        {
+            throw new BadRequestException("Cipher attachment has already been uploaded.");
+        }
+
         await ValidateCipherEditForAttachmentAsync(cipher, savingUserId, orgAdmin, attachment.Size);
 
         await _attachmentStorageService.UploadNewAttachmentAsync(stream, cipher, attachment);
@@ -280,6 +287,8 @@ public class CipherService : ICipherService
             AttachmentId = attachmentId,
             FileName = fileName,
             Key = key,
+            // Pending until ValidateCipherAttachmentFile confirms the size, so a mismatch cleans up the record.
+            Validated = false,
         };
 
         await _attachmentStorageService.UploadNewAttachmentAsync(stream, cipher, data);
@@ -304,6 +313,12 @@ public class CipherService : ICipherService
             {
                 throw new Exception("Content-Length does not match uploaded file size");
             }
+
+            // AddAttachment serialized the pending state into cipher.Attachments; re-serialize now that the
+            // attachment is validated so ReplaceAsync does not overwrite Validated = true with false.
+            var attachments = cipher.GetAttachments();
+            attachments[attachmentId] = data;
+            cipher.SetAttachments(attachments);
         }
         catch
         {
@@ -406,8 +421,14 @@ public class CipherService : ICipherService
 
         if (!valid || realSize > MAX_FILE_SIZE)
         {
-            // File reported differs in size from that promised. Must be a rogue client. Delete Send
-            await DeleteAttachmentAsync(cipher, attachmentData, false);
+            // File reported differs in size from that promised. Must be a rogue client. Clean up the
+            // pending attachment, but never delete one that was already validated: this path performs no
+            // delete-permission check.
+            if (!attachmentData.Validated)
+            {
+                await DeleteAttachmentAsync(cipher, attachmentData, false);
+            }
+
             return false;
         }
         // Update Send data if necessary
