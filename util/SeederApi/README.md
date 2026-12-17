@@ -284,8 +284,6 @@ curl -X POST http://localhost:5000/seed \
   when the user also has at least one personal cipher (seed one with `UserLoginCipherScene`).
 - `accountAgeDays` — backdates the account's creation date by this many days. Defaults to 0 (created now). Accounts
   under 24 hours old skip new device verification, so set 1 or more to test it.
-- `trialDaysLeft`, `reversePremiumTrialGroup`, `reversePremiumTrialEndDate` — seed a reverse Premium trial. See
-  [Seeding a Reverse Premium Trial](#seeding-a-reverse-premium-trial).
 
 Enum fields (`gateway`) must be sent as their **numeric value**. In the example below, `gateway: 0` is `Stripe`.
 
@@ -350,23 +348,23 @@ creates no rows; destroying the play that seeded the user deletes it.
 <details id="seeding-a-reverse-premium-trial">
 <summary>Seeding a Reverse Premium Trial</summary>
 
-`SingleUserScene` creates a user in a chosen reverse Premium trial state, and `ReversePremiumTrialScene` moves an
-existing user to another state. The trial columns are insert-only in the server, so the second scene writes them
-directly. Either scene refuses trial values on a self-hosted Seeder API. Neither touches the
+`UserReversePremiumTrialScene` moves an existing user into a chosen reverse Premium trial state, or on to another
+one. Seed the user with `SingleUserScene` first. The trial columns are insert-only in the server, so the scene writes
+them directly, and it stamps the user's revision dates so a signed-in client re-syncs. It does not touch the
 `pm-35254-reverse-premium-trial` feature flag: a trial grants Premium only while the flag is on and the end date has
 not passed.
 
 | Argument                     | Effect                                                                                                                                                                        |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trialDaysLeft`              | Trial group, end date = now + N days, creation date = end date − 30 days. 0 or less is a trial that ended that many days ago. At most 30.                                     |
+| `trialDaysLeft`              | Trial group, end date = now + N days, creation date = end date − 30 days. 0 or less is a trial that ended that many days ago.                                                 |
 | `reversePremiumTrialEndDate` | The end date, as an ISO 8601 timestamp, read as UTC when it has no offset. Wins over `trialDaysLeft`. Valid only with the Trial group.                                                                       |
 | `reversePremiumTrialGroup`   | `0` Ineligible, `1` Control, `2` Trial. With `trialDaysLeft` it must be Trial. Omit it for an account that was never evaluated. Trial needs an end date; Control and Ineligible clear it. |
 | `accountAgeDays`             | The creation date, N days ago. Wins over the date `trialDaysLeft` derives.                                                                                                    |
 
-A request with a contradictory combination returns HTTP 400. `ReversePremiumTrialScene` also takes `userId`, and
-leaves every value you do not send as it is.
+The scene also takes `userId`, and leaves every value you do not send as it is. A Trial group without an end date,
+or an end date without the Trial group, returns HTTP 400.
 
-Create a user with 5 days left, then move the same account to an ended trial:
+Create a user, give it 5 days left, then move the same account to an ended trial:
 
 ```bash
 curl -X POST http://localhost:5000/seed \
@@ -376,7 +374,17 @@ curl -X POST http://localhost:5000/seed \
     "template": "SingleUserScene",
     "arguments": {
       "email": "trial@example.com",
-      "password": "REPLACE_ME",
+      "password": "REPLACE_ME"
+    }
+  }'
+
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserReversePremiumTrialScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
       "trialDaysLeft": 5
     }
   }'
@@ -385,7 +393,7 @@ curl -X POST http://localhost:5000/seed \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
-    "template": "ReversePremiumTrialScene",
+    "template": "UserReversePremiumTrialScene",
     "arguments": {
       "userId": "<userId from SingleUserScene>",
       "trialDaysLeft": -2
@@ -727,13 +735,12 @@ Destroying the play also deletes the access connectors' `ApiKey` rows.
 Scenes refuse to seed data that cannot exist on the instance type the Seeder API runs as
 (`globalSettings:selfHosted`). A refused request returns HTTP 400 and writes nothing.
 
-| Scene                                                      | Rejected on a self-hosted Seeder API                           |
-| ---------------------------------------------------------- | -------------------------------------------------------------- |
-| `SingleProviderScene`, `ProviderUserScene`                 | Always: providers are cloud-only                               |
-| `MigrationCohortExportScene`                               | Always: plan migration cohorts are cloud-only                  |
-| `SingleOrganizationScene`, `SingleUserScene`               | When `gatewayCustomerId` or `gatewaySubscriptionId` is set     |
-| `SingleUserScene`, `ReversePremiumTrialScene`              | When any trial value is set (`trialDaysLeft`, group, end date) |
-| `OrganizationStripeBillingScene`, `UserStripeBillingScene` | Always: Stripe billing requires cloud mode                     |
+| Scene                                                      | Rejected on a self-hosted Seeder API                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| `SingleProviderScene`, `ProviderUserScene`                 | Always: providers are cloud-only                           |
+| `MigrationCohortExportScene`                               | Always: plan migration cohorts are cloud-only              |
+| `SingleOrganizationScene`, `SingleUserScene`               | When `gatewayCustomerId` or `gatewaySubscriptionId` is set |
+| `OrganizationStripeBillingScene`, `UserStripeBillingScene` | Always: Stripe billing requires cloud mode                 |
 
 In the other direction, `SingleUserScene` with `selfHosted: true` and `premium: true` is rejected on a cloud Seeder
 API, because a self-hosted premium license can only be written on a self-hosted instance.

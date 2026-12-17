@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
 
-public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
+public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplicationFactory>, IAsyncLifetime
 {
     private static readonly TimeSpan _trialLength = TimeSpan.FromDays(ReversePremiumTrialEnrollment.TrialLengthDays);
 
@@ -17,7 +17,7 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
     private readonly InPlaySeederApiApplicationFactory _factory;
     private readonly string _playId = Guid.NewGuid().ToString();
 
-    public ReversePremiumTrialSceneTests(InPlaySeederApiApplicationFactory factory)
+    public UserReversePremiumTrialSceneTests(InPlaySeederApiApplicationFactory factory)
     {
         _factory = factory;
         _client = _factory.CreateAuthenticatedClient();
@@ -38,8 +38,9 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
         var userId = await SeedUserAsync(trialDaysLeft: 5);
         Assert.True(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
 
+        var seeded = await GetUserAsync(userId);
         var before = DateTime.UtcNow;
-        await PostTrialSceneAsync(new ReversePremiumTrialScene.Request { UserId = userId, TrialDaysLeft = -2 });
+        await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request { UserId = userId, TrialDaysLeft = -2 });
         var after = DateTime.UtcNow;
 
         var ended = await GetUserAsync(userId);
@@ -47,8 +48,10 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
         Assert.InRange(ended.ReversePremiumTrialEndDate!.Value, before.AddDays(-2), after.AddDays(-2));
         Assert.Equal(_trialLength, ended.ReversePremiumTrialEndDate.Value - ended.CreationDate);
         Assert.False(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
+        Assert.True(ended.RevisionDate > seeded.RevisionDate);
+        Assert.True(ended.AccountRevisionDate > seeded.AccountRevisionDate);
 
-        await PostTrialSceneAsync(new ReversePremiumTrialScene.Request
+        await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request
         {
             UserId = userId,
             ReversePremiumTrialGroup = ReversePremiumTrialGroup.Control
@@ -66,7 +69,7 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
         var userId = await SeedUserAsync(trialDaysLeft: 5);
         var seeded = await GetUserAsync(userId);
 
-        await PostTrialSceneAsync(new ReversePremiumTrialScene.Request
+        await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request
         {
             UserId = userId,
             ReversePremiumTrialEndDate = DateTime.UtcNow.AddDays(-1)
@@ -84,7 +87,7 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
         var userId = await SeedUserAsync(trialDaysLeft: null);
         Assert.Null((await GetUserAsync(userId)).ReversePremiumTrialGroup);
 
-        await PostTrialSceneAsync(new ReversePremiumTrialScene.Request { UserId = userId, TrialDaysLeft = 1 });
+        await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request { UserId = userId, TrialDaysLeft = 1 });
 
         var user = await GetUserAsync(userId);
         Assert.Equal(ReversePremiumTrialGroup.Trial, user.ReversePremiumTrialGroup);
@@ -97,14 +100,22 @@ public class ReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiApplic
         var result = await _factory.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request
         {
             Email = $"move-{Guid.NewGuid():N}@example.com",
-            Password = "asdfasdfasdf",
-            TrialDaysLeft = trialDaysLeft
+            Password = "asdfasdfasdf"
         });
-        return result.GetProperty("userId").GetGuid();
+        var userId = result.GetProperty("userId").GetGuid();
+        if (trialDaysLeft is not null)
+        {
+            await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request
+            {
+                UserId = userId,
+                TrialDaysLeft = trialDaysLeft
+            });
+        }
+        return userId;
     }
 
-    private Task PostTrialSceneAsync(ReversePremiumTrialScene.Request request) =>
-        _factory.PostSceneAsync(_playId, nameof(ReversePremiumTrialScene), request);
+    private Task PostTrialSceneAsync(UserReversePremiumTrialScene.Request request) =>
+        _factory.PostSceneAsync(_playId, nameof(UserReversePremiumTrialScene), request);
 
     private Task<User> GetUserAsync(Guid userId) =>
         _factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Id == userId));

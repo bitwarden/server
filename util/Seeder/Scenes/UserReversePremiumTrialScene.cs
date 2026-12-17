@@ -1,15 +1,15 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Repositories;
-using Bit.Core.Settings;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Extensions;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bit.Seeder.Scenes;
 
-public struct ReversePremiumTrialSceneResult
+public struct UserReversePremiumTrialSceneResult
 {
     public Guid UserId { get; init; }
     public DateTime CreationDate { get; init; }
@@ -20,11 +20,10 @@ public struct ReversePremiumTrialSceneResult
 /// <summary>
 /// Moves an existing user to another reverse Premium trial state by rewriting its creation date, group and end date.
 /// </summary>
-public class ReversePremiumTrialScene(
+public class UserReversePremiumTrialScene(
     IUserRepository userRepository,
     DatabaseContext db,
-    IGlobalSettings globalSettings,
-    IManglerService manglerService) : IScene<ReversePremiumTrialScene.Request, ReversePremiumTrialSceneResult>
+    IManglerService manglerService) : IScene<UserReversePremiumTrialScene.Request, UserReversePremiumTrialSceneResult>
 {
     public class Request
     {
@@ -52,37 +51,52 @@ public class ReversePremiumTrialScene(
         public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; set; }
     }
 
-    public async Task<SceneResult<ReversePremiumTrialSceneResult>> SeedAsync(Request request)
+    public async Task<SceneResult<UserReversePremiumTrialSceneResult>> SeedAsync(Request request)
     {
         var user = await userRepository.GetUserOrThrowAsync(request.UserId);
 
-        var trial = ReversePremiumTrialValues.Resolve(
-            globalSettings,
+        UserSeeder.SetReversePremiumTrial(
+            user,
             DateTime.UtcNow,
             request.AccountAgeDays,
             request.TrialDaysLeft,
             request.ReversePremiumTrialEndDate,
-            request.ReversePremiumTrialGroup,
-            user.ReversePremiumTrialGroup,
-            user.ReversePremiumTrialEndDate);
+            request.ReversePremiumTrialGroup);
 
-        var creationDate = trial.CreationDate ?? user.CreationDate;
+        if (user.ReversePremiumTrialGroup == ReversePremiumTrialGroup.Trial && user.ReversePremiumTrialEndDate is null)
+        {
+            throw new InvalidOperationException(
+                "A Trial group needs an end date. Set ReversePremiumTrialEndDate or TrialDaysLeft.");
+        }
 
-        // Both trial columns are insert-only in the repositories, so the update goes straight to the table.
+        if (user.ReversePremiumTrialGroup != ReversePremiumTrialGroup.Trial && user.ReversePremiumTrialEndDate is not null)
+        {
+            throw new InvalidOperationException(
+                "A reverse Premium trial end date is only valid with the Trial group, " +
+                $"but the group is {user.ReversePremiumTrialGroup?.ToString() ?? "not set"}.");
+        }
+
+        var now = DateTime.UtcNow;
+        user.RevisionDate = user.AccountRevisionDate = now;
+
+        // An exception, not the pattern to copy: scenes change users through the repositories. Both trial columns are
+        // insert-only there, so only a direct update can move an existing user between trial states.
         await db.Users
             .Where(u => u.Id == user.Id)
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(u => u.CreationDate, creationDate)
-                .SetProperty(u => u.ReversePremiumTrialGroup, trial.Group)
-                .SetProperty(u => u.ReversePremiumTrialEndDate, trial.EndDate));
+                .SetProperty(u => u.CreationDate, user.CreationDate)
+                .SetProperty(u => u.ReversePremiumTrialGroup, user.ReversePremiumTrialGroup)
+                .SetProperty(u => u.ReversePremiumTrialEndDate, user.ReversePremiumTrialEndDate)
+                .SetProperty(u => u.RevisionDate, user.RevisionDate)
+                .SetProperty(u => u.AccountRevisionDate, user.AccountRevisionDate));
 
-        return new SceneResult<ReversePremiumTrialSceneResult>(
-            result: new ReversePremiumTrialSceneResult
+        return new SceneResult<UserReversePremiumTrialSceneResult>(
+            result: new UserReversePremiumTrialSceneResult
             {
                 UserId = user.Id,
-                CreationDate = creationDate,
-                ReversePremiumTrialGroup = trial.Group,
-                ReversePremiumTrialEndDate = trial.EndDate
+                CreationDate = user.CreationDate,
+                ReversePremiumTrialGroup = user.ReversePremiumTrialGroup,
+                ReversePremiumTrialEndDate = user.ReversePremiumTrialEndDate
             },
             mangleMap: manglerService.GetMangleMap());
     }

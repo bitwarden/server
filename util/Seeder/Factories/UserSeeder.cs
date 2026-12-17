@@ -1,4 +1,6 @@
-﻿using Bit.Core.Entities;
+﻿using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.RustSDK;
@@ -54,9 +56,7 @@ internal static class UserSeeder
             UsesKeyConnector = seed.UsesKeyConnector,
             ApiKey = CoreHelpers.SecureRandomString(30),
             Kdf = KdfType.PBKDF2_SHA256,
-            KdfIterations = seed.KdfIterations,
-            ReversePremiumTrialGroup = seed.ReversePremiumTrialGroup,
-            ReversePremiumTrialEndDate = seed.ReversePremiumTrialEndDate
+            KdfIterations = seed.KdfIterations
         };
 
         // Set only when supplied so the entity's own default ("en-US") survives.
@@ -82,4 +82,39 @@ internal static class UserSeeder
 
         return (user, keys);
     }
+
+    /// <summary>
+    /// Sets the user's reverse Premium trial group and end date, and moves the creation date to match. Explicit values
+    /// win over the ones <paramref name="trialDaysLeft"/> derives, and values left unset keep what the user has.
+    /// </summary>
+    internal static void SetReversePremiumTrial(
+        User user,
+        DateTime now,
+        int? accountAgeDays,
+        int? trialDaysLeft,
+        DateTime? endDate,
+        ReversePremiumTrialGroup? group)
+    {
+        var resolvedEndDate = endDate is { } explicitEnd ? ToUtc(explicitEnd) : (DateTime?)null;
+
+        if (trialDaysLeft is { } daysLeft)
+        {
+            resolvedEndDate ??= now.AddDays(daysLeft);
+            group ??= ReversePremiumTrialGroup.Trial;
+            user.CreationDate = resolvedEndDate.Value.AddDays(-ReversePremiumTrialEnrollment.TrialLengthDays);
+        }
+
+        if (accountAgeDays > 0)
+        {
+            user.CreationDate = now.AddDays(-accountAgeDays.Value);
+        }
+
+        user.ReversePremiumTrialGroup = group ?? user.ReversePremiumTrialGroup;
+        user.ReversePremiumTrialEndDate = resolvedEndDate ??
+            (user.ReversePremiumTrialGroup == ReversePremiumTrialGroup.Trial ? user.ReversePremiumTrialEndDate : null);
+    }
+
+    // JSON binding turns a value with a numeric offset into local time, and the columns store the clock value only.
+    private static DateTime ToUtc(DateTime value) =>
+        value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
 }

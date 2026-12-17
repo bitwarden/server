@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
-using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -34,9 +33,6 @@ public struct SingleUserSceneResult
     public string? TwoFactorRecoveryCode { get; init; }
     public string? AuthenticatorKey { get; init; }
     public string? YubiKeyId { get; init; }
-    public DateTime CreationDate { get; init; }
-    public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; init; }
-    public DateTime? ReversePremiumTrialEndDate { get; init; }
 }
 
 /// <summary>
@@ -86,26 +82,10 @@ public class SingleUserScene(
         /// </summary>
         public bool CorruptPrivateKey { get; set; } = false;
         /// <summary>
-        /// Backdates the account by this many days (CreationDate = now - N). Null or 0 seeds a present-day account.
+        /// Backdates the account by this many days (CreationDate = now - N). 0 (default) seeds a present-day account.
         /// Accounts under 24 hours old skip new device verification, so use 1 or more to exercise it.
         /// </summary>
-        public int? AccountAgeDays { get; set; }
-        /// <summary>
-        /// Seeds a reverse Premium trial in the Trial group with this many days left: the end date is now + N and
-        /// the creation date is the end date minus the trial length. 0 or less seeds a trial that ended that many
-        /// days ago.
-        /// </summary>
-        public int? TrialDaysLeft { get; set; }
-        /// <summary>
-        /// The reverse Premium trial end date, in UTC when it has no offset. Wins over <see cref="TrialDaysLeft"/>.
-        /// Valid only with the Trial group.
-        /// </summary>
-        public DateTime? ReversePremiumTrialEndDate { get; set; }
-        /// <summary>
-        /// The reverse Premium trial group. Null leaves the account never evaluated. With
-        /// <see cref="TrialDaysLeft"/> it must be Trial.
-        /// </summary>
-        public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; set; }
+        public int AccountAgeDays { get; set; } = 0;
     }
 
     private const int MinKdfIterations = 5_000;
@@ -119,13 +99,11 @@ public class SingleUserScene(
                 $"KdfIterations must be between {MinKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
         }
 
-        var trial = ReversePremiumTrialValues.Resolve(
-            globalSettings,
-            DateTime.UtcNow,
-            request.AccountAgeDays,
-            request.TrialDaysLeft,
-            request.ReversePremiumTrialEndDate,
-            request.ReversePremiumTrialGroup);
+        if (request.AccountAgeDays < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request.AccountAgeDays), request.AccountAgeDays,
+                "AccountAgeDays must be 0 or greater.");
+        }
 
         if (request.SelfHosted && request.Premium)
         {
@@ -146,9 +124,7 @@ public class SingleUserScene(
                 GatewayCustomerId = request.GatewayCustomerId,
                 GatewaySubscriptionId = request.GatewaySubscriptionId,
                 KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations,
-                CreationDate = trial.CreationDate,
-                ReversePremiumTrialGroup = trial.Group,
-                ReversePremiumTrialEndDate = trial.EndDate
+                CreationDate = request.AccountAgeDays > 0 ? DateTime.UtcNow.AddDays(-request.AccountAgeDays) : null
             },
             passwordHasher,
             manglerService);
@@ -191,10 +167,7 @@ public class SingleUserScene(
                 PublicKey = user.PublicKey!,
                 PrivateKey = user.PrivateKey!,
                 ApiKey = user.ApiKey!,
-                DecryptedKeyB64 = keys.Key,
-                CreationDate = user.CreationDate,
-                ReversePremiumTrialGroup = user.ReversePremiumTrialGroup,
-                ReversePremiumTrialEndDate = user.ReversePremiumTrialEndDate
+                DecryptedKeyB64 = keys.Key
             },
             mangleMap: manglerService.GetMangleMap());
     }
