@@ -5,6 +5,7 @@ using Bit.Core.Tools.Models.Data;
 using Bit.Core.Utilities;
 using Bit.Identity.IdentityServer;
 using Bit.Identity.IdentityServer.ClientProviders;
+using Bit.Identity.IdentityServer.Oidc;
 using Bit.Identity.IdentityServer.RequestValidators;
 using Bit.Identity.IdentityServer.RequestValidators.SendAccess;
 using Bit.SharedWeb.Utilities;
@@ -64,6 +65,8 @@ public static class ServiceCollectionExtensions
             .AddIdentityServerCertificate(env, globalSettings)
             .AddExtensionGrantValidator<WebAuthnGrantValidator>()
             .AddExtensionGrantValidator<SendAccessGrantValidator>();
+
+        services.AddIssuerSigningKeyProvider();
 
         if (!globalSettings.SelfHosted)
         {
