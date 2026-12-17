@@ -1952,7 +1952,7 @@ namespace Bit.MySqlMigrations.Migrations
 
                     b.ToTable("PlayItem", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PlayItem_UserOrOrganizationOrProvider", "((CASE WHEN \"UserId\" IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN \"OrganizationId\" IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN \"ProviderId\" IS NOT NULL THEN 1 ELSE 0 END)) = 1");
+                            t.HasCheckConstraint("CK_PlayItem_UserOrOrganizationOrProvider", "((CASE WHEN `UserId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `OrganizationId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `ProviderId` IS NOT NULL THEN 1 ELSE 0 END)) = 1");
                         });
                 });
 

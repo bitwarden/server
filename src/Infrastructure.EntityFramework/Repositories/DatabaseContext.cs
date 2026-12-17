@@ -376,6 +376,15 @@ public class DatabaseContext : DbContext
             //
         }
 
+        if (Database.IsMySql())
+        {
+            // MySQL and MariaDB read double-quoted names as string literals, so the constraint from
+            // PlayItemEntityTypeConfiguration never references a column and rejects every row.
+            builder.Entity<PlayItem>().ToTable(t => t.HasCheckConstraint(
+                "CK_PlayItem_UserOrOrganizationOrProvider",
+                "((CASE WHEN `UserId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `OrganizationId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `ProviderId` IS NOT NULL THEN 1 ELSE 0 END)) = 1"));
+        }
+
         eCipher.ToTable(nameof(Cipher));
         eCollection.ToTable(nameof(Collection));
         eCollectionCipher.ToTable(nameof(CollectionCipher));
