@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Bit.Api.IntegrationTest.Factories;
@@ -29,6 +30,8 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     public static TheoryData<string> Routes => new()
     {
         "gating-gaps",
+        "coverage/collections",
+        "rule-changes",
     };
 
     public override async Task InitializeAsync()
@@ -238,7 +241,22 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     // Validation ------------------------------------------------------------------------------------------------
 
     [Theory]
+    [InlineData("coverage/collections")]
+    [InlineData("rule-changes")]
+    public async Task Read_ARangeWiderThanRetention_IsBadRequest(string route)
+    {
+        var start = Uri.EscapeDataString(DateTime.UtcNow.AddDays(-200).ToString("o", CultureInfo.InvariantCulture));
+
+        var response = await Client.GetAsync($"{GovernanceUrl}/{route}?start={start}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("coverage/collections?pageSize=0")]
+    [InlineData("coverage/collections?pageSize=501")]
     [InlineData("gating-gaps?continuationToken=nonsense")]
+    [InlineData("rule-changes?continuationToken=nonsense")]
     public async Task Read_InvalidQuery_IsBadRequest(string pathAndQuery)
     {
         var response = await Client.GetAsync($"{GovernanceUrl}/{pathAndQuery}");
@@ -281,5 +299,81 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
 
         Assert.Equal(0, gaps["totalCount"]!.GetValue<int>());
         Assert.Empty(gaps["data"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task CollectionCoverage_ListsIdsAndCounts_AndFiltersUngoverned()
+    {
+        var gated = await CreateCollectionAsync();
+        var bare = await CreateCollectionAsync();
+        await CreateRuleAsync(enabled: true, gated.Id);
+        await CreateCipherAsync(bare.Id);
+        await CreateCipherAsync(bare.Id);
+
+        var all = await GetJsonAsync("coverage/collections");
+        var ungoverned = await GetJsonAsync("coverage/collections?ungovernedOnly=true");
+
+        Assert.Equal(2, all["totalCount"]!.GetValue<int>());
+        Assert.Equal(1, ungoverned["totalCount"]!.GetValue<int>());
+        var row = Assert.Single(ungoverned["data"]!.AsArray())!;
+        Assert.Equal(bare.Id, row["collectionId"]!.GetValue<Guid>());
+        Assert.Equal(2, row["itemCount"]!.GetValue<int>());
+        Assert.False(row["governed"]!.GetValue<bool>());
+        Assert.False(row["coveredOnlyByDisabledRule"]!.GetValue<bool>());
+        Assert.Equal(0, row["sensitiveItemCount"]!.GetValue<int>());
+        Assert.True(all["credentialAccessIncluded"]!.GetValue<bool>());
+        // Ids and numbers only: no name leaks.
+        Assert.Equal(
+            ["collectionId", "coveredOnlyByDisabledRule", "governed", "itemCount", "object", "sensitiveItemCount"],
+            ((JsonObject)row).Select(p => p.Key).Order().ToList());
+    }
+
+    [Fact]
+    public async Task CollectionCoverage_PagesWithContinuationTokens()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await CreateCollectionAsync();
+        }
+
+        var first = await GetJsonAsync("coverage/collections?pageSize=2");
+        var token = first["continuationToken"]!.GetValue<string>();
+        var second = await GetJsonAsync($"coverage/collections?pageSize=2&continuationToken={Uri.EscapeDataString(token)}");
+
+        Assert.Equal(2, first["data"]!.AsArray().Count);
+        Assert.Single(second["data"]!.AsArray());
+        Assert.Null(second["continuationToken"]);
+        Assert.Equal(3, second["totalCount"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task RuleChanges_ComeBackAsIdsKindsAndDatesWithNoActor()
+    {
+        var collection = await CreateCollectionAsync();
+        var ruleId = await CreateRuleAsync(enabled: true, collection.Id);
+        (await Client.DeleteAsync($"organizations/{Organization.Id}/access-rules/{ruleId}")).EnsureSuccessStatusCode();
+
+        var changes = await GetJsonAsync("rule-changes");
+
+        Assert.Equal(2, changes["totalCount"]!.GetValue<int>());
+        var rows = changes["data"]!.AsArray();
+        Assert.Equal(["ruleDeleted", "ruleCreated"], rows.Select(r => r!["kind"]!.GetValue<string>()));
+        Assert.All(rows, r => Assert.Equal(ruleId, r!["ruleId"]!.GetValue<Guid>()));
+        Assert.All(rows, r => Assert.EndsWith("Z", r!["date"]!.GetValue<string>()));
+        Assert.All(rows, r => Assert.Equal(
+            ["date", "kind", "object", "ruleId"], ((JsonObject)r!).Select(p => p.Key).Order().ToList()));
+        Assert.False(changes["truncated"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task WithTheAuditKillSwitchOn_RuleChangesAreWithdrawn_AndCoverageFlagsTheCredentialAccessGap()
+    {
+        FeatureService.IsEnabled(FeatureFlagKeys.PamDisableSqlAuditLogging).Returns(true);
+
+        var response = await Client.GetAsync($"{GovernanceUrl}/rule-changes");
+        var coverage = await GetJsonAsync("coverage/collections");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.False(coverage["credentialAccessIncluded"]!.GetValue<bool>());
     }
 }

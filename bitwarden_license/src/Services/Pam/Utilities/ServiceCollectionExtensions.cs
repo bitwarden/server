@@ -103,8 +103,13 @@ public static class ServiceCollectionExtensions
     private static IServiceCollection AddPamGovernanceServices(this IServiceCollection services)
     {
         services.TryAddScoped<IGovernanceInventoryLoader, GovernanceInventoryLoader>();
+        services.TryAddScoped<IGovernanceAuditReader, GovernanceAuditReader>();
+        services.TryAddScoped<IGovernanceSensitivityReader, GovernanceSensitivityReader>();
+        services.TryAddScoped<IGovernanceRuleChangeReader, GovernanceRuleChangeReader>();
 
+        services.TryAddScoped<IListGovernanceCoverageQuery, ListGovernanceCoverageQuery>();
         services.TryAddScoped<IListGatingGapsQuery, ListGatingGapsQuery>();
+        services.TryAddScoped<IListGovernanceRuleChangesQuery, ListGovernanceRuleChangesQuery>();
 
         return services;
     }
