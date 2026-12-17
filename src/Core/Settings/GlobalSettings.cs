@@ -96,6 +96,7 @@ public class GlobalSettings : IGlobalSettings
     public virtual FileStorageSettings Send { get; set; }
     public virtual FileStorageSettings OrganizationReport { get; set; }
     public virtual IdentityServerSettings IdentityServer { get; set; } = new IdentityServerSettings();
+    public virtual SecretsManagerOidcSettings SecretsManagerOidc { get; set; } = new SecretsManagerOidcSettings();
     public virtual DataProtectionSettings DataProtection { get; set; }
     public virtual NotificationHubPoolSettings NotificationHubPool { get; set; } = new();
     public virtual YubicoSettings Yubico { get; set; } = new YubicoSettings();
@@ -591,6 +592,69 @@ public class GlobalSettings : IGlobalSettings
         /// each client keeps its built-in default. Must be greater than 0 if set.
         /// </summary>
         public int? AccessTokenLifetimeSeconds { get; set; }
+    }
+
+    /// <summary>
+    /// Settings for Secrets Manager OIDC token exchange (external issuer fetch and JWT validation limits).
+    /// </summary>
+    public class SecretsManagerOidcSettings
+    {
+        public const int MaxMetadataTimeoutSecondsLimit = 5;
+        public const int MaxDocumentBytesLimit = 64 * 1024;
+        public const int MaxRefreshIntervalSecondsLimit = 3600;
+        public const int MaxKeyAgeSecondsLimit = 24 * 3600;
+        public const int MaxClockSkewSecondsLimit = 60;
+        public const int MaxTokenLifetimeSecondsLimit = 3660;
+
+        /// <summary>
+        /// Required audience of external tokens. Defaults to the installation Identity base URL when null or empty.
+        /// Must be an absolute https URL when not self-hosted (http is allowed in Development).
+        /// This is the only audience the token exchange accepts.
+        /// </summary>
+        public string Audience { get; set; }
+
+        /// <summary>
+        /// The effective audience: the configured value, or the installation Identity base URL when not set.
+        /// </summary>
+        public string ResolveAudience(string identityBaseUri) =>
+            string.IsNullOrWhiteSpace(Audience) ? identityBaseUri : Audience;
+
+        /// <summary>
+        /// Audience comparison: exact, ordinal string equality after removing one trailing "/" from each side.
+        /// Nothing else is normalised (no case folding, no path stripping).
+        /// </summary>
+        public static bool AudiencesMatch(string left, string right)
+        {
+            if (left == null || right == null)
+            {
+                return false;
+            }
+            return string.Equals(TrimOneTrailingSlash(left), TrimOneTrailingSlash(right), StringComparison.Ordinal);
+        }
+
+        private static string TrimOneTrailingSlash(string value) =>
+            value.EndsWith('/') ? value[..^1] : value;
+        /// <summary>Timeout for issuer metadata and JWKS fetches. Must be 1-5 seconds.</summary>
+        public int MetadataTimeoutSeconds { get; set; } = MaxMetadataTimeoutSecondsLimit;
+        /// <summary>Maximum size of a fetched metadata or JWKS document. Must be 1-65536 bytes.</summary>
+        public int MaxDocumentBytes { get; set; } = MaxDocumentBytesLimit;
+        /// <summary>Automatic refresh interval for cached issuer keys. Must be 1-3600 seconds.</summary>
+        public int RefreshIntervalSeconds { get; set; } = MaxRefreshIntervalSecondsLimit;
+        /// <summary>Maximum age of cached issuer keys before failing closed. Must be 1-86400 seconds.</summary>
+        public int MaxKeyAgeSeconds { get; set; } = MaxKeyAgeSecondsLimit;
+        /// <summary>Allowed clock skew when validating external tokens. Must be 0-60 seconds.</summary>
+        public int ClockSkewSeconds { get; set; } = MaxClockSkewSecondsLimit;
+        /// <summary>Maximum allowed exp minus iat of external tokens. Must be 1-3660 seconds.</summary>
+        public int MaxTokenLifetimeSeconds { get; set; } = MaxTokenLifetimeSecondsLimit;
+        /// <summary>
+        /// Token exchanges allowed per service account per window, counted after the external token's signature
+        /// is verified. Placeholder value, pending D2 sizing.
+        /// </summary>
+        public int ServiceAccountRateLimitRequests { get; set; } = 30;
+        /// <summary>
+        /// Length of the per service account window in seconds. Placeholder value, pending D2 sizing.
+        /// </summary>
+        public int ServiceAccountRateLimitWindowSeconds { get; set; } = 60;
     }
 
 #nullable enable

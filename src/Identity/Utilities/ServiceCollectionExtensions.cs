@@ -22,6 +22,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IDiscoveryResponseGenerator, DiscoveryResponseGenerator>();
 
         ValidateAccessTokenLifetimeOverride(globalSettings);
+        ValidateSecretsManagerOidcSettings(globalSettings, env.IsDevelopment());
         services.AddSingleton<StaticClientStore>();
         services.AddTransient<IAuthorizationCodeStore, AuthorizationCodeStore>();
         services.AddTransient<IUserDecryptionOptionsBuilder, UserDecryptionOptionsBuilder>();
@@ -106,5 +107,37 @@ public static class ServiceCollectionExtensions
             throw new InvalidOperationException(
                 $"globalSettings:identityServer:accessTokenLifetimeSeconds must be greater than 0. Got {seconds.Value}.");
         }
+    }
+
+    internal static void ValidateSecretsManagerOidcSettings(GlobalSettings globalSettings, bool isDevelopment = false)
+    {
+        var o = globalSettings.SecretsManagerOidc;
+        const string prefix = "globalSettings:secretsManagerOidc";
+
+        var audience = o.ResolveAudience(globalSettings.BaseServiceUri.Identity);
+        if (!Uri.TryCreate(audience, UriKind.Absolute, out var audienceUri))
+        {
+            throw new InvalidOperationException($"{prefix}:audience must be an absolute URL.");
+        }
+        if (!globalSettings.SelfHosted && !isDevelopment && audienceUri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidOperationException($"{prefix}:audience must be an https URL.");
+        }
+
+        static void Range(string name, int value, int min, int max)
+        {
+            if (value < min || value > max)
+            {
+                throw new InvalidOperationException(
+                    $"{prefix}:{name} must be between {min} and {max}. Got {value}.");
+            }
+        }
+
+        Range("metadataTimeoutSeconds", o.MetadataTimeoutSeconds, 1, GlobalSettings.SecretsManagerOidcSettings.MaxMetadataTimeoutSecondsLimit);
+        Range("maxDocumentBytes", o.MaxDocumentBytes, 1, GlobalSettings.SecretsManagerOidcSettings.MaxDocumentBytesLimit);
+        Range("refreshIntervalSeconds", o.RefreshIntervalSeconds, 1, GlobalSettings.SecretsManagerOidcSettings.MaxRefreshIntervalSecondsLimit);
+        Range("maxKeyAgeSeconds", o.MaxKeyAgeSeconds, 1, GlobalSettings.SecretsManagerOidcSettings.MaxKeyAgeSecondsLimit);
+        Range("clockSkewSeconds", o.ClockSkewSeconds, 0, GlobalSettings.SecretsManagerOidcSettings.MaxClockSkewSecondsLimit);
+        Range("maxTokenLifetimeSeconds", o.MaxTokenLifetimeSeconds, 1, GlobalSettings.SecretsManagerOidcSettings.MaxTokenLifetimeSecondsLimit);
     }
 }
