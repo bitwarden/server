@@ -17,10 +17,20 @@ internal static class GovernanceEndpoints
         group.WithTags("Governance");
         group.RequireAuthorization(new AuthorizeAttribute<ViewGovernanceRequirement>());
 
+        group.MapGet("coverage/collections",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceCoverageRequestModel request) =>
+                    handler.GetCollectionCoverage(orgId, request))
+            .WithName("Pam_Governance_GetCollectionCoverage");
+
         group.MapGet("gating-gaps",
                 (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernancePageRequestModel request) =>
                     handler.GetGatingGaps(orgId, request))
             .WithName("Pam_Governance_GetGatingGaps");
+
+        group.MapGet("rule-changes",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceRuleChangesRequestModel request) =>
+                    handler.GetRuleChanges(orgId, request))
+            .WithName("Pam_Governance_GetRuleChanges");
 
         return group;
     }

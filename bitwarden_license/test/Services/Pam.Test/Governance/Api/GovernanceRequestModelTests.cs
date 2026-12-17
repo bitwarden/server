@@ -57,4 +57,12 @@ public class GovernanceRequestModelTests
         Assert.Empty(Validate(model));
         Assert.Equal(40, model.Offset);
     }
+
+    [Fact]
+    public void Coverage_InheritsPagingValidation()
+    {
+        var errors = Validate(new GovernanceCoverageRequestModel { PageSize = 0 });
+
+        Assert.NotEmpty(errors);
+    }
 }
