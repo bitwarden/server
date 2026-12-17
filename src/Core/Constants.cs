@@ -311,6 +311,8 @@ public static partial class FeatureFlagKeys
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
     public const string SmCli = "sm-2107-cli";
+    public const string SmTableV2 = "sm-2034-table-v-2";
+    public const string SM1269_SdkClientVersionMinimum = "sm-1269-sdk-client-version-minimum";
 
     /* Skunkworks Team */
     public const string DesktopWebAuthnClientWindows = "pm-46060-desktop-webauthn-client-windows";
@@ -330,6 +332,7 @@ public static partial class FeatureFlagKeys
     public const string Milestone11AppPageImprovements = "pm-30538-dirt-milestone-11-app-page-improvements";
     public const string AccessIntelligenceNewArchitecture = "pm-31936-access-intelligence-new-architecture";
     public const string PasskeyDirectoryReport = "inno-passkey-directory-report";
+    public const string PasskeyDirectoryReportOrganizations = "inno-passkey-directory-report-organizations";
     public const string AccessIntelligenceAdoptionUxImprovements = "pm-34723-access-intelligence-adoption-ux-improvements";
     public const string EventManagementForGenericHec = "event-management-for-generic-hec";
     public const string BrowserExtensionHealthReport = "pm-35928-premium-user-health-reports";

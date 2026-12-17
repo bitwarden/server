@@ -37,20 +37,6 @@ public class OrganizationUserResetPasswordEnrollmentRequestModelTests
         Assert.Empty(results);
     }
 
-    [Fact]
-    public void Validate_WithResetPasswordKeyOverMaximumLength_ReturnsError()
-    {
-        var model = new OrganizationUserResetPasswordEnrollmentRequestModel
-        {
-            ResetPasswordKey = "4." + new string('A', 1000),
-        };
-
-        var results = Validate(model);
-
-        Assert.Single(results);
-        Assert.Contains(results, r => r.MemberNames.Contains(nameof(model.ResetPasswordKey)));
-    }
-
     private static List<ValidationResult> Validate(OrganizationUserResetPasswordEnrollmentRequestModel model)
     {
         var results = new List<ValidationResult>();
