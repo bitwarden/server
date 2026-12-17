@@ -12,7 +12,6 @@ using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
@@ -35,29 +34,15 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
 
     public RecipeOrchestratorIntegrationTests()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        _connection = InMemorySqliteDatabase.OpenWithSchema();
 
-        // DatabaseContext.OnModelCreating resolves IDataProtectionProvider for the
-        // User.Key / User.MasterPassword field converters, so DI must include it.
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDataProtection();
-        services.AddDbContext<DatabaseContext>(opts =>
-        {
-            opts.UseSqlite(_connection);
-
-            // EF's default model cache is keyed by context type, not by ServiceProvider instance, so a
-            // model built by an earlier test's DbContext (with its converters closed over that test's
-            // IDataProtector/ILoggerFactory) would otherwise get reused here after that provider is
-            // disposed. Disable it so every test builds its model against its own live provider.
-            opts.ReplaceService<IModelCacheKeyFactory, NonCachingModelCacheKeyFactory>();
-        });
+        services.AddInMemorySqliteDatabase(_connection);
         services.AddAutoMapper(typeof(UserRepository));
 
         _provider = services.BuildServiceProvider();
         _db = _provider.GetRequiredService<DatabaseContext>();
-        _db.Database.EnsureCreated();
     }
 
     public void Dispose()
@@ -501,14 +486,6 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
 
     private static IMapper CreateRealMapper() =>
         new ServiceCollection().AddAutoMapper(typeof(UserRepository)).BuildServiceProvider().GetRequiredService<IMapper>();
-
-    /// <summary>
-    /// Disables EF's model cache — see the comment where this is wired into <c>AddDbContext</c> above.
-    /// </summary>
-    private sealed class NonCachingModelCacheKeyFactory : IModelCacheKeyFactory
-    {
-        public object Create(DbContext context, bool designTime) => new object();
-    }
 
     /// <summary>
     /// Records the plan types handed to <see cref="IOrganizationStripeBillingService.ValidateConfiguration"/> and,

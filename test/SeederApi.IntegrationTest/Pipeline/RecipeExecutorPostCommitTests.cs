@@ -29,14 +29,10 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
 
     public RecipeExecutorPostCommitTests()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        _connection = InMemorySqliteDatabase.OpenWithSchema();
 
-        // DatabaseContext.OnModelCreating resolves IDataProtectionProvider for the
-        // User.Key / User.MasterPassword field converters, so DI must include it.
         _services.AddLogging();
-        _services.AddDataProtection();
-        _services.AddDbContext<DatabaseContext>(opts => opts.UseSqlite(_connection));
+        _services.AddInMemorySqliteDatabase(_connection);
         _services.AddAutoMapper(typeof(UserRepository));
         _services.AddSingleton(new SeederSettings());
         _services.AddSingleton<IProgress<SeederProgressEvent>>(new RecordingProgress(_events));
@@ -201,13 +197,12 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
     }
 
     /// <summary>
-    /// Builds the container, creates the schema, and wires an executor over the real
+    /// Builds the container and wires an executor over the real
     /// <see cref="BulkCommitter"/>. Call once per test, after every step is registered.
     /// </summary>
     private RecipeExecutor BuildExecutor()
     {
         _provider = _services.BuildServiceProvider();
-        _provider.GetRequiredService<DatabaseContext>().Database.EnsureCreated();
 
         var committer = new BulkCommitter(
             _provider.GetRequiredService<DatabaseContext>(),
