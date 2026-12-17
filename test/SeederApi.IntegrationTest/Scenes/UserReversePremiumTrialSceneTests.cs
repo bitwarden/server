@@ -95,6 +95,25 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
         Assert.True(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
     }
 
+    [Fact]
+    public async Task SeedAsync_ClearOnTrialUser_ReturnsUserToNeverEvaluatedWithoutAccessAndKeepsCreationDate()
+    {
+        var userId = await SeedUserAsync(trialDaysLeft: 5);
+        var seeded = await GetUserAsync(userId);
+
+        await PostTrialSceneAsync(new UserReversePremiumTrialScene.Request
+        {
+            UserId = userId,
+            ClearReversePremiumTrial = true
+        });
+
+        var user = await GetUserAsync(userId);
+        Assert.Null(user.ReversePremiumTrialGroup);
+        Assert.Null(user.ReversePremiumTrialEndDate);
+        Assert.Equal(seeded.CreationDate, user.CreationDate);
+        Assert.False(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
+    }
+
     private async Task<Guid> SeedUserAsync(int? trialDaysLeft)
     {
         var result = await _factory.PostSceneAsync(_playId, nameof(SingleUserScene), new SingleUserScene.Request

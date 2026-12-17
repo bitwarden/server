@@ -49,6 +49,10 @@ public class UserReversePremiumTrialScene(
         /// clear the end date.
         /// </summary>
         public ReversePremiumTrialGroup? ReversePremiumTrialGroup { get; set; }
+        /// <summary>
+        /// Returns the user to never evaluated by clearing the group and end date. Wins over the other trial values.
+        /// </summary>
+        public bool ClearReversePremiumTrial { get; set; }
     }
 
     public async Task<SceneResult<UserReversePremiumTrialSceneResult>> SeedAsync(Request request)
@@ -62,6 +66,11 @@ public class UserReversePremiumTrialScene(
             request.TrialDaysLeft,
             request.ReversePremiumTrialEndDate,
             request.ReversePremiumTrialGroup);
+
+        if (request.ClearReversePremiumTrial)
+        {
+            UserSeeder.ClearReversePremiumTrial(user);
+        }
 
         if (user.ReversePremiumTrialGroup == ReversePremiumTrialGroup.Trial && user.ReversePremiumTrialEndDate is null)
         {

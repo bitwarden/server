@@ -114,6 +114,15 @@ internal static class UserSeeder
             (user.ReversePremiumTrialGroup == ReversePremiumTrialGroup.Trial ? user.ReversePremiumTrialEndDate : null);
     }
 
+    /// <summary>
+    /// Returns the user to never evaluated by clearing the reverse Premium trial group and end date.
+    /// </summary>
+    internal static void ClearReversePremiumTrial(User user)
+    {
+        user.ReversePremiumTrialGroup = null;
+        user.ReversePremiumTrialEndDate = null;
+    }
+
     // JSON binding turns a value with a numeric offset into local time, and the columns store the clock value only.
     private static DateTime ToUtc(DateTime value) =>
         value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();

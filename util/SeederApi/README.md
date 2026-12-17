@@ -360,6 +360,7 @@ not passed.
 | `reversePremiumTrialEndDate` | The end date, as an ISO 8601 timestamp, read as UTC when it has no offset. Wins over `trialDaysLeft`. Valid only with the Trial group.                                                                       |
 | `reversePremiumTrialGroup`   | `0` Ineligible, `1` Control, `2` Trial. With `trialDaysLeft` it must be Trial. Omit it for an account that was never evaluated. Trial needs an end date; Control and Ineligible clear it. |
 | `accountAgeDays`             | The creation date, N days ago. Wins over the date `trialDaysLeft` derives.                                                                                                    |
+| `clearReversePremiumTrial`   | `true` returns the account to never evaluated: group and end date become null, creation date is unchanged. Wins over the other trial values. |
 
 The scene also takes `userId`, and leaves every value you do not send as it is. A Trial group without an end date,
 or an end date without the Trial group, returns HTTP 400.
