@@ -65,6 +65,13 @@
                 });
             }
 
+            const unlinkProviderButton = document.getElementById('unlink-provider');
+            if (unlinkProviderButton != null) {
+                unlinkProviderButton.addEventListener('click', () => {
+                    unlinkProvider('@Model.Organization.Id');
+                });
+            }
+
             function setTrialDefaults(planType) {
                 // Plan
                 document.getElementById('@(nameof(Model.PlanType))').value = planType;
@@ -118,7 +125,7 @@
     {
         <form asp-controller="OrganizationTrial" asp-action="Extend" asp-route-organizationId="@Model.Organization.Id"
               method="post" class="row g-2 align-items-end mb-4"
-              onsubmit="return confirm('Extend this trial?')">
+              data-confirm="Extend this trial?">
             <div class="col-auto">
                 <label for="extend-trial-days" class="form-label">Days to extend (1-30)</label>
                 <input type="number" class="form-control" id="extend-trial-days" name="Days" min="1" max="30" step="1" required />
@@ -160,7 +167,7 @@
         @if (canUnlinkFromProvider && Model.Provider is not null)
         {
             <button class="btn btn-outline-danger me-2"
-                    onclick="return unlinkProvider('@Model.Organization.Id');">
+                    id="unlink-provider">
                 Unlink provider
             </button>
         }
@@ -174,7 +181,7 @@
         @if (canDelete)
         {
             <form asp-action="Delete" asp-route-id="@Model.Organization.Id"
-                  onsubmit="return confirm('Are you sure you want to hard delete this organization?')">
+                  data-confirm="Are you sure you want to hard delete this organization?">
                 <button class="btn btn-outline-danger" type="submit">Delete</button>
             </form>
         }
