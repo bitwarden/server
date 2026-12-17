@@ -119,6 +119,21 @@ public class ReservePrivilegedControlsSeatsCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_AutoscaleBlocked_ReturnsExpansionFailedWithErrorMessage_NoSeatNeededEmail()
+    {
+        var organization = CreateOrganization();
+        _autoscalePrivilegedControlsSeatsCommand.RunAsync(organization, 3)
+            .ThrowsAsync(new BadRequestException(SubscriptionChangesBlockedErrors.Message));
+
+        var result = await _sut.RunAsync(organization, 3);
+
+        // Callers send the seat-needed email only for PrivilegedControlsSeatLimitReachedError.
+        Assert.IsNotType<PrivilegedControlsSeatLimitReachedError>(result.Error);
+        var error = Assert.IsType<PrivilegedControlsSeatExpansionFailedError>(result.Error);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, error.Message);
+    }
+
+    [Fact]
     public async Task RunAsync_AutoscaleThrowsUnexpectedly_ReturnsUnexpectedErrorAndLogsAnError()
     {
         var organization = CreateOrganization();

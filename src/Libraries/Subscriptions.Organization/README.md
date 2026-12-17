@@ -263,6 +263,7 @@ and any new caller must run the trial query first. The cost is one extra Stripe 
 | Plan not in the pricing service | 404 (pricing client), the same as the subscription response |
 | Privileged Controls off, `maxAutoscaleSeats` below the resulting seat total, or `maxAutoscaleSeats` above the Password Manager autoscale limit | 400 (command) |
 | Plan without Privileged Controls, fewer than one seat, a resulting total above the Password Manager seat count, or a decrease below occupied seats | 400 (factory) |
+| Hand-made subscription schedule attached, with `PM41286_BlockSelfServeOnManualSchedules` on | 400, contact-support message (command on a limit-only change, otherwise subscription update) |
 | Subscription not `trialing`, `active`, or `past_due`, or a Stripe input error | 400 (subscription update) |
 | Subscription schedule with no updatable phase, or another conflict inside the update | 409 (subscription update) |
 | Unmapped Stripe or unexpected error | 500 |
@@ -294,6 +295,7 @@ trial check costs one extra Stripe read per call, the same as the seat change.
 | Privileged Controls already off | 204, nothing changes |
 | Privileged Controls on with no seats and a seat line in Stripe | 400 (command) |
 | Privileged Controls on for a plan that doesn't support it | 409 (command), logged with the organization id and plan type |
+| Hand-made subscription schedule attached, with `PM41286_BlockSelfServeOnManualSchedules` on | 400, contact-support message (subscription update) |
 | Subscription not `trialing`, `active`, or `past_due`, or a Stripe input error | 400 (subscription update) |
 | Subscription schedule with no updatable phase, or another conflict inside the update | 409 (subscription update) |
 | Unmapped Stripe or unexpected error | 500 |
@@ -332,6 +334,7 @@ This library depends on `Core` as a documented deviation from the rule restricti
 | `IPricingClient` (`Bit.Core.Billing.Pricing`), `Plan` (`Bit.Core.Models.StaticStore`) | Resolving the current and target plans' Stripe price ids and seat/flat shape; reading a plan's Privileged Controls support |
 | `OrganizationSubscriptionChangeSet` (`Bit.Core.Billing.Organizations.Models`) | Composing the plan change the same way the real upgrade does, then translating it into preview line items; building the Privileged Controls seat change and removing the seat line |
 | `IUpdateOrganizationSubscriptionCommand` (`Bit.Core.Billing.Organizations.Commands`), `BillingCommandResult` (`Bit.Core.Billing.Commands`) | Applying each Privileged Controls change (first purchase, seat change, autoscale, removal) to the subscription, and surfacing a failed update's message to the client through `GetValueOrThrowHttpException` |
+| `ISubscriptionChangesBlockedQuery` (`Bit.Core.Billing.Subscriptions.Schedules`), `SubscriptionChangesBlockedErrors` (`Bit.Core.Billing.Organizations`) | Refusing a limit-only Privileged Controls seat change when a hand-made schedule is attached; a change that reaches Stripe is refused inside `IUpdateOrganizationSubscriptionCommand` instead |
 | `IPrivilegedControlsSeatChangeSetFactory` (`Bit.Core.Billing.Organizations.Helpers`) | The factory contract Core owns so Admin Console can inject it; this library implements it |
 | `IAutoscalePrivilegedControlsSeatsCommand` (`Bit.Core.Billing.Organizations.Commands`), `AutoscalePrivilegedControlsSeatsResult` (`Bit.Core.Billing.Organizations.Models`) | The autoscale command contract and its result, which Core owns so hosts and Admin Console can resolve the command; this library implements it |
 | `IRevertPrivilegedControlsSeatsCommand` (`Bit.Core.Billing.Organizations.Commands`) | The contract for handing back autoscaled Privileged Controls seats, which Core owns so Admin Console can undo a reservation when the rest of an action fails; this library implements it |

@@ -3,9 +3,14 @@ using Bit.Core.AdminConsole.Models.Business;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Validation.PasswordManager;
 using Bit.Core.AdminConsole.Utilities.Validation;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
+using Bit.Core.Billing.Services;
+using Bit.Core.Models.Business;
 using Bit.Core.Test.Billing.Mocks.Plans;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using NSubstitute;
+using Stripe;
 using Xunit;
 
 namespace Bit.Core.Test.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Validation;
@@ -126,5 +131,65 @@ public class InviteUsersPasswordManagerValidatorTests
         Assert.Equal(
             string.Format(PasswordManagerPlanDoesNotAllowAdditionalSeatsError.Code, organization.Seats),
             (result as Invalid<PasswordManagerSubscriptionUpdate>)!.Error.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_SeatsAdded_SubscriptionChangesBlocked_ReturnsBlockedError(
+        Organization organization,
+        SutProvider<InviteUsersPasswordManagerValidator> sutProvider)
+    {
+        var subscriptionUpdate = ArrangeSeatsAdded(organization);
+        ArrangeSubscription(sutProvider, subscriptionChangesBlocked: true);
+
+        var result = await sutProvider.Sut.ValidateAsync(subscriptionUpdate);
+
+        var invalid = Assert.IsType<Invalid<PasswordManagerSubscriptionUpdate>>(result);
+        Assert.Equal(PasswordManagerSubscriptionChangesBlockedError.Code, invalid.Error.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task ValidateAsync_SeatsAdded_SubscriptionChangesNotBlocked_Succeeds(
+        Organization organization,
+        SutProvider<InviteUsersPasswordManagerValidator> sutProvider)
+    {
+        var subscriptionUpdate = ArrangeSeatsAdded(organization);
+        ArrangeSubscription(sutProvider, subscriptionChangesBlocked: false);
+
+        var result = await sutProvider.Sut.ValidateAsync(subscriptionUpdate);
+
+        Assert.IsType<Valid<PasswordManagerSubscriptionUpdate>>(result);
+    }
+
+    /// <summary>
+    /// An organization at its seat count inviting one more member, so the invite needs one seat added.
+    /// </summary>
+    private static PasswordManagerSubscriptionUpdate ArrangeSeatsAdded(Organization organization)
+    {
+        organization.Seats = 5;
+        organization.MaxAutoscaleSeats = null;
+        organization.PlanType = PlanType.EnterpriseAnnually;
+
+        var organizationDto = new InviteOrganization(organization, new Enterprise2023Plan(isAnnual: true));
+
+        return new PasswordManagerSubscriptionUpdate(organizationDto, occupiedSeats: 5, newUsersToAdd: 1);
+    }
+
+    private static void ArrangeSubscription(
+        SutProvider<InviteUsersPasswordManagerValidator> sutProvider,
+        bool subscriptionChangesBlocked)
+    {
+        var subscriptionInfo = new SubscriptionInfo
+        {
+            Subscription = new SubscriptionInfo.BillingSubscription(new Subscription { Status = "active" })
+            {
+                SubscriptionChangesBlocked = subscriptionChangesBlocked
+            }
+        };
+
+        sutProvider.GetDependency<IStripePaymentService>()
+            .GetSubscriptionAsync(Arg.Any<Organization>())
+            .Returns(subscriptionInfo);
     }
 }

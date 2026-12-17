@@ -6,6 +6,7 @@ using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Settings;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
@@ -54,6 +55,7 @@ public class GetOrganizationMetadataQueryTests
         Assert.NotNull(result);
         Assert.False(result.IsOnSecretsManagerStandalone);
         Assert.Equal(10, result.OrganizationOccupiedSeats);
+        Assert.False(result.SubscriptionChangesBlocked);
     }
 
     [Theory, BitAutoData]
@@ -99,6 +101,7 @@ public class GetOrganizationMetadataQueryTests
         Assert.NotNull(result);
         Assert.False(result.IsOnSecretsManagerStandalone);
         Assert.Equal(5, result.OrganizationOccupiedSeats);
+        Assert.False(result.SubscriptionChangesBlocked);
     }
 
     [Theory, BitAutoData]
@@ -131,6 +134,7 @@ public class GetOrganizationMetadataQueryTests
         Assert.NotNull(result);
         Assert.False(result.IsOnSecretsManagerStandalone);
         Assert.Equal(7, result.OrganizationOccupiedSeats);
+        Assert.False(result.SubscriptionChangesBlocked);
     }
 
     [Theory, BitAutoData]
@@ -392,5 +396,90 @@ public class GetOrganizationMetadataQueryTests
         Assert.NotNull(result);
         Assert.False(result.IsOnSecretsManagerStandalone);
         Assert.Equal(8, result.OrganizationOccupiedSeats);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_SubscriptionChangesBlocked_ReturnsMetadataWithBlockedFlag(
+        Organization organization,
+        SutProvider<GetOrganizationMetadataQuery> sutProvider)
+    {
+        var subscription = ArrangeSubscription(organization, sutProvider);
+
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .Run(organization, subscription)
+            .Returns(true);
+
+        var result = await sutProvider.Sut.Run(organization);
+
+        Assert.NotNull(result);
+        Assert.True(result.SubscriptionChangesBlocked);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_SubscriptionChangesNotBlocked_ReturnsMetadataWithoutBlockedFlag(
+        Organization organization,
+        SutProvider<GetOrganizationMetadataQuery> sutProvider)
+    {
+        var subscription = ArrangeSubscription(organization, sutProvider);
+
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .Run(organization, subscription)
+            .Returns(false);
+
+        var result = await sutProvider.Sut.Run(organization);
+
+        Assert.NotNull(result);
+        Assert.False(result.SubscriptionChangesBlocked);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_WithSubscription_FetchesSubscriptionWithScheduleExpanded(
+        Organization organization,
+        SutProvider<GetOrganizationMetadataQuery> sutProvider)
+    {
+        ArrangeSubscription(organization, sutProvider);
+
+        await sutProvider.Sut.Run(organization);
+
+        await sutProvider.GetDependency<ISubscriberService>().Received(1)
+            .GetSubscription(organization, Arg.Is<SubscriptionGetOptions>(options =>
+                options.Expand.Contains("schedule")));
+    }
+
+    private static Subscription ArrangeSubscription(
+        Organization organization,
+        SutProvider<GetOrganizationMetadataQuery> sutProvider)
+    {
+        organization.GatewaySubscriptionId = "sub_123";
+        organization.PlanType = PlanType.TeamsAnnually;
+
+        var subscription = new Subscription
+        {
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { Plan = new Plan { ProductId = "product_123" } }]
+            }
+        };
+
+        sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IOptions<BillingCapabilitySettings>>().Value
+            .Returns(new BillingCapabilitySettings());
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 10, Sponsored = 0 });
+
+        sutProvider.GetDependency<ISubscriberService>()
+            .GetCustomer(organization)
+            .Returns(new Customer());
+
+        sutProvider.GetDependency<ISubscriberService>()
+            .GetSubscription(organization, Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+
+        sutProvider.GetDependency<IPricingClient>()
+            .GetPlanOrThrow(organization.PlanType)
+            .Returns(MockPlans.Get(organization.PlanType));
+
+        return subscription;
     }
 }

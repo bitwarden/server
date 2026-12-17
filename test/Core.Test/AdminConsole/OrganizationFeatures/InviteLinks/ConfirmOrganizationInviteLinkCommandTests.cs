@@ -6,6 +6,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
+using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
 using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
@@ -39,6 +40,15 @@ public class ConfirmOrganizationInviteLinkCommandTests
         [null],
         [new OrganizationUser { Status = OrganizationUserStatusType.Staged }],
     ];
+
+    // Every membership shape the confirm path handles: the seat-consuming ones plus a pending email invitation
+    // and an already accepted membership.
+    public static IEnumerable<object?[]> AllConfirmableMemberships() =>
+        SeatConsumingMemberships().Concat(
+        [
+            [new OrganizationUser { Status = OrganizationUserStatusType.Invited }],
+            [new OrganizationUser { Status = OrganizationUserStatusType.Accepted }],
+        ]);
 
     public static IEnumerable<object?[]> SeatExpansionFailures() =>
         from failure in new Exception[] { new BadRequestException("seat failure"), new GatewayException("seat failure") }
@@ -275,6 +285,37 @@ public class ConfirmOrganizationInviteLinkCommandTests
         sutProvider.GetDependency<IOrganizationService>()
             .AutoAddSeatsAsync(organization, 1)
             .ThrowsAsync(businessFailure);
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
+        AssertNoMembershipWritten(sutProvider);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(SeatConsumingMemberships))]
+    public async Task ConfirmAsync_AutoAddBlocked_ReturnsSeatAddFailedError(
+        OrganizationUser? existingOrganizationUser,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider);
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 5;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        sutProvider.GetDependency<IOrganizationService>()
+            .AutoAddSeatsAsync(organization, 1)
+            .ThrowsAsync(new BadRequestException(SubscriptionChangesBlockedErrors.Message));
 
         // Act
         var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
@@ -611,6 +652,123 @@ public class ConfirmOrganizationInviteLinkCommandTests
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncOrgKeys && n.TargetId == user.Id));
     }
 
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Invited, OrganizationUserType.Owner)]
+    [BitAutoData(OrganizationUserStatusType.Accepted, OrganizationUserType.User)]
+    [BitAutoData(OrganizationUserStatusType.Staged, OrganizationUserType.Admin)]
+    public async Task ConfirmAsync_WithExistingMembership_WhenAutoConfirmPolicyEnabled_DeletesEmergencyAccessBeforeConfirming(
+        OrganizationUserStatusType status,
+        OrganizationUserType type,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        OrganizationUser existingOrganizationUser,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, existingOrganizationUser, sutProvider,
+            autoConfirmPolicyEnabled: true);
+        existingOrganizationUser.Status = status;
+        existingOrganizationUser.Type = type;
+        existingOrganizationUser.AccessPam = false;
+        organization.Seats = null;
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IDeleteEmergencyAccessCommand>().DeleteAllByUserIdAsync(user.Id);
+            sutProvider.GetDependency<IOrganizationUserRepository>().ReplaceAsync(
+                Arg.Is<OrganizationUser>(ou =>
+                    ou.Id == existingOrganizationUser.Id &&
+                    ou.Status == OrganizationUserStatusType.Confirmed));
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task ConfirmAsync_WithNewUser_WhenAutoConfirmPolicyEnabled_DeletesEmergencyAccessBeforeCreatingMembership(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, existingOrganizationUser: null, sutProvider,
+            autoConfirmPolicyEnabled: true);
+        organization.Seats = null;
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Received.InOrder(() =>
+        {
+            sutProvider.GetDependency<IDeleteEmergencyAccessCommand>().DeleteAllByUserIdAsync(user.Id);
+            sutProvider.GetDependency<IOrganizationUserRepository>().CreateAsync(
+                Arg.Is<OrganizationUser>(ou =>
+                    ou.UserId == user.Id &&
+                    ou.Status == OrganizationUserStatusType.Confirmed));
+        });
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(AllConfirmableMemberships))]
+    public async Task ConfirmAsync_WhenAutoConfirmPolicyDisabled_DoesNotDeleteEmergencyAccess(
+        OrganizationUser? existingOrganizationUser,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider,
+            autoConfirmPolicyEnabled: false);
+        organization.Seats = null;
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(SeatConsumingMemberships))]
+    public async Task ConfirmAsync_WhenAutoConfirmPolicyEnabled_AndNoSeatsAvailable_DoesNotDeleteEmergencyAccess(
+        OrganizationUser? existingOrganizationUser,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider,
+            autoConfirmPolicyEnabled: true);
+        organization.Seats = 2;
+        organization.MaxAutoscaleSeats = 2;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 2, Sponsored = 0 });
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsError);
+        await sutProvider.GetDependency<IDeleteEmergencyAccessCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .DeleteAllByUserIdAsync(Arg.Any<Guid>());
+        AssertNoMembershipWritten(sutProvider);
+    }
+
     private static ConfirmOrganizationInviteLinkRequest BuildRequest(OrganizationInviteLink inviteLink, User user) =>
         new()
         {
@@ -627,7 +785,8 @@ public class ConfirmOrganizationInviteLinkCommandTests
         User user,
         OrganizationUser? existingOrganizationUser,
         SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider,
-        bool accountRecoveryAutoEnrollEnabled = false)
+        bool accountRecoveryAutoEnrollEnabled = false,
+        bool autoConfirmPolicyEnabled = false)
     {
         if (existingOrganizationUser is not null)
         {
@@ -637,7 +796,7 @@ public class ConfirmOrganizationInviteLinkCommandTests
         }
 
         SetupValidatedConfirmation(organization, inviteLink, user, existingOrganizationUser, sutProvider,
-            accountRecoveryAutoEnrollEnabled);
+            accountRecoveryAutoEnrollEnabled, autoConfirmPolicyEnabled);
     }
 
     // Stubs a successful validation that resolves to the given membership, leaving the membership untouched.
@@ -647,7 +806,8 @@ public class ConfirmOrganizationInviteLinkCommandTests
         User user,
         OrganizationUser? existingOrganizationUser,
         SutProvider<ConfirmOrganizationInviteLinkCommand> sutProvider,
-        bool accountRecoveryAutoEnrollEnabled = false)
+        bool accountRecoveryAutoEnrollEnabled = false,
+        bool autoConfirmPolicyEnabled = false)
     {
         inviteLink.OrganizationId = organization.Id;
         inviteLink.Code = Guid.NewGuid().ToString();
@@ -659,6 +819,7 @@ public class ConfirmOrganizationInviteLinkCommandTests
                 Organization = organization,
                 ExistingOrganizationUser = existingOrganizationUser,
                 AccountRecoveryAutoEnrollEnabled = accountRecoveryAutoEnrollEnabled,
+                AutoConfirmPolicyEnabled = autoConfirmPolicyEnabled,
             });
 
         sutProvider.GetDependency<IOrganizationRepository>()

@@ -496,6 +496,46 @@ public class AcceptOrganizationInviteLinkCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task AcceptAsync_AutoAddBlocked_ReturnsSeatAddFailedError(
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<AcceptOrganizationInviteLinkCommand> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+        SetupValidationResult(sutProvider, new AcceptInviteLinkMembershipValidationResult
+        {
+            Organization = organization,
+            AutoConfirmPolicyEnabled = true,
+        });
+        organization.Seats = 1;
+        organization.MaxAutoscaleSeats = 5;
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetOccupiedSeatCountByOrganizationIdAsync(organization.Id)
+            .Returns(new OrganizationSeatCounts { Users = 1, Sponsored = 0 });
+
+        sutProvider.GetDependency<IOrganizationService>()
+            .AutoAddSeatsAsync(organization, 1)
+            .Throws(new BadRequestException(SubscriptionChangesBlockedErrors.Message));
+
+        var request = new AcceptOrganizationInviteLinkRequest
+        {
+            OrganizationId = organization.Id,
+            Code = Guid.Parse(inviteLink.Code),
+            User = user
+        };
+
+        // Act
+        var result = await sutProvider.Sut.AcceptAsync(request);
+
+        // Assert
+        Assert.True(result.IsError);
+        Assert.IsType<SeatAddFailedError>(result.AsError);
+    }
+
+    [Theory, BitAutoData]
     public async Task AcceptAsync_WithAutoAddSeats_UnhandledException_Propagates(
         Organization organization,
         OrganizationInviteLink inviteLink,
