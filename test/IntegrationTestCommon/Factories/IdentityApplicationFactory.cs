@@ -33,6 +33,7 @@ public class IdentityApplicationFactory : WebApplicationFactoryBase<Startup>
     public const string DefaultUserEmail = "DefaultEmail@bitwarden.com";
     public const string DefaultUserPasswordHash = "default_password_hash";
     private const string DefaultEncryptedString = "2.3Uk+WNBIoU5xzmVFNcoWzz==|1MsPIYuRfdOHfu/0uY6H2Q==|/98sp4wb6pHP1VTZ9JcNCYgQjEUMFPlqJgCwRk1YXKg=";
+    public const string DefaultTokenExchangeAudience = "https://identity.example.test";
     public bool UseMockClientVersionValidator { get; set; } = true;
 
     /// <summary>
@@ -52,6 +53,9 @@ public class IdentityApplicationFactory : WebApplicationFactoryBase<Startup>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Startup requires an https token exchange audience on cloud, and the test host's Identity base URL is http.
+        UpdateConfiguration("globalSettings:secretsManagerOidc:audience", DefaultTokenExchangeAudience);
+
         // This allows us to use the official registration flow
         SubstituteService<IMailService>(service =>
         {
