@@ -30,33 +30,27 @@ public abstract class DataMigration
 /// <summary>The columns a data migration reads, as properties named for the columns as they were at its marker.</summary>
 public interface IDataMigrationEntity
 {
-    /// <summary>The table's primary key, always read, so it's neither an input nor an output.</summary>
+    /// <summary>The table's primary key.</summary>
     Guid Id { get; }
 }
 
 /// <summary>
-/// A data migration of <see cref="DataMigration.Table"/>, whose rows are read as <typeparamref name="TEntity"/>. It runs
-/// at its marker against the schema as it was there, so it never uses repositories or entity models. Each row's
-/// <see cref="Outputs"/> are written with check-and-set: a row whose <see cref="Inputs"/> changed since it was read
-/// keeps its values and counts as skipped.
+/// Represents a data migration for the given table name backed by a <typeparamref name="TEntity"/>.
 /// </summary>
 public abstract class DataMigration<TEntity> : DataMigration where TEntity : IDataMigrationEntity
 {
     /// <summary>
-    /// The properties the transform reads, like <c>t => t.Foo</c> or <c>t => new { t.Foo, t.Bar }</c>. While the
-    /// migration runs, every writer must keep writing them.
+    /// The properties the transform reads
     /// </summary>
     public abstract Expression<Func<TEntity, object?>> Inputs { get; }
 
     /// <summary>
-    /// The properties the transform writes, selected like <see cref="Inputs"/>; every other property must be an input.
-    /// An output that isn't an input, like a new column, is read only to skip rows already converted.
+    /// The properties the transform writes
     /// </summary>
     public abstract Expression<Func<TEntity, object?>> Outputs { get; }
 
     /// <summary>
-    /// Returns the row with its outputs converted, which isn't written if they're unchanged, so an already converted
-    /// row converts to itself. Throw, or change anything but an output, to count the row as failed.
+    /// Invoked per-entity; gives the current data as an input, and returns the transformed output
     /// </summary>
     public abstract ValueTask<TEntity> TransformAsync(TEntity entity, CancellationToken cancellationToken);
 }

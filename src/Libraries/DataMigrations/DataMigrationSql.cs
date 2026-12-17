@@ -7,9 +7,7 @@ namespace Bit.DataMigrations;
 internal record DataMigrationChange(Guid Id, object?[] Outputs, object?[] Inputs);
 
 /// <summary>
-/// The SQL a <see cref="DataMigration{TEntity}"/> runs against its table, with identifiers quoted for the provider and
-/// values passed as EF's <c>{n}</c> parameters. Examples show SQL Server's output for table <c>T</c>, input <c>A</c> and
-/// output <c>B</c>.
+/// The SQL a <see cref="DataMigration{TEntity}"/> runs against its table
 /// </summary>
 internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, string table, IReadOnlyList<string> inputs,
     IReadOnlyList<string> outputs)
@@ -28,7 +26,6 @@ internal class DataMigrationSql(Func<string, string> quote, bool sqlServer, stri
         WHERE TABLE_SCHEMA = SCHEMA_NAME() AND TABLE_NAME = {0} AND COLUMN_NAME = {1}
         """;
 
-    /// <summary>The columns read besides the key: every input and output, once.</summary>
     internal IEnumerable<string> Columns => inputs.Union(outputs);
 
     private string Table => field ??= quote(table);
