@@ -3,6 +3,7 @@ using Bit.Core.Test.Auth.AutoFixture;
 using Bit.Identity.IdentityServer;
 using Bit.Identity.IdentityServer.ClientProviders;
 using Bit.Identity.IdentityServer.Enums;
+using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Duende.IdentityServer.Models;
@@ -26,6 +27,9 @@ namespace Bit.Identity.IntegrationTest.TokenEndpoint;
 /// </list>
 /// These tests fail when a grant type or client provider is added or removed. Classify the change below, and add
 /// the device-claim tests for any new grant that issues user access tokens.
+///
+/// Every grant that issues user access tokens also runs the user login pipeline. The shared login tests must run for
+/// each of these grants, or list it as pending with a reason.
 /// </remarks>
 public class AccessTokenGrantInventoryTests
 {
@@ -53,6 +57,26 @@ public class AccessTokenGrantInventoryTests
         [typeof(SecretsManagerApiKeyProvider)] = false,
         [typeof(PamAccessConnectorClientProvider)] = false,
     };
+
+    /// <summary>
+    /// The shared login tests read their grant types from <see cref="UserLoginGrant.GrantTypes"/>. A grant that runs
+    /// the user login pipeline and is in neither list fails here, so no grant is left out of the shared login tests by
+    /// mistake.
+    /// </summary>
+    [Fact]
+    public void UserLoginGrant_CoversEveryGrantThatIssuesUserAccessTokens()
+    {
+        var issuesUserAccessTokens = _staticClientGrantTypes.Where(g => g.Value).Select(g => g.Key).ToList();
+        if (_clientProviders.Any(p => p.Value))
+        {
+            issuesUserAccessTokens.Add(GrantType.ClientCredentials);
+        }
+
+        Assert.Empty(UserLoginGrant.GrantTypes.Intersect(UserLoginGrant.Pending.Keys));
+        Assert.Equal(issuesUserAccessTokens.Order(),
+            UserLoginGrant.GrantTypes.Concat(UserLoginGrant.Pending.Keys).Order());
+        Assert.All(UserLoginGrant.Pending.Values, reason => Assert.False(string.IsNullOrWhiteSpace(reason)));
+    }
 
     [Fact]
     public void StaticClients_AllowOnlyInventoriedGrantTypes()
