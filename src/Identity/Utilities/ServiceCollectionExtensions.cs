@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Auth.IdentityServer;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.SecretsManager.TrustPolicies;
 using Bit.Core.Settings;
 using Bit.Core.Tools.Models.Data;
 using Bit.Core.Utilities;
@@ -55,6 +56,10 @@ public static class ServiceCollectionExtensions
                 {
                     options.Authentication.CookieSameSiteMode = Microsoft.AspNetCore.Http.SameSiteMode.Unspecified;
                 }
+                // Credentials that must never reach the logs, in addition to Duende's defaults.
+                options.Logging.TokenRequestSensitiveValuesFilter.Add("actor_token");
+                options.Logging.TokenRequestSensitiveValuesFilter.Add("actor_token_type");
+                options.Logging.TokenRequestSensitiveValuesFilter.Add("subject_token");
                 options.InputLengthRestrictions.UserName = 256;
                 options.KeyManagement.Enabled = false;
                 options.UserInteraction.LoginUrl = "/sso/Login";
@@ -70,6 +75,10 @@ public static class ServiceCollectionExtensions
             .AddExtensionGrantValidator<WebAuthnGrantValidator>()
             .AddExtensionGrantValidator<SendAccessGrantValidator>();
 
+        // Duende resolves every IExtensionGrantValidator on each extension grant, so this is always registered
+        // with all of its dependencies. It rejects requests unless cloud and SmOidcWorkloadIdentity is on.
+        identityServerBuilder.AddExtensionGrantValidator<SecretsManagerTokenExchangeGrantValidator>();
+        services.AddSingleton<ITrustPolicyEvaluator, TrustPolicyEvaluator>();
         services.AddMemoryCache();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<ITokenExchangeCounterStore>(sp =>
@@ -77,6 +86,7 @@ public static class ServiceCollectionExtensions
                 ? new RedisTokenExchangeCounterStore(redis)
                 : new MemoryTokenExchangeCounterStore(sp.GetRequiredService<IMemoryCache>()));
         services.AddSingleton<ITokenExchangeRateLimiter, TokenExchangeRateLimiter>();
+        services.AddScoped<IWorkloadExchangeAuditor, WorkloadExchangeAuditor>();
         services.AddIssuerSigningKeyProvider();
 
         if (!globalSettings.SelfHosted)
