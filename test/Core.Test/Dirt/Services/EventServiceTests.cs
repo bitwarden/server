@@ -7,6 +7,7 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Dirt.Models.Data;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Repositories;
@@ -27,6 +28,50 @@ public class EventServiceTests
         new object[] { Guid.NewGuid(), null },
         Enum.GetValues<EventType>().Select(e => (object)e)
     ).Select(p => p.ToArray());
+
+    [Theory]
+    [BitAutoData(EventType.ServiceAccount_WorkloadExchange_Succeeded)]
+    [BitAutoData(EventType.ServiceAccount_WorkloadExchange_Failed_InvalidToken)]
+    [BitAutoData(EventType.ServiceAccount_WorkloadExchange_Failed_NoMatchingPolicy)]
+    [BitAutoData(EventType.ServiceAccount_WorkloadExchange_Failed_PolicyDenied)]
+    public async Task LogServiceAccountEvent_WorkloadExchange_SetsOnlyGrantedServiceAccount(EventType type,
+        Bit.Core.SecretsManager.Entities.ServiceAccount serviceAccount, SutProvider<EventService> sutProvider)
+    {
+        var orgAbilities = new Dictionary<Guid, OrganizationAbility>
+        {
+            { serviceAccount.OrganizationId, new OrganizationAbility { UseEvents = true, Enabled = true } }
+        };
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilitiesAsync(Arg.Any<IEnumerable<Guid>>()).Returns(orgAbilities);
+
+        await sutProvider.Sut.LogServiceAccountEventAsync(serviceAccount.Id, [serviceAccount], type,
+            Bit.Core.Auth.Identity.IdentityClientType.ServiceAccount);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(evts => evts.Count() == 1
+                && evts.Single().GrantedServiceAccountId == serviceAccount.Id
+                && evts.Single().ServiceAccountId == null
+                && evts.Single().Type == type));
+    }
+
+    [Theory, BitAutoData]
+    public async Task LogServiceAccountEvent_OtherEventType_KeepsActingServiceAccount(
+        Bit.Core.SecretsManager.Entities.ServiceAccount serviceAccount, SutProvider<EventService> sutProvider)
+    {
+        var orgAbilities = new Dictionary<Guid, OrganizationAbility>
+        {
+            { serviceAccount.OrganizationId, new OrganizationAbility { UseEvents = true, Enabled = true } }
+        };
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilitiesAsync(Arg.Any<IEnumerable<Guid>>()).Returns(orgAbilities);
+
+        await sutProvider.Sut.LogServiceAccountEventAsync(serviceAccount.Id, [serviceAccount],
+            EventType.ServiceAccount_Deleted, Bit.Core.Auth.Identity.IdentityClientType.ServiceAccount);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(evts => evts.Single().ServiceAccountId == serviceAccount.Id
+                && evts.Single().GrantedServiceAccountId == serviceAccount.Id));
+    }
 
     [Theory, BitAutoData]
     public async Task LogGroupEvent_LogsRequiredInfo(Group group, EventType eventType, DateTime date,
