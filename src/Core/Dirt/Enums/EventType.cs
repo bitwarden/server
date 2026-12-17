@@ -157,6 +157,14 @@ public enum EventType : int
     ServiceAccount_GroupRemoved = 2303,
     ServiceAccount_Created = 2304,
     ServiceAccount_Deleted = 2305,
+    // 2306 and 2307 are reserved for access token created/revoked events.
+    ServiceAccount_TrustPolicy_Created = 2308,
+    ServiceAccount_TrustPolicy_Updated = 2309,
+    ServiceAccount_TrustPolicy_Deleted = 2310,
+    ServiceAccount_WorkloadExchange_Succeeded = 2311,
+    ServiceAccount_WorkloadExchange_Failed_InvalidToken = 2312,
+    ServiceAccount_WorkloadExchange_Failed_NoMatchingPolicy = 2313,
+    ServiceAccount_WorkloadExchange_Failed_PolicyDenied = 2314,
 
     PhishingBlocker_SiteAccessed = 2400,
     PhishingBlocker_SiteExited = 2401,

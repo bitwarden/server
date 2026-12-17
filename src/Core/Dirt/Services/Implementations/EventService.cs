@@ -686,6 +686,13 @@ public class EventService : IEventService
                 continue;
             }
 
+            // A workload exchange is about the service account itself. Setting it as both the acting and the
+            // granted service account would write two index rows and list the event twice.
+            if (serviceAccountId == serviceAccount?.Id && IsWorkloadExchangeEvent(type))
+            {
+                serviceAccountId = null;
+            }
+
             if (serviceAccount != null)
             {
                 var e = new EventMessage(_currentContext)
@@ -853,6 +860,12 @@ public class EventService : IEventService
 
         await _eventWriteService.CreateAsync(e);
     }
+
+    private static bool IsWorkloadExchangeEvent(EventType type) =>
+        type is EventType.ServiceAccount_WorkloadExchange_Succeeded
+            or EventType.ServiceAccount_WorkloadExchange_Failed_InvalidToken
+            or EventType.ServiceAccount_WorkloadExchange_Failed_NoMatchingPolicy
+            or EventType.ServiceAccount_WorkloadExchange_Failed_PolicyDenied;
 
     private (Guid? actingUserId, Guid? serviceAccountId) MapIdentityClientType(
            Guid userId, IdentityClientType identityClientType)
