@@ -56,7 +56,7 @@ public class GovernanceEndpointsTests
     {
         var endpoints = GovernanceEndpoints();
 
-        Assert.Equal(3, endpoints.Count);
+        Assert.Equal(4, endpoints.Count);
         Assert.All(endpoints, endpoint =>
             Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName));
     }
@@ -64,6 +64,7 @@ public class GovernanceEndpointsTests
     [Theory]
     [InlineData("Pam_Governance_GetCollectionCoverage", "organizations/{orgId:guid}/pam/governance/coverage/collections")]
     [InlineData("Pam_Governance_GetGatingGaps", "organizations/{orgId:guid}/pam/governance/gating-gaps")]
+    [InlineData("Pam_Governance_GetActivity", "organizations/{orgId:guid}/pam/governance/activity")]
     [InlineData("Pam_Governance_GetRuleChanges", "organizations/{orgId:guid}/pam/governance/rule-changes")]
     public void MapPamEndpoints_RegistersExpectedGetRoute(string name, string route)
     {
@@ -108,6 +109,7 @@ public class GovernanceEndpointsTests
     [Theory]
     [InlineData(nameof(GovernanceEndpointsHandler.GetCollectionCoverage), typeof(Task<GovernanceCoverageListResponseModel>))]
     [InlineData(nameof(GovernanceEndpointsHandler.GetGatingGaps), typeof(Task<GovernanceListResponseModel<GovernanceGatingGapResponseModel>>))]
+    [InlineData(nameof(GovernanceEndpointsHandler.GetActivity), typeof(Task<GovernanceActivityResponseModel>))]
     [InlineData(nameof(GovernanceEndpointsHandler.GetRuleChanges), typeof(Task<GovernanceRuleChangeListResponseModel>))]
     public void Handler_HasExpectedReturnType(string methodName, Type expectedReturnType)
     {

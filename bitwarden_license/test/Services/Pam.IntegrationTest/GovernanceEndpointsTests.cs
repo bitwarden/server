@@ -13,6 +13,8 @@ using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
+using Bit.Pam.Entities;
+using Bit.Pam.Repositories;
 using NSubstitute;
 using Xunit;
 
@@ -32,6 +34,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         "gating-gaps",
         "coverage/collections",
         "rule-changes",
+        "activity",
     };
 
     public override async Task InitializeAsync()
@@ -242,6 +245,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
 
     [Theory]
     [InlineData("coverage/collections")]
+    [InlineData("activity")]
     [InlineData("rule-changes")]
     public async Task Read_ARangeWiderThanRetention_IsBadRequest(string route)
     {
@@ -253,6 +257,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     }
 
     [Theory]
+    [InlineData("activity?bucket=hour")]
     [InlineData("coverage/collections?pageSize=0")]
     [InlineData("coverage/collections?pageSize=501")]
     [InlineData("gating-gaps?continuationToken=nonsense")]
@@ -375,5 +380,37 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.False(coverage["credentialAccessIncluded"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Activity_IsZeroFilledPerUtcDay_AndCountsAPendingRequestToday()
+    {
+        var collection = await CreateCollectionAsync();
+        var cipher = await CreateCipherAsync(collection.Id);
+        var owner = await Factory.GetService<IUserRepository>().GetByEmailAsync(OwnerEmail);
+        var now = DateTime.UtcNow;
+        var request = new AccessRequest
+        {
+            OrganizationId = Organization.Id,
+            CollectionId = collection.Id,
+            CipherId = cipher.Id,
+            RequesterId = owner!.Id,
+            NotBefore = now,
+            NotAfter = now.AddHours(2),
+            Reason = "incident",
+            Action = Bit.Pam.Enums.AccessRequestAction.None,
+            CreationDate = now,
+        };
+        request.SetNewId();
+        await Factory.GetService<IAccessRequestRepository>().CreateAsync(request);
+
+        var activity = await GetJsonAsync("activity");
+
+        Assert.Equal("day", activity["bucket"]!.GetValue<string>());
+        var points = activity["data"]!.AsArray();
+        Assert.Equal(31, points.Count);
+        Assert.Equal(DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), points[^1]!["date"]!.GetValue<string>());
+        Assert.Equal(1, points[^1]!["requested"]!.GetValue<int>());
+        Assert.Equal(0, points.Sum(p => p!["approved"]!.GetValue<int>()));
     }
 }

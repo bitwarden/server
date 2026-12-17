@@ -7,6 +7,7 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
 using Xunit;
+using static Bit.Services.Pam.Test.Governance.GovernanceTestData;
 
 namespace Bit.Services.Pam.Test.Governance.Api;
 
@@ -60,6 +61,27 @@ public class GovernanceEndpointsHandlerTests
         Assert.Equal([rule], row.GatingRuleIds);
         Assert.Null(model.ContinuationToken);
         Assert.Equal(1, model.TotalCount);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetActivity_MapsTheSeries(Guid orgId, SutProvider<GovernanceEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<IGetGovernanceActivityQuery>().GetAsync(orgId, null, null).Returns(
+            new GovernanceActivity(Now.AddDays(-1), Now,
+            [
+                new GovernanceActivityPoint(new DateOnly(2026, 11, 2), 3, 2, 1, 0, 1),
+                new GovernanceActivityPoint(new DateOnly(2026, 11, 3), 0, 0, 0, 0, 0),
+            ], Truncated: true));
+
+        var model = await sutProvider.Sut.GetActivity(orgId, new GovernanceActivityRequestModel());
+
+        Assert.Equal("day", model.Bucket);
+        Assert.True(model.Truncated);
+        var points = model.Data.ToList();
+        Assert.Equal(2, points.Count);
+        Assert.Equal(new DateOnly(2026, 11, 2), points[0].Date);
+        Assert.Equal((3, 2, 1, 0, 1),
+            (points[0].Requested, points[0].Approved, points[0].Denied, points[0].Expired, points[0].Canceled));
     }
 
     [Theory, BitAutoData]
