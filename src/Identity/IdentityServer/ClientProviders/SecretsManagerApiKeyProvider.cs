@@ -2,10 +2,8 @@
 #nullable disable
 
 using Bit.Core.Auth.Identity;
-using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
-using Bit.Core.SecretsManager.Repositories;
 using Duende.IdentityModel;
 using Duende.IdentityServer.Models;
 
@@ -15,13 +13,11 @@ internal class SecretsManagerApiKeyProvider : IClientProvider
 {
     public const string ApiKeyPrefix = "apikey";
 
-    private readonly IApiKeyRepository _apiKeyRepository;
-    private readonly IOrganizationRepository _organizationRepository;
+    private readonly IApiKeyServiceAccountLoader _loader;
 
-    public SecretsManagerApiKeyProvider(IApiKeyRepository apiKeyRepository, IOrganizationRepository organizationRepository)
+    public SecretsManagerApiKeyProvider(IApiKeyServiceAccountLoader loader)
     {
-        _apiKeyRepository = apiKeyRepository;
-        _organizationRepository = organizationRepository;
+        _loader = loader;
     }
 
     public async Task<Client> GetAsync(string identifier)
@@ -31,35 +27,13 @@ internal class SecretsManagerApiKeyProvider : IClientProvider
             return null;
         }
 
-        var apiKey = await _apiKeyRepository.GetDetailsByIdAsync(apiKeyId);
-
-        // A key with no client secret hash, or no encrypted payload, is not an access-token credential and must
-        // never authenticate here. It fails exactly like an unknown key.
         // Only access-token keys (Kind 0) may use the client credentials grant. Decrypt-only keys are limited to
-        // the token exchange grant.
-        if (apiKey == null
-            || apiKey.Kind != ApiKeyKind.AccessToken
-            || apiKey.ClientSecretHash == null
-            || apiKey.EncryptedPayload == null
-            || apiKey.ExpireAt <= DateTime.UtcNow)
+        // the token exchange grant. The loader refuses keys with no secret hash or payload, expired keys and
+        // non-service-account credentials, so every failure looks like an unknown client.
+        var apiKey = await _loader.LoadAsync(apiKeyId, ApiKeyKind.AccessToken);
+        if (apiKey == null)
         {
             return null;
-        }
-
-        switch (apiKey)
-        {
-            // A non-service-account machine credential (e.g. a PAM access connector's) arrives here with
-            // ServiceAccountOrganizationId defaulted. Match on the service-account id, not the type, and refuse
-            // anything else; those credentials belong to their own provider.
-            case ServiceAccountApiKeyDetails { ServiceAccountId: not null } key:
-                var org = await _organizationRepository.GetByIdAsync(key.ServiceAccountOrganizationId);
-                if (org == null || !org.UseSecretsManager || !org.Enabled)
-                {
-                    return null;
-                }
-                break;
-            default:
-                return null;
         }
 
         var client = new Client

@@ -79,6 +79,7 @@ public static class ServiceCollectionExtensions
         services.AddClientProvider<UserClientProvider>("user");
         services.AddClientProvider<OrganizationClientProvider>("organization");
         services.AddClientProvider<SecretsManagerApiKeyProvider>(SecretsManagerApiKeyProvider.ApiKeyPrefix);
+        services.AddScoped<IApiKeyServiceAccountLoader, ApiKeyServiceAccountLoader>();
         services.AddClientProvider<PamAccessConnectorClientProvider>(
             PamAccessConnectorClientProvider.AccessConnectorPrefix);
 
