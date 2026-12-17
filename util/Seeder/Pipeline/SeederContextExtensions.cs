@@ -60,7 +60,7 @@ internal static class SeederContextExtensions
 /// <param name="Password">Override for all seeded account passwords. Null falls back to <see cref="Factories.UserSeeder.DefaultPassword"/>.</param>
 /// <param name="KdfIterations">KDF iteration count for all seeded users.</param>
 /// <param name="OrgNameOverride">When set, replaces the fixture/preset-supplied organization name before the mangler runs. Literal without <c>--mangle</c>; gets a unique prefix (e.g. <c>abc12345-MyOrg</c>) with it.</param>
-/// <param name="OwnerEmailOverride">When set, replaces the default <c>owner@&lt;domain&gt;</c> owner email before the mangler runs. Literal without <c>--mangle</c>; with mangling the email becomes <c>&lt;mangleId&gt;+&lt;local&gt;@&lt;domain&gt;</c> — note this is a structurally distinct mailbox, not standard plus-addressing (which would strip the suffix back to the original).</param>
+/// <param name="OwnerEmailOverride">When set, replaces the default <c>owner@&lt;domain&gt;</c> owner email before the mangler runs. Literal without <c>--mangle</c>; with mangling the email becomes <c>&lt;local&gt;+&lt;mangleId&gt;@&lt;domain&gt;</c>.</param>
 internal sealed record SeederSettings(
     string? Password = null,
     int KdfIterations = 5_000,
