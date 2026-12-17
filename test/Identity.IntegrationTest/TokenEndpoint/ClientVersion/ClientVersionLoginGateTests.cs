@@ -96,9 +96,9 @@ public class ClientVersionLoginGateTests : IClassFixture<IdentityApplicationFact
     }
 
     [Theory, RegisterFinishRequestModelCustomize]
-    [BitAutoData("2.2.0", StatusCodes.Status200OK)] // First SDK release with V2 support
-    [BitAutoData("2.1.0", StatusCodes.Status400BadRequest)] // Older SDK release
-    public async Task TokenEndpoint_GrantTypeClientCredentials_V2User_OnSdkClient_UsesSdkMinimumVersion(
+    [BitAutoData("2.2.0", StatusCodes.Status200OK)] // First Secrets Manager SDK release with V2 support
+    [BitAutoData("2.1.0", StatusCodes.Status400BadRequest)] // Older Secrets Manager SDK release
+    public async Task TokenEndpoint_GrantTypeClientCredentials_V2User_OnSecretsManagerSdkClient_UsesItsMinimumVersion(
         string clientVersion, int expectedStatusCode, RegisterFinishRequestModel requestModel)
     {
         NormalizeEncryptedStrings(requestModel);
