@@ -8,10 +8,14 @@ using Bit.Identity.IdentityServer.ClientProviders;
 using Bit.Identity.IdentityServer.Oidc;
 using Bit.Identity.IdentityServer.RequestValidators;
 using Bit.Identity.IdentityServer.RequestValidators.SendAccess;
+using Bit.Identity.IdentityServer.RequestValidators.TokenExchange;
 using Bit.SharedWeb.Utilities;
 using Duende.IdentityServer.ResponseHandling;
 using Duende.IdentityServer.Services;
 using Duende.IdentityServer.Stores;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using StackExchange.Redis;
 
 namespace Bit.Identity.Utilities;
 
@@ -66,6 +70,13 @@ public static class ServiceCollectionExtensions
             .AddExtensionGrantValidator<WebAuthnGrantValidator>()
             .AddExtensionGrantValidator<SendAccessGrantValidator>();
 
+        services.AddMemoryCache();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ITokenExchangeCounterStore>(sp =>
+            sp.GetKeyedService<IConnectionMultiplexer>("rate-limiter") is { } redis
+                ? new RedisTokenExchangeCounterStore(redis)
+                : new MemoryTokenExchangeCounterStore(sp.GetRequiredService<IMemoryCache>()));
+        services.AddSingleton<ITokenExchangeRateLimiter, TokenExchangeRateLimiter>();
         services.AddIssuerSigningKeyProvider();
 
         if (!globalSettings.SelfHosted)
