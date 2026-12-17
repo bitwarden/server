@@ -7,8 +7,8 @@ public static class Constants
 
     /// <summary>
     /// The Secrets Manager SDKs (device type <c>SDK</c>) version themselves independently of the calendar-versioned
-    /// Bitwarden clients. 2.2.0 is the first SDK release built on an sdk-internal that can unlock V2 encryption
-    /// accounts.
+    /// Bitwarden clients. 2.2.0 is the first Secrets Manager SDK release built on an sdk-internal that can unlock V2
+    /// encryption accounts.
     /// </summary>
-    public static readonly Version MinimumSdkClientVersionForV2Encryption = new(2, 2, 0);
+    public static readonly Version MinimumSecretsManagerSdkClientVersionForV2Encryption = new(2, 2, 0);
 }

@@ -36,30 +36,7 @@ public class ClientVersionLoginGateTests : IClassFixture<IdentityApplicationFact
         var server = localFactory.Server;
         var user = await localFactory.RegisterNewIdentityFactoryUserAsync(requestModel);
 
-        // Make user V2: set private key to COSE and add signature key pair
-        var db = localFactory.GetDatabaseContext();
-        var efUser = await db.Users.FirstAsync(u => u.Email == user.Email);
-        efUser.PrivateKey = TestEncryptionConstants.V2PrivateKey;
-        efUser.SecurityVersion = 2;
-        var preExistingKeyPair = await db.UserSignatureKeyPairs.Where(x => x.UserId == efUser.Id).FirstOrDefaultAsync();
-        if (preExistingKeyPair != null)
-        {
-            preExistingKeyPair.SignatureAlgorithm = SignatureAlgorithm.Ed25519;
-            preExistingKeyPair.SigningKey = TestEncryptionConstants.V2WrappedSigningKey;
-            preExistingKeyPair.VerifyingKey = TestEncryptionConstants.V2VerifyingKey;
-        }
-        else
-        {
-            db.UserSignatureKeyPairs.Add(new Bit.Infrastructure.EntityFramework.Models.UserSignatureKeyPair
-            {
-                Id = Core.Utilities.CoreHelpers.GenerateComb(),
-                UserId = efUser.Id,
-                SignatureAlgorithm = SignatureAlgorithm.Ed25519,
-                SigningKey = TestEncryptionConstants.V2WrappedSigningKey,
-                VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
-            });
-        }
-        await db.SaveChangesAsync();
+        await MakeUserV2Async(localFactory, user.Email);
 
         var context = await server.PostAsync("/connect/token",
             new FormUrlEncodedContent(new Dictionary<string, string>
@@ -96,30 +73,7 @@ public class ClientVersionLoginGateTests : IClassFixture<IdentityApplicationFact
         var server = localFactory.Server;
         var user = await localFactory.RegisterNewIdentityFactoryUserAsync(requestModel);
 
-        // Make user V2
-        var db = localFactory.GetDatabaseContext();
-        var efUser = await db.Users.FirstAsync(u => u.Email == user.Email);
-        efUser.PrivateKey = TestEncryptionConstants.V2PrivateKey;
-        efUser.SecurityVersion = 2;
-        var preExistingKeyPair = await db.UserSignatureKeyPairs.Where(x => x.UserId == efUser.Id).FirstOrDefaultAsync();
-        if (preExistingKeyPair != null)
-        {
-            preExistingKeyPair.SignatureAlgorithm = SignatureAlgorithm.Ed25519;
-            preExistingKeyPair.SigningKey = TestEncryptionConstants.V2WrappedSigningKey;
-            preExistingKeyPair.VerifyingKey = TestEncryptionConstants.V2VerifyingKey;
-        }
-        else
-        {
-            db.UserSignatureKeyPairs.Add(new Bit.Infrastructure.EntityFramework.Models.UserSignatureKeyPair
-            {
-                Id = Core.Utilities.CoreHelpers.GenerateComb(),
-                UserId = efUser.Id,
-                SignatureAlgorithm = SignatureAlgorithm.Ed25519,
-                SigningKey = TestEncryptionConstants.V2WrappedSigningKey,
-                VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
-            });
-        }
-        await db.SaveChangesAsync();
+        await MakeUserV2Async(localFactory, user.Email);
 
         var context = await server.PostAsync("/connect/token",
             new FormUrlEncodedContent(new Dictionary<string, string>
@@ -142,9 +96,9 @@ public class ClientVersionLoginGateTests : IClassFixture<IdentityApplicationFact
     }
 
     [Theory, RegisterFinishRequestModelCustomize]
-    [BitAutoData("2.2.0", StatusCodes.Status200OK)] // First SDK release with V2 support
-    [BitAutoData("2.1.0", StatusCodes.Status400BadRequest)] // Older SDK release
-    public async Task TokenEndpoint_GrantTypeClientCredentials_V2User_OnSdkClient_UsesSdkMinimumVersion(
+    [BitAutoData("2.2.0", StatusCodes.Status200OK)] // First Secrets Manager SDK release with V2 support
+    [BitAutoData("2.1.0", StatusCodes.Status400BadRequest)] // Older Secrets Manager SDK release
+    public async Task TokenEndpoint_GrantTypeClientCredentials_V2User_OnSecretsManagerSdkClient_UsesItsMinimumVersion(
         string clientVersion, int expectedStatusCode, RegisterFinishRequestModel requestModel)
     {
         NormalizeEncryptedStrings(requestModel);

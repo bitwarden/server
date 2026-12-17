@@ -28,7 +28,7 @@ public class ClientVersionValidator(
     IFeatureService featureService)
     : IClientVersionValidator
 {
-    // Bitwarden clients have used calendar versions since 2022; SDK releases are semantic versions far below that.
+    // Bitwarden clients have used calendar versions since 2022; SM SDK releases are semantic versions far below that.
     private static readonly Version _lowestCalendarVersion = new(2022, 1, 0);
     private const string _upgradeMessage = "Please update your app to continue using Bitwarden";
     private const string _noUserMessage = "No user found while trying to validate client version";
@@ -79,13 +79,13 @@ public class ClientVersionValidator(
 
     private Version GetMinimumClientVersionForV2Encryption(Version clientVersion)
     {
-        // An SDK-typed client reporting a calendar version is held to the regular minimum, so the SDK minimum cannot
-        // lower the bar for a calendar-versioned client that sends the SDK device type.
+        // A client sending the SDK device type with a calendar version is held to the regular minimum, so the Secrets
+        // Manager SDK minimum cannot lower the bar for a calendar-versioned client.
         if (featureService.IsEnabled(Bit.Core.FeatureFlagKeys.SM1269_SdkClientVersionMinimum) &&
             currentContext.DeviceType == DeviceType.SDK &&
             clientVersion < _lowestCalendarVersion)
         {
-            return Constants.MinimumSdkClientVersionForV2Encryption;
+            return Constants.MinimumSecretsManagerSdkClientVersionForV2Encryption;
         }
 
         return DeviceTypes.ToClientType(currentContext.DeviceType) == ClientType.Desktop
