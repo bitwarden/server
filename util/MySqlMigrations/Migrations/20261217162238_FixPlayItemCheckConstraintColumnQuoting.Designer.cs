@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Bit.MySqlMigrations.Migrations
 {
     [DbContext(typeof(DatabaseContext))]
-    [Migration("20261217121400_FixPlayItemCheckConstraintColumnQuoting")]
+    [Migration("20261217162238_FixPlayItemCheckConstraintColumnQuoting")]
     partial class FixPlayItemCheckConstraintColumnQuoting
     {
         /// <inheritdoc />
@@ -862,8 +862,7 @@ namespace Bit.MySqlMigrations.Migrations
                         .HasColumnType("varchar(2000)");
 
                     b.Property<string>("EncryptedUserKey")
-                        .HasMaxLength(2000)
-                        .HasColumnType("varchar(2000)");
+                        .HasColumnType("longtext");
 
                     b.Property<string>("Name")
                         .HasMaxLength(50)
