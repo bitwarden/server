@@ -3,6 +3,7 @@
 
 using Bit.Core.Auth.Identity;
 using Bit.Core.Repositories;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Repositories;
 using Duende.IdentityModel;
@@ -34,7 +35,10 @@ internal class SecretsManagerApiKeyProvider : IClientProvider
 
         // A key with no client secret hash, or no encrypted payload, is not an access-token credential and must
         // never authenticate here. It fails exactly like an unknown key.
+        // Only access-token keys (Kind 0) may use the client credentials grant. Decrypt-only keys are limited to
+        // the token exchange grant.
         if (apiKey == null
+            || apiKey.Kind != ApiKeyKind.AccessToken
             || apiKey.ClientSecretHash == null
             || apiKey.EncryptedPayload == null
             || apiKey.ExpireAt <= DateTime.UtcNow)

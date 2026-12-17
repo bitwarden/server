@@ -19,6 +19,7 @@ public class ApiKeyDetails : ApiKey
         Scope = apiKey.Scope;
         EncryptedPayload = apiKey.EncryptedPayload;
         Key = apiKey.Key;
+        Kind = apiKey.Kind;
         ExpireAt = apiKey.ExpireAt;
         CreationDate = apiKey.CreationDate;
         RevisionDate = apiKey.RevisionDate;
