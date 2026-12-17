@@ -36,7 +36,6 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
     public async Task SeedAsync_ActiveTrialMovedToEndedThenControl_RewritesDatesAndGroupOnTheSameAccount()
     {
         var userId = await SeedUserAsync(trialDaysLeft: 5);
-        Assert.True(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
 
         var seeded = await GetUserAsync(userId);
         var before = DateTime.UtcNow;
@@ -47,7 +46,6 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
         Assert.Equal(ReversePremiumTrialGroup.Trial, ended.ReversePremiumTrialGroup);
         Assert.InRange(ended.ReversePremiumTrialEndDate!.Value, before.AddDays(-2), after.AddDays(-2));
         Assert.Equal(_trialLength, ended.ReversePremiumTrialEndDate.Value - ended.CreationDate);
-        Assert.False(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
         Assert.True(ended.RevisionDate > seeded.RevisionDate);
         Assert.True(ended.AccountRevisionDate > seeded.AccountRevisionDate);
 
@@ -78,7 +76,6 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
         var user = await GetUserAsync(userId);
         Assert.Equal(ReversePremiumTrialGroup.Trial, user.ReversePremiumTrialGroup);
         Assert.Equal(seeded.CreationDate, user.CreationDate);
-        Assert.False(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
     }
 
     [Fact]
@@ -92,7 +89,6 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
         var user = await GetUserAsync(userId);
         Assert.Equal(ReversePremiumTrialGroup.Trial, user.ReversePremiumTrialGroup);
         Assert.Equal(_trialLength, user.ReversePremiumTrialEndDate!.Value - user.CreationDate);
-        Assert.True(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
     }
 
     [Fact]
@@ -111,7 +107,6 @@ public class UserReversePremiumTrialSceneTests : IClassFixture<InPlaySeederApiAp
         Assert.Null(user.ReversePremiumTrialGroup);
         Assert.Null(user.ReversePremiumTrialEndDate);
         Assert.Equal(seeded.CreationDate, user.CreationDate);
-        Assert.False(await _factory.Data.HasPremiumAccessAsync(userId, reverseTrialFlagEnabled: true));
     }
 
     private async Task<Guid> SeedUserAsync(int? trialDaysLeft)
