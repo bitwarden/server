@@ -107,6 +107,7 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IGovernanceSensitivityReader, GovernanceSensitivityReader>();
         services.TryAddScoped<IGovernanceRuleChangeReader, GovernanceRuleChangeReader>();
 
+        services.TryAddScoped<IGetGovernanceSummaryQuery, GetGovernanceSummaryQuery>();
         services.TryAddScoped<IListGovernanceCoverageQuery, ListGovernanceCoverageQuery>();
         services.TryAddScoped<IListGatingGapsQuery, ListGatingGapsQuery>();
         services.TryAddScoped<IGetGovernanceActivityQuery, GetGovernanceActivityQuery>();

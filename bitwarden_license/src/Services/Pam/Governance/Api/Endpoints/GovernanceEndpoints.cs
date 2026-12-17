@@ -17,6 +17,11 @@ internal static class GovernanceEndpoints
         group.WithTags("Governance");
         group.RequireAuthorization(new AuthorizeAttribute<ViewGovernanceRequirement>());
 
+        group.MapGet("summary",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceRangeRequestModel range) =>
+                    handler.GetSummary(orgId, range))
+            .WithName("Pam_Governance_GetSummary");
+
         group.MapGet("coverage/collections",
                 (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceCoverageRequestModel request) =>
                     handler.GetCollectionCoverage(orgId, request))
