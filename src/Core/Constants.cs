@@ -264,6 +264,7 @@ public static partial class FeatureFlagKeys
     public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
     public const string MobileSdkCipherOperations = "pm-44389-mobile-sdk-cipher-operations";
     public const string MobileAutofillImprovementsV1 = "pm-47903-mobile-autofill-improvements-v1";
+    public const string MobileIdentityAutofill = "pm-38138-mobile-identity-autofill";
 
     /* Platform Team */
     public const string WebPush = "web-push";
