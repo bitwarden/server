@@ -23,8 +23,7 @@
     var canManagePlanMigrationCohorts = AccessControlService.UserHasPermission(Permission.Tools_ManagePlanMigrationCohorts);
     var businessPlanPriceMigrationEnabled = FeatureService.IsEnabled(FeatureFlagKeys.PM35215_BusinessPlanPriceMigration);
     var canViewMigrationCohortAssignment = businessPlanPriceMigrationEnabled && canManagePlanMigrationCohorts;
-    // Provider-managed organizations don't get the PAM section; the controller turns PAM off for them on save.
-    var showPam = Model.Provider == null;
+    var showPam = Model.Organization != null;
 }
 
 <form method="post" id="edit-form" asp-route-providerId="@Model.Provider?.Id">

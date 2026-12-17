@@ -941,15 +941,7 @@ public class UserService : UserManager<User>, IUserService
 
     public async Task<bool> CanAccessPremium(User user)
     {
-        var userId = user.GetUserId();
-        if (!userId.HasValue)
-        {
-            return false;
-        }
-
-        // A paid personal subscription needs no lookup. Otherwise one read covers both
-        // organization-granted Premium and an active reverse Premium trial.
-        return user.Premium || await _hasPremiumAccessQuery.HasPremiumAccessAsync(userId.Value);
+        return await PremiumAccessHelper.CanAccessPremiumAsync(user, _hasPremiumAccessQuery);
     }
 
     public async Task<bool> HasPremiumFromOrganization(User user)

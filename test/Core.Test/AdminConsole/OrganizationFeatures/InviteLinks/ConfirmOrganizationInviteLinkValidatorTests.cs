@@ -243,6 +243,35 @@ public class ConfirmOrganizationInviteLinkValidatorTests
                 Arg.Any<IPreAccessPolicyEnforcer>());
     }
 
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task ValidateAsync_ReturnsAutoConfirmPolicyEnabledFromJoinRequirements(
+        bool autoConfirmPolicyEnabled,
+        Organization organization,
+        OrganizationInviteLink inviteLink,
+        User user,
+        SutProvider<ConfirmOrganizationInviteLinkValidator> sutProvider)
+    {
+        // Arrange
+        SetupHappyPath(organization, inviteLink, user, sutProvider);
+
+        sutProvider.GetDependency<IInviteLinkValidationService>()
+            .ValidateJoinRequirementsAsync(
+                Arg.Any<Organization>(),
+                Arg.Any<User>(),
+                Arg.Any<OrganizationUserType>(),
+                Arg.Any<IPreAccessPolicyEnforcer>())
+            .Returns(new JoinRequirementsValidationResult(null, autoConfirmPolicyEnabled));
+
+        // Act
+        var result = await sutProvider.Sut.ValidateAsync(BuildRequest(inviteLink, user));
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Equal(autoConfirmPolicyEnabled, result.AsSuccess.AutoConfirmPolicyEnabled);
+    }
+
     private static ConfirmOrganizationInviteLinkValidationRequest BuildRequest(OrganizationInviteLink inviteLink, User user) =>
         new()
         {

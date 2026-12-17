@@ -5,6 +5,7 @@ using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Enums;
+using Bit.Core.Settings;
 using Bit.Core.Test.Auth.AutoFixture;
 using Bit.Core.Utilities;
 using Bit.Identity.IntegrationTest.Helpers;
@@ -72,6 +73,28 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     {
         // Arrange
         using var context = await SetupWebAuthnLoginAsync(requestModel, algorithm);
+
+        // Act
+        var response = await context.PostTokenAsync();
+        var content = await response.Content.ReadAsStringAsync();
+
+        // Assert
+        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
+        Assert.Contains("access_token", content);
+    }
+
+    /// <summary>
+    /// A login passkey whose algorithm the server configuration lists as needing review still works for login.
+    /// Marking a passkey for review must not block it, so that the user can still log in and replace it.
+    /// </summary>
+    [Theory, BitAutoData, RegisterFinishRequestModelCustomize]
+    public async Task WebAuthnGrant_KeyAlgorithmNeedsReview_Succeeds(RegisterFinishRequestModel requestModel)
+    {
+        // Arrange
+        using var context = await SetupWebAuthnLoginAsync(requestModel, COSE.Algorithm.RS256,
+            algorithmsNeedingReview: [nameof(COSE.Algorithm.RS256)]);
+        Assert.Equal([COSE.Algorithm.RS256],
+            context.Factory.GetService<GlobalSettings>().WebAuthn.CoseAlgorithmsNeedingReview);
 
         // Act
         var response = await context.PostTokenAsync();
@@ -153,10 +176,17 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
     /// The returned context exposes a single <see cref="WebAuthnLoginContext.PostTokenAsync"/> call.
     /// </summary>
     private static async Task<WebAuthnLoginContext> SetupWebAuthnLoginAsync(
-        RegisterFinishRequestModel requestModel, COSE.Algorithm algorithm = COSE.Algorithm.ES256)
+        RegisterFinishRequestModel requestModel, COSE.Algorithm algorithm = COSE.Algorithm.ES256,
+        string[]? algorithmsNeedingReview = null)
     {
         requestModel.UserAsymmetricKeys = _testAccountKeys;
         var factory = new IdentityApplicationFactory();
+        for (var i = 0; i < (algorithmsNeedingReview?.Length ?? 0); i++)
+        {
+            factory.UpdateConfiguration(
+                $"globalSettings:webAuthn:algorithmsNeedingReview:{i}", algorithmsNeedingReview![i]);
+        }
+
         var user = await factory.RegisterNewIdentityFactoryUserAsync(requestModel);
 
         var authenticator = new FakeWebAuthnAuthenticator(algorithm: algorithm);
@@ -233,6 +263,8 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
         string token,
         string deviceResponseJson) : IDisposable
     {
+        public IdentityApplicationFactory Factory => factory;
+
         public Task<HttpResponseMessage> PostTokenAsync(bool includeDevice = true)
             => client.PostAsync("/connect/token", BuildTokenRequest(token, deviceResponseJson, includeDevice));
 
