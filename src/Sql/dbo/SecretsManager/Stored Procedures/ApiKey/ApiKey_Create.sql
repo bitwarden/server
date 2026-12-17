@@ -6,6 +6,7 @@ CREATE PROCEDURE [dbo].[ApiKey_Create]
     @Scope NVARCHAR(4000),
     @EncryptedPayload NVARCHAR(4000),
     @Key VARCHAR(MAX),
+    @Kind TINYINT = 0,
     @ExpireAt DATETIME2(7),
     @CreationDate DATETIME2(7),
     @RevisionDate DATETIME2(7)
@@ -22,6 +23,7 @@ BEGIN
         [Scope],
         [EncryptedPayload],
         [Key],
+        [Kind],
         [ExpireAt],
         [CreationDate],
         [RevisionDate]
@@ -35,6 +37,7 @@ BEGIN
         @Scope,
         @EncryptedPayload,
         @Key,
+        @Kind,
         @ExpireAt,
         @CreationDate,
         @RevisionDate

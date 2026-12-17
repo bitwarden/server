@@ -3272,6 +3272,11 @@ namespace Bit.MySqlMigrations.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<byte>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint unsigned")
+                        .HasDefaultValue((byte)0);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -3294,7 +3299,10 @@ namespace Bit.MySqlMigrations.Migrations
                     b.HasIndex("ServiceAccountId")
                         .HasAnnotation("SqlServer:Clustered", false);
 
-                    b.ToTable("ApiKey", (string)null);
+                    b.ToTable("ApiKey", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ApiKey_DecryptOnly", "\"Kind\" <> 1 OR (\"ServiceAccountId\" IS NOT NULL AND \"ClientSecretHash\" IS NOT NULL AND \"EncryptedPayload\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Bit.Infrastructure.EntityFramework.SecretsManager.Models.Project", b =>

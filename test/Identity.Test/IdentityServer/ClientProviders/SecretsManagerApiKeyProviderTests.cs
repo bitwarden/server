@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Repositories;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Identity.IdentityServer.ClientProviders;
@@ -127,9 +128,33 @@ public class SecretsManagerApiKeyProviderTests
         Assert.Null(client);
     }
 
+    [Fact]
+    public async Task GetAsync_DecryptOnlyKind_ReturnsNull()
+    {
+        var organizationId = Guid.NewGuid();
+        var apiKey = SetupApiKey(Guid.NewGuid(), organizationId, kind: ApiKeyKind.DecryptOnly);
+        SetupOrganization(organizationId, useSecretsManager: true, enabled: true);
+
+        var client = await _sut.GetAsync(apiKey.Id.ToString());
+
+        Assert.Null(client);
+    }
+
+    [Fact]
+    public async Task GetAsync_AccessTokenKind_ReturnsClient()
+    {
+        var organizationId = Guid.NewGuid();
+        var apiKey = SetupApiKey(Guid.NewGuid(), organizationId, kind: ApiKeyKind.AccessToken);
+        SetupOrganization(organizationId, useSecretsManager: true, enabled: true);
+
+        var client = await _sut.GetAsync(apiKey.Id.ToString());
+
+        Assert.NotNull(client);
+    }
+
     private ServiceAccountApiKeyDetails SetupApiKey(Guid? serviceAccountId, Guid organizationId,
         DateTime? expireAt = null, string? clientSecretHash = "client-secret-hash",
-        string? encryptedPayload = "encrypted-payload")
+        string? encryptedPayload = "encrypted-payload", ApiKeyKind kind = ApiKeyKind.AccessToken)
     {
         var apiKey = new ServiceAccountApiKeyDetails
         {
@@ -141,6 +166,7 @@ public class SecretsManagerApiKeyProviderTests
             Scope = "[\"api.secrets\"]",
             EncryptedPayload = encryptedPayload!,
             Key = "key",
+            Kind = kind,
             ExpireAt = expireAt,
         };
         _apiKeyRepository.GetDetailsByIdAsync(apiKey.Id).Returns(apiKey);
