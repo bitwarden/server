@@ -126,6 +126,11 @@ public class ClaimsExtensionsTests
         Assert.Null(value);
     }
 
+    /// <summary>
+    /// This test covers letters-only matching for the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag. Remove it with the
+    /// feature flag. A URI claim type that differs only in punctuation matches, as it did before exact URI matching.
+    /// </summary>
     [Fact]
     public void GetFirstMatchByLettersOnly_UriClaimTypeWithDifferentPunctuation_ReturnsValue()
     {
@@ -139,6 +144,12 @@ public class ClaimsExtensionsTests
         Assert.Equal("mail@example.com", value);
     }
 
+    /// <summary>
+    /// This test covers letters-only matching for the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag. Remove it with the
+    /// feature flag. A short claim type that differs only in punctuation or case matches, as it does with exact URI
+    /// matching.
+    /// </summary>
     [Theory]
     [InlineData("e-mail")]
     [InlineData("E_Mail")]
