@@ -18,8 +18,18 @@ namespace Bit.Services.Pam.Test.Governance.Queries;
 public class GetGovernanceActivityQueryTests
 {
     private static SutProvider<GetGovernanceActivityQuery> Setup(
-        Guid organizationId, AccessRequestDetails[]? pending = null, AccessRequestDetails[]? history = null)
+        Guid organizationId, AccessRequestDetails[]? pending = null, AccessRequestDetails[]? history = null,
+        AccessRequestDetails[]? approved = null)
     {
+        // The query counts each request once, by Id, so a fixture that left the Id unset still stands for its own request.
+        foreach (var request in (pending ?? []).Concat(approved ?? []).Concat(history ?? []))
+        {
+            if (request.Id == Guid.Empty)
+            {
+                request.Id = Guid.NewGuid();
+            }
+        }
+
         var sutProvider = new SutProvider<GetGovernanceActivityQuery>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(Now);
         sutProvider.GetDependency<ICollectionRepository>().GetManyByOrganizationIdAsync(organizationId)
@@ -27,7 +37,7 @@ public class GetGovernanceActivityQueryTests
         sutProvider.GetDependency<IAccessRequestRepository>()
             .GetManyInboxPendingByCollectionIdsAsync(Arg.Any<IEnumerable<Guid>>(), Now).Returns(pending ?? []);
         sutProvider.GetDependency<IAccessRequestRepository>()
-            .GetManyInboxApprovedByCollectionIdsAsync(Arg.Any<IEnumerable<Guid>>(), Now).Returns([]);
+            .GetManyInboxApprovedByCollectionIdsAsync(Arg.Any<IEnumerable<Guid>>(), Now).Returns(approved ?? []);
         var ended = history ?? [];
         sutProvider.GetDependency<IAccessRequestRepository>()
             .GetHistoryPageAsync(Arg.Any<AccessRequestHistoryFilter>())
@@ -76,6 +86,27 @@ public class GetGovernanceActivityQueryTests
         Assert.Equal(1, today.Canceled);
         Assert.Equal(1, yesterday.Requested);
         Assert.Equal(1, yesterday.Denied);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetAsync_ARequestInBothTheApprovedInboxAndTheHistory_IsCountedOnce(Guid organizationId)
+    {
+        // A lease revoked early leaves its request approved with a window still open, so both reads return it.
+        var revoked = new AccessRequestDetails
+        {
+            Id = Id(9),
+            CreationDate = Now.AddHours(-3),
+            Status = AccessRequestStatus.Approved,
+            ActionDate = Now.AddHours(-2),
+            Decisions = [new AccessRequestDecision { Verdict = AccessDecisionVerdict.Approve, DecidedAt = Now.AddHours(-2) }],
+        };
+        var sutProvider = Setup(organizationId, approved: [revoked], history: [revoked]);
+
+        var activity = await sutProvider.Sut.GetAsync(organizationId, null, null);
+
+        var today = activity.Points[^1];
+        Assert.Equal(1, today.Requested);
+        Assert.Equal(1, today.Approved);
     }
 
     [Theory, BitAutoData]

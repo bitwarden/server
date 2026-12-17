@@ -55,9 +55,13 @@ public class GetGovernanceActivityQuery : IGetGovernanceActivityQuery
         var endedTask = ReadEndedAsync(collectionIds, since, now);
         await Task.WhenAll(pendingTask, approvedTask, endedTask);
 
-        var requests = new List<AccessRequestDetails>(pendingTask.Result);
-        requests.AddRange(approvedTask.Result);
-        requests.AddRange(endedTask.Result.Requests);
+        // The approved inbox holds every approved request whose window is still open, including one whose lease was
+        // revoked or cancelled early, and the history read returns that same request as ended. Count each request once.
+        var requests = pendingTask.Result
+            .Concat(approvedTask.Result)
+            .Concat(endedTask.Result.Requests)
+            .DistinctBy(r => r.Id)
+            .ToList();
 
         var points = GovernanceActivityCalculator.Build(
             requests,
