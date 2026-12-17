@@ -2431,6 +2431,7 @@ public class OrganizationServiceTests
     {
         InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
         organization.Seats = 1;
+        organization.MaxAutoscaleSeats = null;
         organization.UseSecretsManager = false;
         sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType)
             .Returns(MockPlans.Get(organization.PlanType));
@@ -2466,12 +2467,50 @@ public class OrganizationServiceTests
     [Theory]
     [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
         InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
+    public async Task InviteUser_StagedUserWithPrivilegedControls_AtPasswordManagerSeatCap_ThrowsSeatLimitWithoutValidatingOrSaving(
+        Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
+        OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
+    {
+        InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
+        organization.Seats = 1;
+        organization.MaxAutoscaleSeats = 1;
+        organization.UseSecretsManager = false;
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut
+            .InviteUserAsync(organization.Id, invitor.UserId, systemUser: null, invite, externalId));
+
+        Assert.Contains("Seat limit of 1 has been reached.", exception.Message);
+        Assert.Equal(OrganizationUserStatusType.Staged, stagedUser.Status);
+        await sutProvider.GetDependency<IValidatePrivilegedControlsSeatReservationQuery>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default, default);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .CreateManyAsync(default(IEnumerable<OrganizationUser>)!);
+        await sutProvider.GetDependency<IStripePaymentService>()
+            .DidNotReceiveWithAnyArgs()
+            .AdjustSeatsAsync(default!, default!, default);
+        await sutProvider.GetDependency<IReservePrivilegedControlsSeatsCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .RunAsync(default!, default);
+        await sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .SendInvitesAsync(default!);
+        await sutProvider.GetDependency<IOrganizationUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .ReplaceAsync(default, default(IEnumerable<CollectionAccessSelection>));
+    }
+
+    [Theory]
+    [OrganizationInviteCustomize(InviteeUserType = OrganizationUserType.User,
+        InvitorUserType = OrganizationUserType.Owner), OrganizationCustomize, BitAutoData]
     public async Task InviteUser_StagedUserWithPrivilegedControls_ValidatesWithThePasswordManagerSeatsAboutToBeBought(
         Organization organization, OrganizationUserInvite invite, string externalId, OrganizationUser invitor,
         OrganizationUser stagedUser, SutProvider<OrganizationService> sutProvider)
     {
         InviteUser_ArrangeStagedUserWithPrivilegedControls(organization, invite, stagedUser, sutProvider);
         organization.Seats = 1;
+        organization.MaxAutoscaleSeats = null;
         organization.UseSecretsManager = false;
         sutProvider.GetDependency<IPricingClient>().GetPlanOrThrow(organization.PlanType)
             .Returns(MockPlans.Get(organization.PlanType));
