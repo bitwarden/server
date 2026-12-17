@@ -3,6 +3,7 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Payment.Commands;
 using Bit.Core.Billing.Payment.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Models;
 using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Test.Billing.Extensions;
@@ -546,5 +547,82 @@ public class UpdatePaymentMethodCommandTests
         await _stripeAdapter.Received(1).UpdateCustomerAsync(customer.Id,
             Arg.Is<CustomerUpdateOptions>(options =>
                 options.Metadata[MetadataKeys.BraintreeCustomerId] == "new_braintree_customer_id"));
+    }
+
+    [Theory]
+    [InlineData(SubscriptionStatus.Incomplete, true)]
+    [InlineData(SubscriptionStatus.Unpaid, true)]
+    [InlineData(SubscriptionStatus.Active, false)]
+    public async Task Run_PayPal_OpenSubscription_PaysLatestInvoiceForSubscriber(string status, bool paysInvoice)
+    {
+        var organization = new Organization
+        {
+            Id = Guid.NewGuid(),
+            GatewayCustomerId = "cus_123",
+            GatewaySubscriptionId = "sub_123"
+        };
+
+        var customer = new Customer
+        {
+            Address = new Address { Country = "US", PostalCode = "12345" },
+            Id = "cus_123",
+            Metadata = new Dictionary<string, string>
+            {
+                [MetadataKeys.BraintreeCustomerId] = "braintree_customer_id"
+            }
+        };
+
+        _subscriberService.GetCustomer(organization).Returns(customer);
+
+        var braintreeCustomer = Substitute.For<Braintree.Customer>();
+        braintreeCustomer.Id.Returns("braintree_customer_id");
+        var existing = Substitute.For<PayPalAccount>();
+        existing.IsDefault.Returns(true);
+        existing.Token.Returns("EXISTING");
+        braintreeCustomer.PaymentMethods.Returns([existing]);
+
+        _braintreeService.GetCustomer(customer).Returns(braintreeCustomer);
+        _braintreeGateway.Customer.Returns(Substitute.For<ICustomerGateway>());
+
+        var paymentMethodGateway = Substitute.For<IPaymentMethodGateway>();
+        var updated = Substitute.For<PayPalAccount>();
+        updated.Token.Returns("UPDATED");
+        var updatedResult = Substitute.For<Result<Braintree.PaymentMethod>>();
+        updatedResult.Target.Returns(updated);
+        paymentMethodGateway.CreateAsync(Arg.Any<PaymentMethodRequest>()).Returns(updatedResult);
+        _braintreeGateway.PaymentMethod.Returns(paymentMethodGateway);
+
+        _stripeAdapter.GetSubscriptionAsync("sub_123").Returns(new Stripe.Subscription
+        {
+            Id = "sub_123",
+            Status = status,
+            LatestInvoiceId = "in_123",
+            Metadata = new Dictionary<string, string>
+            {
+                [MetadataKeys.OrganizationId] = organization.Id.ToString()
+            }
+        });
+
+        var invoice = new Invoice { Id = "in_123" };
+        _stripeAdapter.UpdateInvoiceAsync("in_123",
+                Arg.Is<InvoiceUpdateOptions>(options => options.AutoAdvance == false))
+            .Returns(invoice);
+
+        var result = await _command.Run(organization,
+            new TokenizedPaymentMethod { Type = TokenizablePaymentMethodType.PayPal, Token = "TOKEN" },
+            new BillingAddress { Country = "US", PostalCode = "12345" });
+
+        Assert.True(result.IsT0);
+
+        if (paysInvoice)
+        {
+            await _braintreeService.Received(1).PayInvoice(
+                Arg.Is<SubscriberId>(id => id.IsOrganizationId && id.AsT1.Value == organization.Id),
+                invoice);
+        }
+        else
+        {
+            await _braintreeService.DidNotReceiveWithAnyArgs().PayInvoice(default!, default!);
+        }
     }
 }
