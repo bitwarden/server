@@ -13,6 +13,7 @@ public class ServiceAccount : Core.SecretsManager.Entities.ServiceAccount
     public virtual ICollection<UserServiceAccountAccessPolicy> UserAccessPolicies { get; set; }
     public virtual ICollection<ServiceAccountProjectAccessPolicy> ProjectAccessPolicies { get; set; }
     public virtual ICollection<ApiKey> ApiKeys { get; set; }
+    public virtual ICollection<ServiceAccountTrustPolicy> TrustPolicies { get; set; }
 }
 
 public class ServiceAccountMapperProfile : Profile

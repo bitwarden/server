@@ -36,6 +36,7 @@ public static class DapperServiceCollectionExtensions
     public static void AddDapperRepositories(this IServiceCollection services, bool selfHosted)
     {
         services.AddSingleton<IApiKeyRepository, ApiKeyRepository>();
+        services.AddSingleton<IServiceAccountTrustPolicyRepository, ServiceAccountTrustPolicyRepository>();
         services.AddSingleton<IAuthRequestRepository, AuthRequestRepository>();
         services.AddSingleton<ICipherRepository, CipherRepository>();
         services.AddSingleton<ICollectionCipherRepository, CollectionCipherRepository>();

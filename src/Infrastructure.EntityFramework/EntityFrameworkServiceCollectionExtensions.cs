@@ -74,6 +74,7 @@ public static class EntityFrameworkServiceCollectionExtensions
     public static void AddPasswordManagerEFRepositories(this IServiceCollection services, bool selfHosted)
     {
         services.AddSingleton<IApiKeyRepository, ApiKeyRepository>();
+        services.AddSingleton<IServiceAccountTrustPolicyRepository, ServiceAccountTrustPolicyRepository>();
         services.AddSingleton<IAuthRequestRepository, AuthRequestRepository>();
         services.AddSingleton<ICipherRepository, CipherRepository>();
         services.AddSingleton<ICollectionCipherRepository, CollectionCipherRepository>();
