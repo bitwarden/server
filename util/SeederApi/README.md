@@ -345,6 +345,67 @@ creates no rows; destroying the play that seeded the user deletes it.
 
 </details>
 
+<details id="seeding-a-reverse-premium-trial">
+<summary>Seeding a Reverse Premium Trial</summary>
+
+`UserReversePremiumTrialScene` moves an existing user into a chosen reverse Premium trial state, or on to another
+one. Seed the user with `SingleUserScene` first. The trial columns are insert-only in the server, so the scene writes
+them directly, and it stamps the user's revision dates so a signed-in client re-syncs. It does not touch the
+`pm-35254-reverse-premium-trial` feature flag: a trial grants Premium only while the flag is on and the end date has
+not passed.
+
+| Argument                     | Effect                                                                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trialDaysLeft`              | Trial group, end date = now + N days, creation date = end date − 30 days. 0 or less is a trial that ended that many days ago.                                                 |
+| `reversePremiumTrialEndDate` | The end date, as an ISO 8601 timestamp, read as UTC when it has no offset. Wins over `trialDaysLeft`. Valid only with the Trial group.                                                                       |
+| `reversePremiumTrialGroup`   | `0` Ineligible, `1` Control, `2` Trial. With `trialDaysLeft` it must be Trial. Omit it for an account that was never evaluated. Trial needs an end date; Control and Ineligible clear it. |
+| `accountAgeDays`             | The creation date, N days ago. Wins over the date `trialDaysLeft` derives.                                                                                                    |
+| `clearReversePremiumTrial`   | `true` returns the account to never evaluated: group and end date become null, creation date is unchanged. Wins over the other trial values. |
+
+The scene also takes `userId`, and leaves every value you do not send as it is. A Trial group without an end date,
+or an end date without the Trial group, returns HTTP 400.
+
+Create a user, give it 5 days left, then move the same account to an ended trial:
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "SingleUserScene",
+    "arguments": {
+      "email": "trial@example.com",
+      "password": "REPLACE_ME"
+    }
+  }'
+
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserReversePremiumTrialScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "trialDaysLeft": 5
+    }
+  }'
+
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserReversePremiumTrialScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "trialDaysLeft": -2
+    }
+  }'
+```
+
+The response contains the effective `creationDate`, `reversePremiumTrialGroup` and `reversePremiumTrialEndDate`.
+
+</details>
+
 <details>
 <summary>Seeding a PAM Access Rule</summary>
 
