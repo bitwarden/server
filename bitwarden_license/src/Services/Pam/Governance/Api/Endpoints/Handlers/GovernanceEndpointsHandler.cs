@@ -13,6 +13,7 @@ namespace Bit.Services.Pam.Governance.Api.Endpoints.Handlers;
 public class GovernanceEndpointsHandler(
     IListGovernanceCoverageQuery coverageQuery,
     IListGatingGapsQuery gatingGapsQuery,
+    IGetGovernanceActivityQuery activityQuery,
     IListGovernanceRuleChangesQuery ruleChangesQuery)
 {
     public async Task<GovernanceCoverageListResponseModel> GetCollectionCoverage(
@@ -38,6 +39,12 @@ public class GovernanceEndpointsHandler(
             page.Items.Select(g => new GovernanceGatingGapResponseModel(g)),
             page.TotalCount,
             GovernancePaging.Encode(page.NextOffset));
+    }
+
+    public async Task<GovernanceActivityResponseModel> GetActivity(Guid orgId, GovernanceActivityRequestModel request)
+    {
+        var (start, end) = request.ToRange();
+        return new GovernanceActivityResponseModel(await activityQuery.GetAsync(orgId, start, end));
     }
 
     public async Task<GovernanceRuleChangeListResponseModel> GetRuleChanges(

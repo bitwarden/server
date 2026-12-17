@@ -65,4 +65,38 @@ public class GovernanceRequestModelTests
 
         Assert.NotEmpty(errors);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("day")]
+    [InlineData("DAY")]
+    public void Activity_DayOrNoBucket_IsValid(string? bucket)
+    {
+        Assert.Empty(Validate(new GovernanceActivityRequestModel { Bucket = bucket }));
+    }
+
+    [Theory]
+    [InlineData("hour")]
+    [InlineData("week")]
+    [InlineData("")]
+    public void Activity_AnyOtherBucket_IsInvalid(string bucket)
+    {
+        var errors = Validate(new GovernanceActivityRequestModel { Bucket = bucket });
+
+        Assert.Contains(errors, e => e.MemberNames.Contains(nameof(GovernanceActivityRequestModel.Bucket)));
+    }
+
+    [Fact]
+    public void Range_NormalizesToUtc()
+    {
+        var local = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Local);
+        var unspecified = new DateTime(2026, 11, 2, 12, 0, 0, DateTimeKind.Unspecified);
+
+        var (start, end) = new GovernanceRangeRequestModel { Start = local, End = unspecified }.ToRange();
+
+        Assert.Equal(DateTimeKind.Utc, start!.Value.Kind);
+        Assert.Equal(local.ToUniversalTime(), start);
+        Assert.Equal(DateTimeKind.Utc, end!.Value.Kind);
+        Assert.Equal(unspecified.Ticks, end.Value.Ticks);
+    }
 }

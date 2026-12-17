@@ -109,6 +109,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddScoped<IListGovernanceCoverageQuery, ListGovernanceCoverageQuery>();
         services.TryAddScoped<IListGatingGapsQuery, ListGatingGapsQuery>();
+        services.TryAddScoped<IGetGovernanceActivityQuery, GetGovernanceActivityQuery>();
         services.TryAddScoped<IListGovernanceRuleChangesQuery, ListGovernanceRuleChangesQuery>();
 
         return services;

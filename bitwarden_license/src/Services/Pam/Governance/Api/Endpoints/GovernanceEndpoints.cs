@@ -27,6 +27,11 @@ internal static class GovernanceEndpoints
                     handler.GetGatingGaps(orgId, request))
             .WithName("Pam_Governance_GetGatingGaps");
 
+        group.MapGet("activity",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceActivityRequestModel request) =>
+                    handler.GetActivity(orgId, request))
+            .WithName("Pam_Governance_GetActivity");
+
         group.MapGet("rule-changes",
                 (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernanceRuleChangesRequestModel request) =>
                     handler.GetRuleChanges(orgId, request))
