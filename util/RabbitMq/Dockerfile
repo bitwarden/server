@@ -1,4 +1,4 @@
-FROM rabbitmq:4.2.9-alpine
+FROM rabbitmq:4.4.2-alpine
 
 LABEL com.bitwarden.product="bitwarden"
 
