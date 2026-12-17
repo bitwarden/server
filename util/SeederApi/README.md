@@ -482,6 +482,53 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
+<summary>Seeding PAM Credential Rotation</summary>
+
+These scenes seed the Credential rotation pages without the web vault. Seed a target system, then a managed credential
+on it. For an access connector, use `OrganizationAccessConnectorScene` (see "Seeding PAM Access Connector State").
+
+| Scene                                    | Creates                                                       |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| `OrganizationAutomaticTargetSystemScene` | An active automatic target system                             |
+| `OrganizationManualTargetSystemScene`    | An active manual target system                                |
+| `OrganizationManagedCredentialScene`     | An enabled managed credential with no schedule, never rotated |
+
+Seed these first:
+
+1. `SingleOrganizationScene` with `overrides.usePam: true`.
+2. `OrganizationLoginCipherScene` for each credential to rotate.
+
+Request fields:
+
+- Target system: `organizationId`, `name`. The response contains `targetSystemId`.
+- Managed credential: `organizationId`, `cipherId`, `targetSystemId`. Use an organization cipher with no managed
+  credential yet, and a target system in the same organization. The response contains `rotationConfigId`.
+
+> [!NOTE]
+> Only the web vault can seal a target system's settings (kind, password policy, ending sessions) and a credential's
+> account, so the scenes store a placeholder. The web vault lists the rows, flags the target systems as failing their
+> integrity check, and lets you delete them, block a delete, and mark a manual credential as rotated. It refuses to
+> create a managed credential on a seeded target system, and can't show whether a seeded target can end sessions.
+
+The scenes validate with the shared Seeder guards (organization, cipher) and do not re-check what the server would, so
+the caller sets the rest up.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationManagedCredentialScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "cipherId": "<cipherId>",
+      "targetSystemId": "<targetSystemId>"
+    }
+  }'
+```
+
+</details>
+
+<details>
 <summary>Seeding an Organization Invite Link</summary>
 
 `OrganizationInviteLinkScene` creates an invite link for an existing organization and returns the full, working
