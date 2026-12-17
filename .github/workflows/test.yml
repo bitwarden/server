@@ -42,6 +42,14 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
 
+      - name: Verify NuGet lock files are up to date
+        run: |
+          dotnet restore bitwarden-server.slnx --force-evaluate
+          if ! git diff --exit-code -- '**/packages.lock.json'; then
+            echo "One or more packages.lock.json files are out of date. Run 'dotnet restore bitwarden-server.slnx --force-evaluate' locally and commit the changes." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
       - name: Install rust
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
