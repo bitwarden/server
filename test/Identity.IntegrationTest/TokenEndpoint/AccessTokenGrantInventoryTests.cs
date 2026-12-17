@@ -42,7 +42,8 @@ public class AccessTokenGrantInventoryTests
 
     /// <summary>
     /// Client providers that build clients from a prefixed client id (<c>prefix.identifier</c>), mapped to whether
-    /// their clients issue user access tokens. Every provider's clients use the client_credentials grant.
+    /// their clients issue user access tokens. Clients use the client_credentials grant, except SecretsManagerApiKeyProvider
+    /// decrypt-only keys, which use the token-exchange grant (see <see cref="CustomGrantTypes.TokenExchange"/>).
     /// </summary>
     private static readonly Dictionary<Type, bool> _clientProviders = new()
     {
@@ -76,7 +77,7 @@ public class AccessTokenGrantInventoryTests
             .Select(validator => validator.GrantType)
             .ToHashSet();
 
-        Assert.Equal([CustomGrantTypes.SendAccess, CustomGrantTypes.WebAuthn], extensionGrantTypes.Order());
+        Assert.Equal([CustomGrantTypes.SendAccess, CustomGrantTypes.TokenExchange, CustomGrantTypes.WebAuthn], extensionGrantTypes.Order());
     }
 
     /// <summary>
