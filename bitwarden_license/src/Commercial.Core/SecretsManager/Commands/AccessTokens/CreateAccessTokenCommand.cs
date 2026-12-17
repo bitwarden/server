@@ -3,6 +3,7 @@ using System.Text;
 using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Commands.AccessTokens.Interfaces;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Utilities;
@@ -22,6 +23,13 @@ public class CreateAccessTokenCommand : ICreateAccessTokenCommand
     public async Task<ApiKeyClientSecretDetails> CreateAsync(ApiKey apiKey)
     {
         if (apiKey.ServiceAccountId == null)
+        {
+            throw new BadRequestException();
+        }
+
+        // Decrypt-only keys must carry the client-encrypted payload and key, matching the Kind = 1 check constraint.
+        if (apiKey.Kind == ApiKeyKind.DecryptOnly &&
+            (string.IsNullOrWhiteSpace(apiKey.EncryptedPayload) || string.IsNullOrWhiteSpace(apiKey.Key)))
         {
             throw new BadRequestException();
         }
