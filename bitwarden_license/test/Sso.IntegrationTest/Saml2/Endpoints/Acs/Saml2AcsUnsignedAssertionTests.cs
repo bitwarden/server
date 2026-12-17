@@ -5,7 +5,7 @@ using Bit.Sso.IntegrationTest.Helpers;
 using Sustainsys.Saml2;
 using Xunit;
 
-namespace Bit.Sso.IntegrationTest.Saml2.Acs;
+namespace Bit.Sso.IntegrationTest.Saml2.Endpoints.Acs;
 
 /// <summary>
 /// Posts an unsigned SAML response to the assertion consumer service (ACS) URL through the whole

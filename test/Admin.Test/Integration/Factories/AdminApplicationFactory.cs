@@ -8,12 +8,14 @@ using Bit.Core.Services;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Test.Common.Helpers;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Organization = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Organization;
 using Provider = Bit.Infrastructure.EntityFramework.Providers.Models.Provider;
@@ -32,13 +34,18 @@ public sealed class AdminApplicationFactory : IAsyncDisposable
     private readonly SqliteConnection _connection;
     private readonly WebApplicationFactory<Bit.Admin.Program> _factory;
 
-    public AdminApplicationFactory()
+    public AdminApplicationFactory() : this(Environments.Development)
+    {
+    }
+
+    internal AdminApplicationFactory(string environmentName)
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
         _factory = new WebApplicationFactory<Bit.Admin.Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseEnvironment(environmentName);
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>

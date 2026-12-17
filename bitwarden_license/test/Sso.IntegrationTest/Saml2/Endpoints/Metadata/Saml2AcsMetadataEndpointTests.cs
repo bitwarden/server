@@ -8,7 +8,7 @@ using Bit.Core.Utilities;
 using Bit.Sso.IntegrationTest.Helpers;
 using Xunit;
 
-namespace Bit.Sso.IntegrationTest.Saml2.Metadata;
+namespace Bit.Sso.IntegrationTest.Saml2.Endpoints.Metadata;
 
 /// <summary>
 /// The SAML metadata at <c>/saml2/{organizationId}</c> exists only for an organization with a SAML 2.0
