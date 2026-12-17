@@ -216,6 +216,7 @@ public static partial class FeatureFlagKeys
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
     public const string PM38728_SendInvoicePriceMigration = "pm-38728-send-invoice-price-migration";
     public const string PM39883_Pam_Billing_Support = "pm-39883-pam-billing-support";
+    public const string PM41286_BlockSelfServeOnManualSchedules = "pm-41286-block-self-serve-on-manual-schedules";
     public const string PM42214_FeatureBasedUpgradePaths = "pm-42214-feature-based-upgrade-paths";
 
     /* Key Management Team */
@@ -240,6 +241,7 @@ public static partial class FeatureFlagKeys
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
     public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
     public const string P384Passkeys = "p384-passkeys";
+    public const string P521Passkeys = "p521-passkeys";
     public const string MlDsaPasskeys = "ml-dsa-passkeys";
 
     /* Mobile Team */
@@ -309,6 +311,7 @@ public static partial class FeatureFlagKeys
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
     public const string SmCli = "sm-2107-cli";
+    public const string SmTableV2 = "sm-2034-table-v-2";
 
     /* Skunkworks Team */
     public const string DesktopWebAuthnClientWindows = "pm-46060-desktop-webauthn-client-windows";
@@ -328,6 +331,7 @@ public static partial class FeatureFlagKeys
     public const string Milestone11AppPageImprovements = "pm-30538-dirt-milestone-11-app-page-improvements";
     public const string AccessIntelligenceNewArchitecture = "pm-31936-access-intelligence-new-architecture";
     public const string PasskeyDirectoryReport = "inno-passkey-directory-report";
+    public const string PasskeyDirectoryReportOrganizations = "inno-passkey-directory-report-organizations";
     public const string AccessIntelligenceAdoptionUxImprovements = "pm-34723-access-intelligence-adoption-ux-improvements";
     public const string EventManagementForGenericHec = "event-management-for-generic-hec";
     public const string BrowserExtensionHealthReport = "pm-35928-premium-user-health-reports";

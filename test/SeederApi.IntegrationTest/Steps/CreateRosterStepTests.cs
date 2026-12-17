@@ -105,11 +105,11 @@ public class CreateRosterStepTests
         new CreateRosterStep("test").Execute(context);
 
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
-        Assert.Matches(new Regex(@"^[a-f0-9]{8}\+jared@bw\.example$"), context.Owner.Email);
+        Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
 
         // Non-owner roster users still get the mangled {prefix}@{domain} form, not the override.
         var nonOwner = context.Users.Single(u => u.Id != context.Owner.Id);
-        Assert.Matches(new Regex($@"^[a-f0-9]{{8}}\+member\.one@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
+        Assert.Matches(new Regex($@"^member\.one\+[a-f0-9]{{8}}@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
     }
 
     [Fact]

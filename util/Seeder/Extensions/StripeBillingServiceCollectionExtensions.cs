@@ -32,7 +32,8 @@ public static class StripeBillingServiceCollectionExtensions
     /// Registers the constructor closure of the two Seeder services and nothing more, rather than calling
     /// <c>AddBillingOperations()</c>. The SeederApi validates every registration at startup in Development,
     /// and <c>AddBillingOperations()</c> registers commands whose dependencies (such as <c>IUserService</c>) no
-    /// seeder host provides. The closure is <c>OrganizationBillingService</c>, <c>SubscriberService</c>,
+    /// seeder host provides. The closure is <c>OrganizationBillingService</c>,
+    /// <c>SubscriptionChangesBlockedQuery</c>, <c>SubscriberService</c>,
     /// <c>HasPaymentMethodQuery</c>, <c>SubscriptionDiscountService</c> and its audience filters,
     /// <c>PriceIncreaseScheduler</c>, <c>SubscriptionScheduleCreator</c>, <c>TaxService</c>, the pricing client,
     /// the Stripe adapter, the Braintree gateway, and the organization ability cache, which the hosts'
@@ -58,6 +59,7 @@ public static class StripeBillingServiceCollectionExtensions
         services.AddScoped<IDiscountAudienceFilter, UserHasNoPreviousSubscriptionsFilter>();
         services.AddScoped<IDiscountAudienceFilterFactory, DiscountAudienceFilterFactory>();
         services.AddTransient<ISubscriptionDiscountService, SubscriptionDiscountService>();
+        services.AddTransient<ISubscriptionChangesBlockedQuery, SubscriptionChangesBlockedQuery>();
         services.AddTransient<IOrganizationBillingService, OrganizationBillingService>();
 
         services.AddSingleton<IStripeAdapter, StripeAdapter>();

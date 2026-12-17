@@ -107,7 +107,7 @@ public class OrganizationVaultOptions
 
     /// <summary>
     /// Override email for the organization owner. When null, defaults to <c>owner@&lt;Domain&gt;</c>.
-    /// Passed through the mangler, so <c>--mangle</c> applies a unique prefix when enabled.
+    /// Passed through the mangler, so <c>--mangle</c> adds a unique plus-address tag (<c>local+id@domain</c>) when enabled.
     /// </summary>
     public string? OwnerEmail { get; init; }
 
