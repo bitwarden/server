@@ -1,8 +1,10 @@
 ﻿using Bit.Core.Settings;
 using Bit.SharedWeb.Utilities;
+using Bitwarden.Server.Sdk.Environment.Setup;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace Bit.SharedWeb.Test.Utilities;
@@ -220,16 +222,162 @@ public class GlobalSettingsServiceCollectionExtensionsTests
         Assert.Equal("added-afterward", returned.SiteName);
     }
 
-    private static IHost BuildHostWithDevSelfHostOverride(Dictionary<string, string?>? sourceAddedAfterward)
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, "unknown")]
+    [InlineData(true, true, "lite")]
+    public void AddGlobalSettings_ConfiguresSelfHostDetailsFromGlobalSettings(
+        bool selfHosted, bool liteDeployment, string? expectedFlavor)
     {
-        return new HostBuilder()
-            .UseEnvironment("Development")
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(BuildConfiguration(new()
+        {
+            { "GlobalSettings:SelfHosted", selfHosted.ToString() },
+            { "GlobalSettings:LiteDeployment", liteDeployment.ToString() },
+        }));
+        services.AddSingleton(BuildEnvironment("Production"));
+
+        services.AddGlobalSettings();
+
+        using var provider = services.BuildServiceProvider();
+        var details = provider.GetRequiredService<IOptions<SelfHostDetails>>().Value;
+        Assert.Equal(selfHosted, details.SelfHosted);
+        Assert.Equal(expectedFlavor, details.SelfHostFlavor);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddGlobalSettingsServices_ConfiguresSelfHostDetailsFromGlobalSettings(bool selfHosted)
+    {
+        var services = new ServiceCollection();
+
+        services.AddGlobalSettingsServices(
+            BuildConfiguration(new() { { "GlobalSettings:SelfHosted", selfHosted.ToString() } }),
+            BuildEnvironment("Production"));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal(selfHosted, provider.GetRequiredService<IOptions<SelfHostDetails>>().Value.SelfHosted);
+    }
+
+    [Fact]
+    public void AddGlobalSettingsServices_DevelopmentWithDevelopSelfHosted_ReportsSelfHostedFromOverride()
+    {
+        // Without ConfigureDevSelfHostOverride(), only the bound GlobalSettings sees the override.
+        // Configuration still says globalSettings:selfHosted is false.
+        var services = new ServiceCollection();
+
+        services.AddGlobalSettingsServices(
+            BuildConfiguration(new()
+            {
+                { "GlobalSettings:SelfHosted", "false" },
+                { "developSelfHosted", "true" },
+                { "Dev:SelfHostOverride:GlobalSettings:SelfHosted", "true" },
+            }),
+            BuildEnvironment("Development"));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.True(provider.GetRequiredService<IOptions<SelfHostDetails>>().Value.SelfHosted);
+    }
+
+    [Fact]
+    public void AddGlobalSettings_WithDevSelfHostOverrideProvider_ReportsSelfHostedFromOverride()
+    {
+        using var host = BuildHostWithDevSelfHostOverride(sourceAddedAfterward: null, new()
+        {
+            { "Dev:SelfHostOverride:GlobalSettings:SelfHosted", "true" },
+        });
+
+        Assert.True(host.Services.GetRequiredService<IOptions<SelfHostDetails>>().Value.SelfHosted);
+    }
+
+    [Fact]
+    public void AddGlobalSettingsAndAddGlobalSettingsServices_RegisterSelfHostDetailsServicesOnce()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(BuildConfiguration());
+        services.AddSingleton(BuildEnvironment("Production"));
+
+        services.AddGlobalSettings();
+        services.AddGlobalSettings();
+        services.AddGlobalSettingsServices(BuildConfiguration(), BuildEnvironment("Production"));
+
+        Assert.Single(services, sd => sd.ServiceType == typeof(IConfigureOptions<SelfHostDetails>));
+        Assert.Single(services, sd => sd.ServiceType == typeof(IValidateOptions<SelfHostDetails>));
+    }
+
+    [Fact]
+    public void AddGlobalSettings_SelfHostDetailsOverriddenToDisagree_FailsValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(BuildConfiguration(new()
+        {
+            { "GlobalSettings:SelfHosted", "true" },
+        }));
+        services.AddSingleton(BuildEnvironment("Production"));
+
+        services.AddGlobalSettings();
+        services.Configure<SelfHostDetails>(details => details.MakeCloud());
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<OptionsValidationException>(
+            () => provider.GetRequiredService<IOptions<SelfHostDetails>>().Value);
+        Assert.Contains("IBitwardenEnvironment.SelfHosted is False but GlobalSettings.SelfHosted is True",
+            exception.Message);
+    }
+
+    [Fact]
+    public async Task AddGlobalSettings_SelfHostDetailsOverriddenToDisagree_FailsHostStartup()
+    {
+        using var host = new HostBuilder()
             .ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                { "GlobalSettings:SiteName", "base" },
-                { "developSelfHosted", "true" },
-                { "Dev:SelfHostOverride:GlobalSettings:SiteName", "override" },
+                { "GlobalSettings:SelfHosted", "true" },
             }))
+            .ConfigureServices(services =>
+            {
+                services.AddGlobalSettings();
+                services.Configure<SelfHostDetails>(details => details.MakeCloud());
+            })
+            .Build();
+
+        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+    }
+
+    [Fact]
+    public async Task AddGlobalSettings_SelfHostDetailsAgree_StartsHost()
+    {
+        using var host = new HostBuilder()
+            .ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                { "GlobalSettings:SelfHosted", "true" },
+            }))
+            .ConfigureServices(services => services.AddGlobalSettings())
+            .Build();
+
+        await host.StartAsync();
+        await host.StopAsync();
+    }
+
+    private static IHost BuildHostWithDevSelfHostOverride(
+        Dictionary<string, string?>? sourceAddedAfterward,
+        Dictionary<string, string?>? additionalBaseValues = null)
+    {
+        var baseValues = new Dictionary<string, string?>
+        {
+            { "GlobalSettings:SiteName", "base" },
+            { "developSelfHosted", "true" },
+            { "Dev:SelfHostOverride:GlobalSettings:SiteName", "override" },
+        };
+
+        foreach (var (key, value) in additionalBaseValues ?? [])
+        {
+            baseValues[key] = value;
+        }
+
+        return new HostBuilder()
+            .UseEnvironment("Development")
+            .ConfigureAppConfiguration(config => config.AddInMemoryCollection(baseValues))
             .ConfigureDevSelfHostOverride()
             .ConfigureAppConfiguration(config =>
             {

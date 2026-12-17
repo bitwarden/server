@@ -16,6 +16,11 @@
          in favor Bit.HttpExtensions. Keep it a warning (not an error) so existing consumers build while we migrate them.
     -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);BWA0001</WarningsNotAsErrors>
+    <!--
+        BWP0002: soft-deprecation of GlobalSettings.SelfHosted in favor of IBitwardenEnvironment.SelfHosted.
+        Keep it a warning (not an error) so existing call sites build while their owners migrate them.
+    -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);BWP0002</WarningsNotAsErrors>
     <NuGetAuditLevel>critical</NuGetAuditLevel>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
