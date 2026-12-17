@@ -72,7 +72,7 @@ public class IPAddressExtensionsTests
     [Theory]
     [InlineData("::1", true)]                       // Loopback
     [InlineData("::", true)]                        // Unspecified
-    [InlineData("::2", false)]                      // Adjacent to unspecified, not reserved
+    [InlineData("::2", true)]                       // Inside ::/96 IPv4-compatible range
     [InlineData("fc00::1", true)]                   // ULA
     [InlineData("fd00::1", true)]                   // ULA
     [InlineData("fe80::1", true)]                   // Link-local
@@ -213,6 +213,19 @@ public class IPAddressExtensionsTests
     [InlineData("2001:ffff::1", false)]             // Just below 2002::/16; embedded decoding skipped
     [InlineData("2003::", false)]                   // Just above 2002::/16; embedded decoding skipped
     public void IsInternal_6to4_StrictPrefix_ReturnsExpected(string ipString, bool expected)
+    {
+        var ip = IPAddress.Parse(ipString);
+        Assert.Equal(expected, ip.IsInternal());
+    }
+
+    [Theory]
+    [InlineData("::10.0.0.1", true)]        // IPv4-compatible alias of RFC 1918
+    [InlineData("::169.254.169.254", true)] // IPv4-compatible alias of cloud metadata
+    [InlineData("::127.0.0.1", true)]       // IPv4-compatible alias of loopback
+    [InlineData("::8.8.8.8", true)]         // Deprecated range is blocked as a whole
+    [InlineData("::2", true)]               // Low end of ::/96
+    [InlineData("::1:0:0", false)]          // Outside ::/96
+    public void IsInternal_IPv4CompatibleIPv6_ReturnsExpected(string ipString, bool expected)
     {
         var ip = IPAddress.Parse(ipString);
         Assert.Equal(expected, ip.IsInternal());

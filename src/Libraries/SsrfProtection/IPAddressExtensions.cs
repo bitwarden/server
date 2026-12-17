@@ -34,6 +34,7 @@ public static class IPAddressExtensions
     [
         new(IPAddress.Parse("::"), 128),              // RFC 4291 Unspecified
         new(IPAddress.Parse("::1"), 128),             // RFC 4291 Loopback
+        new(IPAddress.Parse("::"), 96),               // RFC 4291 IPv4-compatible IPv6 (deprecated, ::a.b.c.d)
         new(IPAddress.Parse("64:ff9b:1::"), 48),      // RFC 8215 NAT64 local-use
         new(IPAddress.Parse("100::"), 64),            // RFC 6666 Discard-only
         new(IPAddress.Parse("2001::"), 32),           // RFC 4380 Teredo
