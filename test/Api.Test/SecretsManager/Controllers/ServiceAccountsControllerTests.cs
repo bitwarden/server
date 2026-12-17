@@ -12,10 +12,12 @@ using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Commands.AccessTokens.Interfaces;
 using Bit.Core.SecretsManager.Commands.ServiceAccounts.Interfaces;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Queries.ServiceAccounts.Interfaces;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Settings;
 using Bit.Core.Test.Billing.Mocks;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -231,6 +233,84 @@ public class ServiceAccountsControllerTests
         await sutProvider.Sut.CreateAccessTokenAsync(serviceAccount.Id, data);
         await sutProvider.GetDependency<ICreateAccessTokenCommand>().Received(1)
             .CreateAsync(Arg.Any<ApiKey>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateDecryptKey_SelfHosted_Throws(SutProvider<ServiceAccountsController> sutProvider,
+        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount)
+    {
+        sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(true);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.CreateDecryptKeyAsync(serviceAccount.Id, data));
+        await sutProvider.GetDependency<ICreateAccessTokenCommand>().DidNotReceiveWithAnyArgs()
+            .CreateAsync(Arg.Any<ApiKey>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateDecryptKey_NoAccess_Throws(SutProvider<ServiceAccountsController> sutProvider,
+        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount)
+    {
+        sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IServiceAccountRepository>().GetByIdAsync(serviceAccount.Id).Returns(serviceAccount);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), serviceAccount,
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Failed());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.CreateDecryptKeyAsync(serviceAccount.Id, data));
+        await sutProvider.GetDependency<ICreateAccessTokenCommand>().DidNotReceiveWithAnyArgs()
+            .CreateAsync(Arg.Any<ApiKey>());
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateDecryptKey_Success_CreatesDecryptOnlyKind(
+        SutProvider<ServiceAccountsController> sutProvider,
+        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount, string mockClientSecret)
+    {
+        sutProvider.GetDependency<IGlobalSettings>().SelfHosted.Returns(false);
+        sutProvider.GetDependency<IServiceAccountRepository>().GetByIdAsync(serviceAccount.Id).Returns(serviceAccount);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), serviceAccount,
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Success());
+        sutProvider.GetDependency<ICreateAccessTokenCommand>().CreateAsync(default)
+            .ReturnsForAnyArgs(ci => new ApiKeyClientSecretDetails
+            {
+                ApiKey = ci.Arg<ApiKey>(),
+                ClientSecret = mockClientSecret
+            });
+
+        var result = await sutProvider.Sut.CreateDecryptKeyAsync(serviceAccount.Id, data);
+
+        Assert.Equal(mockClientSecret, result.ClientSecret);
+        await sutProvider.GetDependency<ICreateAccessTokenCommand>().Received(1)
+            .CreateAsync(Arg.Is<ApiKey>(k => k.Kind == ApiKeyKind.DecryptOnly &&
+                                             k.ServiceAccountId == serviceAccount.Id));
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateAccessToken_CreatesAccessTokenKind(SutProvider<ServiceAccountsController> sutProvider,
+        AccessTokenCreateRequestModel data, ServiceAccount serviceAccount, string mockClientSecret)
+    {
+        sutProvider.GetDependency<IServiceAccountRepository>().GetByIdAsync(serviceAccount.Id).Returns(serviceAccount);
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), serviceAccount,
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Success());
+        sutProvider.GetDependency<ICreateAccessTokenCommand>().CreateAsync(default)
+            .ReturnsForAnyArgs(ci => new ApiKeyClientSecretDetails
+            {
+                ApiKey = ci.Arg<ApiKey>(),
+                ClientSecret = mockClientSecret
+            });
+
+        await sutProvider.Sut.CreateAccessTokenAsync(serviceAccount.Id, data);
+
+        await sutProvider.GetDependency<ICreateAccessTokenCommand>().Received(1)
+            .CreateAsync(Arg.Is<ApiKey>(k => k.Kind == ApiKeyKind.AccessToken));
     }
 
     [Theory]

@@ -4,6 +4,7 @@
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -15,9 +16,11 @@ using Bit.Core.SecretsManager.AuthorizationRequirements;
 using Bit.Core.SecretsManager.Commands.AccessTokens.Interfaces;
 using Bit.Core.SecretsManager.Commands.ServiceAccounts.Interfaces;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Queries.ServiceAccounts.Interfaces;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Services;
+using Bitwarden.Server.Sdk.Features;
 using Bit.Core.Settings;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -256,6 +259,36 @@ public class ServiceAccountsController : Controller
         }
 
         var result = await _createAccessTokenCommand.CreateAsync(request.ToApiKey(id));
+        return new AccessTokenCreationResponseModel(result);
+    }
+
+    /// <summary>
+    /// Creates a decrypt-only key. It is stored as an ApiKey with Kind = DecryptOnly and is only usable with the
+    /// token exchange grant. The client assembles the decrypt-only key string from the returned client secret. That
+    /// string is not an access token, so it does not carry the access token prefix.
+    /// </summary>
+    [HttpPost("{id}/decrypt-keys")]
+    [RequireFeature(FeatureFlagKeys.SmOidcWorkloadIdentity)]
+    public async Task<AccessTokenCreationResponseModel> CreateDecryptKeyAsync([FromRoute] Guid id,
+        [FromBody] AccessTokenCreateRequestModel request)
+    {
+        // Cloud only
+        if (_globalSettings.SelfHosted)
+        {
+            throw new NotFoundException();
+        }
+
+        var serviceAccount = await _serviceAccountRepository.GetByIdAsync(id);
+        var authorizationResult =
+            await _authorizationService.AuthorizeAsync(User, serviceAccount,
+                ServiceAccountOperations.CreateAccessToken);
+
+        if (!authorizationResult.Succeeded)
+        {
+            throw new NotFoundException();
+        }
+
+        var result = await _createAccessTokenCommand.CreateAsync(request.ToApiKey(id, ApiKeyKind.DecryptOnly));
         return new AccessTokenCreationResponseModel(result);
     }
 

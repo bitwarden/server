@@ -3,6 +3,7 @@
 
 using Bit.Core.Models.Api;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 
 namespace Bit.Api.SecretsManager.Models.Response;
 
@@ -16,6 +17,7 @@ public class AccessTokenResponseModel : ResponseModel
         Id = apiKey.Id;
         Name = apiKey.Name;
         Scopes = apiKey.GetScopes();
+        Kind = apiKey.Kind;
 
         ExpireAt = apiKey.ExpireAt;
         CreationDate = apiKey.CreationDate;
@@ -29,6 +31,7 @@ public class AccessTokenResponseModel : ResponseModel
     public Guid Id { get; set; }
     public string Name { get; set; }
     public ICollection<string> Scopes { get; set; }
+    public ApiKeyKind Kind { get; set; }
 
     public DateTime? ExpireAt { get; set; }
     public DateTime CreationDate { get; set; }

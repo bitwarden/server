@@ -3,6 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.Utilities;
 
 namespace Bit.Api.SecretsManager.Models.Request;
@@ -25,7 +26,7 @@ public class AccessTokenCreateRequestModel : IValidatableObject
 
     public DateTime? ExpireAt { get; set; }
 
-    public ApiKey ToApiKey(Guid serviceAccountId)
+    public ApiKey ToApiKey(Guid serviceAccountId, ApiKeyKind kind = ApiKeyKind.AccessToken)
     {
         return new ApiKey()
         {
@@ -35,6 +36,7 @@ public class AccessTokenCreateRequestModel : IValidatableObject
             ExpireAt = ExpireAt,
             Scope = "[\"api.secrets\"]",
             EncryptedPayload = EncryptedPayload,
+            Kind = kind,
         };
     }
 
