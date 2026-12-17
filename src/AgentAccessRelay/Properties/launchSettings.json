@@ -1,0 +1,19 @@
+{
+  "profiles": {
+    "AgentAccessRelay": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:61850",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "AgentAccessRelay-SelfHost": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:61851",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "developSelfHosted": "true"
+      }
+    }
+  }
+}

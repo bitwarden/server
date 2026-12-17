@@ -16,6 +16,7 @@
   </Folder>
   <Folder Name="/src - AGPL/">
     <Project Path="src/Admin/Admin.csproj" />
+    <Project Path="src/AgentAccessRelay/AgentAccessRelay.csproj" />
     <Project Path="src/Api/Api.csproj" />
     <Project Path="src/Billing/Billing.csproj" />
     <Project Path="src/Core/Core.csproj" />
@@ -69,6 +70,7 @@
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/Admin.Test/Admin.Test.csproj" />
+    <Project Path="test/AgentAccessRelay.Test/AgentAccessRelay.Test.csproj" />
     <Project Path="test/Api.IntegrationTest/Api.IntegrationTest.csproj" />
     <Project Path="test/Api.Test/Api.Test.csproj" />
     <Project Path="test/Billing.IntegrationTest/Billing.IntegrationTest.csproj" />
