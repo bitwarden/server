@@ -4,7 +4,7 @@ using Bit.Core.Sso;
 using Xunit;
 using static Bit.Sso.IntegrationTest.Helpers.Saml2OutboundSigningTestHelpers;
 
-namespace Bit.Sso.IntegrationTest.Saml2.Metadata;
+namespace Bit.Sso.IntegrationTest.Saml2.Endpoints.Metadata;
 
 /// <summary>
 /// An anonymous GET to <c>/saml2/{organizationId}</c> returns the service provider metadata, which the handler

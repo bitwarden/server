@@ -6,7 +6,7 @@ using Bit.Core.Sso;
 using Xunit;
 using static Bit.Sso.IntegrationTest.Helpers.Saml2OutboundSigningTestHelpers;
 
-namespace Bit.Sso.IntegrationTest.Saml2.SignIn;
+namespace Bit.Sso.IntegrationTest.Saml2.Endpoints.SignIn;
 
 /// <summary>
 /// An anonymous GET to <c>/saml2/{organizationId}/SignIn</c> makes the handler build an AuthnRequest for

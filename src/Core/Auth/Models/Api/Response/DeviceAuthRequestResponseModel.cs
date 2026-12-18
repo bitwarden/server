@@ -47,8 +47,7 @@ public class DeviceAuthRequestResponseModel : ResponseModel
     public DateTime CreationDate { get; set; }
     public DateTime? LastActivityDate { get; set; }
     public bool IsTrusted { get; set; }
-    [EncryptedString]
-    [EncryptedStringLength(2000)]
+    [UnsignedSharedKey]
     public string EncryptedUserKey { get; set; }
     [EncryptedString]
     [EncryptedStringLength(2000)]

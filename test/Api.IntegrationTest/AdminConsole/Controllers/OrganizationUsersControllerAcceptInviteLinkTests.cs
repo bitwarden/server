@@ -9,6 +9,8 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Auth.Entities;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -307,6 +309,44 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
         await AssertAcceptedMemberAsync(joinerEmail);
     }
 
+    // The Automatic User Confirmation policy forbids emergency access for members, so accepting a pending
+    // email invitation through the link must remove the joiner's existing emergency access grants.
+    [Fact]
+    public async Task AcceptInviteLink_WithPendingOwnerInvitation_WhenAutoConfirmPolicyEnabled_RemovesEmergencyAccess()
+    {
+        await EnableAutoConfirmPolicyAsync();
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        var joiner = await GetUserAsync(joinerEmail);
+        await CreateTakeoverGrantAsync(joiner);
+        await CreatePendingEmailInvitationAsync(joinerEmail, OrganizationUserType.Owner);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var organizationUser = await AssertAcceptedMemberAsync(joinerEmail);
+        Assert.Equal(OrganizationUserType.Owner, organizationUser.Type);
+        await AssertNoEmergencyAccessGrantsAsync(joiner);
+    }
+
+    // Same rule for a joiner with no prior membership: the new accepted membership must not carry
+    // emergency access with it.
+    [Fact]
+    public async Task AcceptInviteLink_WithNewMembership_WhenAutoConfirmPolicyEnabled_RemovesEmergencyAccess()
+    {
+        await EnableAutoConfirmPolicyAsync();
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        var joiner = await GetUserAsync(joinerEmail);
+        await CreateTakeoverGrantAsync(joiner);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertAcceptedMemberAsync(joinerEmail);
+        await AssertNoEmergencyAccessGrantsAsync(joiner);
+    }
+
     // Existing-invitation path: accepting a pending email invitation via the link links and accepts the user.
     [Fact]
     public async Task AcceptInviteLink_WithExistingInvitation_WithValidRequest_ReturnsOk()
@@ -592,6 +632,49 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
         });
     }
 
+    private async Task EnableAutoConfirmPolicyAsync()
+    {
+        _organization.UseAutomaticUserConfirmation = true;
+        await EnablePolicyAsync(PolicyType.AutomaticUserConfirmation);
+    }
+
+    private async Task<User> GetUserAsync(string email)
+    {
+        var user = await _factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.NotNull(user);
+        return user;
+    }
+
+    // Seeds a confirmed Takeover grant from the joiner to an outside contact, as if the joiner had set up
+    // emergency access before joining the organization.
+    private async Task CreateTakeoverGrantAsync(User grantor)
+    {
+        var granteeEmail = $"integration-test{Guid.NewGuid()}@example.com";
+        await _factory.LoginWithNewAccount(granteeEmail);
+        var grantee = await GetUserAsync(granteeEmail);
+
+        await _factory.GetService<IEmergencyAccessRepository>().CreateAsync(new EmergencyAccess
+        {
+            GrantorId = grantor.Id,
+            GranteeId = grantee.Id,
+            Email = granteeEmail,
+            Type = EmergencyAccessType.Takeover,
+            Status = EmergencyAccessStatusType.Confirmed,
+            WaitTimeDays = 1,
+            KeyEncrypted = "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=",
+        });
+
+        Assert.Single(await _factory.GetService<IEmergencyAccessRepository>()
+            .GetManyDetailsByGrantorIdAsync(grantor.Id));
+    }
+
+    private async Task AssertNoEmergencyAccessGrantsAsync(User grantor)
+    {
+        var grants = await _factory.GetService<IEmergencyAccessRepository>()
+            .GetManyDetailsByGrantorIdAsync(grantor.Id);
+        Assert.Empty(grants);
+    }
+
     private async Task<OrganizationInviteLinkResponseModel> CreateInviteLinkAsync()
     {
         var createResponse = await _client.PostAsJsonAsync(
@@ -656,7 +739,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
     // Creates a pending email invitation (Invited, no linked UserId) so the accept resolves an existing
     // membership and takes the AcceptExistingInviteAsync path.
-    private async Task CreatePendingEmailInvitationAsync(string joinerEmail)
+    private async Task CreatePendingEmailInvitationAsync(string joinerEmail,
+        OrganizationUserType type = OrganizationUserType.User)
     {
         var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
         await organizationUserRepository.CreateAsync(new OrganizationUser
@@ -664,7 +748,7 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             OrganizationId = _organization.Id,
             UserId = null,
             Email = joinerEmail,
-            Type = OrganizationUserType.User,
+            Type = type,
             Status = OrganizationUserStatusType.Invited,
         });
     }
