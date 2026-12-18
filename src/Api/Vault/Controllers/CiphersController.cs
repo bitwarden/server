@@ -1745,11 +1745,7 @@ public class CiphersController : Controller
             throw new NotFoundException();
         }
 
-        // No valid active lease, so the caller must not get the attachment.
-        if (await _cipherLeaseGate.AuthorizeAdminReadAsync(userId, cipher.OrganizationId.Value, cipher) is null)
-        {
-            throw new NotFoundException();
-        }
+        await _cipherLeaseGate.EnsureCanReadAttachmentAsAdminAsync(userId, cipher.OrganizationId.Value, cipher);
 
         var result = await _cipherService.GetAttachmentDownloadDataAsync(cipher, attachmentId);
         return new AttachmentResponseModel(result);
@@ -1765,11 +1761,7 @@ public class CiphersController : Controller
             throw new NotFoundException();
         }
 
-        // No valid active lease, so the caller must not get the attachment.
-        if (await _cipherLeaseGate.AuthorizeReadAsync(userId, cipher) is null)
-        {
-            throw new NotFoundException();
-        }
+        await _cipherLeaseGate.EnsureCanReadAttachmentAsync(userId, cipher);
 
         var result = await _cipherService.GetAttachmentDownloadDataAsync(cipher, attachmentId);
         return new AttachmentResponseModel(result);

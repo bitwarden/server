@@ -27,7 +27,19 @@ public interface ICipherLeaseGate
     /// (not gated, or gated with a valid active lease), or <c>null</c> when the caller is blocked and
     /// must receive the partial shape.
     /// </summary>
+    /// <remarks>
+    /// Records each release of a gated cipher. A withheld read is not recorded.
+    /// </remarks>
     Task<FullCipherAccess?> AuthorizeReadAsync(Guid userId, Cipher cipher);
+
+    /// <summary>
+    /// Per-cipher decision for downloading one of the cipher's attachments: the <see cref="AuthorizeReadAsync"/>
+    /// decision, throwing <see cref="NotFoundException"/> where that returns <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// Records each release of a gated cipher's attachment and each refusal.
+    /// </remarks>
+    Task EnsureCanReadAttachmentAsync(Guid userId, Cipher cipher);
 
     /// <summary>
     /// Bulk counterpart of <see cref="AuthorizeReadAsync"/>; authorizes only the non-gated subset,
@@ -96,7 +108,7 @@ public interface ICipherLeaseGate
 
     /// <summary>
     /// Per-cipher write decision; throws <see cref="NotFoundException"/> when mutation is refused
-    /// (gated, no valid lease).
+    /// (gated, no valid lease), and records the refusal.
     /// </summary>
     /// <remarks>
     /// <see cref="NotFoundException"/>, not forbidden, deliberately: a member who cannot reach a
@@ -105,7 +117,8 @@ public interface ICipherLeaseGate
     Task<FullCipherAccess> EnsureCanMutateAsync(Guid userId, Cipher cipher);
 
     /// <summary>
-    /// Bulk write decision covering all ciphers; refuses the batch if any is gated with no valid lease.
+    /// Bulk write decision covering all ciphers; refuses the batch if any is gated with no valid lease, recording
+    /// each such cipher.
     /// </summary>
     /// <remarks>
     /// A held lease widens this beyond the strict bulk read, since a write copies no secret anywhere.
@@ -117,9 +130,20 @@ public interface ICipherLeaseGate
     /// Per-cipher read via organization-wide permission rather than collection assignments — the "/admin" endpoints.
     /// </summary>
     /// <remarks>
-    /// Leasing status is resolved from the organization's collections, not the caller's.
+    /// Leasing status is resolved from the organization's collections, not the caller's. Records each release of a
+    /// gated cipher, whether a lease or the Owner/Admin exemption released it. A withheld read is not recorded.
     /// </remarks>
     Task<FullCipherAccess?> AuthorizeAdminReadAsync(Guid userId, Guid organizationId, Cipher cipher);
+
+    /// <summary>
+    /// Administrative counterpart of <see cref="EnsureCanReadAttachmentAsync"/>: the
+    /// <see cref="AuthorizeAdminReadAsync"/> decision, throwing <see cref="NotFoundException"/> where that returns
+    /// <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// Records each release of a gated cipher's attachment and each refusal.
+    /// </remarks>
+    Task EnsureCanReadAttachmentAsAdminAsync(Guid userId, Guid organizationId, Cipher cipher);
 
     /// <summary>
     /// Bulk counterpart of <see cref="AuthorizeAdminReadAsync"/>, stripping every gated cipher regardless
@@ -133,13 +157,13 @@ public interface ICipherLeaseGate
 
     /// <summary>
     /// Per-cipher write via an "/admin" endpoint: the <see cref="AuthorizeAdminReadAsync"/> decision, throwing
-    /// <see cref="NotFoundException"/> where that returns <c>null</c>.
+    /// <see cref="NotFoundException"/> where that returns <c>null</c>. Records the refusal, but not the release.
     /// </summary>
     Task<FullCipherAccess> EnsureCanMutateAsAdminAsync(Guid userId, Cipher cipher);
 
     /// <summary>
     /// Bulk counterpart of <see cref="EnsureCanMutateAsAdminAsync"/>; refuses the batch if any cipher is gated
-    /// with no valid lease.
+    /// with no valid lease, recording each such cipher.
     /// </summary>
     Task<FullCipherAccess> EnsureCanMutateManyAsAdminAsync(
         Guid userId,

@@ -50,6 +50,18 @@ public class AccessRuleRepository : Repository<AccessRule, Guid>, IAccessRuleRep
         return rule;
     }
 
+    public async Task<ICollection<CipherCollectionGate>> GetCollectionGatesByCipherIdAsync(
+        Guid organizationId, Guid cipherId)
+    {
+        using var connection = new SqlConnection(ConnectionString);
+        var results = await connection.QueryAsync<CipherCollectionGate>(
+            $"[{Schema}].[AccessRule_ReadCollectionGatesByCipherId]",
+            new { OrganizationId = organizationId, CipherId = cipherId },
+            commandType: CommandType.StoredProcedure);
+
+        return results.ToList();
+    }
+
     public async Task<ICollection<AccessRuleDetails>> GetManyDetailsByOrganizationIdAsync(Guid organizationId)
     {
         using var connection = new SqlConnection(ConnectionString);
