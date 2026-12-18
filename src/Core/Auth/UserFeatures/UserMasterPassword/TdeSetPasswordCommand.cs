@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Models.Data;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Entities;
@@ -13,20 +14,20 @@ public class TdeSetPasswordCommand : ITdeSetPasswordCommand
 {
     private readonly IUserRepository _userRepository;
     private readonly IMasterPasswordService _masterPasswordService;
-    private readonly IOrganizationUserRepository _organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IEventService _eventService;
 
     public TdeSetPasswordCommand(
         IUserRepository userRepository,
         IMasterPasswordService masterPasswordService,
-        IOrganizationUserRepository organizationUserRepository,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
         IOrganizationRepository organizationRepository,
         IEventService eventService)
     {
         _userRepository = userRepository;
         _masterPasswordService = masterPasswordService;
-        _organizationUserRepository = organizationUserRepository;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
         _organizationRepository = organizationRepository;
         _eventService = eventService;
     }
@@ -44,7 +45,7 @@ public class TdeSetPasswordCommand : ITdeSetPasswordCommand
             throw new BadRequestException("Organization SSO identifier is invalid.");
         }
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id);
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user);
         if (orgUser == null)
         {
             throw new BadRequestException("User not found within organization.");

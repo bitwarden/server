@@ -35,4 +35,14 @@ public class SsoUserRepository : Repository<Core.Auth.Entities.SsoUser, SsoUser,
             return entity;
         }
     }
+
+    public async Task<ICollection<Core.Auth.Entities.SsoUser>> GetManyByUserIdAsync(Guid userId)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        var entities = await GetDbSet(dbContext)
+            .Where(e => e.UserId == userId)
+            .ToListAsync();
+        return Mapper.Map<List<Core.Auth.Entities.SsoUser>>(entities);
+    }
 }

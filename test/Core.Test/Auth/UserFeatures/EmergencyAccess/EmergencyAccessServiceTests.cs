@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
@@ -7,6 +8,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Models.Data;
+using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
@@ -20,6 +22,7 @@ using Bit.Core.Services;
 using Bit.Core.Tokens;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Identity;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -1654,6 +1657,37 @@ public class EmergencyAccessServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task PasswordAsync_InvitedOrgUserFoundBySsoLink_NotOrganizationOwner_RemovedFromOrganization(
+        SutProvider<EmergencyAccessService> sutProvider,
+        Core.Auth.Entities.EmergencyAccess emergencyAccess,
+        User granteeUser,
+        User grantorUser,
+        OrganizationUser organizationUser,
+        Core.Auth.Entities.SsoUser ssoUser,
+        string key,
+        string passwordHash)
+    {
+        emergencyAccess.GranteeId = granteeUser.Id;
+        emergencyAccess.GrantorId = grantorUser.Id;
+        emergencyAccess.Status = EmergencyAccessStatusType.RecoveryApproved;
+        emergencyAccess.Type = EmergencyAccessType.Takeover;
+        sutProvider.GetDependency<IEmergencyAccessRepository>()
+            .GetByIdAsync(Arg.Any<Guid>())
+            .Returns(emergencyAccess);
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByIdAsync(emergencyAccess.GrantorId)
+            .Returns(grantorUser);
+        organizationUser.Type = OrganizationUserType.User;
+        SetupInvitedOrgUserFoundBySsoLink(sutProvider, grantorUser, organizationUser, ssoUser);
+
+        await sutProvider.Sut.PasswordAsync(emergencyAccess.Id, granteeUser, passwordHash, key);
+
+        await sutProvider.GetDependency<IRemoveOrganizationUserCommand>()
+            .Received(1)
+            .RemoveUserAsync(organizationUser.OrganizationId, organizationUser.Id, deletingUserId: null);
+    }
+
+    [Theory, BitAutoData]
     public async Task PasswordAsync_Disables_NewDeviceVerification_And_TwoFactorProviders_On_The_Grantor(
         SutProvider<EmergencyAccessService> sutProvider, User requestingUser, User grantor)
     {
@@ -1753,6 +1787,47 @@ public class EmergencyAccessServiceTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.GetAttachmentDownloadAsync(emergencyAccess.Id, default, default, granteeUser));
+    }
+
+    private static void SetupFinishRecoveryTakeover(
+        SutProvider<EmergencyAccessService> sutProvider,
+        Core.Auth.Entities.EmergencyAccess emergencyAccess,
+        User granteeUser,
+        User grantorUser)
+    {
+        emergencyAccess.GranteeId = granteeUser.Id;
+        emergencyAccess.GrantorId = grantorUser.Id;
+        emergencyAccess.Status = EmergencyAccessStatusType.RecoveryApproved;
+        emergencyAccess.Type = EmergencyAccessType.Takeover;
+        sutProvider.GetDependency<IEmergencyAccessRepository>()
+            .GetByIdAsync(Arg.Any<Guid>())
+            .Returns(emergencyAccess);
+        sutProvider.GetDependency<IUserRepository>()
+            .GetByIdAsync(emergencyAccess.GrantorId)
+            .Returns(grantorUser);
+        sutProvider.GetDependency<IMasterPasswordService>()
+            .PrepareSetInitialOrUpdateExistingMasterPasswordAsync(grantorUser, Arg.Any<SetInitialOrUpdateExistingPasswordData>())
+            .Returns(OneOf<User, IdentityError[]>.FromT0(grantorUser));
+    }
+
+    private static void SetupInvitedOrgUserFoundBySsoLink(
+        SutProvider<EmergencyAccessService> sutProvider,
+        User grantorUser,
+        OrganizationUser organizationUser,
+        Core.Auth.Entities.SsoUser ssoUser)
+    {
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(true);
+        organizationUser.UserId = null;
+        organizationUser.Status = OrganizationUserStatusType.Invited;
+        ssoUser.OrganizationId = organizationUser.OrganizationId;
+        sutProvider.GetDependency<ISsoUserRepository>()
+            .GetManyByUserIdAsync(grantorUser.Id)
+            .Returns([ssoUser]);
+        sutProvider.GetDependency<IGetOrganizationUserForUserQuery>()
+            .GetAsync(organizationUser.OrganizationId, grantorUser)
+            .Returns(organizationUser);
     }
 
     private static MasterPasswordUnlockData BuildUnlockData() => new()
@@ -2006,6 +2081,69 @@ public class EmergencyAccessServiceTests
         await sutProvider.GetDependency<IRemoveOrganizationUserCommand>()
             .Received(0)
             .RemoveUserAsync(organizationUser.OrganizationId, organizationUser.UserId.Value);
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserType.User)]
+    [BitAutoData(OrganizationUserType.Admin)]
+    [BitAutoData(OrganizationUserType.Custom)]
+    public async Task FinishRecoveryTakeoverAsync_InvitedOrgUserFoundBySsoLink_NotOrganizationOwner_RemovedFromOrganization(
+        OrganizationUserType userType,
+        SutProvider<EmergencyAccessService> sutProvider,
+        Core.Auth.Entities.EmergencyAccess emergencyAccess,
+        User granteeUser,
+        User grantorUser,
+        OrganizationUser organizationUser,
+        Core.Auth.Entities.SsoUser ssoUser)
+    {
+        SetupFinishRecoveryTakeover(sutProvider, emergencyAccess, granteeUser, grantorUser);
+        organizationUser.Type = userType;
+        SetupInvitedOrgUserFoundBySsoLink(sutProvider, grantorUser, organizationUser, ssoUser);
+
+        var result = await sutProvider.Sut.FinishRecoveryTakeoverAsync(emergencyAccess.Id, granteeUser, BuildUnlockData(), BuildAuthData());
+
+        Assert.True(result.Succeeded);
+        await sutProvider.GetDependency<IRemoveOrganizationUserCommand>()
+            .Received(1)
+            .RemoveUserAsync(organizationUser.OrganizationId, organizationUser.Id, deletingUserId: null);
+    }
+
+    [Theory, BitAutoData]
+    public async Task FinishRecoveryTakeoverAsync_InvitedOrgUserFoundBySsoLink_IsOrganizationOwner_NotRemovedFromOrganization(
+        SutProvider<EmergencyAccessService> sutProvider,
+        Core.Auth.Entities.EmergencyAccess emergencyAccess,
+        User granteeUser,
+        User grantorUser,
+        OrganizationUser organizationUser,
+        Core.Auth.Entities.SsoUser ssoUser)
+    {
+        SetupFinishRecoveryTakeover(sutProvider, emergencyAccess, granteeUser, grantorUser);
+        organizationUser.Type = OrganizationUserType.Owner;
+        SetupInvitedOrgUserFoundBySsoLink(sutProvider, grantorUser, organizationUser, ssoUser);
+
+        var result = await sutProvider.Sut.FinishRecoveryTakeoverAsync(emergencyAccess.Id, granteeUser, BuildUnlockData(), BuildAuthData());
+
+        Assert.True(result.Succeeded);
+        await sutProvider.GetDependency<IRemoveOrganizationUserCommand>()
+            .DidNotReceive()
+            .RemoveUserAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task FinishRecoveryTakeoverAsync_FlagDisabled_DoesNotLookUpSsoLinks(
+        SutProvider<EmergencyAccessService> sutProvider,
+        Core.Auth.Entities.EmergencyAccess emergencyAccess,
+        User granteeUser,
+        User grantorUser)
+    {
+        SetupFinishRecoveryTakeover(sutProvider, emergencyAccess, granteeUser, grantorUser);
+
+        var result = await sutProvider.Sut.FinishRecoveryTakeoverAsync(emergencyAccess.Id, granteeUser, BuildUnlockData(), BuildAuthData());
+
+        Assert.True(result.Succeeded);
+        await sutProvider.GetDependency<ISsoUserRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .GetManyByUserIdAsync(default);
     }
 
     [Theory, BitAutoData]
