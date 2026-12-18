@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+﻿using System.Data.Common;
+using AutoMapper;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
@@ -11,6 +12,8 @@ using Bit.Pam.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MySqlConnector;
+using Npgsql;
 using Xunit;
 using EfAccessLease = Bit.Infrastructure.EntityFramework.Pam.Models.AccessLease;
 
@@ -25,6 +28,13 @@ public class AccessRequestExtensionRepositoryTests
 
     private const string _sqliteSkipReason =
         "SQLite serializes every writer at the database level, so this race cannot occur there.";
+
+    private const string _sqliteHeldRowSkipReason =
+        "SQLite cannot express the setup: a second connection's write against a held transaction fails outright " +
+        "with SQLITE_BUSY instead of waiting on the row.";
+
+    /// <summary>Long enough that a passing run isn't luck, well under every provider's lock wait timeout.</summary>
+    private static readonly TimeSpan _blockedGrace = TimeSpan.FromSeconds(2);
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_ExtendsLeaseInPlaceAndRecordsRequest(
@@ -164,8 +174,13 @@ public class AccessRequestExtensionRepositoryTests
         Assert.Equal(0, await accessRequestRepository.CountExtensionsByLeaseIdAsync(leaseB.Id));
     }
 
+    /// <summary>
+    /// Holds the lease row the way an in-flight extension does, so the race is deterministic rather than left to
+    /// Task.WhenAll timing. Without the lease claim, the guards read before the holder commits, see no extension, and
+    /// a second extension is written once the holder releases the row.
+    /// </summary>
     [DatabaseTheory, DatabaseData]
-    public async Task CreateApprovedExtensionAsync_ConcurrentExtensionsOfOneLease_ExactlyOneExtends(
+    public async Task CreateApprovedExtensionAsync_WhileAnotherExtensionHoldsTheLeaseRow_WaitsThenReturnsAlreadyExtended(
         Database database,
         IServiceProvider services,
         IOrganizationRepository organizationRepository,
@@ -173,7 +188,7 @@ public class AccessRequestExtensionRepositoryTests
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository)
     {
-        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteHeldRowSkipReason);
 
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
@@ -182,19 +197,23 @@ public class AccessRequestExtensionRepositoryTests
         var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
 
-        // A distinct end per contender ties the lease's final end to the one that won.
-        var newEnds = Enumerable.Range(1, _contenders).Select(i => lease.NotAfter.AddMinutes(i)).ToArray();
-        var outcomes = await Task.WhenAll(newEnds.Select(newEnd => Task.Run(() =>
-            accessRequestRepository.CreateApprovedExtensionAsync(
-                BuildExtension(lease, newEnd, now), BuildAutoDecision(now), now, _leaseEndedComment))));
+        // Simulates the winning extension mid-flight: lease claimed, extension written, end moved, not committed.
+        var winner = BuildExtension(lease, lease.NotAfter.AddHours(1), now);
+        await using var held = await HeldLeaseRow.ClaimAsync(database, lease.Id);
+        await held.ApplyExtensionAsync(winner, now);
 
-        Assert.Equal(1, outcomes.Count(o => o == AccessLeaseExtendOutcome.Extended));
-        Assert.Equal(_contenders - 1, outcomes.Count(o => o == AccessLeaseExtendOutcome.AlreadyExtended));
+        var loser = Task.Run(() => accessRequestRepository.CreateApprovedExtensionAsync(
+            BuildExtension(lease, lease.NotAfter.AddHours(2), now), BuildAutoDecision(now), now, _leaseEndedComment));
+
+        Assert.True(loser != await Task.WhenAny(loser, Task.Delay(_blockedGrace)),
+            "The extension ran to completion while another extension held the lease row, so it never waited on it.");
+
+        await held.CommitAsync();
+
+        Assert.Equal(AccessLeaseExtendOutcome.AlreadyExtended, await loser);
         Assert.Equal(1, await accessRequestRepository.CountExtensionsByLeaseIdAsync(lease.Id));
-
-        var winningEnd = newEnds[Array.IndexOf(outcomes, AccessLeaseExtendOutcome.Extended)];
-        var updatedLease = await accessLeaseRepository.GetByIdAsync(lease.Id);
-        Assert.Equal(winningEnd, updatedLease!.NotAfter, LaxDateTimeComparer.Default);
+        var settled = await accessLeaseRepository.GetByIdAsync(lease.Id);
+        Assert.Equal(winner.NotAfter, settled!.NotAfter, LaxDateTimeComparer.Default);
     }
 
     [DatabaseTheory, DatabaseData]
@@ -437,5 +456,116 @@ public class AccessRequestExtensionRepositoryTests
         };
         decision.SetNewId();
         return decision;
+    }
+
+    /// <summary>
+    /// Holds the AccessLease row's write lock in an uncommitted transaction, as an in-flight extension does. Raw SQL,
+    /// since no repository keeps one transaction open across the counterparty's run.
+    /// </summary>
+    private sealed class HeldLeaseRow : IAsyncDisposable
+    {
+        private readonly SupportedDatabaseProviders _provider;
+        private readonly DbConnection _connection;
+        private readonly DbTransaction _transaction;
+        private readonly Guid _leaseId;
+        private bool _committed;
+
+        private HeldLeaseRow(SupportedDatabaseProviders provider, DbConnection connection,
+            DbTransaction transaction, Guid leaseId)
+        {
+            _provider = provider;
+            _connection = connection;
+            _transaction = transaction;
+            _leaseId = leaseId;
+        }
+
+        public static async Task<HeldLeaseRow> ClaimAsync(Database database, Guid leaseId)
+        {
+            var connection = Connect(database);
+            await connection.OpenAsync();
+            var transaction = await connection.BeginTransactionAsync();
+            var held = new HeldLeaseRow(database.Type, connection, transaction, leaseId);
+
+            // Mirrors the no-op UPDATE that ClaimLeaseRowAsync uses to take the row.
+            await held.ExecuteAsync(
+                $"UPDATE {held.Table("AccessLease")} SET {held.Name("Action")} = {held.Name("Action")} " +
+                $"WHERE {held.Name("Id")} = @LeaseId");
+            return held;
+        }
+
+        /// <summary>Records the extension and moves the lease's end, as an applied extension does.</summary>
+        public async Task ApplyExtensionAsync(AccessRequest extension, DateTime now)
+        {
+            await ExecuteAsync(
+                $"INSERT INTO {Table("AccessRequest")} (" +
+                $"{Name("Id")}, {Name("ExtensionOfLeaseId")}, {Name("OrganizationId")}, {Name("CollectionId")}, " +
+                $"{Name("CipherId")}, {Name("RequesterId")}, {Name("NotBefore")}, {Name("NotAfter")}, " +
+                $"{Name("Reason")}, {Name("Action")}, {Name("CreationDate")}, {Name("ActionDate")}, {Name("RuleId")}) " +
+                "VALUES (@Id, @LeaseId, @OrganizationId, @CollectionId, @CipherId, @RequesterId, @NotBefore, " +
+                "@NotAfter, @Reason, 1, @Now, @Now, NULL)",
+                ("@Id", extension.Id),
+                ("@OrganizationId", extension.OrganizationId),
+                ("@CollectionId", extension.CollectionId),
+                ("@CipherId", extension.CipherId),
+                ("@RequesterId", extension.RequesterId),
+                ("@NotBefore", extension.NotBefore),
+                ("@NotAfter", extension.NotAfter),
+                ("@Reason", extension.Reason!),
+                ("@Now", now));
+
+            await ExecuteAsync(
+                $"UPDATE {Table("AccessLease")} SET {Name("NotAfter")} = @NotAfter WHERE {Name("Id")} = @LeaseId",
+                ("@NotAfter", extension.NotAfter));
+        }
+
+        public async Task CommitAsync()
+        {
+            await _transaction.CommitAsync();
+            _committed = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            // Rolls back on failure so an abandoned lock doesn't hang the rest of the run.
+            if (!_committed)
+            {
+                await _transaction.RollbackAsync();
+            }
+
+            await _transaction.DisposeAsync();
+            await _connection.DisposeAsync();
+        }
+
+        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+        {
+            await using var command = _connection.CreateCommand();
+            command.Transaction = _transaction;
+            command.CommandText = sql;
+            command.AddParameter("@LeaseId", _leaseId);
+            foreach (var (name, value) in parameters)
+            {
+                command.AddParameter(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private string Table(string name)
+            => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
+
+        private string Name(string name) => _provider switch
+        {
+            SupportedDatabaseProviders.SqlServer => $"[{name}]",
+            SupportedDatabaseProviders.MySql => $"`{name}`",
+            _ => $"\"{name}\"",
+        };
+
+        private static DbConnection Connect(Database database) => database.Type switch
+        {
+            SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
+            SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
+            SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
+            _ => throw new NotSupportedException($"No held-row connection for {database.Type}."),
+        };
     }
 }
