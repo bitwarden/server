@@ -560,6 +560,137 @@ public class CiphersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
         Assert.DoesNotContain(defaultCollectionId, collectionIds);
     }
 
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PutAdmin_CannotEditCipherInAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+        var before = await _cipherRepository.GetByIdAsync(cipherId);
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PutAsJsonAsync($"ciphers/{cipherId}/admin", new CipherRequestModel
+        {
+            Type = CipherType.Login,
+            OrganizationId = _organization.Id.ToString(),
+            Name = _mockEncryptedString,
+            Data = "{}",
+            Reprompt = CipherRepromptType.Password
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        var after = await _cipherRepository.GetByIdAsync(cipherId);
+        Assert.NotNull(before);
+        Assert.NotNull(after);
+        Assert.Equal(before.Data, after.Data);
+        Assert.Equal(before.Reprompt, after.Reprompt);
+        Assert.Equal(before.RevisionDate, after.RevisionDate);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PutDeleteAdmin_CannotSoftDeleteCipherInAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PutAsync($"ciphers/{cipherId}/delete-admin", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        var after = await _cipherRepository.GetByIdAsync(cipherId);
+        Assert.NotNull(after);
+        Assert.Null(after.DeletedDate);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PutDeleteManyAdmin_CannotSoftDeleteCipherInAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+        var unassignedCipherId = await CreateUnassignedOrganizationCipherAsync();
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PutAsJsonAsync("ciphers/delete-admin", new CipherBulkDeleteRequestModel
+        {
+            Ids = [cipherId.ToString(), unassignedCipherId.ToString()],
+            OrganizationId = _organization.Id.ToString()
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null((await _cipherRepository.GetByIdAsync(cipherId))!.DeletedDate);
+        Assert.Null((await _cipherRepository.GetByIdAsync(unassignedCipherId))!.DeletedDate);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PutAdmin_CanEditCipher_WhenItIsAlsoInASharedCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeSharedCipherInDefaultCollectionAsync(editorType);
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PutAsJsonAsync($"ciphers/{cipherId}/admin", new CipherRequestModel
+        {
+            Type = CipherType.Login,
+            OrganizationId = _organization.Id.ToString(),
+            Name = _mockEncryptedString,
+            Data = "{}",
+            Reprompt = CipherRepromptType.Password
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(CipherRepromptType.Password, (await _cipherRepository.GetByIdAsync(cipherId))!.Reprompt);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PutDeleteAdminAndPutRestoreAdmin_CanSoftDeleteAndRestoreCipher_WhenItIsAlsoInASharedCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeSharedCipherInDefaultCollectionAsync(editorType);
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var deleteResponse = await _client.PutAsync($"ciphers/{cipherId}/delete-admin", null);
+        Assert.Equal(HttpStatusCode.OK, deleteResponse.StatusCode);
+        Assert.NotNull((await _cipherRepository.GetByIdAsync(cipherId))!.DeletedDate);
+
+        var restoreResponse = await _client.PutAsync($"ciphers/{cipherId}/restore-admin", null);
+        Assert.Equal(HttpStatusCode.OK, restoreResponse.StatusCode);
+        Assert.Null((await _cipherRepository.GetByIdAsync(cipherId))!.DeletedDate);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task GetAdmin_CanReadCipherInAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var (editorEmail, cipherId, _, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.GetAsync($"ciphers/{cipherId}/admin");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task<(string editorEmail, Guid cipherId, Guid defaultCollectionId, Guid sharedCollectionId)> ArrangeSharedCipherInDefaultCollectionAsync(OrganizationUserType editorType)
+    {
+        var arrangement = await ArrangeCipherInDefaultCollectionAsync(editorType);
+        await _factory.GetService<ICollectionCipherRepository>().AddCollectionsForManyCiphersAsync(
+            _organization.Id, [arrangement.cipherId], [arrangement.sharedCollectionId]);
+        return arrangement;
+    }
+
+    private async Task<Guid> CreateUnassignedOrganizationCipherAsync()
+    {
+        var cipher = new Cipher { Type = CipherType.Login, OrganizationId = _organization.Id, Data = "{}" };
+        await _cipherRepository.CreateAsync(cipher, Array.Empty<Guid>());
+        return cipher.Id;
+    }
+
     /// <summary>
     /// Creates the acting member with the given role, a second member who owns a default user collection
     /// ("My Items") containing an org-owned cipher, and a shared collection.
