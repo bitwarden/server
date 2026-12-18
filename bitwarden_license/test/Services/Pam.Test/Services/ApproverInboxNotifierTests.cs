@@ -44,4 +44,35 @@ public class ApproverInboxNotifierTests
         await sutProvider.GetDependency<IPushNotificationService>().DidNotReceiveWithAnyArgs()
             .PushAsync(Arg.Any<PushNotification<UserPushNotification>>());
     }
+
+    [Theory, BitAutoData]
+    public async Task NotifyCollectionApproversAsync_PushFails_DoesNotThrowAndNotifiesRemainingManagers(
+        SutProvider<ApproverInboxNotifier> sutProvider, Guid collectionId, Guid userA, Guid userB)
+    {
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManagingUserIdsAsync(collectionId)
+            .Returns(new List<Guid> { userA, userB });
+        sutProvider.GetDependency<IPushNotificationService>()
+            .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(p => p.TargetId == userA))
+            .Returns<Task>(_ => throw new InvalidOperationException("QueueNotFound"));
+
+        await sutProvider.Sut.NotifyCollectionApproversAsync(collectionId);
+
+        await sutProvider.GetDependency<IPushNotificationService>().Received(1)
+            .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(p => p.TargetId == userB));
+    }
+
+    [Theory, BitAutoData]
+    public async Task NotifyCollectionApproversAsync_ApproverLookupFails_DoesNotThrow(
+        SutProvider<ApproverInboxNotifier> sutProvider, Guid collectionId)
+    {
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManagingUserIdsAsync(collectionId)
+            .Returns<ICollection<Guid>>(_ => throw new InvalidOperationException("db down"));
+
+        await sutProvider.Sut.NotifyCollectionApproversAsync(collectionId);
+
+        await sutProvider.GetDependency<IPushNotificationService>().DidNotReceiveWithAnyArgs()
+            .PushAsync(Arg.Any<PushNotification<UserPushNotification>>());
+    }
 }
