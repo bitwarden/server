@@ -9,6 +9,7 @@
   <PropertyGroup Condition=" '$(RunConfiguration)' == 'Sso-SelfHost' " />
   <ItemGroup>
     <PackageReference Include="Sustainsys.Saml2.AspNetCore2" Version="[2.11.0]" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" Version="[5.7.1]" />
   </ItemGroup>
 
   <ItemGroup>
