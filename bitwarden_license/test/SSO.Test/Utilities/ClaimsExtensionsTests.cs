@@ -53,15 +53,18 @@ public class ClaimsExtensionsTests
         Assert.Equal("mail@example.com", value);
     }
 
-    [Fact]
-    public void GetFirstMatch_UriClaimTypeWithDifferentPunctuation_ReturnsNull()
+    /// <summary>
+    /// A URI claim type matches only the same URI. This applies to the built-in claim types and to the custom claim
+    /// types that an organization administrator enters in the SSO configuration.
+    /// </summary>
+    [Theory]
+    [InlineData("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/email-address", ClaimTypes.Email)]
+    [InlineData("urn:example:attribute:email", "urn:example:attribute:e-mail")]
+    public void GetFirstMatch_UriClaimTypeWithDifferentPunctuation_ReturnsNull(string claimType, string possibleName)
     {
-        var claims = new[]
-        {
-            new Claim("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/email-address", "mail@example.com"),
-        };
+        var claims = new[] { new Claim(claimType, "mail@example.com") };
 
-        var value = claims.GetFirstMatch(ClaimTypes.Email);
+        var value = claims.GetFirstMatch(possibleName);
 
         Assert.Null(value);
     }
@@ -161,36 +164,59 @@ public class ClaimsExtensionsTests
     /// <summary>
     /// This test covers letters-only matching while the
     /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
-    /// the feature flag. A claim type that contains no ASCII letters matches only the same claim type.
+    /// the feature flag. A claim type that contains no ASCII letters matches any other claim type that contains no
+    /// ASCII letters, as it did before strict matching. The first such claim wins.
     /// </summary>
-    [Fact]
-    public void GetFirstMatchByLettersOnly_OtherClaimTypeWithoutAsciiLettersFirst_ReturnsRequestedClaimTypeValue()
+    [Theory]
+    [InlineData("имя")]
+    [InlineData("名前")]
+    [InlineData("12345")]
+    public void GetFirstMatchByLettersOnly_OtherClaimTypeWithoutAsciiLettersFirst_ReturnsFirstClaimValue(
+        string otherClaimType)
     {
         var claims = new[]
         {
-            new Claim("имя", "other@example.com"),
+            new Claim(otherClaimType, "other@example.com"),
             new Claim("почта", "mail@example.com"),
         };
 
         var value = claims.GetFirstMatchByLettersOnly("почта");
 
-        Assert.Equal("mail@example.com", value);
+        Assert.Equal("other@example.com", value);
+    }
+
+    /// <summary>
+    /// This test covers letters-only matching while the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
+    /// the feature flag. A claim type that contains no ASCII letters matches a different claim type that also
+    /// contains no ASCII letters, as it did before strict matching.
+    /// </summary>
+    [Fact]
+    public void GetFirstMatchByLettersOnly_OnlyOtherClaimTypeWithoutAsciiLetters_ReturnsValue()
+    {
+        var claims = new[] { new Claim("имя", "other@example.com") };
+
+        var value = claims.GetFirstMatchByLettersOnly("почта");
+
+        Assert.Equal("other@example.com", value);
     }
 
     /// <summary>
     /// This test covers letters-only matching while the
     /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
     /// the feature flag. A URI claim type that differs only in punctuation matches, as it did before strict matching.
+    /// This applies to the built-in claim types and to the custom claim types that an organization administrator
+    /// enters in the SSO configuration.
     /// </summary>
-    [Fact]
-    public void GetFirstMatchByLettersOnly_UriClaimTypeWithDifferentPunctuation_ReturnsValue()
+    [Theory]
+    [InlineData("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/email-address", ClaimTypes.Email)]
+    [InlineData("urn:example:attribute:email", "urn:example:attribute:e-mail")]
+    public void GetFirstMatchByLettersOnly_UriClaimTypeWithDifferentPunctuation_ReturnsValue(
+        string claimType, string possibleName)
     {
-        var claims = new[]
-        {
-            new Claim("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/email-address", "mail@example.com"),
-        };
+        var claims = new[] { new Claim(claimType, "mail@example.com") };
 
-        var value = claims.GetFirstMatchByLettersOnly(ClaimTypes.Email);
+        var value = claims.GetFirstMatchByLettersOnly(possibleName);
 
         Assert.Equal("mail@example.com", value);
     }

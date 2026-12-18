@@ -31,6 +31,10 @@ public static class ClaimsExtensions
     /// Use this method only while <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> is
     /// off. Remove it with the flag.
     /// </summary>
+    /// <remarks>
+    /// This method keeps the matching behavior from before strict matching. A claim type that contains no ASCII
+    /// letters becomes empty, so it matches any other claim type that contains no ASCII letters.
+    /// </remarks>
     public static string? GetFirstMatchByLettersOnly(this IEnumerable<Claim> claims, params string[] possibleNames)
     {
         return GetFirstMatch(claims, NormalizeLettersOnly, possibleNames);
@@ -62,15 +66,24 @@ public static class ClaimsExtensions
             (string.IsNullOrWhiteSpace(claimType) && string.IsNullOrWhiteSpace(name));
     }
 
+    /// <summary>
+    /// Returns a URI unchanged. For other text, removes all characters that are not ASCII letters. If no ASCII
+    /// letters remain, returns <paramref name="text"/> unchanged, so that two different claim types do not both
+    /// become empty and match.
+    /// </summary>
     private static string NormalizeExceptUris(string text)
     {
-        return IsUri(text) ? text : NormalizeLettersOnly(text);
+        if (IsUri(text))
+        {
+            return text;
+        }
+        var normalized = NormalizeLettersOnly(text);
+        return string.IsNullOrEmpty(normalized) ? text : normalized;
     }
 
     /// <summary>
     /// Removes all characters that are not ASCII letters from <paramref name="text"/>. If no ASCII letters remain,
-    /// returns <paramref name="text"/> unchanged, so that two different claim types do not both become empty and
-    /// match.
+    /// returns an empty string.
     /// </summary>
     private static string NormalizeLettersOnly(string text)
     {
@@ -78,8 +91,7 @@ public static class ClaimsExtensions
         {
             return text;
         }
-        var normalized = _normalizeTextRegEx.Replace(text, string.Empty);
-        return normalized.Length > 0 ? normalized : text;
+        return _normalizeTextRegEx.Replace(text, string.Empty);
     }
 
     private static bool IsUri(string text)
