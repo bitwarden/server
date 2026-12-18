@@ -256,6 +256,12 @@ public class ServiceAccountsController : Controller
         }
 
         var result = await _createAccessTokenCommand.CreateAsync(request.ToApiKey(id));
+
+        // Access tokens are long-lived credentials, so minting one is audited against the machine account.
+        var userId = _userService.GetProperUserId(User).Value;
+        await _eventService.LogServiceAccountEventAsync(userId, [serviceAccount],
+            EventType.ServiceAccount_AccessTokenCreated, _currentContext.IdentityClientType);
+
         return new AccessTokenCreationResponseModel(result);
     }
 
@@ -273,5 +279,9 @@ public class ServiceAccountsController : Controller
         }
 
         await _revokeAccessTokensCommand.RevokeAsync(serviceAccount, request.Ids);
+
+        var userId = _userService.GetProperUserId(User).Value;
+        await _eventService.LogServiceAccountEventAsync(userId, [serviceAccount],
+            EventType.ServiceAccount_AccessTokenRevoked, _currentContext.IdentityClientType);
     }
 }
