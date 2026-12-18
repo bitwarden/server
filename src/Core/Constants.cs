@@ -218,6 +218,7 @@ public static partial class FeatureFlagKeys
     public const string PM39883_Pam_Billing_Support = "pm-39883-pam-billing-support";
     public const string PM41286_BlockSelfServeOnManualSchedules = "pm-41286-block-self-serve-on-manual-schedules";
     public const string PM42214_FeatureBasedUpgradePaths = "pm-42214-feature-based-upgrade-paths";
+    public const string PM46970_PostStripeCashApplicationTransactions = "pm-46970-post-stripe-cash-application-transactions";
 
     /* Key Management Team */
     public const string PrivateKeyRegeneration = "pm-12241-private-key-regeneration";
