@@ -92,8 +92,44 @@ public class SecretsManagerApiKeyProviderTests
         Assert.Null(client);
     }
 
+    [Fact]
+    public async Task GetAsync_NullClientSecretHash_ReturnsNull()
+    {
+        var organizationId = Guid.NewGuid();
+        var apiKey = SetupApiKey(Guid.NewGuid(), organizationId, clientSecretHash: null);
+        SetupOrganization(organizationId, useSecretsManager: true, enabled: true);
+
+        var client = await _sut.GetAsync(apiKey.Id.ToString());
+
+        Assert.Null(client);
+    }
+
+    [Fact]
+    public async Task GetAsync_NullEncryptedPayload_ReturnsNull()
+    {
+        var organizationId = Guid.NewGuid();
+        var apiKey = SetupApiKey(Guid.NewGuid(), organizationId, encryptedPayload: null);
+        SetupOrganization(organizationId, useSecretsManager: true, enabled: true);
+
+        var client = await _sut.GetAsync(apiKey.Id.ToString());
+
+        Assert.Null(client);
+    }
+
+    [Fact]
+    public async Task GetAsync_PamStyleKey_ReturnsNull()
+    {
+        // PAM access connector keys have a secret hash and payload but no service account.
+        var apiKey = SetupApiKey(serviceAccountId: null, organizationId: Guid.Empty);
+
+        var client = await _sut.GetAsync(apiKey.Id.ToString());
+
+        Assert.Null(client);
+    }
+
     private ServiceAccountApiKeyDetails SetupApiKey(Guid? serviceAccountId, Guid organizationId,
-        DateTime? expireAt = null)
+        DateTime? expireAt = null, string? clientSecretHash = "client-secret-hash",
+        string? encryptedPayload = "encrypted-payload")
     {
         var apiKey = new ServiceAccountApiKeyDetails
         {
@@ -101,9 +137,9 @@ public class SecretsManagerApiKeyProviderTests
             ServiceAccountId = serviceAccountId,
             ServiceAccountOrganizationId = organizationId,
             Name = "api-key",
-            ClientSecretHash = "client-secret-hash",
+            ClientSecretHash = clientSecretHash,
             Scope = "[\"api.secrets\"]",
-            EncryptedPayload = "encrypted-payload",
+            EncryptedPayload = encryptedPayload!,
             Key = "key",
             ExpireAt = expireAt,
         };
