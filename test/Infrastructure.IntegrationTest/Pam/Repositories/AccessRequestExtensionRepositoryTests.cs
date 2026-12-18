@@ -1,4 +1,5 @@
-﻿using Bit.Core.Enums;
+﻿using AutoMapper;
+using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
@@ -11,6 +12,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using EfAccessLease = Bit.Infrastructure.EntityFramework.Pam.Models.AccessLease;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
@@ -18,6 +20,11 @@ public class AccessRequestExtensionRepositoryTests
 {
     /// <summary>Recorded on the automatic Deny when the parent lease has ended.</summary>
     private const string _leaseEndedComment = "The lease being extended has ended";
+
+    private const int _contenders = 8;
+
+    private const string _sqliteSkipReason =
+        "SQLite serializes every writer at the database level, so this race cannot occur there.";
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_ExtendsLeaseInPlaceAndRecordsRequest(
@@ -33,7 +40,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(
+        var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var newNotAfter = lease.NotAfter.AddHours(1);
         var decision = BuildAutoDecision(now);
@@ -62,6 +69,8 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_SecondExtension_ReturnsAlreadyExtended(
+        Database database,
+        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -72,7 +81,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(
+        var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
 
         var firstNotAfter = lease.NotAfter.AddHours(1);
@@ -90,6 +99,8 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_LeaseNotActive_RecordsDeniedExtensionAndLeavesLeaseAlone(
+        Database database,
+        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -100,7 +111,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(
+        var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         await accessLeaseRepository.RevokeAsync(lease, AccessLeaseAction.Revoked, BuildHumanDecision(lease.AccessRequestId, now), now);
 
@@ -130,6 +141,8 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CountExtensionsByLeaseIdAsync_CountsOnlyThatLease(
+        Database database,
+        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -139,9 +152,9 @@ public class AccessRequestExtensionRepositoryTests
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
 
-        var leaseA = await CreateActiveLeaseAsync(
+        var leaseA = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
-        var leaseB = await CreateActiveLeaseAsync(
+        var leaseB = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
 
         await accessRequestRepository.CreateApprovedExtensionAsync(
@@ -149,6 +162,74 @@ public class AccessRequestExtensionRepositoryTests
 
         Assert.Equal(1, await accessRequestRepository.CountExtensionsByLeaseIdAsync(leaseA.Id));
         Assert.Equal(0, await accessRequestRepository.CountExtensionsByLeaseIdAsync(leaseB.Id));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CreateApprovedExtensionAsync_ConcurrentExtensionsOfOneLease_ExactlyOneExtends(
+        Database database,
+        IServiceProvider services,
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var lease = await CreateActiveLeaseAsync(database, services,
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
+
+        // A distinct end per contender ties the lease's final end to the one that won.
+        var newEnds = Enumerable.Range(1, _contenders).Select(i => lease.NotAfter.AddMinutes(i)).ToArray();
+        var outcomes = await Task.WhenAll(newEnds.Select(newEnd => Task.Run(() =>
+            accessRequestRepository.CreateApprovedExtensionAsync(
+                BuildExtension(lease, newEnd, now), BuildAutoDecision(now), now, _leaseEndedComment))));
+
+        Assert.Equal(1, outcomes.Count(o => o == AccessLeaseExtendOutcome.Extended));
+        Assert.Equal(_contenders - 1, outcomes.Count(o => o == AccessLeaseExtendOutcome.AlreadyExtended));
+        Assert.Equal(1, await accessRequestRepository.CountExtensionsByLeaseIdAsync(lease.Id));
+
+        var winningEnd = newEnds[Array.IndexOf(outcomes, AccessLeaseExtendOutcome.Extended)];
+        var updatedLease = await accessLeaseRepository.GetByIdAsync(lease.Id);
+        Assert.Equal(winningEnd, updatedLease!.NotAfter, LaxDateTimeComparer.Default);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CreateApprovedExtensionAsync_ConcurrentExtensionsOfDifferentLeases_AllExtend(
+        Database database,
+        IServiceProvider services,
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var leases = new List<AccessLease>();
+        for (var i = 0; i < _contenders; i++)
+        {
+            leases.Add(await CreateActiveLeaseAsync(database, services,
+                accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now));
+        }
+
+        // Each extension locks only its own lease, so none may wait on or abort another.
+        var outcomes = await Task.WhenAll(leases.Select(lease => Task.Run(() =>
+            accessRequestRepository.CreateApprovedExtensionAsync(
+                BuildExtension(lease, lease.NotAfter.AddHours(1), now), BuildAutoDecision(now), now,
+                _leaseEndedComment))));
+
+        Assert.All(outcomes, o => Assert.Equal(AccessLeaseExtendOutcome.Extended, o));
+        foreach (var lease in leases)
+        {
+            Assert.Equal(1, await accessRequestRepository.CountExtensionsByLeaseIdAsync(lease.Id));
+        }
     }
 
     /// <summary>Reads the decision's condition kind out of band; no repository read returns it.</summary>
@@ -176,7 +257,13 @@ public class AccessRequestExtensionRepositoryTests
             .SingleAsync();
     }
 
+    /// <summary>
+    /// Seeds an approved request and its live lease. On EF the lease row is inserted directly: the mint's guards run
+    /// Serializable there and can abort against unrelated concurrent tests, which says nothing about extensions. The
+    /// mint keeps its own coverage, and the tests below that exercise it still call it directly.
+    /// </summary>
     private static async Task<AccessLease> CreateActiveLeaseAsync(
+        Database database, IServiceProvider services,
         IAccessRequestRepository accessRequestRepository, IAccessLeaseRepository accessLeaseRepository,
         Guid organizationId, Guid collectionId, Guid requesterId, DateTime now)
     {
@@ -203,17 +290,31 @@ public class AccessRequestExtensionRepositoryTests
             CipherId = approved.CipherId,
             RequesterId = approved.RequesterId,
             Action = AccessLeaseAction.None,
-            NotBefore = approved.NotBefore,
+            // The mint starts a lease at activation, so the seeded row matches what it would store.
+            NotBefore = now,
             NotAfter = approved.NotAfter,
             CreationDate = now,
         };
-        Assert.Equal(AccessLeaseMintOutcome.Minted,
-            await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
+
+        if (database.Type == SupportedDatabaseProviders.SqlServer && !database.UseEf)
+        {
+            Assert.Equal(AccessLeaseMintOutcome.Minted,
+                await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
+            return lease;
+        }
+
+        using var scope = services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DatabaseContext>();
+        var mapper = scope.ServiceProvider.GetRequiredService<IMapper>();
+        await dbContext.AccessLeases.AddAsync(mapper.Map<EfAccessLease>(lease));
+        await dbContext.SaveChangesAsync();
         return lease;
     }
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateFromApprovedRequestAsync_ExtensionRequest_PreconditionFailedAndMintsNothing(
+        Database database,
+        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -224,7 +325,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(
+        var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var newNotAfter = lease.NotAfter.AddHours(1);
         var extension = BuildExtension(lease, newNotAfter, now);
@@ -246,6 +347,8 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateFromApprovedRequestAsync_ExtensionRequest_ParentRevoked_StillMintsNothing(
+        Database database,
+        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -256,7 +359,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(
+        var lease = await CreateActiveLeaseAsync(database, services,
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var extension = BuildExtension(lease, lease.NotAfter.AddHours(1), now);
         Assert.Equal(AccessLeaseExtendOutcome.Extended,
