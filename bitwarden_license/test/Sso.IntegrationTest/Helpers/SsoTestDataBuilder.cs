@@ -82,7 +82,7 @@ public class SsoTestDataBuilder
     private bool? _wantAssertionsSignedFlagEnabled;
     private bool? _ssoJitProvisionValidOrgUserFlagEnabled;
     private bool? _rsa15DeprecationFlagEnabled;
-    private bool? _disableExactUriClaimTypeMatchingFlagEnabled;
+    private bool? _enableStrictClaimTypeMatchingFlagEnabled;
     private int _rsa15DeprecationEmailCooldownInDays = 7;
     private bool _mockMailer = false;
     private IMailDeliveryService? _mailDeliveryService;
@@ -258,12 +258,12 @@ public class SsoTestDataBuilder
     }
 
     /// <summary>
-    /// Sets the <see cref="FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag for the test.
-    /// An unset flag is off, so URI claim types match exactly. Remove this method with the feature flag.
+    /// Sets the <see cref="FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag for the test.
+    /// An unset flag is off, so every claim type matches by letters only. Remove this method with the feature flag.
     /// </summary>
-    public SsoTestDataBuilder WithPM43656DisableExactUriClaimTypeMatchingFlag(bool enabled = true)
+    public SsoTestDataBuilder WithPM43656EnableStrictClaimTypeMatchingFlag(bool enabled = true)
     {
-        _disableExactUriClaimTypeMatchingFlagEnabled = enabled;
+        _enableStrictClaimTypeMatchingFlagEnabled = enabled;
         return this;
     }
 
@@ -511,7 +511,7 @@ public class SsoTestDataBuilder
         if (_wantAssertionsSignedFlagEnabled.HasValue
             || _ssoJitProvisionValidOrgUserFlagEnabled.HasValue
             || _rsa15DeprecationFlagEnabled.HasValue
-            || _disableExactUriClaimTypeMatchingFlagEnabled.HasValue)
+            || _enableStrictClaimTypeMatchingFlagEnabled.HasValue)
         {
             factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(svc =>
             {
@@ -521,8 +521,8 @@ public class SsoTestDataBuilder
                     .Returns(_ssoJitProvisionValidOrgUserFlagEnabled ?? false);
                 svc.IsEnabled(FeatureFlagKeys.PM42283_Rsa15Deprecation)
                     .Returns(_rsa15DeprecationFlagEnabled ?? false);
-                svc.IsEnabled(FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching)
-                    .Returns(_disableExactUriClaimTypeMatchingFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching)
+                    .Returns(_enableStrictClaimTypeMatchingFlagEnabled ?? false);
             });
         }
 

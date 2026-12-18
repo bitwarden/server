@@ -17,7 +17,8 @@ public static class ClaimsExtensions
     /// A claim type that is a URI, for example the SAML attribute name <c>urn:oid:0.9.2342.19200300.100.1.3</c>,
     /// matches only the same URI. The comparison ignores case. Any claim type that contains a colon is a URI.
     /// Other claim types match after the comparison removes all characters that are not letters, so <c>e-mail</c>
-    /// matches <c>email</c>.
+    /// matches <c>email</c>. A claim type that contains no ASCII letters, for example <c>почта</c>, matches only
+    /// the same claim type.
     /// </remarks>
     public static string? GetFirstMatch(this IEnumerable<Claim> claims, params string[] possibleNames)
     {
@@ -27,8 +28,8 @@ public static class ClaimsExtensions
     /// <summary>
     /// Returns the value of the first claim whose type matches one of <paramref name="possibleNames"/>, after the
     /// comparison removes all characters that are not letters from every claim type, URIs included.
-    /// Use this method only while <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> is
-    /// on. Remove it with the flag.
+    /// Use this method only while <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> is
+    /// off. Remove it with the flag.
     /// </summary>
     public static string? GetFirstMatchByLettersOnly(this IEnumerable<Claim> claims, params string[] possibleNames)
     {
@@ -66,13 +67,19 @@ public static class ClaimsExtensions
         return IsUri(text) ? text : NormalizeLettersOnly(text);
     }
 
+    /// <summary>
+    /// Removes all characters that are not ASCII letters from <paramref name="text"/>. If no ASCII letters remain,
+    /// returns <paramref name="text"/> unchanged, so that two different claim types do not both become empty and
+    /// match.
+    /// </summary>
     private static string NormalizeLettersOnly(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return text;
         }
-        return _normalizeTextRegEx.Replace(text, string.Empty);
+        var normalized = _normalizeTextRegEx.Replace(text, string.Empty);
+        return normalized.Length > 0 ? normalized : text;
     }
 
     private static bool IsUri(string text)

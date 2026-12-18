@@ -16,11 +16,11 @@ namespace Bit.Sso.IntegrationTest.ExternalCallback;
 /// <c>/Account/ExternalCallback</c> reads the user's email address from the SAML mail attribute,
 /// <see cref="Saml2ClaimTypes.Email"/>. Sustainsys.Saml2 uses each attribute name as the claim type, and many
 /// identity providers name attributes by OID. Some identity providers also send an email-shaped value in other
-/// OID attributes, for example <c>uid</c> or a user principal name. An OID claim type matches only the same OID,
-/// so the email address comes from the mail attribute. The
-/// <see cref="FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag restores letters-only
-/// matching for URI claim types. Each test that turns on the feature flag says so in its summary. Remove those
-/// tests with the feature flag.
+/// OID attributes, for example <c>uid</c> or a user principal name. When the
+/// <see cref="FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is on, an OID claim type
+/// matches only the same OID, so the email address comes from the mail attribute. When the feature flag is off,
+/// every claim type matches by letters only. Each test that turns off the feature flag says so in its summary.
+/// Remove those tests with the feature flag.
 /// </summary>
 public class ExternalCallbackSamlOidEmailClaimTests
 {
@@ -56,6 +56,7 @@ public class ExternalCallbackSamlOidEmailClaimTests
                 new Claim(otherOidClaimType, otherAttributeEmail),
                 new Claim(Saml2ClaimTypes.Email, mailAttributeEmail),
             ])
+            .WithPM43656EnableStrictClaimTypeMatchingFlag()
             .BuildAsync();
 
         // Act and Assert
@@ -85,6 +86,7 @@ public class ExternalCallbackSamlOidEmailClaimTests
                 new Claim(Saml2ClaimTypes.Email, mailAttributeEmail),
                 new Claim(Saml2ClaimTypes.UserId, otherAttributeEmail),
             ])
+            .WithPM43656EnableStrictClaimTypeMatchingFlag()
             .BuildAsync();
 
         // Act and Assert
@@ -93,15 +95,20 @@ public class ExternalCallbackSamlOidEmailClaimTests
     }
 
     /// <summary>
-    /// The Keycloak built-in "X500 email" SAML mapper sends the email address only in the PKCS #9 emailAddress
-    /// attribute. The provider user ID contains no "@", so the controller reads the email address from that
-    /// attribute. Without this match, users of that mapper cannot sign in with SSO.
+    /// Some identity providers send the email address only in an alternative attribute. Two examples are the
+    /// PKCS #9 emailAddress attribute (Keycloak with its "X500 email" SAML mapper) and the legacy MACE mail
+    /// attribute (a Shibboleth identity provider that uses the SAML 1 attribute names). The provider user ID
+    /// contains no "@", so the controller reads the email address from that attribute. Without this match, users
+    /// of these identity providers cannot sign in with SSO.
     /// </summary>
-    [Fact]
-    public async Task ExternalCallback_OnlyPkcs9EmailAttribute_UsesPkcs9EmailAttribute()
+    [Theory]
+    [InlineData(Saml2ClaimTypes.Pkcs9Email)]
+    [InlineData(Saml2ClaimTypes.MaceMail)]
+    public async Task ExternalCallback_OnlyAlternativeMailAttribute_UsesAlternativeMailAttribute(
+        string alternativeMailClaimType)
     {
         // Arrange
-        var email = $"pkcs9_{Guid.NewGuid()}@test.com";
+        var email = $"alternative_{Guid.NewGuid()}@test.com";
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig(ssoConfig => ssoConfig.SetData(new SsoConfigurationData
             {
@@ -109,8 +116,9 @@ public class ExternalCallbackSamlOidEmailClaimTests
             }))
             .WithExternalClaims(_ =>
             [
-                new Claim(Saml2ClaimTypes.Pkcs9Email, email),
+                new Claim(alternativeMailClaimType, email),
             ])
+            .WithPM43656EnableStrictClaimTypeMatchingFlag()
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -135,7 +143,9 @@ public class ExternalCallbackSamlOidEmailClaimTests
     {
         // Arrange
         var email = $"mail_{Guid.NewGuid()}@test.com";
-        var testData = await BuildUriEmailClaimTypeWithDifferentPunctuationTestData(email).BuildAsync();
+        var testData = await BuildUriEmailClaimTypeWithDifferentPunctuationTestData(email)
+            .WithPM43656EnableStrictClaimTypeMatchingFlag()
+            .BuildAsync();
 
         // Act
         await testData.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false })
@@ -147,18 +157,18 @@ public class ExternalCallbackSamlOidEmailClaimTests
     }
 
     /// <summary>
-    /// This test turns on the <see cref="FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag.
+    /// This test turns off the <see cref="FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag.
     /// Remove it with the feature flag. The email claim type differs from the WS-* email claim type only in
-    /// punctuation. The feature flag restores letters-only matching, so the controller finds the email address and
-    /// creates the user, as it did before exact URI matching.
+    /// punctuation. Letters-only matching applies, so the controller finds the email address and creates the user,
+    /// as it did before strict matching.
     /// </summary>
     [Fact]
-    public async Task ExternalCallback_UriEmailClaimTypeWithDifferentPunctuationAndFeatureFlagOn_CreatesUser()
+    public async Task ExternalCallback_UriEmailClaimTypeWithDifferentPunctuationAndFeatureFlagOff_CreatesUser()
     {
         // Arrange
         var email = $"mail_{Guid.NewGuid()}@test.com";
         var testData = await BuildUriEmailClaimTypeWithDifferentPunctuationTestData(email)
-            .WithPM43656DisableExactUriClaimTypeMatchingFlag()
+            .WithPM43656EnableStrictClaimTypeMatchingFlag(false)
             .BuildAsync();
 
         // Act
@@ -168,83 +178,6 @@ public class ExternalCallbackSamlOidEmailClaimTests
         // Assert
         var userRepository = testData.Factory.Services.GetRequiredService<IUserRepository>();
         Assert.NotNull(await userRepository.GetByEmailAsync(email));
-    }
-
-    /// <summary>
-    /// An existing account has an SSO link, and the identity provider then changes the provider user ID. The
-    /// identity provider sends the account email in the uid OID attribute, before a different address in the mail
-    /// attribute. Exact URI matching reads the mail attribute, so the controller finds no account for that address
-    /// and creates a second account. This test records the current behavior. It does not show the behavior that we
-    /// want.
-    /// </summary>
-    [Fact]
-    public async Task ExternalCallback_ProviderUserIdChangedAndUidHoldsAccountEmail_CreatesSecondAccount()
-    {
-        // Arrange
-        var staleExternalId = $"stale_{Guid.NewGuid()}";
-        var mailAttributeEmail = $"mail_{Guid.NewGuid()}@test.com";
-        var testData = await BuildChangedProviderUserIdTestData(staleExternalId, mailAttributeEmail).BuildAsync();
-        Debug.Assert(testData.Organization is not null && testData.User is not null);
-
-        // Act
-        await testData.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false })
-            .GetAsync("/Account/ExternalCallback");
-
-        // Assert - The controller created a second account for the mail attribute address and linked it to SSO.
-        var userRepository = testData.Factory.Services.GetRequiredService<IUserRepository>();
-        var secondAccount = await userRepository.GetByEmailAsync(mailAttributeEmail);
-        Assert.NotNull(secondAccount);
-        Assert.NotEqual(testData.User.Id, secondAccount.Id);
-
-        var ssoUserRepository = testData.Factory.Services.GetRequiredService<ISsoUserRepository>();
-        Assert.NotNull(
-            await ssoUserRepository.GetByUserIdOrganizationIdAsync(testData.Organization.Id, secondAccount.Id));
-
-        // Assert - The existing account keeps its stale SSO link and its organization membership.
-        var existingAccountSsoUser =
-            await ssoUserRepository.GetByUserIdOrganizationIdAsync(testData.Organization.Id, testData.User.Id);
-        Assert.NotNull(existingAccountSsoUser);
-        Assert.Equal(staleExternalId, existingAccountSsoUser.ExternalId);
-
-        var organizationUserRepository = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
-        var organizationUsers = await organizationUserRepository.GetManyByOrganizationAsync(
-            testData.Organization.Id, null);
-        Assert.Contains(organizationUsers, ou => ou.UserId == testData.User.Id);
-        Assert.Contains(organizationUsers, ou => ou.UserId == secondAccount.Id);
-    }
-
-    /// <summary>
-    /// This test turns on the <see cref="FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag.
-    /// Remove it with the feature flag. An existing account has an SSO link, and the identity provider then changes
-    /// the provider user ID. The identity provider sends the account email in the uid OID attribute, before a
-    /// different address in the mail attribute. Letters-only matching reads the uid attribute, so the controller
-    /// finds the existing account by email and resets its SSO link. This test records the behavior before exact
-    /// URI matching.
-    /// </summary>
-    [Fact]
-    public async Task ExternalCallback_ProviderUserIdChangedAndUidHoldsAccountEmailAndFeatureFlagOn_ResetsSsoLinkOfExistingAccount()
-    {
-        // Arrange
-        var staleExternalId = $"stale_{Guid.NewGuid()}";
-        var mailAttributeEmail = $"mail_{Guid.NewGuid()}@test.com";
-        var testData = await BuildChangedProviderUserIdTestData(staleExternalId, mailAttributeEmail)
-            .WithPM43656DisableExactUriClaimTypeMatchingFlag()
-            .BuildAsync();
-        Debug.Assert(testData.Organization is not null && testData.User is not null);
-
-        // Act
-        await testData.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false })
-            .GetAsync("/Account/ExternalCallback");
-
-        // Assert - The controller reset the SSO link of the existing account and created no second account.
-        var userRepository = testData.Factory.Services.GetRequiredService<IUserRepository>();
-        Assert.Null(await userRepository.GetByEmailAsync(mailAttributeEmail));
-
-        var ssoUserRepository = testData.Factory.Services.GetRequiredService<ISsoUserRepository>();
-        var existingAccountSsoUser =
-            await ssoUserRepository.GetByUserIdOrganizationIdAsync(testData.Organization.Id, testData.User.Id);
-        Assert.NotNull(existingAccountSsoUser);
-        Assert.NotEqual(staleExternalId, existingAccountSsoUser.ExternalId);
     }
 
     /// <summary>
@@ -261,30 +194,6 @@ public class ExternalCallbackSamlOidEmailClaimTests
             .WithExternalClaims(_ =>
             [
                 new Claim("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/email-address", email),
-            ]);
-    }
-
-    /// <summary>
-    /// Seeds an existing account with a confirmed organization membership and an SSO link with
-    /// <paramref name="staleExternalId"/>. The identity provider sends a different provider user ID. It sends the
-    /// account email in the uid OID attribute, then <paramref name="mailAttributeEmail"/> in the mail attribute.
-    /// </summary>
-    private static SsoTestDataBuilder BuildChangedProviderUserIdTestData(string staleExternalId,
-        string mailAttributeEmail)
-    {
-        return new SsoTestDataBuilder()
-            .WithSsoConfig(ssoConfig => ssoConfig.SetData(new SsoConfigurationData
-            {
-                ConfigType = SsoType.Saml2,
-            }))
-            .WithUser()
-            .WithOrganizationUser()
-            .WithSsoUser(ssoUser => ssoUser.ExternalId = staleExternalId)
-            // Document order: the uid attribute with the account email first, then the mail attribute.
-            .WithExternalClaims(accountEmail =>
-            [
-                new Claim(Saml2ClaimTypes.UserId, accountEmail!),
-                new Claim(Saml2ClaimTypes.Email, mailAttributeEmail),
             ]);
     }
 

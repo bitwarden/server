@@ -127,9 +127,60 @@ public class ClaimsExtensionsTests
     }
 
     /// <summary>
-    /// This test covers letters-only matching for the
-    /// <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag. Remove it with the
-    /// feature flag. A URI claim type that differs only in punctuation matches, as it did before exact URI matching.
+    /// A claim type that contains no ASCII letters matches only the same claim type. It does not match a different
+    /// claim type that also contains no ASCII letters.
+    /// </summary>
+    [Theory]
+    [InlineData("имя")]
+    [InlineData("名前")]
+    [InlineData("12345")]
+    public void GetFirstMatch_OtherClaimTypeWithoutAsciiLettersFirst_ReturnsRequestedClaimTypeValue(
+        string otherClaimType)
+    {
+        var claims = new[]
+        {
+            new Claim(otherClaimType, "other@example.com"),
+            new Claim("почта", "mail@example.com"),
+        };
+
+        var value = claims.GetFirstMatch("почта");
+
+        Assert.Equal("mail@example.com", value);
+    }
+
+    [Fact]
+    public void GetFirstMatch_OnlyOtherClaimTypeWithoutAsciiLetters_ReturnsNull()
+    {
+        var claims = new[] { new Claim("имя", "other@example.com") };
+
+        var value = claims.GetFirstMatch("почта");
+
+        Assert.Null(value);
+    }
+
+    /// <summary>
+    /// This test covers letters-only matching while the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
+    /// the feature flag. A claim type that contains no ASCII letters matches only the same claim type.
+    /// </summary>
+    [Fact]
+    public void GetFirstMatchByLettersOnly_OtherClaimTypeWithoutAsciiLettersFirst_ReturnsRequestedClaimTypeValue()
+    {
+        var claims = new[]
+        {
+            new Claim("имя", "other@example.com"),
+            new Claim("почта", "mail@example.com"),
+        };
+
+        var value = claims.GetFirstMatchByLettersOnly("почта");
+
+        Assert.Equal("mail@example.com", value);
+    }
+
+    /// <summary>
+    /// This test covers letters-only matching while the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
+    /// the feature flag. A URI claim type that differs only in punctuation matches, as it did before strict matching.
     /// </summary>
     [Fact]
     public void GetFirstMatchByLettersOnly_UriClaimTypeWithDifferentPunctuation_ReturnsValue()
@@ -145,9 +196,9 @@ public class ClaimsExtensionsTests
     }
 
     /// <summary>
-    /// This test covers letters-only matching for the
-    /// <see cref="Core.FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching"/> feature flag. Remove it with the
-    /// feature flag. A short claim type that differs only in punctuation or case matches, as it does with exact URI
+    /// This test covers letters-only matching while the
+    /// <see cref="Core.FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag is off. Remove it with
+    /// the feature flag. A short claim type that differs only in punctuation or case matches, as it does with strict
     /// matching.
     /// </summary>
     [Theory]

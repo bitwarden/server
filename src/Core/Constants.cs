@@ -174,10 +174,10 @@ public static partial class FeatureFlagKeys
     public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
 
     /// <summary>
-    /// Feature flag that turns off exact matching of URI claim types in SSO. Turning it on restores letters-only matching
-    /// for every claim type.
+    /// Feature flag that turns on strict matching of claim types in SSO. A URI claim type then matches only the same URI.
+    /// When the flag is off, every claim type matches by letters only.
     /// </summary>
-    public const string PM43656_DisableExactUriClaimTypeMatching = "pm-43656-disable-exact-uri-claim-type-matching";
+    public const string PM43656_EnableStrictClaimTypeMatching = "pm-43656-enable-strict-claim-type-matching";
 
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";

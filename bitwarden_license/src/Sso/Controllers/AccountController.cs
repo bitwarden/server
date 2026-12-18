@@ -1129,9 +1129,9 @@ public class AccountController : Controller
     /// </summary>
     private string? GetFirstMatchingClaimValue(IEnumerable<Claim> claims, params string[] possibleNames)
     {
-        return _featureService.IsEnabled(FeatureFlagKeys.PM43656_DisableExactUriClaimTypeMatching)
-            ? claims.GetFirstMatchByLettersOnly(possibleNames)
-            : claims.GetFirstMatch(possibleNames);
+        return _featureService.IsEnabled(FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching)
+            ? claims.GetFirstMatch(possibleNames)
+            : claims.GetFirstMatchByLettersOnly(possibleNames);
     }
 
     private string? TryGetEmailAddressFromClaims(IEnumerable<Claim> claims, IEnumerable<string> additionalClaimTypes)
@@ -1140,7 +1140,8 @@ public class AccountController : Controller
 
         var email = GetFirstMatchingClaimValue(filteredClaims, additionalClaimTypes.ToArray()) ??
                     GetFirstMatchingClaimValue(filteredClaims, JwtClaimTypes.Email, ClaimTypes.Email,
-                        Saml2ClaimTypes.Email, Saml2ClaimTypes.Pkcs9Email, "mail", "emailaddress");
+                        Saml2ClaimTypes.Email, Saml2ClaimTypes.MaceMail, Saml2ClaimTypes.Pkcs9Email, "mail",
+                        "emailaddress");
         if (!string.IsNullOrWhiteSpace(email))
         {
             return email;
