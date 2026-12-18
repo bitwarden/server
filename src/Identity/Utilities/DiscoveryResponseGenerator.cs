@@ -26,9 +26,9 @@ public class DiscoveryResponseGenerator : Duende.IdentityServer.ResponseHandling
     }
 
     public override async Task<Dictionary<string, object>> CreateDiscoveryDocumentAsync(
-        string baseUrl, string issuerUri)
+        string baseUrl, string issuerUri, CancellationToken ct)
     {
-        var dict = await base.CreateDiscoveryDocumentAsync(baseUrl, issuerUri);
+        var dict = await base.CreateDiscoveryDocumentAsync(baseUrl, issuerUri, ct);
         return CoreHelpers.AdjustIdentityServerConfig(dict, _globalSettings.BaseServiceUri.Identity,
             _globalSettings.BaseServiceUri.InternalIdentity);
     }
