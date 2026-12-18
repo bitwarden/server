@@ -10,7 +10,7 @@ namespace Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements
 /// <remarks>
 /// The Automatic User Confirmation policy is enforced against all types of users regardless of status or type.
 ///
-/// Users cannot:
+/// Accepted, Confirmed, and Revoked users cannot:
 /// <ul>
 /// <li>Be a member of another organization (similar to Single Organization Policy)</li>
 /// <li>Cannot be a provider</li>
@@ -39,16 +39,25 @@ public class AutomaticUserConfirmationPolicyRequirement(IEnumerable<PolicyDetail
             OrganizationUserStatusType.Confirmed or
             OrganizationUserStatusType.Revoked);
 
-    public bool CannotJoinProvider() => policyDetails.Any();
+    public bool CannotJoinProvider() => policyDetails.Any(IsMember);
 
-    public bool CannotCreateProvider() => policyDetails.Any();
+    public bool CannotCreateProvider() => policyDetails.Any(IsMember);
 
-    public bool CannotCreateNewOrganization() => policyDetails.Any();
+    public bool CannotCreateNewOrganization() => policyDetails.Any(IsMember);
 
     public bool IsEnabled(Guid organizationId) => policyDetails.Any(p => p.OrganizationId == organizationId);
 
     public bool IsEnabledForOrganizationsOtherThan(Guid organizationId) =>
-        policyDetails.Any(p => p.OrganizationId != organizationId);
+        policyDetails.Any(p => p.OrganizationId != organizationId && IsMember(p));
+
+    // Invited users have not accepted yet. Revoked users are still members: policy details only
+    // include revoked users who accepted before they were revoked, so they may already hold keys.
+    private static bool IsMember(PolicyDetails policyDetails) =>
+        policyDetails.HasStatus([
+            OrganizationUserStatusType.Accepted,
+            OrganizationUserStatusType.Confirmed,
+            OrganizationUserStatusType.Revoked
+        ]);
 }
 
 public class AutomaticUserConfirmationPolicyRequirementFactory : BasePolicyRequirementFactory<AutomaticUserConfirmationPolicyRequirement>
