@@ -35,7 +35,7 @@ public class OrganizationManualTargetSystemScene(
     {
         await organizationRepository.GetOrganizationOrThrowAsync(request.OrganizationId);
 
-        var target = RotationSeeder.CreateTargetSystem(
+        var target = CredentialRotationSeeder.CreateTargetSystem(
             request.OrganizationId, request.Name, PamTargetSystemMethod.Manual, DateTime.UtcNow);
         await targetSystemRepository.CreateAsync(target);
 

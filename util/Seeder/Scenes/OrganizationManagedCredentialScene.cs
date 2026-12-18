@@ -39,7 +39,7 @@ public class OrganizationManagedCredentialScene(
         await organizationRepository.GetOrganizationOrThrowAsync(request.OrganizationId);
         await cipherRepository.GetCipherOrThrowAsync(request.CipherId);
 
-        var config = RotationSeeder.CreateRotationConfig(
+        var config = CredentialRotationSeeder.CreateRotationConfig(
             request.OrganizationId, request.CipherId, request.TargetSystemId, DateTime.UtcNow);
         await rotationConfigRepository.CreateAsync(config);
 

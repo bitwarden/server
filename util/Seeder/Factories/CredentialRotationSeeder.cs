@@ -3,17 +3,14 @@ using Bit.Pam.Enums;
 
 namespace Bit.Seeder.Factories;
 
-/// <summary>
-/// Builds PAM credential rotation rows in the shapes the rotation commands write them, which live in bitwarden_license
-/// and cannot be referenced from the Seeder.
-/// </summary>
-internal static class RotationSeeder
+internal static class CredentialRotationSeeder
 {
     /// <summary>
-    /// Stored as the sealed data, which only the web vault can seal. The server never reads it; the web vault lists the
-    /// row and shows its sealed fields as unreadable.
+    /// Fills <c>SealedData</c> and <c>WrappedKey</c>, which only the web vault can produce. It is not a valid sealed
+    /// value: the server never reads it, and the web vault cannot open it, so it shows the row's sealed settings as
+    /// unreadable.
     /// </summary>
-    internal const string UnsealedPlaceholder = "seeded-unsealed";
+    internal const string SealedDataPlaceholder = "seeder-placeholder-not-sealed";
 
     internal static PamTargetSystem CreateTargetSystem(Guid organizationId, string name, PamTargetSystemMethod method,
         DateTime now)
@@ -23,8 +20,8 @@ internal static class RotationSeeder
             OrganizationId = organizationId,
             Name = name,
             Method = method,
-            SealedData = UnsealedPlaceholder,
-            WrappedKey = UnsealedPlaceholder,
+            SealedData = SealedDataPlaceholder,
+            WrappedKey = SealedDataPlaceholder,
             Status = PamTargetSystemStatus.Active,
             CreationDate = now,
             RevisionDate = now,
@@ -41,8 +38,8 @@ internal static class RotationSeeder
             OrganizationId = organizationId,
             CipherId = cipherId,
             TargetSystemId = targetSystemId,
-            SealedData = UnsealedPlaceholder,
-            WrappedKey = UnsealedPlaceholder,
+            SealedData = SealedDataPlaceholder,
+            WrappedKey = SealedDataPlaceholder,
             ScheduleCron = null,
             RotateOnAccessEnd = false,
             NextRotationDate = null,
