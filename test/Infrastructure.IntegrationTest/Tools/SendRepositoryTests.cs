@@ -300,4 +300,43 @@ public class SendRepositoryTests
         Assert.Contains(confirmedUserSend.Id, resultList);
         Assert.DoesNotContain(stagedUserSend.Id, resultList);
     }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetManyItemSendsByUserIdsAsync_ReturnsItemSendsOfRequestedUsersOnly(
+        ISendRepository sendRepository,
+        IUserRepository userRepository)
+    {
+        // Arrange
+        var userA = await userRepository.CreateTestUserAsync("item-send-a");
+        var userB = await userRepository.CreateTestUserAsync("item-send-b");
+        var userC = await userRepository.CreateTestUserAsync("item-send-c");
+
+        var userAItemSend = await CreateSendAsync(sendRepository, userA.Id, SendType.Item);
+        var userASecondItemSend = await CreateSendAsync(sendRepository, userA.Id, SendType.Item);
+        var userBItemSend = await CreateSendAsync(sendRepository, userB.Id, SendType.Item);
+        var userATextSend = await CreateSendAsync(sendRepository, userA.Id, SendType.Text);
+        var userCItemSend = await CreateSendAsync(sendRepository, userC.Id, SendType.Item);
+
+        // Act — the duplicate user id must not duplicate any Send
+        var result = await sendRepository.GetManyItemSendsByUserIdsAsync(new[] { userA.Id, userA.Id, userB.Id });
+
+        // Assert
+        var resultIds = result.Select(s => s.Id).ToList();
+        Assert.Equal(3, resultIds.Count);
+        Assert.Contains(userAItemSend.Id, resultIds);
+        Assert.Contains(userASecondItemSend.Id, resultIds);
+        Assert.Contains(userBItemSend.Id, resultIds);
+        Assert.DoesNotContain(userATextSend.Id, resultIds);
+        Assert.DoesNotContain(userCItemSend.Id, resultIds);
+    }
+
+    private static Task<Send> CreateSendAsync(ISendRepository sendRepository, Guid userId, SendType type) =>
+        sendRepository.CreateAsync(new Send
+        {
+            UserId = userId,
+            Type = type,
+            Data = "{\"Text\": \"2.t|t|t\"}",
+            Key = "2.t|t|t",
+            DeletionDate = DateTime.UtcNow.AddDays(7),
+        });
 }

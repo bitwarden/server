@@ -4,6 +4,7 @@ using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.Collections;
@@ -12,15 +13,21 @@ public class DeleteCollectionCommand : IDeleteCollectionCommand
 {
     private readonly ICollectionRepository _collectionRepository;
     private readonly IEventService _eventService;
+    private readonly ICollectionCipherRepository _collectionCipherRepository;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
     private readonly ILogger<DeleteCollectionCommand> _logger;
 
     public DeleteCollectionCommand(
         ICollectionRepository collectionRepository,
         IEventService eventService,
+        ICollectionCipherRepository collectionCipherRepository,
+        IItemSendAccessReconciler itemSendAccessReconciler,
         ILogger<DeleteCollectionCommand> logger)
     {
         _collectionRepository = collectionRepository;
         _eventService = eventService;
+        _collectionCipherRepository = collectionCipherRepository;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
         _logger = logger;
     }
 
@@ -31,7 +38,9 @@ public class DeleteCollectionCommand : IDeleteCollectionCommand
             throw new BadRequestException("You cannot delete a collection with the type as DefaultUserCollection.");
         }
 
+        var previousUserIds = await _collectionCipherRepository.GetUserIdsByCollectionIdsAsync(new[] { collection.Id });
         await _collectionRepository.DeleteAsync(collection);
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(previousUserIds);
 
         try
         {
@@ -57,7 +66,10 @@ public class DeleteCollectionCommand : IDeleteCollectionCommand
             throw new BadRequestException("You cannot delete collections with the type as DefaultUserCollection.");
         }
 
-        await _collectionRepository.DeleteManyAsync(collections.Select(c => c.Id));
+        var deletedCollectionIds = collections.Select(c => c.Id).ToArray();
+        var previousUserIds = await _collectionCipherRepository.GetUserIdsByCollectionIdsAsync(deletedCollectionIds);
+        await _collectionRepository.DeleteManyAsync(deletedCollectionIds);
+        await _itemSendAccessReconciler.ReconcileForUsersAsync(previousUserIds);
 
         try
         {

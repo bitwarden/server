@@ -23,7 +23,8 @@ using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Tools.Services;
 using Bit.Core.Utilities;
-using Bit.Core.Vault.Entities;
+using Bit.Core.Vault.Enums;
+using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
 using Bit.HttpExtensions;
 using Microsoft.AspNetCore.Http;
@@ -83,6 +84,18 @@ public class SendsControllerTests : IDisposable
             _cipherRepository
         );
     }
+
+    private static Send ItemSendFor(Guid sendId, Guid ownerId, Guid itemId) => new()
+    {
+        Id = sendId,
+        UserId = ownerId,
+        Type = SendType.Item,
+        HideEmail = true,
+        Data = JsonSerializer.Serialize(new SendItemData("name", null, SendEncryptionType.V1, "sealed_blob",
+            new SendItemMetadata { ItemId = itemId })),
+        DeletionDate = DateTime.UtcNow.AddDays(7),
+        AccessCount = 0,
+    };
 
     public void Dispose()
     {
@@ -925,10 +938,11 @@ public class SendsControllerTests : IDisposable
     public async Task AccessUsingAuth_ItemSendWithDeletedCipher_ThrowsNotFound(Guid sendId, Guid itemId)
     {
         var send = CreateItemSendForAccess(sendId, itemId, cipherId: itemId);
+        send.UserId = Guid.NewGuid();
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendRepository.GetByIdAsync(sendId).Returns(send);
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
-        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+        _cipherRepository.GetByIdAsync(itemId, send.UserId.Value).Returns((CipherDetails)null);
 
         await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
         await _sendRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(default);
@@ -939,13 +953,14 @@ public class SendsControllerTests : IDisposable
     {
         // Sends created before CipherId was populated still have the item id in their data.
         var send = CreateItemSendForAccess(sendId, itemId, cipherId: null);
+        send.UserId = Guid.NewGuid();
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendRepository.GetByIdAsync(sendId).Returns(send);
         _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
-        _cipherRepository.GetByIdAsync(itemId).Returns((Cipher)null);
+        _cipherRepository.GetByIdAsync(itemId, send.UserId.Value).Returns((CipherDetails)null);
 
         await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
-        await _cipherRepository.Received(1).GetByIdAsync(itemId);
+        await _cipherRepository.Received(1).GetByIdAsync(itemId, send.UserId.Value);
     }
 
     [Theory, AutoData]
@@ -1041,6 +1056,68 @@ public class SendsControllerTests : IDisposable
         Assert.Null(response.CreatorIdentifier);
         await _sendRepository.Received(1).GetByIdAsync(sendId);
         await _userService.DidNotReceive().GetUserByIdAsync(Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public async Task AccessUsingAuth_ItemOwnerLostAccessToItem_ThrowsNotFoundAndDoesNotCountAccess()
+    {
+        var sendId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var send = ItemSendFor(sendId, ownerId, itemId);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        // Owner has view-only rights now, so they can no longer share the item.
+        _cipherRepository.GetByIdAsync(itemId, ownerId).Returns(new CipherDetails
+        {
+            Id = itemId,
+            OrganizationId = Guid.NewGuid(),
+            Type = CipherType.Login,
+            Edit = false,
+            ViewPassword = true,
+        });
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+
+        Assert.Equal(0, send.AccessCount);
+    }
+
+    [Fact]
+    public async Task AccessUsingAuth_ItemOwnerStillCanShareItem_ReturnsResponseAndCountsAccess()
+    {
+        var sendId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var send = ItemSendFor(sendId, ownerId, itemId);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+        _cipherRepository.GetByIdAsync(itemId, ownerId).Returns(new CipherDetails
+        {
+            Id = itemId,
+            UserId = ownerId,
+            Type = CipherType.Login,
+        });
+
+        var result = await _sut.AccessUsingAuth();
+
+        Assert.IsType<ObjectResult>(result);
+        Assert.Equal(1, send.AccessCount);
+    }
+
+    [Fact]
+    public async Task AccessUsingAuth_ItemWithoutItemId_ThrowsNotFound()
+    {
+        var sendId = Guid.NewGuid();
+        var send = ItemSendFor(sendId, Guid.NewGuid(), Guid.Empty);
+        _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
+        _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(true);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.AccessUsingAuth());
+
+        await _cipherRepository.DidNotReceiveWithAnyArgs().GetByIdAsync(default, default);
     }
 
     [Theory, AutoData]
@@ -1724,7 +1801,6 @@ public class SendsControllerTests : IDisposable
         var sendId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         var itemId = Guid.NewGuid();
-        _cipherRepository.GetByIdAsync(itemId).Returns(new Cipher { Id = itemId });
         var send = new Send
         {
             Id = sendId,
@@ -1748,6 +1824,7 @@ public class SendsControllerTests : IDisposable
 
         _sut.ControllerContext = CreateControllerContextWithUser(CreateUserWithSendIdClaim(sendId));
         _sendRepository.GetByIdAsync(sendId).Returns(send);
+        _cipherRepository.GetByIdAsync(itemId, userId).Returns(new CipherDetails { Id = itemId, UserId = userId, Type = CipherType.Login });
 
         await _sut.AccessUsingAuth();
 

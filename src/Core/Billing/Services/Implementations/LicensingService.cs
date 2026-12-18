@@ -21,9 +21,11 @@ using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Bit.Core.Utilities;
 using Duende.IdentityModel;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -38,6 +40,7 @@ public class LicensingService : ILicensingService
     private readonly HashSet<X509Certificate2> _verificationCertificates;
     private readonly IGlobalSettings _globalSettings;
     private readonly IUserRepository _userRepository;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOrganizationAbilityCacheService _organizationAbilityCacheService;
     private readonly IMailService _mailService;
@@ -58,8 +61,10 @@ public class LicensingService : ILicensingService
         ILicenseClaimsFactory<Organization> organizationLicenseClaimsFactory,
         ILicenseClaimsFactory<User> userLicenseClaimsFactory,
         IPushNotificationService pushNotificationService,
-        IOrganizationAbilityCacheService organizationAbilityCacheService)
+        IOrganizationAbilityCacheService organizationAbilityCacheService,
+        IServiceScopeFactory serviceScopeFactory)
     {
+        _serviceScopeFactory = serviceScopeFactory;
         _userRepository = userRepository;
         _organizationRepository = organizationRepository;
         _mailService = mailService;
@@ -198,6 +203,11 @@ public class LicensingService : ILicensingService
         _logger.LogInformation(Core.Constants.BypassFiltersEventId, null,
             "Organization {0} ({1}) has an invalid license and is being disabled. Reason: {2}",
             org.Id, org.DisplayName(), reason);
+        // Singleton service: resolve the scoped reconciler from a scope rather than injecting it.
+        using var scope = _serviceScopeFactory.CreateScope();
+        var itemSendAccessReconciler = scope.ServiceProvider.GetRequiredService<IItemSendAccessReconciler>();
+        var userIds = await itemSendAccessReconciler.GetUserIdsInOrganizationAsync(org.Id);
+
         org.Enabled = false;
         org.ExpirationDate = license?.Expires ?? DateTime.UtcNow;
         org.RevisionDate = DateTime.UtcNow;
@@ -205,6 +215,7 @@ public class LicensingService : ILicensingService
         await _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(org);
 
         await _mailService.SendLicenseExpiredAsync(new List<string> { org.BillingEmail }, org.DisplayName());
+        await itemSendAccessReconciler.ReconcileForUsersAsync(userIds);
     }
 
     public async Task ValidateUsersAsync()

@@ -5,6 +5,7 @@ using Bit.Core.Enums;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using Microsoft.Extensions.Logging;
 using OneOf.Types;
 
@@ -16,7 +17,8 @@ public class RevokeOrganizationUserCommand(
     IPushNotificationService pushNotificationService,
     IRevokeOrganizationUserValidator validator,
     TimeProvider timeProvider,
-    ILogger<RevokeOrganizationUserCommand> logger)
+    ILogger<RevokeOrganizationUserCommand> logger,
+    IItemSendAccessReconciler itemSendAccessReconciler)
     : IRevokeOrganizationUserCommand
 {
     public async Task<IEnumerable<BulkCommandResult>> RevokeUsersAsync(RevokeOrganizationUsersRequest request)
@@ -28,6 +30,7 @@ public class RevokeOrganizationUserCommand(
         var validUsers = results.Where(r => r.IsValid).Select(r => r.Request).ToList();
 
         await RevokeValidUsersAsync(validUsers, request.RevocationReason);
+        await itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(validUsers.Select(u => u.Id));
 
         await Task.WhenAll(
             LogRevokedOrganizationUsersAsync(validUsers, request.PerformedBy),

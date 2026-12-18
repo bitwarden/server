@@ -5,6 +5,7 @@ using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 
 namespace Bit.Core.AdminConsole.Services.Implementations;
 
@@ -14,17 +15,20 @@ public class GroupService : IGroupService
     private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly IGroupRepository _groupRepository;
     private readonly TimeProvider _timeProvider;
+    private readonly IItemSendAccessReconciler _itemSendAccessReconciler;
 
     public GroupService(
         IEventService eventService,
         IOrganizationUserRepository organizationUserRepository,
         IGroupRepository groupRepository,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IItemSendAccessReconciler itemSendAccessReconciler)
     {
         _eventService = eventService;
         _organizationUserRepository = organizationUserRepository;
         _groupRepository = groupRepository;
         _timeProvider = timeProvider;
+        _itemSendAccessReconciler = itemSendAccessReconciler;
     }
 
     [Obsolete("IDeleteGroupCommand should be used instead. To be removed by EC-608.")]
@@ -45,12 +49,14 @@ public class GroupService : IGroupService
     {
         var orgUser = await GroupRepositoryDeleteUserAsync(group, organizationUserId, systemUser: null);
         await _eventService.LogOrganizationUserEventAsync(orgUser, EventType.OrganizationUser_UpdatedGroups);
+        await ReconcileItemSendsAsync(orgUser);
     }
 
     public async Task DeleteUserAsync(Group group, Guid organizationUserId, EventSystemUser systemUser)
     {
         var orgUser = await GroupRepositoryDeleteUserAsync(group, organizationUserId, systemUser);
         await _eventService.LogOrganizationUserEventAsync(orgUser, EventType.OrganizationUser_UpdatedGroups, systemUser);
+        await ReconcileItemSendsAsync(orgUser);
     }
 
     private async Task<OrganizationUser> GroupRepositoryDeleteUserAsync(Group group, Guid organizationUserId, EventSystemUser? systemUser)
@@ -64,5 +70,13 @@ public class GroupService : IGroupService
         await _groupRepository.DeleteUserAsync(group.Id, organizationUserId, _timeProvider.GetUtcNow().UtcDateTime);
 
         return orgUser;
+    }
+
+    private async Task ReconcileItemSendsAsync(OrganizationUser orgUser)
+    {
+        if (orgUser.UserId.HasValue)
+        {
+            await _itemSendAccessReconciler.ReconcileForUsersAsync(new[] { orgUser.UserId.Value });
+        }
     }
 }

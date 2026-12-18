@@ -106,4 +106,37 @@ public interface ISendRepository : IRepository<Send, Guid>
     /// because the caller only deletes them.
     /// </returns>
     Task<ICollection<Send>> GetManyItemSendsWithDeletedCipherAsync();
+
+    /// <summary>
+    /// Loads a page of item-type <see cref="Send"/>s that have an owner, ordered by ID.
+    /// </summary>
+    /// <param name="afterId">
+    /// Only load <see cref="Send"/>s whose ID is greater than this value. Pass <see langword="null"/> for the first page.
+    /// </param>
+    /// <param name="take">The maximum number of <see cref="Send"/>s to load.</param>
+    /// <returns>
+    /// A task that completes once the <see cref="Send"/>s have been loaded.
+    /// The task's result contains the loaded <see cref="Send"/>s in ascending ID order.
+    /// </returns>
+    /// <remarks>
+    /// Returned <see cref="Send"/>s are not decrypted. Callers should read only <see cref="Send.Id"/>,
+    /// <see cref="Send.UserId"/>, and <see cref="Send.Data"/> from them.
+    /// </remarks>
+    Task<ICollection<Send>> GetManyItemSendsPageAsync(Guid? afterId, int take);
+
+    /// <summary>
+    /// Loads all item-type <see cref="Send"/>s owned by any of the given users in a single call.
+    /// </summary>
+    /// <param name="userIds">
+    /// Identifies the users. Duplicate IDs do not duplicate the returned <see cref="Send"/>s.
+    /// </param>
+    /// <returns>
+    /// A task that completes once the <see cref="Send"/>s have been loaded.
+    /// The task's result contains the loaded <see cref="Send"/>s.
+    /// </returns>
+    /// <remarks>
+    /// Returned <see cref="Send"/>s are not decrypted. Callers should read only <see cref="Send.Id"/>,
+    /// <see cref="Send.UserId"/>, and <see cref="Send.Data"/> from them.
+    /// </remarks>
+    Task<ICollection<Send>> GetManyItemSendsByUserIdsAsync(IEnumerable<Guid> userIds);
 }

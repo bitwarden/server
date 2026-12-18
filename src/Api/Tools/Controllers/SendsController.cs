@@ -62,6 +62,7 @@ public class SendsController : Controller
         ICipherRepository cipherRepository
     )
     {
+        _cipherRepository = cipherRepository;
         _sendRepository = sendRepository;
         _userService = userService;
         _sendAuthorizationService = sendAuthorizationService;
@@ -169,10 +170,9 @@ public class SendsController : Controller
             throw new NotFoundException();
         }
 
-        // An item Send whose vault item was deleted is denied until a background job removes it.
-        if (await ItemCipherIsMissingAsync(send))
+        if (send.Type == SendType.Item)
         {
-            throw new NotFoundException();
+            await EnsureOwnerCanStillShareItemAsync(send);
         }
 
         var sendResponse = new SendAccessResponseModel(send);
@@ -216,18 +216,22 @@ public class SendsController : Controller
     }
 
     /// <summary>
-    /// Whether an item-type Send's vault item is gone. The item id is read from the Send's data, so Sends created
-    /// before the CipherId column was populated are still checked. Malformed data counts as missing.
+    /// An item Send keeps its data after its owner loses access to the vault item, so the owner's right to share the
+    /// item is re-checked on every access. Fails closed when the item cannot be identified.
     /// </summary>
-    private async Task<bool> ItemCipherIsMissingAsync(Send send)
+    private async Task EnsureOwnerCanStillShareItemAsync(Send send)
     {
-        if (send.Type != SendType.Item)
+        var itemId = SendItemData.TryGetItemId(send.Data);
+        if (!itemId.HasValue || !send.UserId.HasValue)
         {
-            return false;
+            throw new NotFoundException();
         }
 
-        var itemId = SendItemData.TryGetItemId(send.Data);
-        return !itemId.HasValue || await _cipherRepository.GetByIdAsync(itemId.Value) == null;
+        var cipher = await _cipherRepository.GetByIdAsync(itemId.Value, send.UserId.Value);
+        if (cipher == null || !SendValidationService.CanShareItem(cipher, send.UserId.Value))
+        {
+            throw new NotFoundException();
+        }
     }
 
     [Authorize(Policy = Policies.Send)]

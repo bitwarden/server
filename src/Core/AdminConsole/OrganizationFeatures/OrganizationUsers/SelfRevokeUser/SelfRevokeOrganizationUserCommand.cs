@@ -6,6 +6,7 @@ using Bit.Core.Enums;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Tools.SendFeatures.Services.Interfaces;
 using OneOf.Types;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.SelfRevokeUser;
@@ -15,7 +16,8 @@ public class SelfRevokeOrganizationUserCommand(
     IPolicyRequirementQuery policyRequirementQuery,
     IHasConfirmedOwnersExceptQuery hasConfirmedOwnersExceptQuery,
     IEventService eventService,
-    IPushNotificationService pushNotificationService)
+    IPushNotificationService pushNotificationService,
+    IItemSendAccessReconciler itemSendAccessReconciler)
     : ISelfRevokeOrganizationUserCommand
 {
     public async Task<CommandResult> SelfRevokeUserAsync(Guid organizationId, Guid userId)
@@ -48,6 +50,7 @@ public class SelfRevokeOrganizationUserCommand(
         }
 
         await organizationUserRepository.RevokeAsync(organizationUser.Id, RevocationReason.OrganizationDataOwnershipPolicyNonCompliance);
+        await itemSendAccessReconciler.ReconcileForOrganizationUsersAsync(new[] { organizationUser.Id });
         await eventService.LogOrganizationUserEventAsync(organizationUser, EventType.OrganizationUser_SelfRevoked);
         await pushNotificationService.PushSyncOrgKeysAsync(organizationUser.UserId!.Value);
 
