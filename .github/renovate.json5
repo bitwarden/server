@@ -24,6 +24,16 @@
       ],
       datasourceTemplate: "docker",
     },
+    {
+      // Node 25+ no longer bundles Corepack, so the build workflow installs a pinned
+      // corepack from npm before Corepack provisions pnpm from each project's packageManager.
+      customType: "regex",
+      description: "Pinned corepack version installed in the build workflow",
+      managerFilePatterns: ["/^\\.github/workflows/build\\.yml$/"],
+      matchStrings: ["corepack@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      depNameTemplate: "corepack",
+      datasourceTemplate: "npm",
+    },
   ],
   packageRules: [
     // ==================== Team Ownership Rules ====================
