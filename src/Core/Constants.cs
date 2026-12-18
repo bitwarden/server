@@ -173,6 +173,12 @@ public static partial class FeatureFlagKeys
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
     public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
 
+    /// <summary>
+    /// Feature flag that turns on strict matching of claim types in SSO. A URI claim type then matches only the same URI.
+    /// When the flag is off, every claim type matches by letters only.
+    /// </summary>
+    public const string PM43656_EnableStrictClaimTypeMatching = "pm-43656-enable-strict-claim-type-matching";
+
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";
