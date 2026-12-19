@@ -1,0 +1,27 @@
+﻿using Bit.OrganizationAuthorization;
+using Bit.Services.Pam.Governance.Api.Authorization;
+using Bit.Services.Pam.Governance.Api.Endpoints.Handlers;
+using Bit.Services.Pam.Governance.Api.Models.Request;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Bit.Services.Pam.Governance.Api.Endpoints;
+
+/// <summary>
+/// The <c>organizations/{orgId}/pam/governance</c> resource: organization-wide, ids-and-numbers-only aggregates for
+/// the Privileged Controls governance dashboard, authorized by <see cref="ViewGovernanceRequirement"/>.
+/// </summary>
+internal static class GovernanceEndpoints
+{
+    public static RouteGroupBuilder MapGovernanceEndpoints(this RouteGroupBuilder group)
+    {
+        group.WithTags("Governance");
+        group.RequireAuthorization(new AuthorizeAttribute<ViewGovernanceRequirement>());
+
+        group.MapGet("gating-gaps",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId, [AsParameters] GovernancePageRequestModel request) =>
+                    handler.GetGatingGaps(orgId, request))
+            .WithName("Pam_Governance_GetGatingGaps");
+
+        return group;
+    }
+}
