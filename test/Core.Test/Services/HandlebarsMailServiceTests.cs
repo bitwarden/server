@@ -713,6 +713,74 @@ public class HandlebarsMailServiceTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task SendOrganizationInviteReminderEmailsAsync_TextBody_LinkIsNotHtmlEscaped(int reminderNumber)
+    {
+        // Arrange
+        _mailEnqueuingService
+            .EnqueueManyAsync(Arg.Any<IEnumerable<IMailQueueMessage>>(), Arg.Any<Func<IMailQueueMessage, Task>>())
+            .Returns(callInfo => Task.WhenAll(
+                callInfo.Arg<IEnumerable<IMailQueueMessage>>().Select(callInfo.Arg<Func<IMailQueueMessage, Task>>())));
+
+        var organization = new Organization { Id = Guid.NewGuid(), Name = "Acme Corp", PlanType = PlanType.Free };
+        var orgUser = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "member@example.com" };
+        var token = new ExpiringToken("test_token", DateTime.UtcNow.AddDays(5));
+
+        var orgInvitesInfo = new OrganizationInvitesInfo(
+            organization,
+            orgSsoEnabled: false,
+            orgSsoLoginRequiredPolicyEnabled: false,
+            orgUserTokenPairs: new[] { (orgUser, token) },
+            orgUserHasExistingUserDict: new Dictionary<Guid, bool> { { orgUser.Id, false } });
+
+        // Act
+        await _sut.SendOrganizationInviteReminderEmailsAsync(orgInvitesInfo, reminderNumber);
+
+        // Assert
+        await _mailDeliveryService.Received(1).SendEmailAsync(Arg.Is<MailMessage>(m =>
+            m.TextContent.Contains($"&organizationUserId={orgUser.Id}&") &&
+            !m.TextContent.Contains("&amp;")));
+    }
+
+    [Theory]
+    [InlineData(PlanType.EnterpriseAnnually, false)]
+    [InlineData(PlanType.EnterpriseAnnually, true)]
+    [InlineData(PlanType.FamiliesAnnually, false)]
+    [InlineData(PlanType.FamiliesAnnually, true)]
+    [InlineData(PlanType.Free, false)]
+    public async Task SendUpdatedOrganizationInviteEmailsAsync_TextBody_LinkIsNotHtmlEscaped(
+        PlanType planType,
+        bool orgUserHasExistingUser)
+    {
+        // Arrange
+        _mailEnqueuingService
+            .EnqueueManyAsync(Arg.Any<IEnumerable<IMailQueueMessage>>(), Arg.Any<Func<IMailQueueMessage, Task>>())
+            .Returns(callInfo => Task.WhenAll(
+                callInfo.Arg<IEnumerable<IMailQueueMessage>>().Select(callInfo.Arg<Func<IMailQueueMessage, Task>>())));
+
+        var organization = new Organization { Id = Guid.NewGuid(), Name = "Acme Corp", PlanType = planType };
+        var orgUser = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "member@example.com" };
+        var token = new ExpiringToken("test_token", DateTime.UtcNow.AddDays(5));
+
+        var orgInvitesInfo = new OrganizationInvitesInfo(
+            organization,
+            orgSsoEnabled: false,
+            orgSsoLoginRequiredPolicyEnabled: false,
+            orgUserTokenPairs: new[] { (orgUser, token) },
+            orgUserHasExistingUserDict: new Dictionary<Guid, bool> { { orgUser.Id, orgUserHasExistingUser } });
+
+        // Act
+        await _sut.SendUpdatedOrganizationInviteEmailsAsync(orgInvitesInfo);
+
+        // Assert
+        await _mailDeliveryService.Received(1).SendEmailAsync(Arg.Is<MailMessage>(m =>
+            m.TextContent.Contains($"&organizationUserId={orgUser.Id}&") &&
+            !m.TextContent.Contains("&amp;")));
+    }
+
+    [Theory]
     [InlineData(nameof(HandlebarsMailService.SendEmergencyAccessConfirmedEmailAsync))]
     [InlineData(nameof(HandlebarsMailService.SendEmergencyAccessRecoveryApproved))]
     [InlineData(nameof(HandlebarsMailService.SendEmergencyAccessRecoveryReminder))]
