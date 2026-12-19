@@ -45,7 +45,7 @@ public class LicensingService : ILicensingService
     private readonly ILicenseClaimsFactory<User> _userLicenseClaimsFactory;
     private readonly IPushNotificationService _pushNotificationService;
 
-    private IDictionary<Guid, DateTime> _userCheckCache = new ConcurrentDictionary<Guid, DateTime>();
+    private readonly ConcurrentDictionary<Guid, DateTime> _userCheckCache = new();
 
     public LicensingService(
         IUserRepository userRepository,
