@@ -43,6 +43,33 @@ public class Saml2MetadataOutboundSigningAlgorithmTests
     }
 
     /// <summary>
+    /// Older web clients saved SHA-384 and SHA-512 with a URI that .NET does not recognize. The handler signs the
+    /// metadata with the algorithm that the organization chose, so the metadata page loads and the algorithm is
+    /// not lowered.
+    /// </summary>
+    [Theory]
+    [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
+    public async Task Metadata_WithLegacySpAlgorithm_SignsWithTheIntendedAlgorithm(string stored, string expected)
+    {
+        // Arrange
+        using var arrangement = await ArrangeAsync(data =>
+        {
+            data.SpSigningBehavior = Saml2SigningBehavior.IfIdpWantAuthnRequestsSigned;
+            data.SpOutboundSigningAlgorithm = stored;
+        });
+
+        // Act
+        using var response = await arrangement.Client.GetAsync(MetadataUrl(arrangement.OrganizationId));
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var metadata = await response.Content.ReadAsStringAsync();
+        Assert.Contains($"SignatureMethod Algorithm=\"{expected}\"", metadata);
+        Assert.DoesNotContain(stored, metadata);
+    }
+
+    /// <summary>
     /// A stored algorithm URI in another case is the same algorithm. The metadata page is signed with the URI in
     /// the case that the XML signature standard defines.
     /// </summary>

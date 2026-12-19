@@ -8,6 +8,7 @@ public class SamlSigningAlgorithmsTests
     private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
     private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
     private const string LegacySha384UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA384";
+    private const string LegacySha512UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA512";
 
     [Fact]
     public void Constants_MatchTheXmlSignatureAlgorithmUris()
@@ -68,11 +69,12 @@ public class SamlSigningAlgorithmsTests
     [InlineData(SamlSigningAlgorithms.Sha384, SamlSigningAlgorithms.Sha384)]
     [InlineData(SamlSigningAlgorithms.Sha512, SamlSigningAlgorithms.Sha512)]
     [InlineData(SamlSigningAlgorithms.Sha1, SamlSigningAlgorithms.Sha1)]
-    [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.LegacySha384)]
-    [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.LegacySha512)]
+    [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
+    [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
     [InlineData(Sha256UpperCase, SamlSigningAlgorithms.Sha256)]
     [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
-    [InlineData(LegacySha384UpperCase, SamlSigningAlgorithms.LegacySha384)]
+    [InlineData(LegacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    [InlineData(LegacySha512UpperCase, SamlSigningAlgorithms.Sha512)]
     public void GetCanonicalUri_KnownUri_ReturnsTheUriAsDefined(string value, string expected)
     {
         Assert.Equal(expected, SamlSigningAlgorithms.GetCanonicalUri(value));
@@ -83,6 +85,8 @@ public class SamlSigningAlgorithmsTests
     [InlineData(" ")]
     [InlineData("not-an-algorithm")]
     [InlineData(" " + SamlSigningAlgorithms.Sha256)]
+    [InlineData(" " + SamlSigningAlgorithms.LegacySha384)]
+    [InlineData(SamlSigningAlgorithms.LegacySha512 + " ")]
     [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha256")]
     public void GetCanonicalUri_OtherValue_ReturnsItUnchanged(string value)
     {
