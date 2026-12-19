@@ -14,4 +14,7 @@ public enum EventSystemUser : byte
 
     /// <summary>A scheduled background job, such as the invite reminder job.</summary>
     ScheduledJob = 7,
+
+    /// <summary>The billing service reacting to a payment provider webhook, such as a failed invoice payment.</summary>
+    Billing = 8,
 }

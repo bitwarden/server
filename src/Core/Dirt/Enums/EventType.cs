@@ -128,11 +128,34 @@ public enum EventType : int
     ProviderUser_Confirmed = 1801,
     ProviderUser_Updated = 1802,
     ProviderUser_Removed = 1803,
+    // The row cannot carry a value, so the new role is encoded in the type (as Organization_CollectionManagement_* does).
+    ProviderUser_RoleChangedToProviderAdmin = 1804,
+    ProviderUser_RoleChangedToServiceUser = 1805,
+    ProviderUser_Reinvited = 1806,
+    ProviderUser_Accepted = 1807,
+    // 1808-1810 reserved for PM-44611; not emitted until provider members can be revoked or leave.
+    ProviderUser_Revoked = 1808,
+    ProviderUser_Restored = 1809,
+    ProviderUser_Left = 1810,
 
     ProviderOrganization_Created = 1900,
     ProviderOrganization_Added = 1901,
     ProviderOrganization_Removed = 1902,
     ProviderOrganization_VaultAccessed = 1903,
+    ProviderOrganization_Deleted = 1904,
+    ProviderOrganization_NameChanged = 1905,
+    ProviderOrganization_SeatsChanged = 1906,
+    ProviderOrganization_PlanChanged = 1907, // reserved for PM-44611; not emitted until plan changes become a portal action
+    ProviderOrganization_LicenseDownloaded = 1908,
+    // Provider-side copies of actions a provider user takes inside a client organization (PM-44611).
+    ProviderOrganization_PolicyUpdated = 1909,
+    ProviderOrganization_UserInvited = 1910,
+    ProviderOrganization_UserRemoved = 1911,
+    ProviderOrganization_UserRoleChangedToOwner = 1912,
+    ProviderOrganization_UserRoleChangedToAdmin = 1913,
+    ProviderOrganization_UserRoleChangedToUser = 1914,
+    ProviderOrganization_UserRoleChangedToCustom = 1915,
+    ProviderOrganization_UserAccountRecovered = 1916,
 
     OrganizationDomain_Added = 2000,
     OrganizationDomain_Removed = 2001,
@@ -200,4 +223,13 @@ public enum EventType : int
     Pam_Rotation_Succeeded = 2612,
     Pam_Rotation_Failed = 2613,
     Pam_AccessRequest_SubmissionRejected = 2614,
+
+    // Events on the provider itself (billing and settings), PM-44611.
+    Provider_Updated = 2700,
+    Provider_BillingEmailUpdated = 2701,
+    Provider_PaymentMethodUpdated = 2702,
+    Provider_TaxInformationUpdated = 2703,
+    Provider_PaymentFailed = 2704,
+    Provider_InvoiceDownloaded = 2705,
+    Provider_EventsExported = 2706,
 }
