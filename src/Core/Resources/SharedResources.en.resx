@@ -667,6 +667,9 @@
   <data name="IdpSingleSignOnServiceUrlInvalid" xml:space="preserve">
     <value>Single sign on service URL contains illegal characters.</value>
   </data>
+  <data name="SamlSigningAlgorithmValidationError" xml:space="preserve">
+    <value>{0} is not a supported SAML signing algorithm.</value>
+  </data>
   <data name="SsoRedirectTokenValidationMissing" xml:space="preserve">
     <value>Single sign on redirect token is missing from the request.</value>
   </data>

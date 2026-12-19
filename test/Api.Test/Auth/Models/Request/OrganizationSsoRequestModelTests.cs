@@ -2,6 +2,7 @@
 using Bit.Api.Auth.Models.Request.Organizations;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
+using Bit.Core.Auth.Models.Data;
 using Bit.Core.Services;
 using Bit.Core.Sso;
 using Microsoft.Extensions.Localization;
@@ -75,6 +76,106 @@ public class OrganizationSsoRequestModelTests
 
 public class SsoConfigurationDataRequestTests
 {
+    private const string SamlSigningAlgorithmValidationError = "SamlSigningAlgorithmValidationError";
+    private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string LegacySha384UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA384";
+    private const string OldFormSha256 = "http://www.w3.org/2000/09/xmldsig#rsa-sha256";
+    private const string EcdsaSha256 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256";
+    private const string NotAnAlgorithm = "not-an-algorithm";
+    private const string TypeName = "Example.Payload.Marker, Example.Payload";
+
+    private static readonly SsoType[] _configTypes = [SsoType.OpenIdConnect, SsoType.Saml2];
+
+    private static readonly string[] _samlSigningAlgorithmFields =
+    [
+        nameof(SsoConfigurationDataRequest.SpOutboundSigningAlgorithm),
+        nameof(SsoConfigurationDataRequest.SpMinIncomingSigningAlgorithm),
+        nameof(SsoConfigurationDataRequest.IdpOutboundSigningAlgorithm),
+    ];
+
+    private static readonly string?[] _acceptedSamlSigningAlgorithms =
+    [
+        null,
+        "",
+        SamlSigningAlgorithms.Sha256,
+        SamlSigningAlgorithms.Sha384,
+        SamlSigningAlgorithms.Sha512,
+        SamlSigningAlgorithms.Sha1,
+        SamlSigningAlgorithms.LegacySha384,
+        SamlSigningAlgorithms.LegacySha512,
+        Sha256UpperCase,
+        LegacySha384UpperCase,
+    ];
+
+    private static readonly string[] _unsupportedSamlSigningAlgorithms =
+    [
+        NotAnAlgorithm,
+        TypeName,
+        " ",
+        " " + SamlSigningAlgorithms.Sha256,
+        SamlSigningAlgorithms.Sha256 + " ",
+        OldFormSha256,
+        EcdsaSha256,
+    ];
+
+    private static readonly (string Value, string Expected)[] _storedSamlSigningAlgorithms =
+    [
+        ("", ""),
+        (SamlSigningAlgorithms.Sha256, SamlSigningAlgorithms.Sha256),
+        (SamlSigningAlgorithms.Sha384, SamlSigningAlgorithms.Sha384),
+        (SamlSigningAlgorithms.Sha512, SamlSigningAlgorithms.Sha512),
+        (SamlSigningAlgorithms.Sha1, SamlSigningAlgorithms.Sha1),
+        (SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384),
+        (SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512),
+        (LegacySha384UpperCase, SamlSigningAlgorithms.Sha384),
+        (Sha256UpperCase, SamlSigningAlgorithms.Sha256),
+    ];
+
+    public static TheoryData<SsoType, string, string?> AcceptedSamlSigningAlgorithmCases()
+    {
+        var data = new TheoryData<SsoType, string, string?>();
+        foreach (var configType in _configTypes)
+        {
+            foreach (var field in _samlSigningAlgorithmFields)
+            {
+                foreach (var value in _acceptedSamlSigningAlgorithms)
+                {
+                    data.Add(configType, field, value);
+                }
+            }
+        }
+        return data;
+    }
+
+    public static TheoryData<SsoType, string, string> UnsupportedSamlSigningAlgorithmCases()
+    {
+        var data = new TheoryData<SsoType, string, string>();
+        foreach (var configType in _configTypes)
+        {
+            foreach (var field in _samlSigningAlgorithmFields)
+            {
+                foreach (var value in _unsupportedSamlSigningAlgorithms)
+                {
+                    data.Add(configType, field, value);
+                }
+            }
+        }
+        return data;
+    }
+
+    public static TheoryData<string, string, string> StoredSamlSigningAlgorithmCases()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (var field in _samlSigningAlgorithmFields)
+        {
+            foreach (var (value, expected) in _storedSamlSigningAlgorithms)
+            {
+                data.Add(field, value, expected);
+            }
+        }
+        return data;
+    }
+
     private readonly TestI18nService _i18nService;
     private readonly ValidationContext _validationContext;
 
@@ -293,6 +394,158 @@ public class SsoConfigurationDataRequestTests
         // Assert
         Assert.DoesNotContain(results, r => r.MemberNames.Contains("IdpX509PublicCert"));
     }
+
+    /// <summary>
+    /// The Admin Console offers SHA-256, SHA-384, and SHA-512. A save also accepts an empty value, SHA-1, and the
+    /// URIs that older web clients saved, so every config that organizations hold today still saves. The comparison
+    /// ignores case.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AcceptedSamlSigningAlgorithmCases))]
+    public void Validate_SamlSigningAlgorithmSupportedOrEmpty_ReturnsNoErrors(
+        SsoType configType, string field, string? value)
+    {
+        // Arrange
+        var model = CreateValidModel(configType);
+        SetSamlSigningAlgorithm(model, field, value);
+
+        // Act
+        var results = model.Validate(_validationContext).ToList();
+
+        // Assert
+        Assert.Empty(results);
+    }
+
+    /// <summary>
+    /// A save rejects any other value in a SAML signing algorithm field, for every config type, because the save
+    /// stores these fields for every config type. The error names the field, so the admin knows which field to fix.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(UnsupportedSamlSigningAlgorithmCases))]
+    public void Validate_SamlSigningAlgorithmOtherValue_ReturnsAnErrorForTheField(
+        SsoType configType, string field, string value)
+    {
+        // Arrange
+        var model = CreateValidModel(configType);
+        SetSamlSigningAlgorithm(model, field, value);
+
+        // Act
+        var results = model.Validate(_validationContext).ToList();
+
+        // Assert
+        var result = Assert.Single(results);
+        Assert.Equal(SamlSigningAlgorithmValidationError, result.ErrorMessage);
+        Assert.Equal([field], result.MemberNames);
+    }
+
+    /// <summary>
+    /// Each SAML signing algorithm field gets its own error, so the admin sees every field to fix after one save.
+    /// </summary>
+    [Theory]
+    [InlineData(SsoType.OpenIdConnect)]
+    [InlineData(SsoType.Saml2)]
+    public void Validate_AllSamlSigningAlgorithmsUnsupported_ReturnsAnErrorForEachField(SsoType configType)
+    {
+        // Arrange
+        var model = CreateValidModel(configType);
+        foreach (var field in _samlSigningAlgorithmFields)
+        {
+            SetSamlSigningAlgorithm(model, field, NotAnAlgorithm);
+        }
+
+        // Act
+        var results = model.Validate(_validationContext).ToList();
+
+        // Assert
+        Assert.All(results, r => Assert.Equal(SamlSigningAlgorithmValidationError, r.ErrorMessage));
+        Assert.Equal(_samlSigningAlgorithmFields, results.Select(r => Assert.Single(r.MemberNames)));
+    }
+
+    /// <summary>
+    /// A save stores each supported algorithm as the URI that SSO login uses. A URI that older web clients saved
+    /// becomes the URI of the same algorithm, and a URI in another case becomes the defined case, because SSO login
+    /// does not accept every form of the URI.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredSamlSigningAlgorithmCases))]
+    public void ToConfigurationData_SamlSigningAlgorithm_StoresTheUriAsDefined(
+        string field, string value, string expected)
+    {
+        // Arrange
+        var model = CreateValidModel(SsoType.Saml2);
+        SetSamlSigningAlgorithm(model, field, value);
+
+        // Act
+        var result = model.ToConfigurationData();
+
+        // Assert
+        Assert.Equal(expected, GetSamlSigningAlgorithm(result, field));
+    }
+
+    /// <summary>
+    /// Without a value, the service provider outbound signing algorithm gets the default, and the other fields stay
+    /// empty, so SSO login uses its own defaults for them.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(SsoConfigurationDataRequest.SpOutboundSigningAlgorithm), SamlSigningAlgorithms.Default)]
+    [InlineData(nameof(SsoConfigurationDataRequest.SpMinIncomingSigningAlgorithm), null)]
+    [InlineData(nameof(SsoConfigurationDataRequest.IdpOutboundSigningAlgorithm), null)]
+    public void ToConfigurationData_SamlSigningAlgorithmNull_StoresTheDefaultOrNull(string field, string? expected)
+    {
+        // Arrange
+        var model = CreateValidModel(SsoType.Saml2);
+        SetSamlSigningAlgorithm(model, field, null);
+
+        // Act
+        var result = model.ToConfigurationData();
+
+        // Assert
+        Assert.Equal(expected, GetSamlSigningAlgorithm(result, field));
+    }
+
+    private static SsoConfigurationDataRequest CreateValidModel(SsoType configType) => configType switch
+    {
+        SsoType.OpenIdConnect => new SsoConfigurationDataRequest
+        {
+            ConfigType = SsoType.OpenIdConnect,
+            Authority = "https://example.com",
+            ClientId = "test-client",
+            ClientSecret = "test-secret",
+        },
+        SsoType.Saml2 => new SsoConfigurationDataRequest
+        {
+            ConfigType = SsoType.Saml2,
+            IdpEntityId = "https://idp.example.com",
+            IdpSingleSignOnServiceUrl = "https://sso.example.com",
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(configType)),
+    };
+
+    private static void SetSamlSigningAlgorithm(SsoConfigurationDataRequest model, string field, string? value)
+    {
+        switch (field)
+        {
+            case nameof(SsoConfigurationDataRequest.SpOutboundSigningAlgorithm):
+                model.SpOutboundSigningAlgorithm = value;
+                break;
+            case nameof(SsoConfigurationDataRequest.SpMinIncomingSigningAlgorithm):
+                model.SpMinIncomingSigningAlgorithm = value;
+                break;
+            case nameof(SsoConfigurationDataRequest.IdpOutboundSigningAlgorithm):
+                model.IdpOutboundSigningAlgorithm = value;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(field));
+        }
+    }
+
+    private static string? GetSamlSigningAlgorithm(SsoConfigurationData data, string field) => field switch
+    {
+        nameof(SsoConfigurationDataRequest.SpOutboundSigningAlgorithm) => data.SpOutboundSigningAlgorithm,
+        nameof(SsoConfigurationDataRequest.SpMinIncomingSigningAlgorithm) => data.SpMinIncomingSigningAlgorithm,
+        nameof(SsoConfigurationDataRequest.IdpOutboundSigningAlgorithm) => data.IdpOutboundSigningAlgorithm,
+        _ => throw new ArgumentOutOfRangeException(nameof(field)),
+    };
 
     private class TestI18nService : I18nService
     {
