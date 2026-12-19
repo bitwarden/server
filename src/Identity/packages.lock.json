@@ -841,8 +841,8 @@
       },
       "Microsoft.OpenApi": {
         "type": "Transitive",
-        "resolved": "2.7.5",
-        "contentHash": "0FA67RSnRM4tcBKqiqVu/HPdZ9+QOKbmeRjxRUGTCjPU4C0bmUhd97Dso7Yild5P7nOV6GxJ2xrK0Kv/O9xp0w=="
+        "resolved": "2.13.0",
+        "contentHash": "wavlgBYnn7uU/ZGhFHNl0UlDOlwz+6KRduKkqdCCbfxxANaQ1rmBpETVGdwXanAM6twQOxsvI3CBEGF4OScbeQ=="
       },
       "Microsoft.Rest.ClientRuntime": {
         "type": "Transitive",
@@ -1348,6 +1348,7 @@
           "Infrastructure.Dapper": "[2026.11.4, )",
           "Infrastructure.EntityFramework": "[2026.11.4, )",
           "Microsoft.Bot.Builder.Integration.AspNet.Core": "[4.23.0, 4.23.0]",
+          "Microsoft.OpenApi": "[2.13.0, 2.13.0]",
           "Swashbuckle.AspNetCore.SwaggerGen": "[10.3.1, 10.3.1]"
         }
       },
