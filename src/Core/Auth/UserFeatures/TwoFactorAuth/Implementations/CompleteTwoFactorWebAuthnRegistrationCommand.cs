@@ -31,7 +31,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
     public async Task<bool> CompleteTwoFactorWebAuthnRegistrationAsync(User user, int id, string name,
         AuthenticatorAttestationRawResponse attestationResponse)
     {
-        var keyId = $"Key{id}";
+        var keyId = WebAuthnKeyName.ToKeyName(id);
 
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         if (provider?.MetaData is null || !provider.MetaData.TryGetValue("pending", out var pendingValue))
@@ -44,7 +44,7 @@ public class CompleteTwoFactorWebAuthnRegistrationCommand : ICompleteTwoFactorWe
             ? _globalSettings.WebAuthn.PremiumMaximumAllowedCredentials
             : _globalSettings.WebAuthn.NonPremiumMaximumAllowedCredentials;
         // Count only saved credentials ("Key{id}") toward the limit.
-        if (provider.MetaData.Count(k => k.Key.StartsWith("Key")) >=
+        if (provider.MetaData.Count(k => WebAuthnKeyName.IsKeyName(k.Key)) >=
             maximumAllowedCredentialCount)
         {
             throw new BadRequestException("Maximum allowed WebAuthn credential count exceeded.");

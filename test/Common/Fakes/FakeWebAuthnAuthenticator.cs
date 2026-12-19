@@ -186,7 +186,7 @@ public sealed class FakeWebAuthnAuthenticator : IDisposable
         var user = new User { TwoFactorProviders = GetMigratedU2fTwoFactorProvidersJson(name, signatureCounter) };
         var providers = user.GetTwoFactorProviders()!;
         var metaData = providers[TwoFactorProviderType.WebAuthn].MetaData;
-        foreach (var keyName in metaData.Keys.Where(k => k.StartsWith("Key")).ToList())
+        foreach (var keyName in metaData.Keys.Where(k => WebAuthnKeyName.IsKeyName(k)).ToList())
         {
             metaData[keyName] = new TwoFactorProvider.WebAuthnData((dynamic)metaData[keyName]);
         }

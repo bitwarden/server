@@ -183,7 +183,7 @@ public class WebAuthnTokenProvider : IUserTwoFactorTokenProvider<User>
 
         // Load all WebAuthn credentials stored in metadata. The number of allowed credentials
         // is controlled by credential registration.
-        foreach (var kvp in provider.MetaData.Where(k => k.Key.StartsWith("Key")))
+        foreach (var kvp in provider.MetaData.Where(k => WebAuthnKeyName.IsKeyName(k.Key)))
         {
             var key = new TwoFactorProvider.WebAuthnData((dynamic)kvp.Value);
             keys.Add(new Tuple<string, TwoFactorProvider.WebAuthnData>(kvp.Key, key));
