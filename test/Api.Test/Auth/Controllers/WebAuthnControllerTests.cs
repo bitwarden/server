@@ -7,6 +7,7 @@ using Bit.Core.Auth.Models.Api.Response.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
@@ -15,6 +16,7 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Fido2NetLib;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
 using Xunit;
 
@@ -180,7 +182,10 @@ public class WebAuthnControllerTests
     public async Task Post_ExpiredToken_ThrowsBadRequestException(WebAuthnLoginCredentialCreateRequestModel requestModel, CredentialCreateOptions createOptions, User user, SutProvider<WebAuthnController> sutProvider)
     {
         // Arrange
-        var token = new WebAuthnCredentialCreateOptionsTokenable(user, createOptions);
+        var token = new WebAuthnCredentialCreateOptionsTokenable(user, createOptions)
+        {
+            ExpirationDate = DateTime.UtcNow.AddMinutes(-1),
+        };
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(default)
             .ReturnsForAnyArgs(user);
@@ -195,7 +200,10 @@ public class WebAuthnControllerTests
         var result = () => sutProvider.Sut.Post(requestModel);
 
         // Assert
-        await Assert.ThrowsAsync<BadRequestException>(result);
+        var exception = await Assert.ThrowsAsync<BadRequestException>(result);
+        Assert.Contains("expired", exception.Message);
+        await sutProvider.GetDependency<ICreateWebAuthnLoginCredentialCommand>().DidNotReceiveWithAnyArgs()
+            .CreateWebAuthnLoginCredentialAsync(default!, default!, default!, default!, default);
     }
 
     [Theory, BitAutoData]
@@ -228,7 +236,7 @@ public class WebAuthnControllerTests
     }
 
     [Theory, BitAutoData]
-    public async Task Post_CredentialCreationFailed_ThrowsBadRequestException(WebAuthnLoginCredentialCreateRequestModel requestModel, CredentialCreateOptions createOptions, User user, SutProvider<WebAuthnController> sutProvider)
+    public async Task Post_CredentialCreationFailed_ThrowsCommandBadRequestException(WebAuthnLoginCredentialCreateRequestModel requestModel, CredentialCreateOptions createOptions, User user, SutProvider<WebAuthnController> sutProvider)
     {
         // Arrange
         var token = new WebAuthnCredentialCreateOptionsTokenable(user, createOptions);
@@ -237,7 +245,7 @@ public class WebAuthnControllerTests
             .ReturnsForAnyArgs(user);
         sutProvider.GetDependency<ICreateWebAuthnLoginCredentialCommand>()
             .CreateWebAuthnLoginCredentialAsync(user, requestModel.Name, createOptions, Arg.Any<AuthenticatorAttestationRawResponse>(), requestModel.SupportsPrf, requestModel.EncryptedUserKey, requestModel.EncryptedPublicKey, requestModel.EncryptedPrivateKey)
-            .Returns((WebAuthnCredential)null);
+            .ThrowsAsync(new BadRequestException(WebAuthnRegistrationErrorMessages.VerificationFailed));
         sutProvider.GetDependency<IDataProtectorTokenFactory<WebAuthnCredentialCreateOptionsTokenable>>()
             .Unprotect(requestModel.Token)
             .Returns(token);
@@ -245,8 +253,11 @@ public class WebAuthnControllerTests
             .GetAsyncVNext<RequireSsoPolicyRequirement>(user.Id)
             .ReturnsForAnyArgs(new RequireSsoPolicyRequirement { CanUsePasskeyLogin = true });
 
-        // Act & Assert
-        await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.Post(requestModel));
+        // Act
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.Post(requestModel));
+
+        // Assert
+        Assert.Equal(WebAuthnRegistrationErrorMessages.VerificationFailed, exception.Message);
     }
 
     [Theory, BitAutoData]

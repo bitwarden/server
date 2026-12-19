@@ -1,6 +1,9 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
+using Bit.Core.Auth.Services;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
+using Bit.Core.Exceptions;
 using Bit.Core.Utilities;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
@@ -13,19 +16,30 @@ internal class CreateWebAuthnLoginCredentialCommand : ICreateWebAuthnLoginCreden
 
     private readonly IFido2 _fido2;
     private readonly IWebAuthnCredentialRepository _webAuthnCredentialRepository;
+    private readonly IWebAuthnAlgorithmPolicy _webAuthnAlgorithmPolicy;
 
-    public CreateWebAuthnLoginCredentialCommand(IFido2 fido2, IWebAuthnCredentialRepository webAuthnCredentialRepository)
+    public CreateWebAuthnLoginCredentialCommand(
+        IFido2 fido2,
+        IWebAuthnCredentialRepository webAuthnCredentialRepository,
+        IWebAuthnAlgorithmPolicy webAuthnAlgorithmPolicy)
     {
         _fido2 = fido2;
         _webAuthnCredentialRepository = webAuthnCredentialRepository;
+        _webAuthnAlgorithmPolicy = webAuthnAlgorithmPolicy;
     }
 
-    public async Task<WebAuthnCredential?> CreateWebAuthnLoginCredentialAsync(User user, string name, CredentialCreateOptions options, AuthenticatorAttestationRawResponse attestationResponse, bool supportsPrf, string? encryptedUserKey = null, string? encryptedPublicKey = null, string? encryptedPrivateKey = null)
+    public async Task<WebAuthnCredential> CreateWebAuthnLoginCredentialAsync(User user, string name, CredentialCreateOptions options, AuthenticatorAttestationRawResponse attestationResponse, bool supportsPrf, string? encryptedUserKey = null, string? encryptedPublicKey = null, string? encryptedPrivateKey = null)
     {
         var existingCredentials = await _webAuthnCredentialRepository.GetManyByUserIdAsync(user.Id);
         if (existingCredentials.Count >= MaxCredentialsPerUser)
         {
-            return null;
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.MaximumCredentialCountExceeded);
+        }
+
+        // Check the algorithm before fido2-net-lib parses the attestation and imports the credential public key.
+        if (!_webAuthnAlgorithmPolicy.IsAttestationAllowed(attestationResponse))
+        {
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.AlgorithmNotAllowed);
         }
 
         var existingCredentialIds = existingCredentials.Select(c => c.CredentialId);
@@ -43,7 +57,7 @@ internal class CreateWebAuthnLoginCredentialCommand : ICreateWebAuthnLoginCreden
         }
         catch (Fido2VerificationException)
         {
-            return null;
+            throw new BadRequestException(WebAuthnRegistrationErrorMessages.VerificationFailed);
         }
 
         var credential = new WebAuthnCredential
