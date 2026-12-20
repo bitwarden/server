@@ -168,7 +168,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         };
         create.Headers.Add("X-Connecting-IP", "203.0.113.7");
         create.Headers.Add("Device-Type", ((int)DeviceType.ChromeBrowser).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        (await Client.SendAsync(create)).EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(await Client.SendAsync(create));
 
         var row = Assert.Single((await GetJsonAsync(AuditUrl))["data"]!.AsArray())!;
 
@@ -279,7 +279,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
             conditions = JsonNode.Parse("""[{"kind":"ip_allowlist","cidrs":["10.0.0.0/8"]}]"""),
             collections = new[] { gated.Id },
         });
-        rule.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(rule);
 
         // The test client's address is never in 10.0.0.0/8, and an unknown address fails closed.
         var submit = await Client.PostAsJsonAsync($"leases/ciphers/{cipher.Id}", new { durationSeconds = 3600 });

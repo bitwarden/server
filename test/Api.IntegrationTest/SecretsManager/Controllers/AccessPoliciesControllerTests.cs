@@ -1204,7 +1204,7 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
 
         var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
             BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id], groups: [group.Id]));
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
         Assert.NotNull(result);
@@ -1230,7 +1230,7 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
 
         var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
             BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id], serviceAccounts: [addedServiceAccountId]));
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
         Assert.NotNull(result);
@@ -1260,7 +1260,7 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
 
         var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
             BuildSecretAccessPoliciesRequest());
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var result = await response.Content.ReadFromJsonAsync<SecretAccessPoliciesResponseModel>();
         Assert.NotNull(result);
@@ -1289,7 +1289,7 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
 
         var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
             BuildSecretAccessPoliciesRequest(serviceAccounts: [addedServiceAccountId]));
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         Assert.True((await _serviceAccountRepository.GetByIdAsync(removedServiceAccountId))!.RevisionDate > removedBefore);
         Assert.True((await _serviceAccountRepository.GetByIdAsync(addedServiceAccountId))!.RevisionDate > addedBefore);
@@ -1306,7 +1306,7 @@ public class AccessPoliciesControllerTests : IClassFixture<ApiApplicationFactory
 
         var response = await _client.PutAsJsonAsync($"/secrets/{secretId}/access-policies",
             BuildSecretAccessPoliciesRequest(users: [currentOrgUser.Id]));
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var events = await _factory.GetService<IEventRepository>().GetManyBySecretAsync(secret,
             DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1), new PageOptions { PageSize = 100 });

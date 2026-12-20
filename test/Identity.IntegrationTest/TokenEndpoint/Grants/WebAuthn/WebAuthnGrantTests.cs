@@ -79,7 +79,7 @@ public class WebAuthnGrantTests(IdentityApplicationFactory _factory) : IClassFix
         var content = await response.Content.ReadAsStringAsync();
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
+        await Assert.SuccessResponseAsync(response);
         Assert.Contains("access_token", content);
     }
 
