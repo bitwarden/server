@@ -70,6 +70,11 @@
           "StackExchange.Redis": "2.6.80"
         }
       },
+      "AsyncKeyedLock": {
+        "type": "Transitive",
+        "resolved": "8.1.3",
+        "contentHash": "/4iI329KfH9KiQe09QjCf5iM4pTsOSNdVwTRxHyFRUXlOtEh4TwLFsX8isHpAAyz3HvmRRhs5eJRlwD7qcK7jA=="
+      },
       "AutoFixture": {
         "type": "Transitive",
         "resolved": "4.18.1",
@@ -1364,8 +1369,8 @@
       },
       "ZiggyCreatures.FusionCache": {
         "type": "Transitive",
-        "resolved": "2.0.2",
-        "contentHash": "nO6ysiVP/1S1zVZMzsK0xASeSUay27iIlK8GjeyTpIAmq5P4/0KOzV9AqlabZYFgzeQDAu5IcB39ela2w/HCwQ=="
+        "resolved": "2.10.0",
+        "contentHash": "XOfQsMwv1ftga+m9PoF1tJ7/rzjaFWL1jV0t0iX30LGF+y2jhg7j4FA1Hz211x7CXC0KZpU6RfajxVjUYxqFbg=="
       },
       "ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis": {
         "type": "Transitive",
@@ -1374,6 +1379,15 @@
         "dependencies": {
           "StackExchange.Redis": "2.8.31",
           "ZiggyCreatures.FusionCache": "2.0.2"
+        }
+      },
+      "ZiggyCreatures.FusionCache.Locking.AsyncKeyed": {
+        "type": "Transitive",
+        "resolved": "2.10.0",
+        "contentHash": "MMZO0u/33txvl9ZVa/xVKcVrMLCgZx9FS66wBXIUuW0GgtC7dmUUeedWX7F85sMWA08gX0fTTzfuf73Q+2JiHw==",
+        "dependencies": {
+          "AsyncKeyedLock": "8.1.3",
+          "ZiggyCreatures.FusionCache": "2.10.0"
         }
       },
       "ZiggyCreatures.FusionCache.Serialization.SystemTextJson": {
@@ -1463,8 +1477,8 @@
           "SsrfProtection": "[0.0.1, )",
           "Stripe.net": "[52.1.0, 52.1.0]",
           "YubicoDotNetClient": "[1.2.0, 1.2.0]",
-          "ZiggyCreatures.FusionCache": "[2.0.2, 2.0.2]",
           "ZiggyCreatures.FusionCache.Backplane.StackExchangeRedis": "[2.0.2, 2.0.2]",
+          "ZiggyCreatures.FusionCache.Locking.AsyncKeyed": "[2.10.0, )",
           "ZiggyCreatures.FusionCache.Serialization.SystemTextJson": "[2.0.2, 2.0.2]"
         }
       },
