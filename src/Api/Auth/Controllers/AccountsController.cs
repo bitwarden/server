@@ -577,8 +577,10 @@ public class AccountsController : Controller
             // A client that predates the key id field sends none. The account then picks one up from
             // the backfill endpoint on a later sync rather than here.
             var userKeyId = KeyId.FromHexEncodedString(model.UserKeyId);
-            List<DatabaseTransactionAction> actions =
-                [_userRepository.SetV2AccountCryptographicState(user.Id, accountKeysData)];
+            var actions = new List<DatabaseTransactionAction>
+            {
+                _userRepository.SetV2AccountCryptographicState(user.Id, accountKeysData)
+            };
             if (userKeyId != null)
             {
                 actions.Add(_userRepository.SetUserKeyId(user.Id, userKeyId));
