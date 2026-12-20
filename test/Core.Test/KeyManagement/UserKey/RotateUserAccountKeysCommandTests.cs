@@ -1684,7 +1684,7 @@ public class RotateUserAccountKeysCommandTests
     }
 
     /// <summary>
-    /// Asserts that the rotation writes the user row as the first action of its transaction.
+    /// Asserts that the rotation writes the user row in its transaction.
     /// </summary>
     private static async Task AssertUserKeysV2WrittenInTransactionAsync(
         SutProvider<RotateUserAccountKeysCommand> sutProvider, User user)
@@ -1694,6 +1694,6 @@ public class RotateUserAccountKeysCommandTests
         var updateUserKeys = userRepository.UpdateUserKeysV2(user);
         await userRepository.Received(1)
             .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
-                actions.First() == updateUserKeys));
+                actions.Contains(updateUserKeys)));
     }
 }

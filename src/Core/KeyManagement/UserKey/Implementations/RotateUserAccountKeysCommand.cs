@@ -119,8 +119,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
         // Equal timestamps mark a rotation done together with a password change (e.g. for Admin diagnostics).
         user.LastKeyRotationDate = user.LastPasswordChangeDate = DateTime.UtcNow;
 
-        await _userRepository.ExecuteInTransactionAsync(
-            [_userRepository.UpdateUserKeysV2(user), .. saveEncryptedDataActions]);
+        saveEncryptedDataActions.Add(_userRepository.UpdateUserKeysV2(user));
+        await _userRepository.ExecuteInTransactionAsync(saveEncryptedDataActions);
 
         await HandlePushNotificationAsync(shouldPersistV2UpgradeToken: false, user);
         return IdentityResult.Success;
@@ -138,8 +138,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
             await BaseRotateUserAccountKeysAsync(model.BaseData, user, saveEncryptedDataActions);
         user.Key = model.MasterPasswordUnlockData.MasterKeyWrappedUserKey;
 
-        await _userRepository.ExecuteInTransactionAsync(
-            [_userRepository.UpdateUserKeysV2(user), .. saveEncryptedDataActions]);
+        saveEncryptedDataActions.Add(_userRepository.UpdateUserKeysV2(user));
+        await _userRepository.ExecuteInTransactionAsync(saveEncryptedDataActions);
 
         await HandlePushNotificationAsync(shouldPersistV2UpgradeToken, user);
     }
@@ -154,8 +154,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
         List<DatabaseTransactionAction> saveEncryptedDataActions = [];
         var shouldPersistV2UpgradeToken = await BaseRotateUserAccountKeysAsync(model.BaseData, user, saveEncryptedDataActions);
 
-        await _userRepository.ExecuteInTransactionAsync(
-            [_userRepository.UpdateUserKeysV2(user), .. saveEncryptedDataActions]);
+        saveEncryptedDataActions.Add(_userRepository.UpdateUserKeysV2(user));
+        await _userRepository.ExecuteInTransactionAsync(saveEncryptedDataActions);
 
         await HandlePushNotificationAsync(shouldPersistV2UpgradeToken, user);
     }
@@ -171,8 +171,8 @@ public class RotateUserAccountKeysCommand : IRotateUserAccountKeysCommand
         var shouldPersistV2UpgradeToken = await BaseRotateUserAccountKeysAsync(model.BaseData, user, saveEncryptedDataActions);
         user.Key = model.KeyConnectorKeyWrappedUserKey;
 
-        await _userRepository.ExecuteInTransactionAsync(
-            [_userRepository.UpdateUserKeysV2(user), .. saveEncryptedDataActions]);
+        saveEncryptedDataActions.Add(_userRepository.UpdateUserKeysV2(user));
+        await _userRepository.ExecuteInTransactionAsync(saveEncryptedDataActions);
 
         await HandlePushNotificationAsync(shouldPersistV2UpgradeToken, user);
     }

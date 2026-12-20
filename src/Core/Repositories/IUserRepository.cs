@@ -62,7 +62,7 @@ public interface IUserRepository : IRepository<User, Guid>
     DatabaseTransactionAction UpdateUserKeysV2(User user);
     /// <summary>
     /// Sets the V2 account cryptographic state of a user: the public key encryption key pair, the security state and
-    /// the signature key pair. The caller validates that <paramref name="accountKeysData"/> is a V2 encryption state.
+    /// the signature key pair.
     /// </summary>
     DatabaseTransactionAction SetV2AccountCryptographicState(Guid userId, UserAccountKeysData accountKeysData);
     Task DeleteManyAsync(IEnumerable<User> users);

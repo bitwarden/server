@@ -68,14 +68,12 @@ public class UserAsymmetricKeysRepositoryTests
 
         var updateActions = new[]
         {
+            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
             emergencyAccessRepository.UpdateStatusAndKeyEncryptedById(
                 ea.Id, EmergencyAccessStatusType.Accepted, null, DateTime.UtcNow)
         };
 
-        await userAsymmetricKeysRepository.ExecuteInTransactionAsync([
-            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
-            .. updateActions,
-        ]);
+        await userAsymmetricKeysRepository.ExecuteInTransactionAsync(updateActions);
 
         var updatedEa = await emergencyAccessRepository.GetByIdAsync(ea.Id);
         Assert.NotNull(updatedEa);
@@ -105,14 +103,12 @@ public class UserAsymmetricKeysRepositoryTests
 
         var updateActions = new[]
         {
+            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
             organizationUserRepository.UpdateStatusAndKeyById(
                 orgUser.Id, OrganizationUserStatusType.Accepted, null, DateTime.UtcNow)
         };
 
-        await userAsymmetricKeysRepository.ExecuteInTransactionAsync([
-            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
-            .. updateActions,
-        ]);
+        await userAsymmetricKeysRepository.ExecuteInTransactionAsync(updateActions);
 
         var updatedOrgUser = await organizationUserRepository.GetByIdAsync(orgUser.Id);
         Assert.NotNull(updatedOrgUser);
@@ -140,13 +136,11 @@ public class UserAsymmetricKeysRepositoryTests
 
         var updateActions = new[]
         {
+            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
             organizationUserRepository.DeleteManyByIds([orgUser.Id])
         };
 
-        await userAsymmetricKeysRepository.ExecuteInTransactionAsync([
-            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
-            .. updateActions,
-        ]);
+        await userAsymmetricKeysRepository.ExecuteInTransactionAsync(updateActions);
 
         var deletedOrgUser = await organizationUserRepository.GetByIdAsync(orgUser.Id);
         Assert.Null(deletedOrgUser);
@@ -194,6 +188,7 @@ public class UserAsymmetricKeysRepositoryTests
 
         var updateActions = new[]
         {
+            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
             emergencyAccessRepository.UpdateStatusAndKeyEncryptedById(
                 ea.Id, EmergencyAccessStatusType.Accepted, null, DateTime.UtcNow),
             organizationUserRepository.UpdateStatusAndKeyById(
@@ -201,10 +196,7 @@ public class UserAsymmetricKeysRepositoryTests
             organizationUserRepository.DeleteManyByIds([revokedOrgUser.Id]),
         };
 
-        await userAsymmetricKeysRepository.ExecuteInTransactionAsync([
-            userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(newKeys),
-            .. updateActions,
-        ]);
+        await userAsymmetricKeysRepository.ExecuteInTransactionAsync(updateActions);
 
         var updatedUser = await userRepository.GetByIdAsync(user.Id);
         Assert.NotNull(updatedUser);
