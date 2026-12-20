@@ -24,7 +24,6 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
 {
     private static readonly string _mockEncryptedType7String = "7.AOs41Hd8OQiCPXjyJKCiDA==";
     private static readonly string _mockEncryptedType7WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
-    private static readonly string _userKeyId = "0123456789abcdef0123456789abcdef";
 
     private readonly HttpClient _client;
     private readonly ApiApplicationFactory _factory;
@@ -483,8 +482,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
             userEmail,
             organization.Identifier,
             "integration-test-hint",
-            includeAccountKeys: true,
-            containedKeyId: _userKeyId);
+            includeAccountKeys: true);
 
         // Act
         using var message = new HttpRequestMessage(HttpMethod.Post, "/accounts/set-password");
@@ -502,7 +500,6 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
         var updatedUser = await _userRepository.GetByEmailAsync(userEmail);
         Assert.NotNull(updatedUser);
         Assert.Equal("integration-test-hint", updatedUser.MasterPasswordHint);
-        Assert.Equal(_userKeyId, updatedUser.UserKeyId);
 
         // Verify the master password is hashed and stored
         Assert.NotNull(updatedUser.MasterPassword);
@@ -859,8 +856,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
         KdfType? kdfType = null,
         int? kdfIterations = null,
         int? kdfMemory = null,
-        int? kdfParallelism = null,
-        string? containedKeyId = null)
+        int? kdfParallelism = null)
     {
         var kdf = new
         {
@@ -882,8 +878,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
             {
                 kdf,
                 masterKeyWrappedUserKey = MasterKeyWrappedUserKey,
-                salt = userEmail,
-                containedKeyId
+                salt = userEmail
             },
             accountKeys = includeAccountKeys ? new
             {

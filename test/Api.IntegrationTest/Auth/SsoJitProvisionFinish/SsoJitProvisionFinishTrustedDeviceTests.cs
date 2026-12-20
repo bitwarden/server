@@ -10,6 +10,8 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Enums;
+using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.Repositories;
 using Bit.IntegrationTestCommon.Factories;
 using Xunit;
@@ -90,8 +92,16 @@ public class SsoJitProvisionFinishTrustedDeviceTests
         Assert.Equal("publicKey", updatedUser.PublicKey);
         Assert.Equal(_wrappedPrivateKey, updatedUser.PrivateKey);
         Assert.Equal("signedPublicKey", updatedUser.SignedPublicKey);
+        Assert.Equal("v2", updatedUser.SecurityState);
         Assert.Equal(2, updatedUser.SecurityVersion);
         Assert.Equal(_userKeyId, updatedUser.UserKeyId);
+
+        var signatureKeyPair = await _factory.GetService<IUserSignatureKeyPairRepository>()
+            .GetByUserIdAsync(user.Id);
+        Assert.NotNull(signatureKeyPair);
+        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(_wrappedSigningKey, signatureKeyPair.WrappedSigningKey);
+        Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
 
         await AssertDeviceTrustedAsync(device.Id);
 
