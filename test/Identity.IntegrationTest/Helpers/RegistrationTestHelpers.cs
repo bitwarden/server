@@ -19,32 +19,36 @@ namespace Bit.Identity.IntegrationTest.Helpers;
 /// </summary>
 public static class RegistrationTestHelpers
 {
-    public const string V2WrappedPrivateKey = "7.AOs41Hd8OQiCPXjyJKCiDA==";
-    public const string V2WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
-    public const string V2SignedPublicKey = "signed-public-key";
-    public const string V2SecurityState = "v2";
-    public const int V2SecurityVersion = 2;
+    public const string MasterKeyWrappedV2UserKey =
+        "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=";
+    public const string V2UserKeyId = "0123456789abcdef0123456789abcdef";
+    public const string V2UserKeyWrappedPrivateKey = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    public const string V2UserKeyWrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
+    public const string SignedPublicKey = "signed-public-key";
+    public const string VerifyingKey = "verifying-key";
+    public const string SecurityState = "security-state";
+    public const int SecurityVersion = 2;
 
     public static AccountKeysRequestModel BuildV2AccountKeys() => new()
     {
         AccountPublicKey = TestEncryptionConstants.PublicKey,
-        UserKeyEncryptedAccountPrivateKey = V2WrappedPrivateKey,
+        UserKeyEncryptedAccountPrivateKey = V2UserKeyWrappedPrivateKey,
         PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
         {
             PublicKey = TestEncryptionConstants.PublicKey,
-            WrappedPrivateKey = V2WrappedPrivateKey,
-            SignedPublicKey = V2SignedPublicKey,
+            WrappedPrivateKey = V2UserKeyWrappedPrivateKey,
+            SignedPublicKey = SignedPublicKey,
         },
         SignatureKeyPair = new SignatureKeyPairRequestModel
         {
             SignatureAlgorithm = "ed25519",
-            WrappedSigningKey = V2WrappedSigningKey,
-            VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
+            WrappedSigningKey = V2UserKeyWrappedSigningKey,
+            VerifyingKey = VerifyingKey,
         },
         SecurityState = new SecurityStateModel
         {
-            SecurityState = V2SecurityState,
-            SecurityVersion = V2SecurityVersion,
+            SecurityState = SecurityState,
+            SecurityVersion = SecurityVersion,
         },
     };
 

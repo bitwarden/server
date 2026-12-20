@@ -96,7 +96,6 @@ public class RegisterFinishEmailVerificationTests
             KdfType = KdfType.PBKDF2_SHA256,
             Iterations = KdfConstants.PBKDF2_ITERATIONS.Default,
         };
-        const string userKeyId = "0123456789abcdef0123456789abcdef";
         var registerFinishRequest = new RegisterFinishRequestModel
         {
             Email = email,
@@ -105,9 +104,9 @@ public class RegisterFinishEmailVerificationTests
             MasterPasswordUnlock = new MasterPasswordUnlockDataRequestModel
             {
                 Kdf = kdf,
-                MasterKeyWrappedUserKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+                MasterKeyWrappedUserKey = MasterKeyWrappedV2UserKey,
                 Salt = email,
-                ContainedKeyId = userKeyId,
+                ContainedKeyId = V2UserKeyId,
             },
             MasterPasswordAuthentication = new MasterPasswordAuthenticationDataRequestModel
             {
@@ -130,22 +129,22 @@ public class RegisterFinishEmailVerificationTests
         Assert.NotNull(user.MasterPassword);
         Assert.NotEqual(IdentityApplicationFactory.DefaultUserPasswordHash, user.MasterPassword);
         Assert.Equal("hint", user.MasterPasswordHint);
-        Assert.Equal(TestEncryptionConstants.AES256_CBC_HMAC_Encstring, user.Key);
+        Assert.Equal(MasterKeyWrappedV2UserKey, user.Key);
         Assert.Equal(KdfType.PBKDF2_SHA256, user.Kdf);
         Assert.Equal(KdfConstants.PBKDF2_ITERATIONS.Default, user.KdfIterations);
         Assert.Equal(email, user.MasterPasswordSalt);
         Assert.Equal(TestEncryptionConstants.PublicKey, user.PublicKey);
-        Assert.Equal(V2WrappedPrivateKey, user.PrivateKey);
-        Assert.Equal(V2SignedPublicKey, user.SignedPublicKey);
-        Assert.Equal(V2SecurityState, user.SecurityState);
-        Assert.Equal(V2SecurityVersion, user.SecurityVersion);
-        Assert.Equal(userKeyId, user.UserKeyId);
+        Assert.Equal(V2UserKeyWrappedPrivateKey, user.PrivateKey);
+        Assert.Equal(SignedPublicKey, user.SignedPublicKey);
+        Assert.Equal(SecurityState, user.SecurityState);
+        Assert.Equal(SecurityVersion, user.SecurityVersion);
+        Assert.Equal(V2UserKeyId, user.UserKeyId);
         Assert.True(user.EmailVerified);
 
         var signatureKeyPair = await database.UserSignatureKeyPairs.SingleAsync(k => k.UserId == user.Id);
         Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
-        Assert.Equal(V2WrappedSigningKey, signatureKeyPair.SigningKey);
-        Assert.Equal(TestEncryptionConstants.V2VerifyingKey, signatureKeyPair.VerifyingKey);
+        Assert.Equal(V2UserKeyWrappedSigningKey, signatureKeyPair.SigningKey);
+        Assert.Equal(VerifyingKey, signatureKeyPair.VerifyingKey);
     }
 
     [Theory, BitAutoData]
