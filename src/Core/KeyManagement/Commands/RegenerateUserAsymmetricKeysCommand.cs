@@ -101,8 +101,8 @@ public class RegenerateUserAsymmetricKeysCommand : IRegenerateUserAsymmetricKeys
                 _organizationUserRepository.DeleteManyByIds(orgUsersToRemove.Select(ou => ou.Id)));
         }
 
-        await _userAsymmetricKeysRepository.RegenerateUserAsymmetricKeysAsync(
-            userAsymmetricKeys, updateDataActions);
+        await _userAsymmetricKeysRepository.ExecuteInTransactionAsync(
+            [_userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys), .. updateDataActions]);
 
         _logger.LogInformation(
             "User's asymmetric keys regenerated. UserId: {userId} OrganizationMembership: {inOrganizations} DesignatedEmergencyAccess: {hasDesignatedEmergencyAccess} DeviceType: {deviceType}",

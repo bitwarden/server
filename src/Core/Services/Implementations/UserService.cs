@@ -327,37 +327,6 @@ public class UserService : UserManager<User>, IUserService
         await _mailService.SendVerifyDeleteEmailAsync(user.Email, user.Id, token);
     }
 
-    public async Task<IdentityResult> CreateUserAsync(User user)
-    {
-        return await CreateAsync(user);
-    }
-
-    public async Task<IdentityResult> CreateUserAsync(User user, RegisterFinishData registerFinishData)
-    {
-        // TODO remove logic below after a compatibility period - once V2 accounts are fully supported
-        // https://bitwarden.atlassian.net/browse/PM-27326
-        if (!registerFinishData.IsV2Encryption())
-        {
-            return await CreateAsync(user, registerFinishData.MasterPasswordAuthenticationHash);
-        }
-
-        var result = await CreateAsync(user, registerFinishData.MasterPasswordAuthenticationHash);
-        if (result.Succeeded)
-        {
-            var updateUserDataActions = new List<UpdateUserData>
-            {
-                _userRepository.UpdateMasterPasswordUnlockData(user.Id, registerFinishData)
-            };
-            if (registerFinishData.UserKeyId is not null)
-            {
-                updateUserDataActions.Add(_userRepository.SetUserKeyId(user.Id, registerFinishData.UserKeyId));
-            }
-
-            await _userRepository.SetV2AccountCryptographicStateAsync(user.Id, registerFinishData.UserAccountKeysData, updateUserDataActions);
-        }
-        return result;
-    }
-
     public async Task SendMasterPasswordHintAsync(string email)
     {
         var user = await _userRepository.GetByEmailAsync(email);

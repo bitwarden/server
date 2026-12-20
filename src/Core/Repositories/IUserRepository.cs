@@ -1,5 +1,4 @@
-﻿using System.Data.Common;
-using Bit.Core.Billing.Premium.Models;
+﻿using Bit.Core.Billing.Premium.Models;
 using Bit.Core.Entities;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Data;
@@ -53,27 +52,29 @@ public interface IUserRepository : IRepository<User, Guid>
     /// <returns>UserPremiumAccess object containing premium status information, or null if user not found</returns>
     Task<UserPremiumAccess?> GetPremiumAccessAsync(Guid userId);
     /// <summary>
-    /// Sets a new user key and updates all encrypted data.
-    /// <para>Warning: Any user key encrypted data not included will be lost.</para>
+    /// Writes the user row of <paramref name="user"/> for a key rotation: keys, unlock data and account
+    /// cryptographic state.
+    /// <para>
+    /// Warning: run it in one transaction with the actions that write all user key encrypted data. Any user key
+    /// encrypted data not included will be lost.
+    /// </para>
     /// </summary>
-    /// <param name="user">The user to update</param>
-    /// <param name="updateDataActions">Registered database calls to update re-encrypted data.</param>
-    Task UpdateUserKeyAndEncryptedDataAsync(User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions);
-    Task UpdateUserKeyAndEncryptedDataV2Async(User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions);
+    DatabaseTransactionAction UpdateUserKeysV2(User user);
     /// <summary>
-    /// Sets the account cryptographic state to a user in a single transaction. The provided
-    /// MUST be a V2 encryption state. Passing in a V1 encryption state will throw.
-    /// Extra actions can be passed in case other user data needs to be updated in the same transaction.
+    /// Sets the V2 account cryptographic state of a user: the public key encryption key pair, the security state and
+    /// the signature key pair. The caller validates that <paramref name="accountKeysData"/> is a V2 encryption state.
     /// </summary>
-    Task SetV2AccountCryptographicStateAsync(
-        Guid userId,
-        UserAccountKeysData accountKeysData,
-        IEnumerable<UpdateUserData>? updateUserDataActions = null);
+    DatabaseTransactionAction SetV2AccountCryptographicState(Guid userId, UserAccountKeysData accountKeysData);
     Task DeleteManyAsync(IEnumerable<User> users);
 
-    UpdateUserData SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey);
+    /// <summary>
+    /// Creates the user row, with every column the <paramref name="user"/> carries.
+    /// <para>The caller assigns <see cref="User.Id"/> before building the action.</para>
+    /// </summary>
+    /// <param name="user">The user to create.</param>
+    DatabaseTransactionAction CreateUser(User user);
+
+    DatabaseTransactionAction SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey);
 
     /// <summary>
     /// Sets the master password and KDF for a user.
@@ -83,17 +84,8 @@ public interface IUserRepository : IRepository<User, Guid>
     /// <param name="serverSideHashedMasterPasswordAuthenticationHash">Server side hash of the user master authentication password hash</param>
     /// <param name="masterPasswordHint">Optional hint for the master password.</param>
     /// <returns>A task to complete the operation.</returns>
-    UpdateUserData SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
+    DatabaseTransactionAction SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
         string serverSideHashedMasterPasswordAuthenticationHash, string? masterPasswordHint);
-
-    /// <summary>
-    /// Updates multiple user data properties in a single transaction.
-    /// </summary>
-    /// <param name="updateUserDataActions">Actions to update user data.</param>
-    /// <returns>On success</returns>
-    Task UpdateUserDataAsync(IEnumerable<UpdateUserData> updateUserDataActions);
-
-    UpdateUserData UpdateMasterPasswordUnlockData(Guid userId, RegisterFinishData registerFinishData);
 
     /// <summary>
     /// Sets the user key id for a user, overwriting any existing value.
@@ -103,18 +95,5 @@ public interface IUserRepository : IRepository<User, Guid>
     /// </summary>
     /// <param name="userId">The user identifier.</param>
     /// <param name="userKeyId">Key id of the user key being established.</param>
-    UpdateUserData SetUserKeyId(Guid userId, KeyId userKeyId);
+    DatabaseTransactionAction SetUserKeyId(Guid userId, KeyId userKeyId);
 }
-
-/// <summary>
-/// A deferred write against a user's row, run by <see cref="IUserRepository.UpdateUserDataAsync"/> or as part of a
-/// larger repository transaction such as
-/// <see cref="IUserRepository.SetV2AccountCryptographicStateAsync"/>.
-/// </summary>
-/// <remarks>
-/// The connection and transaction are provider-agnostic so that both the Dapper and Entity Framework
-/// implementations can hand the caller's ambient transaction to the action. An action given one must enlist in it:
-/// writing the same user row over a second connection blocks on the caller's uncommitted changes until the command
-/// times out.
-/// </remarks>
-public delegate Task UpdateUserData(DbConnection? connection = null, DbTransaction? transaction = null);

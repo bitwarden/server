@@ -28,6 +28,21 @@ public class SsoJitProvisionFinishPasswordRequestModelTests
     }
 
     [Fact]
+    public void Validate_WithV1AccountKeys_ReturnsV2EncryptionError()
+    {
+        // Arrange
+        var model = CreateModel();
+        model.AccountKeys = CreateV1AccountKeys();
+
+        // Act
+        var result = Assert.Single(model.Validate(new ValidationContext(model)));
+
+        // Assert
+        Assert.Equal("AccountKeys are only supported for V2 encryption.", result.ErrorMessage);
+        Assert.Equal([nameof(SsoJitProvisionFinishPasswordRequestModel.AccountKeys)], result.MemberNames);
+    }
+
+    [Fact]
     public void Validate_WithLegacyKeys_ReturnsNoErrors()
     {
         // Arrange
@@ -123,6 +138,28 @@ public class SsoJitProvisionFinishPasswordRequestModelTests
     }
 
     private static AccountKeysRequestModel CreateAccountKeys()
+    {
+        return new AccountKeysRequestModel
+        {
+            UserKeyEncryptedAccountPrivateKey = "privateKey",
+            AccountPublicKey = "publicKey",
+            PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
+            {
+                PublicKey = "publicKey",
+                WrappedPrivateKey = "privateKey",
+                SignedPublicKey = "signedPublicKey"
+            },
+            SignatureKeyPair = new SignatureKeyPairRequestModel
+            {
+                SignatureAlgorithm = "ed25519",
+                WrappedSigningKey = "wrappedSigningKey",
+                VerifyingKey = "verifyingKey"
+            },
+            SecurityState = new SecurityStateModel { SecurityState = "securityState", SecurityVersion = 2 }
+        };
+    }
+
+    private static AccountKeysRequestModel CreateV1AccountKeys()
     {
         return new AccountKeysRequestModel
         {

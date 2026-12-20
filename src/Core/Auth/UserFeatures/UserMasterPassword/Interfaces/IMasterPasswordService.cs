@@ -35,8 +35,8 @@ namespace Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 ///     Returns <see cref="OneOf{T0, T1}"/> of <see cref="User"/>, array of <see cref="IdentityError"/>.
 ///   </item>
 ///   <item>
-///     <term>Build</term> Returns a deferred <see cref="UpdateUserData"/> delegate for
-///     <see cref="IUserRepository.UpdateUserDataAsync"/> batch transactions. Use when the
+///     <term>Build</term> Returns a deferred <see cref="DatabaseTransactionAction"/> delegate for
+///     <see cref="IBaseRepository.ExecuteInTransactionAsync"/> batch transactions. Use when the
 ///     password set is part of a larger transactional write that must succeed or fail atomically
 ///     (e.g. TDE key + password in a single SQL transaction)
 ///   </item>
@@ -177,9 +177,9 @@ public interface IMasterPasswordService
     Task<OneOf<User, IdentityError[]>> SaveSetInitialMasterPasswordAsync(User user, SetInitialPasswordData setInitialPasswordData);
 
     /// <summary>
-    /// Returns a deferred database write (as an <see cref="UpdateUserData"/> delegate) for setting
+    /// Returns a deferred database write (as an <see cref="DatabaseTransactionAction"/> delegate) for setting
     /// the initial master password. The delegate is intended to be passed to
-    /// <see cref="IUserRepository.UpdateUserDataAsync"/>, which executes all supplied delegates
+    /// <see cref="IBaseRepository.ExecuteInTransactionAsync"/>, which executes all supplied delegates
     /// within a single SQL transaction.
     ///
     /// <para>
@@ -214,10 +214,10 @@ public interface IMasterPasswordService
     /// <see cref="PrepareSetInitialMasterPasswordAsync"/> for field details.
     /// </param>
     /// <returns>
-    /// An <see cref="UpdateUserData"/> delegate suitable for inclusion in a batch passed to
-    /// <see cref="IUserRepository.UpdateUserDataAsync"/>.
+    /// An <see cref="DatabaseTransactionAction"/> delegate suitable for inclusion in a batch passed to
+    /// <see cref="IBaseRepository.ExecuteInTransactionAsync"/>.
     /// </returns>
-    UpdateUserData BuildUpdateUserDelegateSetInitialMasterPassword(User user, SetInitialPasswordData setInitialPasswordData);
+    DatabaseTransactionAction BuildUpdateUserDelegateSetInitialMasterPassword(User user, SetInitialPasswordData setInitialPasswordData);
 
     /// <summary>
     /// Applies a new master password over the user's existing one, mutating the

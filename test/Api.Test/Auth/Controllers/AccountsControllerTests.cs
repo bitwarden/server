@@ -1245,18 +1245,21 @@ public class AccountsControllerTests : IDisposable
 
         _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
 
-        var setUserKeyId = Substitute.For<UpdateUserData>();
+        var setAccountKeys = Substitute.For<DatabaseTransactionAction>();
+        _userRepository.SetV2AccountCryptographicState(user.Id, Arg.Any<UserAccountKeysData>()).Returns(setAccountKeys);
+        var setUserKeyId = Substitute.For<DatabaseTransactionAction>();
         _userRepository.SetUserKeyId(user.Id, Arg.Any<KeyId>()).Returns(setUserKeyId);
 
         // Act
         var result = await _sut.PostKeys(model);
 
         // Assert
-        await _userRepository.Received(1).SetV2AccountCryptographicStateAsync(
+        _userRepository.Received(1).SetV2AccountCryptographicState(
             user.Id,
-            Arg.Any<UserAccountKeysData>(),
-            Arg.Is<IEnumerable<UpdateUserData>>(actions =>
-                actions != null && actions.Count() == 1 && actions.First() == setUserKeyId));
+            Arg.Is<UserAccountKeysData>(data => data.PublicKeyEncryptionKeyPairData.PublicKey == "public-key"));
+        await _userRepository.Received(1).ExecuteInTransactionAsync(
+            Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys, setUserKeyId })));
         _userRepository.Received(1).SetUserKeyId(
             user.Id,
             Arg.Is<KeyId>(keyId => keyId.ToString() == model.UserKeyId));
@@ -1299,16 +1302,17 @@ public class AccountsControllerTests : IDisposable
         model.UserKeyId = null;
 
         _userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).Returns(user);
+        var setAccountKeys = Substitute.For<DatabaseTransactionAction>();
+        _userRepository.SetV2AccountCryptographicState(user.Id, Arg.Any<UserAccountKeysData>()).Returns(setAccountKeys);
 
         // Act
         await _sut.PostKeys(model);
 
         // Assert
         _userRepository.DidNotReceive().SetUserKeyId(Arg.Any<Guid>(), Arg.Any<KeyId>());
-        await _userRepository.Received(1).SetV2AccountCryptographicStateAsync(
-            user.Id,
-            Arg.Any<UserAccountKeysData>(),
-            null);
+        await _userRepository.Received(1).ExecuteInTransactionAsync(
+            Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys })));
     }
 
     [Theory, BitAutoData]
@@ -1332,8 +1336,7 @@ public class AccountsControllerTests : IDisposable
         await _userService.Received(1).SaveUserAsync(Arg.Is<User>(u =>
             u.PublicKey == model.PublicKey &&
             u.PrivateKey == model.EncryptedPrivateKey));
-        await _userRepository.DidNotReceiveWithAnyArgs()
-            .SetV2AccountCryptographicStateAsync(Arg.Any<Guid>(), Arg.Any<UserAccountKeysData>());
+        await _userRepository.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!);
         Assert.NotNull(result);
         Assert.Equal("keys", result.Object);
     }

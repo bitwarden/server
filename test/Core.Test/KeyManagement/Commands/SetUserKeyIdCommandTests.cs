@@ -23,7 +23,7 @@ public class SetUserKeyIdCommandTests
         user.UserKeyId = null;
 
         var userRepository = sutProvider.GetDependency<IUserRepository>();
-        var mockUpdateUserData = Substitute.For<UpdateUserData>();
+        var mockUpdateUserData = Substitute.For<DatabaseTransactionAction>();
         userRepository.SetUserKeyId(user.Id, userKeyId).Returns(mockUpdateUserData);
 
         // Act
@@ -33,7 +33,7 @@ public class SetUserKeyIdCommandTests
         userRepository.Received(1).SetUserKeyId(user.Id, userKeyId);
         await userRepository
             .Received(1)
-            .UpdateUserDataAsync(Arg.Is<IEnumerable<UpdateUserData>>(actions =>
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
                 actions.Count() == 1 && actions.First() == mockUpdateUserData));
     }
 
@@ -55,6 +55,6 @@ public class SetUserKeyIdCommandTests
 
         var userRepository = sutProvider.GetDependency<IUserRepository>();
         userRepository.DidNotReceive().SetUserKeyId(Arg.Any<Guid>(), Arg.Any<KeyId>());
-        await userRepository.DidNotReceive().UpdateUserDataAsync(Arg.Any<IEnumerable<UpdateUserData>>());
+        await userRepository.DidNotReceive().ExecuteInTransactionAsync(Arg.Any<IEnumerable<DatabaseTransactionAction>>());
     }
 }
