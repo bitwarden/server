@@ -4,18 +4,50 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Entities;
+using Bit.Core.KeyManagement.Models.Api.Request;
 using Bit.Core.Repositories;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Constants;
 using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Bit.Identity.IntegrationTest.Helpers;
 
 /// <summary>
-/// Arrange helpers for the registration tests: organizations with invite links, and registration tokens.
+/// Arrange helpers for the registration tests: organizations with invite links, registration tokens, and V2 account
+/// keys.
 /// </summary>
 public static class RegistrationTestHelpers
 {
+    public const string V2WrappedPrivateKey = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    public const string V2WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
+    public const string V2SignedPublicKey = "signed-public-key";
+    public const string V2SecurityState = "v2";
+    public const int V2SecurityVersion = 2;
+
+    public static AccountKeysRequestModel BuildV2AccountKeys() => new()
+    {
+        AccountPublicKey = TestEncryptionConstants.PublicKey,
+        UserKeyEncryptedAccountPrivateKey = V2WrappedPrivateKey,
+        PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
+        {
+            PublicKey = TestEncryptionConstants.PublicKey,
+            WrappedPrivateKey = V2WrappedPrivateKey,
+            SignedPublicKey = V2SignedPublicKey,
+        },
+        SignatureKeyPair = new SignatureKeyPairRequestModel
+        {
+            SignatureAlgorithm = "ed25519",
+            WrappedSigningKey = V2WrappedSigningKey,
+            VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
+        },
+        SecurityState = new SecurityStateModel
+        {
+            SecurityState = V2SecurityState,
+            SecurityVersion = V2SecurityVersion,
+        },
+    };
+
     public static async Task<(Organization Org, OrganizationInviteLink InviteLink)> SeedOrgWithClaimedDomainAndInviteLinkAsync(
         IdentityApplicationFactory factory, string claimedDomain, IEnumerable<string>? allowedDomains = null)
     {

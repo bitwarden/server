@@ -9,6 +9,8 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Enums;
+using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -27,6 +29,7 @@ public class SsoJitProvisionFinishPasswordTests : IClassFixture<ApiApplicationFa
     private const string _mockEncryptedType7WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
     private const string _newMasterPasswordHash = "new_master_password_hash";
     private const string _hint = "jit-finish-hint";
+    private const string _userKeyId = "0123456789abcdef0123456789abcdef";
 
     private readonly HttpClient _client;
     private readonly ApiApplicationFactory _factory;
@@ -82,6 +85,13 @@ public class SsoJitProvisionFinishPasswordTests : IClassFixture<ApiApplicationFa
         Assert.Equal(_mockEncryptedType7String, updatedUser.PrivateKey);
         Assert.Equal("signedPublicKey", updatedUser.SignedPublicKey);
         Assert.Equal(2, updatedUser.SecurityVersion);
+        Assert.Equal(_userKeyId, updatedUser.UserKeyId);
+        var signatureKeyPair = await _factory.GetService<IUserSignatureKeyPairRepository>()
+            .GetByUserIdAsync(updatedUser.Id);
+        Assert.NotNull(signatureKeyPair);
+        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(_mockEncryptedType7WrappedSigningKey, signatureKeyPair.WrappedSigningKey);
+        Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
         await AssertOrgUserStatusAsync(organization.Id, updatedUser.Id, expectedStatus);
     }
 
@@ -323,12 +333,20 @@ public class SsoJitProvisionFinishPasswordTests : IClassFixture<ApiApplicationFa
                 masterPasswordAuthenticationHash = _newMasterPasswordHash,
                 salt = userEmail
             },
-            ["masterPasswordUnlock"] = new
-            {
-                kdf,
-                masterKeyWrappedUserKey = _masterKeyWrappedUserKey,
-                salt = userEmail
-            },
+            ["masterPasswordUnlock"] = includeAccountKeys
+                ? new
+                {
+                    kdf,
+                    masterKeyWrappedUserKey = _masterKeyWrappedUserKey,
+                    salt = userEmail,
+                    containedKeyId = _userKeyId
+                }
+                : (object)new
+                {
+                    kdf,
+                    masterKeyWrappedUserKey = _masterKeyWrappedUserKey,
+                    salt = userEmail
+                },
             ["masterPasswordHint"] = _hint,
             ["orgIdentifier"] = orgIdentifier,
         };

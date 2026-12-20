@@ -1,10 +1,13 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Enums;
 using Bit.Core.KeyManagement.Kdf;
+using Bit.Core.KeyManagement.Models.Api.Request;
 using Bit.Core.Settings;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Constants;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static Bit.Identity.IntegrationTest.Helpers.RegistrationTestHelpers;
@@ -76,6 +79,73 @@ public class RegisterFinishEmailVerificationTests
         Assert.Equal(kdfMemory, user.KdfMemory);
         Assert.Equal(kdfParallelism, user.KdfParallelism);
         Assert.True(user.EmailVerified);
+    }
+
+    [Fact]
+    public async Task RegistrationWithEmailVerification_V2AccountKeys_StoresUserAndAccountKeys()
+    {
+        // Arrange
+        using var localFactory = new IdentityApplicationFactory();
+        var email = $"test+register+v2+{Guid.NewGuid():N}@email.com";
+        var sendEmailVerificationContext = await localFactory.PostRegisterSendEmailVerificationAsync(
+            new RegisterSendVerificationEmailRequestModel { Email = email, Name = "V2 User" });
+        Assert.Equal(StatusCodes.Status204NoContent, sendEmailVerificationContext.Response.StatusCode);
+
+        var kdf = new KdfRequestModel
+        {
+            KdfType = KdfType.PBKDF2_SHA256,
+            Iterations = KdfConstants.PBKDF2_ITERATIONS.Default,
+        };
+        const string userKeyId = "0123456789abcdef0123456789abcdef";
+        var registerFinishRequest = new RegisterFinishRequestModel
+        {
+            Email = email,
+            MasterPasswordHint = "hint",
+            EmailVerificationToken = localFactory.RegistrationTokens[email],
+            MasterPasswordUnlock = new MasterPasswordUnlockDataRequestModel
+            {
+                Kdf = kdf,
+                MasterKeyWrappedUserKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+                Salt = email,
+                ContainedKeyId = userKeyId,
+            },
+            MasterPasswordAuthentication = new MasterPasswordAuthenticationDataRequestModel
+            {
+                Kdf = kdf,
+                MasterPasswordAuthenticationHash = IdentityApplicationFactory.DefaultUserPasswordHash,
+                Salt = email,
+            },
+            AccountKeys = BuildV2AccountKeys(),
+        };
+
+        // Act
+        var registerFinishContext = await localFactory.PostRegisterFinishAsync(registerFinishRequest);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status200OK, registerFinishContext.Response.StatusCode);
+
+        var database = localFactory.GetDatabaseContext();
+        var user = await database.Users.SingleAsync(u => u.Email == email);
+        Assert.Equal("V2 User", user.Name);
+        Assert.NotNull(user.MasterPassword);
+        Assert.NotEqual(IdentityApplicationFactory.DefaultUserPasswordHash, user.MasterPassword);
+        Assert.Equal("hint", user.MasterPasswordHint);
+        Assert.Equal(TestEncryptionConstants.AES256_CBC_HMAC_Encstring, user.Key);
+        Assert.Equal(KdfType.PBKDF2_SHA256, user.Kdf);
+        Assert.Equal(KdfConstants.PBKDF2_ITERATIONS.Default, user.KdfIterations);
+        Assert.Equal(email, user.MasterPasswordSalt);
+        Assert.Equal(TestEncryptionConstants.PublicKey, user.PublicKey);
+        Assert.Equal(V2WrappedPrivateKey, user.PrivateKey);
+        Assert.Equal(V2SignedPublicKey, user.SignedPublicKey);
+        Assert.Equal(V2SecurityState, user.SecurityState);
+        Assert.Equal(V2SecurityVersion, user.SecurityVersion);
+        Assert.Equal(userKeyId, user.UserKeyId);
+        Assert.True(user.EmailVerified);
+
+        var signatureKeyPair = await database.UserSignatureKeyPairs.SingleAsync(k => k.UserId == user.Id);
+        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(V2WrappedSigningKey, signatureKeyPair.SigningKey);
+        Assert.Equal(TestEncryptionConstants.V2VerifyingKey, signatureKeyPair.VerifyingKey);
     }
 
     [Theory, BitAutoData]
