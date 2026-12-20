@@ -1,4 +1,4 @@
-using Bit.Core.Auth.UserFeatures.Registration.Implementations;
+﻿using Bit.Core.Auth.UserFeatures.Registration.Implementations;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Enums;
