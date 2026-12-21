@@ -396,7 +396,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         };
         if (!string.IsNullOrWhiteSpace(config.SpMinIncomingSigningAlgorithm))
         {
-            spOptions.MinIncomingSigningAlgorithm = config.SpMinIncomingSigningAlgorithm;
+            spOptions.MinIncomingSigningAlgorithm =
+                SamlSigningAlgorithms.GetCanonicalUri(config.SpMinIncomingSigningAlgorithm);
         }
         if (!string.IsNullOrWhiteSpace(config.SpOutboundSigningAlgorithm))
         {
@@ -454,10 +455,10 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
 
     /// <summary>
     /// Returns the configured outbound signing algorithm if it is a known algorithm URI, as
-    /// <see cref="SamlSigningAlgorithms"/> defines it, so a URI stored in another case signs with every binding.
-    /// Any other value is not passed to Sustainsys.Saml2: <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing
-    /// fails the same way as for an unsupported algorithm. No other algorithm is substituted, so an
-    /// unsupported value can never lower the signing algorithm.
+    /// <see cref="SamlSigningAlgorithms"/> defines it. A legacy URI becomes the URI of the same algorithm, and a URI
+    /// stored in another case signs with every binding. Any other value is not passed to Sustainsys.Saml2:
+    /// <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing fails the same way as for an unsupported
+    /// algorithm. No other algorithm is substituted, so an unsupported value can never lower the signing algorithm.
     /// </summary>
     private string GetOutboundSigningAlgorithm(string schemeName, string settingName, string value)
     {
