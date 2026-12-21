@@ -1225,7 +1225,7 @@ public class UserRepositoryTests
 
         var storedSignatureKeyPair = await userSignatureKeyPairRepository.GetByUserIdAsync(user.Id);
         Assert.NotNull(storedSignatureKeyPair);
-        Assert.Equal(SignatureAlgorithm.Ed25519, storedSignatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, storedSignatureKeyPair.SignatureAlgorithm);
         Assert.Equal("wrapped-signing-key", storedSignatureKeyPair.WrappedSigningKey);
         Assert.Equal("verifying-key", storedSignatureKeyPair.VerifyingKey);
 
@@ -1391,7 +1391,7 @@ public class UserRepositoryTests
             "public-key",
             "signed-public-key"),
         SignatureKeyPairData = new SignatureKeyPairData(
-            SignatureAlgorithm.Ed25519,
+            SignatureAlgorithm.MlDsa44,
             "wrapped-signing-key",
             "verifying-key"),
         SecurityStateData = new SecurityStateData

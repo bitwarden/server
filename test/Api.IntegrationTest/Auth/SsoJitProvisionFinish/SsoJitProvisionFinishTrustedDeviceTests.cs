@@ -99,7 +99,7 @@ public class SsoJitProvisionFinishTrustedDeviceTests
         var signatureKeyPair = await _factory.GetService<IUserSignatureKeyPairRepository>()
             .GetByUserIdAsync(user.Id);
         Assert.NotNull(signatureKeyPair);
-        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, signatureKeyPair.SignatureAlgorithm);
         Assert.Equal(_wrappedSigningKey, signatureKeyPair.WrappedSigningKey);
         Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
 
@@ -254,7 +254,7 @@ public class SsoJitProvisionFinishTrustedDeviceTests
                     },
                     signatureKeyPair = new
                     {
-                        signatureAlgorithm = "ed25519",
+                        signatureAlgorithm = "mldsa44",
                         wrappedSigningKey = _wrappedSigningKey,
                         verifyingKey = "verifyingKey"
                     },

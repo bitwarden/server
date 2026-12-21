@@ -364,7 +364,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         {
             PublicKeyEncryptionKeyPairData =
                 new PublicKeyEncryptionKeyPairData("7.wrapped-private-key", "public-key", "signed-public-key"),
-            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.Ed25519, "7.wrapped-signing-key",
+            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.MlDsa44, "7.wrapped-signing-key",
                 "verifying-key"),
             SecurityStateData = new SecurityStateData { SecurityState = "v2", SecurityVersion = 2 }
         };

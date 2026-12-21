@@ -142,7 +142,7 @@ public class RegisterFinishEmailVerificationTests
         Assert.True(user.EmailVerified);
 
         var signatureKeyPair = await database.UserSignatureKeyPairs.SingleAsync(k => k.UserId == user.Id);
-        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, signatureKeyPair.SignatureAlgorithm);
         Assert.Equal(V2UserKeyWrappedSigningKey, signatureKeyPair.SigningKey);
         Assert.Equal(VerifyingKey, signatureKeyPair.VerifyingKey);
     }

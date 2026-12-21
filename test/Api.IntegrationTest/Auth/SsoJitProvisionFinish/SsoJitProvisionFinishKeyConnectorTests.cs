@@ -109,7 +109,7 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
 
         var signatureKeyPair = await _userSignatureKeyPairRepository.GetByUserIdAsync(user.Id);
         Assert.NotNull(signatureKeyPair);
-        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, signatureKeyPair.SignatureAlgorithm);
         Assert.Equal(_mockEncryptedType7WrappedSigningKey, signatureKeyPair.WrappedSigningKey);
         Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
 
@@ -343,7 +343,7 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
                 },
                 SignatureKeyPair = new SignatureKeyPairRequestModel
                 {
-                    SignatureAlgorithm = "ed25519",
+                    SignatureAlgorithm = "mldsa44",
                     WrappedSigningKey = _mockEncryptedType7WrappedSigningKey,
                     VerifyingKey = "verifyingKey"
                 },
