@@ -6,7 +6,11 @@ namespace Bit.Core.Test.Auth.Sso;
 public class SamlSigningAlgorithmsTests
 {
     private const string Sha256UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA256";
+    private const string Sha384UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA384";
+    private const string Sha512UpperCase = "HTTP://WWW.W3.ORG/2001/04/XMLDSIG-MORE#RSA-SHA512";
     private const string Sha512MixedCase = "http://www.w3.org/2001/04/xmldsig-more#RSA-SHA512";
+    private const string Sha1UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA1";
+    private const string Sha256MixedCase = "http://www.W3.org/2001/04/xmldsig-more#RSA-sha256";
     private const string LegacySha384UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA384";
     private const string LegacySha512UpperCase = "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#RSA-SHA512";
 
@@ -43,6 +47,9 @@ public class SamlSigningAlgorithmsTests
     [InlineData(SamlSigningAlgorithms.LegacySha384)]
     [InlineData(SamlSigningAlgorithms.LegacySha512)]
     [InlineData(Sha256UpperCase)]
+    [InlineData(Sha1UpperCase)]
+    [InlineData(Sha256MixedCase)]
+    [InlineData(LegacySha384UpperCase)]
     public void IsKnown_StoredAlgorithmUri_ReturnsTrue(string value)
     {
         Assert.True(SamlSigningAlgorithms.IsKnown(value));
@@ -72,6 +79,10 @@ public class SamlSigningAlgorithmsTests
     [InlineData(SamlSigningAlgorithms.LegacySha384, SamlSigningAlgorithms.Sha384)]
     [InlineData(SamlSigningAlgorithms.LegacySha512, SamlSigningAlgorithms.Sha512)]
     [InlineData(Sha256UpperCase, SamlSigningAlgorithms.Sha256)]
+    [InlineData(Sha384UpperCase, SamlSigningAlgorithms.Sha384)]
+    [InlineData(Sha512UpperCase, SamlSigningAlgorithms.Sha512)]
+    [InlineData(Sha1UpperCase, SamlSigningAlgorithms.Sha1)]
+    [InlineData(Sha256MixedCase, SamlSigningAlgorithms.Sha256)]
     [InlineData(Sha512MixedCase, SamlSigningAlgorithms.Sha512)]
     [InlineData(LegacySha384UpperCase, SamlSigningAlgorithms.Sha384)]
     [InlineData(LegacySha512UpperCase, SamlSigningAlgorithms.Sha512)]
@@ -88,6 +99,7 @@ public class SamlSigningAlgorithmsTests
     [InlineData(" " + SamlSigningAlgorithms.LegacySha384)]
     [InlineData(SamlSigningAlgorithms.LegacySha512 + " ")]
     [InlineData("http://www.w3.org/2000/09/xmldsig#rsa-sha256")]
+    [InlineData("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256")]
     public void GetCanonicalUri_OtherValue_ReturnsItUnchanged(string value)
     {
         Assert.Equal(value, SamlSigningAlgorithms.GetCanonicalUri(value));
