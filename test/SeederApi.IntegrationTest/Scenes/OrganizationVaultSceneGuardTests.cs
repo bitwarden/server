@@ -1,5 +1,7 @@
 ﻿using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -30,7 +32,8 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         var collectionId = result.GetProperty("collectionId").GetGuid();
-        Assert.True(await _factory.CollectionExistsAsync(collectionId, org.OrganizationId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.Collections.AnyAsync(c => c.Id == collectionId && c.OrganizationId == org.OrganizationId)));
     }
 
     [Fact]
@@ -49,7 +52,8 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         var groupId = result.GetProperty("groupId").GetGuid();
-        Assert.True(await _factory.GroupExistsAsync(groupId, org.OrganizationId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.Groups.AnyAsync(g => g.Id == groupId && g.OrganizationId == org.OrganizationId)));
     }
 
     [Fact]
@@ -64,7 +68,8 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
             OrganizationLoginRequest(org, [collectionId], org.Owner.UserId, folderId));
 
         var cipherId = result.GetProperty("cipherId").GetGuid();
-        Assert.True(await _factory.OrganizationCipherExistsAsync(cipherId, org.OrganizationId));
+        Assert.True(await _factory.Data.ReadAsync(db =>
+            db.Ciphers.AnyAsync(c => c.Id == cipherId && c.OrganizationId == org.OrganizationId)));
     }
 
     [Theory]
@@ -83,7 +88,8 @@ public class OrganizationVaultSceneGuardTests : IClassFixture<InPlaySeederApiApp
         });
 
         Assert.Equal(2, result.GetProperty("seededCount").GetInt32());
-        Assert.Equal(2, await _factory.CountEventsAsync(org.OrganizationId, actingUserId));
+        Assert.Equal(2, await _factory.Data.ReadAsync(db =>
+            db.Events.CountAsync(e => e.OrganizationId == org.OrganizationId && e.ActingUserId == actingUserId)));
     }
 
     private static OrganizationCollectionScene.AccessSelectionRequest Access(Guid id) =>

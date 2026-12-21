@@ -194,6 +194,12 @@ public class SubscriptionInfo
         /// </summary>
         public string? ScheduleId { get; set; }
 
+        /// <summary>
+        /// Whether self-serve changes to an organization's subscription are blocked by a hand-made schedule. Always
+        /// false for users. Internal only; the subscription response model maps it.
+        /// </summary>
+        public bool SubscriptionChangesBlocked { get; set; }
+
         public class BillingSubscriptionItem
         {
             public BillingSubscriptionItem(SubscriptionItem item)

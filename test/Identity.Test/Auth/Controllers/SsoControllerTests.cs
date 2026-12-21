@@ -61,7 +61,7 @@ public class SsoControllerTests
         urlHelper.IsLocalUrl("~/").Returns(true);
         _sut.Url = urlHelper;
 
-        _interaction.GetAuthorizationContextAsync(Arg.Any<string>()).Returns((AuthorizationRequest?)null);
+        _interaction.GetAuthorizationContextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
     }
 
     [Theory]

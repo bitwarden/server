@@ -282,7 +282,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     /// actionable error instead of a SQL unique-constraint exception from the BulkCommitter.
     /// </summary>
     /// <remarks>
-    /// Skipped when mangling is enabled — the mangler prepends a per-run unique tag, so collisions are
+    /// Skipped when mangling is enabled — the mangler adds a per-run unique tag, so collisions are
     /// effectively impossible regardless of the override value.
     /// </remarks>
     internal static void EnsureOwnerEmailUnique(

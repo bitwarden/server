@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -28,7 +29,8 @@ using AuthenticationSchemes = Bit.Core.Auth.IdentityServer.AuthenticationSchemes
 namespace Bit.Sso.IntegrationTest.Helpers;
 
 /// <summary>
-/// Contains the factory and all entities created by <see cref="SsoTestDataBuilder"/> for use in integration tests.
+/// Contains the factory, all entities created by <see cref="SsoTestDataBuilder"/>, and the email and provider user id
+/// claimed by the mocked external login, for use in integration tests.
 /// </summary>
 public record SsoTestData(
     SsoApplicationFactory Factory,
@@ -36,7 +38,9 @@ public record SsoTestData(
     User? User,
     OrganizationUser? OrganizationUser,
     SsoConfig? SsoConfig,
-    SsoUser? SsoUser);
+    SsoUser? SsoUser,
+    string? ClaimedEmail,
+    string ProviderUserId);
 
 /// <summary>
 /// Builder for creating SSO test data with seeded database entities.
@@ -76,10 +80,13 @@ public class SsoTestDataBuilder
     private Action<IStripeAdapter>? _stripeAdapterConfig;
     private X509Certificate2? _samlSigningCertificate;
     private bool? _wantAssertionsSignedFlagEnabled;
+    private bool? _ssoJitProvisionValidOrgUserFlagEnabled;
     private bool? _rsa15DeprecationFlagEnabled;
+    private bool? _enableStrictClaimTypeMatchingFlagEnabled;
     private int _rsa15DeprecationEmailCooldownInDays = 7;
     private bool _mockMailer = false;
     private IMailDeliveryService? _mailDeliveryService;
+    private Func<string?, IEnumerable<Claim>>? _externalClaimsFactory;
 
     public SsoTestDataBuilder WithOrganization(Action<Organization> configure)
     {
@@ -141,6 +148,18 @@ public class SsoTestDataBuilder
     public SsoTestDataBuilder WithConfiguration(string key, string? value)
     {
         _configuration[key] = value;
+        return this;
+    }
+
+    /// <summary>
+    /// Replaces the <c>email</c> claim of the external authentication result with the claims that
+    /// <paramref name="buildClaims"/> returns. The function receives the email address of the user that
+    /// <see cref="WithUser"/> creates, so a test can put that address in any claim. The result keeps the
+    /// subject claim and the name claim, and it adds the returned claims after them in the given order.
+    /// </summary>
+    public SsoTestDataBuilder WithExternalClaims(Func<string?, IEnumerable<Claim>> buildClaims)
+    {
+        _externalClaimsFactory = buildClaims;
         return this;
     }
 
@@ -219,12 +238,32 @@ public class SsoTestDataBuilder
     }
 
     /// <summary>
+    /// Sets the <see cref="FeatureFlagKeys.SsoJitProvisionValidOrgUser"/> feature flag for the test.
+    /// An unset flag is off.
+    /// </summary>
+    public SsoTestDataBuilder WithSsoJitProvisionValidOrgUserFlag(bool enabled = true)
+    {
+        _ssoJitProvisionValidOrgUserFlagEnabled = enabled;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the <see cref="FeatureFlagKeys.PM42283_Rsa15Deprecation"/> feature flag for the test.
     /// An unset flag is off.
     /// </summary>
     public SsoTestDataBuilder WithPM42283Rsa15DeprecationFlag(bool enabled = true)
     {
         _rsa15DeprecationFlagEnabled = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the <see cref="FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag for the test.
+    /// An unset flag is off, so every claim type matches by letters only. Remove this method with the feature flag.
+    /// </summary>
+    public SsoTestDataBuilder WithPM43656EnableStrictClaimTypeMatchingFlag(bool enabled = true)
+    {
+        _enableStrictClaimTypeMatchingFlagEnabled = enabled;
         return this;
     }
 
@@ -354,10 +393,11 @@ public class SsoTestDataBuilder
                     .Returns(_ => MockSuccessfulAuthResult.Build(
                         organizationId,
                         providerUserId,
-                        userEmail,
+                        _externalClaimsFactory is null ? userEmail : null,
                         userName,
                         acrValue: null,
-                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}"));
+                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}",
+                        _externalClaimsFactory?.Invoke(userEmail)));
             }
             else
             {
@@ -413,7 +453,7 @@ public class SsoTestDataBuilder
                 {
                     RedirectUri = "bitwarden://sso-callback"
                 };
-                interaction.GetAuthorizationContextAsync(Arg.Any<string>())
+                interaction.GetAuthorizationContextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(authorizationRequest);
             });
         }
@@ -468,14 +508,21 @@ public class SsoTestDataBuilder
         }
 
         // 1.f Configure IFeatureService to reflect the feature flag the test requests. An unset flag is off.
-        if (_wantAssertionsSignedFlagEnabled.HasValue || _rsa15DeprecationFlagEnabled.HasValue)
+        if (_wantAssertionsSignedFlagEnabled.HasValue
+            || _ssoJitProvisionValidOrgUserFlagEnabled.HasValue
+            || _rsa15DeprecationFlagEnabled.HasValue
+            || _enableStrictClaimTypeMatchingFlagEnabled.HasValue)
         {
             factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(svc =>
             {
                 svc.IsEnabled(FeatureFlagKeys.PM42982_WantAssertionsSigned)
                     .Returns(_wantAssertionsSignedFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+                    .Returns(_ssoJitProvisionValidOrgUserFlagEnabled ?? false);
                 svc.IsEnabled(FeatureFlagKeys.PM42283_Rsa15Deprecation)
                     .Returns(_rsa15DeprecationFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching)
+                    .Returns(_enableStrictClaimTypeMatchingFlagEnabled ?? false);
             });
         }
 
@@ -500,7 +547,7 @@ public class SsoTestDataBuilder
 
         if (!_successfulAuth)
         {
-            return new SsoTestData(factory, null!, null!, null!, null!, null!);
+            return new SsoTestData(factory, null!, null!, null!, null!, null!, userEmail, providerUserId);
         }
 
         // 2. Create Organization with defaults (using pre-generated ID)
@@ -611,7 +658,7 @@ public class SsoTestDataBuilder
             ssoUser = await ssoUserRepo.CreateAsync(ssoUser);
         }
 
-        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser);
+        return new SsoTestData(factory, organization, user, orgUser, ssoConfig, ssoUser, userEmail, providerUserId);
     }
 
     private static OrganizationUser CreateOrganizationUser(Guid organizationId, User user,

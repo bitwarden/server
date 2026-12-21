@@ -23,6 +23,11 @@ public record ConfirmOrganizationInviteLinkValidationResult
     public OrganizationUser? ExistingOrganizationUser { get; init; }
 
     /// <summary>
+    /// If true, the caller must remove the user's emergency access once they join.
+    /// </summary>
+    public bool AutoConfirmPolicyEnabled { get; init; }
+
+    /// <summary>
     /// If true, the caller must enroll the user in account recovery once they join.
     /// </summary>
     public bool AccountRecoveryAutoEnrollEnabled { get; init; }

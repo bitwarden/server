@@ -1,6 +1,8 @@
 ﻿using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Auth.Identity.TokenProviders;
 using Bit.Core.Services;
 using Bit.Core.Tools.Models.Data;
@@ -8,10 +10,13 @@ using Bit.Core.Tools.SendFeatures.Queries.Interfaces;
 using Bit.Identity.IdentityServer.RequestValidators.SendAccess;
 using Bit.Identity.IntegrationTest.Helpers;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Helpers;
 using Duende.IdentityModel;
 using Microsoft.Extensions.Caching.Distributed;
 using NSubstitute;
 using Xunit;
+using static Bit.Identity.IntegrationTest.Helpers.AccessTokenAssertions;
+using static Bit.Identity.IntegrationTest.Helpers.TokenResponseAssertions;
 
 namespace Bit.Identity.IntegrationTest.TokenEndpoint.Grants.SendAccess;
 
@@ -123,6 +128,15 @@ public class SendAccessGrantEmailOtpTests(IdentityApplicationFactory _factory) :
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains(OidcConstants.TokenResponse.AccessToken, content);
         Assert.Contains(OidcConstants.TokenResponse.BearerTokenType, content);
+
+        using var body = JsonDocument.Parse(content);
+        var payload = ReadPayload(AssertAccessTokenExists(body.RootElement));
+        Assert.Equal(sendId.ToString(),
+            AssertHelper.AssertJsonProperty(payload, Claims.SendAccessClaims.SendId, JsonValueKind.String).GetString());
+        Assert.Equal(email,
+            AssertHelper.AssertJsonProperty(payload, Claims.SendAccessClaims.Email, JsonValueKind.String).GetString());
+        Assert.Equal(IdentityClientType.Send.ToString(),
+            AssertHelper.AssertJsonProperty(payload, Claims.Type, JsonValueKind.String).GetString());
     }
 
     [Fact]

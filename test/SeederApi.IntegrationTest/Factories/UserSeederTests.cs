@@ -1,5 +1,7 @@
 ﻿using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.RustSDK;
@@ -23,7 +25,7 @@ public class UserSeederTests
         var (user, _) = UserSeeder.Create(new UserSeed { Email = _email }, _passwordHasher, new ManglerService());
 
         Assert.NotEqual(_email, user.Email);
-        Assert.Matches(@"^[a-f0-9]{8}\+jim\.halpert@dundermifflin\.test$", user.Email);
+        Assert.Matches(@"^jim\.halpert\+[a-f0-9]{8}@dundermifflin\.test$", user.Email);
     }
 
     [Fact]
@@ -190,5 +192,63 @@ public class UserSeederTests
         Assert.False(defaulted.ForcePasswordReset);
         Assert.False(defaulted.UsesKeyConnector);
         Assert.Null(defaulted.TwoFactorProviders);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(1)]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void SetReversePremiumTrial_TrialDaysLeft_SetsTrialGroupEndDateAndCreationDateAThirtyDayTrialBack(int daysLeft)
+    {
+        var now = new DateTime(2030, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        var user = new User();
+
+        UserSeeder.SetReversePremiumTrial(user, now, null, daysLeft, null, null);
+
+        Assert.Equal(ReversePremiumTrialGroup.Trial, user.ReversePremiumTrialGroup);
+        Assert.Equal(now.AddDays(daysLeft), user.ReversePremiumTrialEndDate);
+        Assert.Equal(
+            TimeSpan.FromDays(ReversePremiumTrialEnrollment.TrialLengthDays),
+            user.ReversePremiumTrialEndDate!.Value - user.CreationDate);
+    }
+
+    [Fact]
+    public void SetReversePremiumTrial_ExplicitValuesWithTrialDaysLeft_ExplicitValuesWin()
+    {
+        var now = new DateTime(2030, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        var endDate = now.AddDays(10);
+        var user = new User();
+
+        UserSeeder.SetReversePremiumTrial(user, now, 40, 5, endDate, ReversePremiumTrialGroup.Trial);
+
+        Assert.Equal(endDate, user.ReversePremiumTrialEndDate);
+        Assert.Equal(now.AddDays(-40), user.CreationDate);
+    }
+
+    [Fact]
+    public void SetReversePremiumTrial_EndDateWithOffset_StoresTheInstantInUtc()
+    {
+        var user = new User();
+        var endDate = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.FromHours(5)).LocalDateTime;
+
+        UserSeeder.SetReversePremiumTrial(user, DateTime.UtcNow, null, null, endDate, ReversePremiumTrialGroup.Trial);
+
+        Assert.Equal(new DateTime(2029, 12, 31, 19, 0, 0), user.ReversePremiumTrialEndDate);
+    }
+
+    [Fact]
+    public void SetReversePremiumTrial_ControlGroupOnTrialUser_ClearsTheEndDateAndKeepsCreationDate()
+    {
+        var now = new DateTime(2030, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        var user = new User();
+        UserSeeder.SetReversePremiumTrial(user, now, null, 5, null, null);
+        var creationDate = user.CreationDate;
+
+        UserSeeder.SetReversePremiumTrial(user, now, null, null, null, ReversePremiumTrialGroup.Control);
+
+        Assert.Equal(ReversePremiumTrialGroup.Control, user.ReversePremiumTrialGroup);
+        Assert.Null(user.ReversePremiumTrialEndDate);
+        Assert.Equal(creationDate, user.CreationDate);
     }
 }

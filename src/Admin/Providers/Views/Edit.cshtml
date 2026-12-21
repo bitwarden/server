@@ -1,11 +1,14 @@
 ﻿@inject IAccessControlService AccessControlService
+@inject IOptions<BillingCapabilitySettings> BillingCapability
 
 @using Bit.Admin.Enums
 @using Bit.Admin.Services
 @using Bit.Core.AdminConsole.Enums.Provider
 @using Bit.Core.Billing.Enums
 @using Bit.Core.Billing.Extensions
+@using Bit.Core.Billing.Settings
 @using Bit.Core.Enums
+@using Microsoft.Extensions.Options
 @model ProviderEditModel
 @{
     ViewData["Title"] = "Provider: " + Model.Provider.DisplayName();
@@ -119,30 +122,33 @@
                 </div>
             </div>
         </div>
-        <div class="row">
-            <div class="col-sm">
-                <div class="mb-3">
-                    <label asp-for="GatewayCustomerId" class="form-label"></label>
-                    <div class="input-group">
-                        <input type="text" class="form-control" asp-for="GatewayCustomerId">
-                        <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewayCustomerUrl', '_blank')">
-                            <i class="fa fa-external-link"></i>
-                        </button>
+        @if (BillingCapability.Value.HasPaymentProcessor)
+        {
+            <div class="row">
+                <div class="col-sm">
+                    <div class="mb-3">
+                        <label asp-for="GatewayCustomerId" class="form-label"></label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" asp-for="GatewayCustomerId">
+                            <button class="btn btn-secondary" type="button" data-open-url="@Model.GatewayCustomerUrl">
+                                <i class="fa fa-external-link"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm">
+                    <div class="mb-3">
+                        <label asp-for="GatewaySubscriptionId" class="form-label"></label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" asp-for="GatewaySubscriptionId">
+                            <button class="btn btn-secondary" type="button" data-open-url="@Model.GatewaySubscriptionUrl">
+                                <i class="fa fa-external-link"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
-            <div class="col-sm">
-                <div class="mb-3">
-                    <label asp-for="GatewaySubscriptionId" class="form-label"></label>
-                    <div class="input-group">
-                        <input type="text" class="form-control" asp-for="GatewaySubscriptionId">
-                        <button class="btn btn-secondary" type="button" onclick="window.open('@Model.GatewaySubscriptionUrl', '_blank')">
-                            <i class="fa fa-external-link"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        }
         @if (Model.Provider.Type == ProviderType.Msp && Model.Provider.IsBillable())
         {
             <div class="row">
@@ -179,7 +185,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-primary btn-pill" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-danger btn-pill" onclick="initiateDeleteProvider('@Model.Provider.Id')">Send email request</button>
+                    <button type="button" class="btn btn-danger btn-pill" data-initiate-delete-provider-id="@Model.Provider.Id">Send email request</button>
                 </div>
             </div>
         </div>
@@ -215,7 +221,7 @@
                 }
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-primary btn-pill" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-danger btn-pill" onclick="deleteProvider('@Model.Provider.Id');">Delete provider</button>
+                    <button type="button" class="btn btn-danger btn-pill" data-delete-provider-id="@Model.Provider.Id">Delete provider</button>
                 </div>
             </div>
         </div>
@@ -240,10 +246,10 @@
     <div class="d-flex mt-4">
         <button type="submit" class="btn btn-primary" form="edit-form">Save</button>
         <div class="ms-auto d-flex">
-            <button class="btn btn-danger" onclick="openRequestDeleteModal(@Model.ProviderOrganizations.Count())">Request Delete</button>
+            <button class="btn btn-danger" data-open-request-delete-modal="@Model.ProviderOrganizations.Count()">Request Delete</button>
             <button id="requestDeletionBtn" hidden="hidden" data-bs-toggle="modal" data-bs-target="#requestDeletionModal"></button>
 
-            <button class="btn btn-outline-danger ms-2" onclick="openDeleteModal(@Model.ProviderOrganizations.Count())">Delete</button>
+            <button class="btn btn-outline-danger ms-2" data-open-delete-modal="@Model.ProviderOrganizations.Count()">Delete</button>
             <button id="deleteBtn" hidden="hidden" data-bs-toggle="modal" data-bs-target="#DeleteModal"></button>
 
             <button id="linkAccWarningBtn" hidden="hidden" data-bs-toggle="modal" data-bs-target="#linkedWarningModal"></button>

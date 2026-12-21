@@ -26,8 +26,13 @@ public class CreateStagedOrganizationUsersCommand(
 
         var organizationUsersToCreate = requestedUsers
             .Where(w => existingEmails.Add(w.Email))
-            .Select(s => OrganizationUser.CreateStaged(request.Organization.Id, s.Email, s.ExternalId,
-                OrganizationUserType.User, creationDate))
+            .Select(s =>
+            {
+                var orgUser = OrganizationUser.CreateStaged(request.Organization.Id, s.Email, s.ExternalId,
+                    OrganizationUserType.User, creationDate);
+                orgUser.ExternalName = s.ExternalName;
+                return orgUser;
+            })
             .ToList();
 
         if (organizationUsersToCreate.Count == 0)

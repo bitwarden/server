@@ -3,6 +3,7 @@
 
 using AutoMapper;
 using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Enums;
@@ -136,6 +137,7 @@ public class PolicyRepository : Repository<AdminConsoleEntities.Policy, Policy, 
                                     join ou in allAffectedOrgUsers
                                         on pu.UserId equals ou.UserId
                                     where pu.UserId == ou.UserId
+                                        && pu.Status == ProviderUserStatusType.Confirmed
                                     select new
                                     {
                                         pu.UserId,
@@ -186,7 +188,9 @@ public class PolicyRepository : Repository<AdminConsoleEntities.Policy, Policy, 
         // Get provider relationships
         var providerLookup = await (from pu in dbContext.ProviderUsers
                                     join po in dbContext.ProviderOrganizations on pu.ProviderId equals po.ProviderId
-                                    where pu.UserId != null && userIdsList.Contains(pu.UserId.Value)
+                                    where pu.UserId != null
+                                        && userIdsList.Contains(pu.UserId.Value)
+                                        && pu.Status == ProviderUserStatusType.Confirmed
                                     select new { pu.UserId, po.OrganizationId })
             .ToListAsync();
 
@@ -275,6 +279,7 @@ public class PolicyRepository : Repository<AdminConsoleEntities.Policy, Policy, 
         var providerOrganizationIds = await (from pu in dbContext.ProviderUsers
                                              join po in dbContext.ProviderOrganizations on pu.ProviderId equals po.ProviderId
                                              where pu.UserId == userId
+                                                && pu.Status == ProviderUserStatusType.Confirmed
                                              select po.OrganizationId)
             .Distinct()
             .ToListAsync();
