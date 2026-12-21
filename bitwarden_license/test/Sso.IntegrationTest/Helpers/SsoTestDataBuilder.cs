@@ -427,7 +427,7 @@ public class SsoTestDataBuilder
                 {
                     RedirectUri = "bitwarden://sso-callback"
                 };
-                interaction.GetAuthorizationContextAsync(Arg.Any<string>())
+                interaction.GetAuthorizationContextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                     .Returns(authorizationRequest);
             });
         }

@@ -28,7 +28,7 @@ public class HomeController : Controller
 
         // retrieve error details from identityserver
         var message = string.IsNullOrWhiteSpace(errorId) ? null :
-            await _interaction.GetErrorContextAsync(errorId);
+            await _interaction.GetErrorContextAsync(errorId, HttpContext.RequestAborted);
         if (message != null)
         {
             vm.Error = message;
