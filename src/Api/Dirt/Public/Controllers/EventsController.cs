@@ -117,6 +117,14 @@ public class EventsController : Controller
                 return new JsonResult(new PagedListResponseModel<EventResponseModel>([], null));
             }
         }
+        else if (request.ServiceAccountId.HasValue)
+        {
+            // Scoped to the caller's organization by the query itself, so events for a machine account
+            // that has since been deleted remain retrievable.
+            result = await _eventRepository.GetManyByOrganizationServiceAccountAsync(
+                organizationId, request.ServiceAccountId.Value, dateRange.Item1, dateRange.Item2,
+                new PageOptions { ContinuationToken = request.ContinuationToken });
+        }
         else
         {
             result = await _eventRepository.GetManyByOrganizationAsync(

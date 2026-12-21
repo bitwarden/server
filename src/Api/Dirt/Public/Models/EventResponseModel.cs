@@ -31,6 +31,7 @@ public class EventResponseModel : IResponseModel
         SecretId = ev.SecretId;
         ProjectId = ev.ProjectId;
         ServiceAccountId = ev.ServiceAccountId;
+        GrantedServiceAccountId = ev.GrantedServiceAccountId;
     }
 
     /// <summary>
@@ -104,8 +105,13 @@ public class EventResponseModel : IResponseModel
     /// <example>e68b8629-85eb-4929-92c0-b84464976ba4</example>
     public Guid? ProjectId { get; set; }
     /// <summary>
-    /// The unique identifier of the related service account that the event describes.
+    /// The unique identifier of the machine account that performed the event.
     /// </summary>
     /// <example>e68b8629-85eb-4929-92c0-b84464976ba4</example>
     public Guid? ServiceAccountId { get; set; }
+    /// <summary>
+    /// The unique identifier of the related machine account that the event describes.
+    /// </summary>
+    /// <example>e68b8629-85eb-4929-92c0-b84464976ba4</example>
+    public Guid? GrantedServiceAccountId { get; set; }
 }
