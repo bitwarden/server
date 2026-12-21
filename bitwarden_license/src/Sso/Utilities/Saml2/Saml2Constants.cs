@@ -3,6 +3,16 @@
 public static class Saml2ClaimTypes
 {
     public const string Email = "urn:oid:0.9.2342.19200300.100.1.3";
+    /// <summary>
+    /// The legacy MACE name of the mail attribute. Some identity providers send the mail attribute with this name,
+    /// for example a Shibboleth identity provider that uses the SAML 1 attribute names.
+    /// </summary>
+    public const string MaceMail = "urn:mace:dir:attribute-def:mail";
+    /// <summary>
+    /// The PKCS #9 emailAddress attribute. Some identity providers send the email address in this attribute,
+    /// for example Keycloak with its built-in "X500 email" SAML mapper.
+    /// </summary>
+    public const string Pkcs9Email = "urn:oid:1.2.840.113549.1.9.1";
     public const string GivenName = "urn:oid:2.5.4.42";
     public const string Surname = "urn:oid:2.5.4.4";
     public const string DisplayName = "urn:oid:2.16.840.1.113730.3.1.241";
