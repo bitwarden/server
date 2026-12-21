@@ -12,7 +12,14 @@ public interface IAccessRequestRepository
     /// Atomically creates an auto-approved request and its automatic decision. No lease is minted; the requester
     /// activates the request later, as on the human path.
     /// </summary>
-    Task CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision);
+    Task<AccessRequestCreateOutcome> CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision);
+
+    /// <summary>
+    /// Creates an open request unless the requester already has an open or approved-unactivated request, or a live
+    /// lease, on the item. The check and the insert are serialized per requester and item, so concurrent submits
+    /// cannot both succeed. <paramref name="request"/> needs its Id set.
+    /// </summary>
+    Task<AccessRequestCreateOutcome> CreateIfNoOpenAsync(AccessRequest request, DateTime now);
 
     Task<AccessRequest?> GetByIdAsync(Guid id);
 
@@ -46,10 +53,17 @@ public interface IAccessRequestRepository
     Task<ICollection<AccessRequestDetails>> GetManyInboxPendingByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime now);
 
     /// <summary>
-    /// The complement of the pending read (an action recorded, or a lapsed window), created on or after
-    /// <paramref name="since"/>.
+    /// One page of the requests that have ended, newest request first, with the requesters and collections the whole
+    /// history names. An applied extension has no row of its own: it only moves its lease's end.
     /// </summary>
-    Task<ICollection<AccessRequestDetails>> GetManyInboxHistoryByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime since, DateTime now);
+    Task<AccessRequestHistoryPage> GetHistoryPageAsync(AccessRequestHistoryFilter filter);
+
+    /// <summary>
+    /// The approved requests that can still give access: not started and inside their window, or behind a live
+    /// lease, with that lease's extension. An empty <paramref name="collectionIds"/> yields an empty result.
+    /// </summary>
+    Task<ICollection<AccessRequestDetails>> GetManyInboxApprovedByCollectionIdsAsync(IEnumerable<Guid> collectionIds,
+        DateTime now);
 
     /// <summary>
     /// Atomically records <paramref name="action"/> and the approver's <paramref name="decision"/> on an open,

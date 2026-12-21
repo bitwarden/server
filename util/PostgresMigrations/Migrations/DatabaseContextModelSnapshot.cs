@@ -70,6 +70,79 @@ namespace Bit.PostgresMigrations.Migrations
                     b.ToTable("OrganizationMemberBaseDetails");
                 });
 
+            modelBuilder.Entity("Bit.DataMigrations.DataMigrationState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreationDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Cursor")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("LeaseExpiresDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LeaseOwner")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Partition")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("PausedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RangeEnd")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("RangeStart")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime>("RevisionDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("RowsConverted")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("RowsFailed")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("RowsScanned")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("RowsSkippedByRace")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("StartedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("TotalRows")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name", "Partition")
+                        .IsUnique();
+
+                    b.ToTable("DataMigrationState", (string)null);
+                });
+
             modelBuilder.Entity("Bit.Infrastructure.EntityFramework.AdminConsole.Models.Collection", b =>
                 {
                     b.Property<Guid>("Id")
@@ -791,16 +864,14 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasColumnType("character varying(2000)");
 
                     b.Property<string>("EncryptedUserKey")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
+                        .HasColumnType("text");
 
                     b.Property<string>("Name")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
                     b.Property<string>("PublicKey")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
@@ -1790,6 +1861,10 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<string>("ExternalName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<DateTime?>("InviteReminderDueDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -1807,6 +1882,10 @@ namespace Bit.PostgresMigrations.Migrations
 
                     b.Property<string>("ResetPasswordKey")
                         .HasColumnType("text");
+
+                    b.Property<string>("ResetPasswordKeyContainedKeyId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
@@ -1943,6 +2022,9 @@ namespace Bit.PostgresMigrations.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CipherId")
+                        .HasAnnotation("SqlServer:Clustered", false);
 
                     b.HasIndex("DeletionDate")
                         .HasAnnotation("SqlServer:Clustered", false);
@@ -2178,6 +2260,12 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<DateTime?>("RenewalReminderDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ReversePremiumTrialEndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte?>("ReversePremiumTrialGroup")
+                        .HasColumnType("smallint");
+
                     b.Property<DateTime>("RevisionDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -2390,6 +2478,13 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<string>("Detail")
                         .HasColumnType("text");
 
+                    b.Property<byte?>("DeviceType")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<byte>("Kind")
                         .HasColumnType("smallint");
 
@@ -2448,6 +2543,12 @@ namespace Bit.PostgresMigrations.Migrations
 
                     b.HasIndex("OrganizationId", "OccurredDate", "Id")
                         .IsDescending(false, true, true);
+
+                    b.HasIndex("OrganizationId", "AccessRuleId", "OccurredDate", "Id")
+                        .IsDescending(false, false, true, true);
+
+                    b.HasIndex("OrganizationId", "CipherId", "OccurredDate", "Id")
+                        .IsDescending(false, false, true, true);
 
                     b.ToTable("AccessAuditEvent", (string)null);
                 });
@@ -2526,6 +2627,9 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<DateTime?>("RevokedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("SweptDate")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AccessRequestId")
@@ -2533,14 +2637,14 @@ namespace Bit.PostgresMigrations.Migrations
 
                     b.HasIndex("OrganizationId");
 
-                    b.HasIndex("CollectionId", "Action");
-
-                    b.HasIndex("NotAfter", "Action");
-
                     b.HasIndex("CipherId", "Action", "NotAfter")
                         .IsDescending(false, false, true);
 
-                    b.HasIndex("RequesterId", "CipherId", "Action");
+                    b.HasIndex("CollectionId", "Action", "NotAfter");
+
+                    b.HasIndex("RequesterId", "Action", "NotAfter");
+
+                    b.HasIndex("SweptDate", "Action", "NotAfter");
 
                     b.ToTable("AccessLease", (string)null);
                 });
@@ -2600,7 +2704,7 @@ namespace Bit.PostgresMigrations.Migrations
 
                     b.HasIndex("CollectionId", "Action", "NotAfter");
 
-                    b.HasIndex("RequesterId", "CipherId", "Action");
+                    b.HasIndex("RequesterId", "CipherId", "Action", "NotAfter");
 
                     b.ToTable("AccessRequest", (string)null);
                 });
@@ -2727,17 +2831,22 @@ namespace Bit.PostgresMigrations.Migrations
                     b.ToTable("PamAccessConnectorTargetAssignment", (string)null);
                 });
 
-            modelBuilder.Entity("Bit.Infrastructure.EntityFramework.Pam.Models.PamLeaseExpirySweep", b =>
+            modelBuilder.Entity("Bit.Infrastructure.EntityFramework.Pam.Models.PamPendingAccessEnd", b =>
                 {
                     b.Property<Guid>("AccessLeaseId")
                         .HasColumnType("uuid");
 
-                    b.Property<DateTime>("SweptDate")
+                    b.Property<DateTime>("CreationDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RotationConfigId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("AccessLeaseId");
 
-                    b.ToTable("PamLeaseExpirySweep", (string)null);
+                    b.HasIndex("RotationConfigId");
+
+                    b.ToTable("PamPendingAccessEnd", (string)null);
                 });
 
             modelBuilder.Entity("Bit.Infrastructure.EntityFramework.Pam.Models.PamRotationAttempt", b =>
@@ -2878,6 +2987,8 @@ namespace Bit.PostgresMigrations.Migrations
                     b.HasIndex("ClaimedByAccessConnectorId", "Action");
 
                     b.HasIndex("RotationConfigId", "Action");
+
+                    b.HasIndex("RotationConfigId", "CreationDate", "Id");
 
                     b.ToTable("PamRotationJob", (string)null);
                 });
@@ -4253,11 +4364,11 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Navigation("Organization");
                 });
 
-            modelBuilder.Entity("Bit.Infrastructure.EntityFramework.Pam.Models.PamLeaseExpirySweep", b =>
+            modelBuilder.Entity("Bit.Infrastructure.EntityFramework.Pam.Models.PamPendingAccessEnd", b =>
                 {
-                    b.HasOne("Bit.Infrastructure.EntityFramework.Pam.Models.AccessLease", null)
+                    b.HasOne("Bit.Infrastructure.EntityFramework.Pam.Models.PamRotationConfig", null)
                         .WithMany()
-                        .HasForeignKey("AccessLeaseId")
+                        .HasForeignKey("RotationConfigId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

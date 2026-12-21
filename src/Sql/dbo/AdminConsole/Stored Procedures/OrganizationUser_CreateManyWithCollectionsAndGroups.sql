@@ -26,7 +26,9 @@ BEGIN
         [StatusNew],
         [AccessPam],
         [InviteReminderDueDate],
-        [InviteRemindersSentCount]
+        [InviteRemindersSentCount],
+        [ExternalName],
+        [ResetPasswordKeyContainedKeyId]
     )
     SELECT
         OUI.[Id],
@@ -46,7 +48,9 @@ BEGIN
         OUI.[StatusNew],
         ISNULL(OUI.[AccessPam], 0),
         OUI.[InviteReminderDueDate],
-        OUI.[InviteRemindersSentCount]
+        OUI.[InviteRemindersSentCount],
+        OUI.[ExternalName],
+        OUI.[ResetPasswordKeyContainedKeyId]
     FROM
         OPENJSON(@organizationUserData)
                  WITH (
@@ -67,7 +71,9 @@ BEGIN
                      [StatusNew] SMALLINT '$.StatusNew',
                      [AccessPam] BIT '$.AccessPam',
                      [InviteReminderDueDate] DATETIME2(7) '$.InviteReminderDueDate',
-                     [InviteRemindersSentCount] TINYINT '$.InviteRemindersSentCount'
+                     [InviteRemindersSentCount] TINYINT '$.InviteRemindersSentCount',
+                     [ExternalName] NVARCHAR(300) '$.ExternalName',
+                     [ResetPasswordKeyContainedKeyId] VARCHAR(32) '$.ResetPasswordKeyContainedKeyId'
                      ) OUI
 
     -- Only groups in the user's organization may be attached

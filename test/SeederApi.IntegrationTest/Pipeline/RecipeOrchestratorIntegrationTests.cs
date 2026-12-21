@@ -239,7 +239,7 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
     public async Task Execute_Options_BillingAccepted_GatewayIdsReachTheResultAsync()
     {
         // The one test in this fixture that runs the real pipeline to completion: proves the DI
-        // registration (RecipeOrchestrator) and resolution (RecipeBuilderExtensions.WithStripeOrganizationBilling)
+        // registration (RecipeOrchestrator) and resolution (RecipeBuilderOrganizationExtensions.WithStripeOrganizationBilling)
         // seam actually works, and that CreateOrganizationBillingStep's gateway IDs reach the result.
         var billingService = new RecordingOrganizationStripeBillingService(throwOnValidate: false);
         var orchestrator = NewOrchestrator(
@@ -265,6 +265,44 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         Assert.Equal("sub_test_stub", result.GatewaySubscriptionId);
         Assert.Equal(1, _db.Organizations.Count());
         Assert.Equal(1, _db.Users.Count());
+    }
+
+    [Fact]
+    public async Task Execute_Options_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewOrchestrator(
+            new NoOpManglerService(),
+            mapper: CreateRealMapper(),
+            attachmentStorageService: new NoopAttachmentStorageService());
+        var options = new OrganizationVaultOptions
+        {
+            Name = "Credentials Org",
+            Domain = "credentials.example",
+            Users = 3
+        };
+
+        var result = await orchestrator.ExecuteAsync(options);
+
+        var committedApiKey = _db.OrganizationApiKeys.Single();
+        var organizationApi = result.Credentials.OrganizationApi;
+        Assert.Equal(
+            _db.Users.Select(u => u.Email).OrderBy(e => e).ToList(),
+            result.Credentials.Users.Select(u => u.Email).OrderBy(e => e).ToList());
+        Assert.NotNull(organizationApi);
+        Assert.Equal($"organization.{committedApiKey.OrganizationId}", organizationApi.ClientId);
+        Assert.Equal(committedApiKey.ApiKey, organizationApi.ClientSecret);
+    }
+
+    [Fact]
+    public async Task Execute_Individual_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewFullPipelineOrchestrator(new RecordingUserStripeBillingService());
+
+        var result = await orchestrator.ExecuteAsync(IndividualBillingOptions() with { StripeBilling = null });
+
+        var credentials = Assert.Single(result.Credentials.Users);
+        Assert.Equal(_db.Users.Single().Email, credentials.Email);
+        Assert.Null(credentials.Status);
     }
 
     [Fact]

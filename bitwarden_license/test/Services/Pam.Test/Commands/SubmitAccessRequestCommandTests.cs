@@ -121,7 +121,25 @@ public class SubmitAccessRequestCommandTests
                 Arg.Is<AccessRequest>(r => r.Action == AccessRequestAction.Approved && r.NotBefore == _now
                     && r.NotAfter == _now.AddSeconds(3600) && r.RuleId == ruleId),
                 Arg.Is<AccessDecision>(d => d.DeciderKind == AccessDeciderKind.Automatic
+                    && d.ConditionKind == AccessConditionKind.IpAllowlist
                     && d.Verdict == AccessDecisionVerdict.Approve));
+    }
+
+    [Theory, BitAutoData]
+    public async Task SubmitAsync_AutomaticUnderARuleWithNoConditions_RecordsNoConditionKind(
+        Guid userId, Guid cipherId, Guid orgId, Guid collectionId)
+    {
+        var sutProvider = Setup();
+        SetupCipher(sutProvider, userId, cipherId);
+        sutProvider.GetDependency<IGoverningRuleResolver>()
+            .ResolveAsync(userId, cipherId, Arg.Any<AccessSignals>())
+            .Returns(new GoverningRule(orgId, collectionId, RequiresHumanApproval: false, []));
+        SetupEvaluation(sutProvider, AccessEvaluation.Allow);
+
+        await sutProvider.Sut.SubmitAsync(userId, cipherId, new AccessRequestSubmission { DurationSeconds = 3600 });
+
+        await sutProvider.GetDependency<IAccessRequestRepository>().Received(1)
+            .CreateAutoApprovedAsync(Arg.Any<AccessRequest>(), Arg.Is<AccessDecision>(d => d.ConditionKind == null));
     }
 
     [Theory, BitAutoData]
@@ -137,6 +155,7 @@ public class SubmitAccessRequestCommandTests
         Assert.Contains("provide a duration", ex.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
             .CreateAutoApprovedAsync(default!, default!);
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
     }
 
     [Theory, BitAutoData]
@@ -148,6 +167,7 @@ public class SubmitAccessRequestCommandTests
 
         await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.SubmitAsync(userId, cipherId, new AccessRequestSubmission()));
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
     }
 
     [Theory, BitAutoData]
@@ -161,6 +181,7 @@ public class SubmitAccessRequestCommandTests
             () => sutProvider.Sut.SubmitAsync(userId, cipherId,
                 new AccessRequestSubmission { DurationSeconds = SubmitAccessRequestCommand.MaxDurationSeconds + 1 }));
         Assert.Contains("maximum", ex.Message);
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().DidNotReceiveWithAnyArgs().EmitAsync(default!);
     }
 
     // Submit enforces the rule's own MaxLeaseDurationSeconds as well as the global ceiling.
@@ -234,6 +255,38 @@ public class SubmitAccessRequestCommandTests
             .CreateAutoApprovedAsync(default!, default!);
     }
 
+    [Theory]
+    [BitAutoData(DenyReason.NotWithinIpRange)]
+    [BitAutoData(DenyReason.NotWithinTimeWindow)]
+    public async Task SubmitAsync_AutomaticPolicyDenied_EmitsOnlySubmissionRejectedWithReason(
+        DenyReason reason, Guid userId, Guid cipherId, Guid orgId, Guid collectionId)
+    {
+        var sutProvider = Setup();
+        SetupCipher(sutProvider, userId, cipherId);
+        SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: false);
+        SetupEvaluation(sutProvider, AccessEvaluation.Deny(reason));
+
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SubmitAsync(userId, cipherId, new AccessRequestSubmission { DurationSeconds = 3600 }));
+
+        var emitter = sutProvider.GetDependency<IAccessAuditEventEmitter>();
+        await emitter.Received(1).EmitAsync(Arg.Any<AccessAuditEventData>());
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.RequestSubmissionRejected &&
+            e.Phase == AccessAuditEventPhase.Outcome &&
+            e.OrganizationId == orgId &&
+            e.ActorId == null &&
+            e.RequesterId == userId &&
+            e.CipherId == cipherId &&
+            e.CollectionId == collectionId &&
+            e.AccessRequestId == null &&
+            e.AccessRuleId == null &&
+            e.RuleName == null &&
+            e.Detail == reason.ToString()));
+        await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
+            .CreateAutoApprovedAsync(default!, default!);
+    }
+
     [Theory, BitAutoData]
     public async Task SubmitAsync_Human_CreatesPendingRequest(Guid userId, Guid cipherId, Guid orgId, Guid collectionId, Guid ruleId)
     {
@@ -241,8 +294,8 @@ public class SubmitAccessRequestCommandTests
         SetupCipher(sutProvider, userId, cipherId);
         SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: true, ruleId);
         sutProvider.GetDependency<IAccessRequestRepository>()
-            .CreateAsync(Arg.Any<AccessRequest>())
-            .Returns(callInfo => callInfo.Arg<AccessRequest>());
+            .CreateIfNoOpenAsync(Arg.Any<AccessRequest>(), Arg.Any<DateTime>())
+            .Returns(AccessRequestCreateOutcome.Created);
 
         var start = _now.AddHours(1);
         var end = _now.AddHours(2);
@@ -320,7 +373,7 @@ public class SubmitAccessRequestCommandTests
 
         Assert.Contains("maximum of 1800 seconds", ex.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
-            .CreateAsync(default!);
+            .CreateIfNoOpenAsync(default!, default);
     }
 
     [Theory, BitAutoData]
@@ -332,8 +385,8 @@ public class SubmitAccessRequestCommandTests
         SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: true,
             maxLeaseDurationSeconds: 1800);
         sutProvider.GetDependency<IAccessRequestRepository>()
-            .CreateAsync(Arg.Any<AccessRequest>())
-            .Returns(callInfo => callInfo.Arg<AccessRequest>());
+            .CreateIfNoOpenAsync(Arg.Any<AccessRequest>(), Arg.Any<DateTime>())
+            .Returns(AccessRequestCreateOutcome.Created);
 
         var result = await sutProvider.Sut.SubmitAsync(userId, cipherId, new AccessRequestSubmission
         {
@@ -415,7 +468,7 @@ public class SubmitAccessRequestCommandTests
                 new AccessRequestSubmission { Start = _now.AddHours(-2), End = _now.AddHours(-1), Reason = "x" }));
         Assert.Contains("end date must be in the future", ex.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
-            .CreateAsync(default!);
+            .CreateIfNoOpenAsync(default!, default);
     }
 
     [Theory, BitAutoData]
@@ -466,7 +519,7 @@ public class SubmitAccessRequestCommandTests
                 new AccessRequestSubmission { Start = _now.AddHours(1), End = _now.AddHours(2), Reason = "x" }));
         Assert.Contains("already have an approved request", ex.Message);
         await sutProvider.GetDependency<IAccessRequestRepository>().DidNotReceiveWithAnyArgs()
-            .CreateAsync(default!);
+            .CreateIfNoOpenAsync(default!, default);
     }
 
     [Theory, BitAutoData]
@@ -553,6 +606,62 @@ public class SubmitAccessRequestCommandTests
             emitted.Select(e => (e.Kind, e.Phase)));
     }
 
+    [Theory, BitAutoData]
+    public async Task SubmitAsync_Human_LosesRaceToPendingRequest_ThrowsAndDoesNotNotify(
+        Guid userId, Guid cipherId, Guid orgId, Guid collectionId)
+    {
+        var sutProvider = Setup();
+        SetupCipher(sutProvider, userId, cipherId);
+        SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: true);
+        sutProvider.GetDependency<IAccessRequestRepository>()
+            .CreateIfNoOpenAsync(Arg.Any<AccessRequest>(), Arg.Any<DateTime>())
+            .Returns(AccessRequestCreateOutcome.PendingRequestExists);
+
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SubmitAsync(userId, cipherId,
+            new AccessRequestSubmission { Start = _now.AddHours(1), End = _now.AddHours(2), Reason = "audit" }));
+
+        Assert.Contains("already have a pending request", ex.Message);
+        await sutProvider.GetDependency<IApproverInboxNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyCollectionApproversAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SubmitAsync_Human_LosesRaceToActiveLease_Throws(
+        Guid userId, Guid cipherId, Guid orgId, Guid collectionId)
+    {
+        var sutProvider = Setup();
+        SetupCipher(sutProvider, userId, cipherId);
+        SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: true);
+        sutProvider.GetDependency<IAccessRequestRepository>()
+            .CreateIfNoOpenAsync(Arg.Any<AccessRequest>(), Arg.Any<DateTime>())
+            .Returns(AccessRequestCreateOutcome.ActiveLeaseExists);
+
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SubmitAsync(userId, cipherId,
+            new AccessRequestSubmission { Start = _now.AddHours(1), End = _now.AddHours(2), Reason = "audit" }));
+
+        Assert.Contains("already have active access", ex.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SubmitAsync_Automatic_LosesRaceToApprovedRequest_ThrowsAndDoesNotNotify(
+        Guid userId, Guid cipherId, Guid orgId, Guid collectionId)
+    {
+        var sutProvider = Setup();
+        SetupCipher(sutProvider, userId, cipherId);
+        SetupResolution(sutProvider, userId, cipherId, orgId, collectionId, requiresHuman: false);
+        SetupEvaluation(sutProvider, AccessEvaluation.Allow);
+        sutProvider.GetDependency<IAccessRequestRepository>()
+            .CreateAutoApprovedAsync(Arg.Any<AccessRequest>(), Arg.Any<AccessDecision>())
+            .Returns(AccessRequestCreateOutcome.ApprovedRequestExists);
+
+        var ex = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SubmitAsync(userId, cipherId,
+            new AccessRequestSubmission { DurationSeconds = 3600 }));
+
+        Assert.Contains("already have an approved request", ex.Message);
+        await sutProvider.GetDependency<IRequesterNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyRequesterAsync(default);
+    }
+
     private static List<AccessAuditEventData> CaptureEmitted(SutProvider<SubmitAccessRequestCommand> sutProvider)
     {
         var emitted = new List<AccessAuditEventData>();
@@ -564,13 +673,16 @@ public class SubmitAccessRequestCommandTests
     {
         var sutProvider = new SutProvider<SubmitAccessRequestCommand>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
+        sutProvider.GetDependency<IAccessRequestRepository>()
+            .CreateAutoApprovedAsync(Arg.Any<AccessRequest>(), Arg.Any<AccessDecision>())
+            .Returns(AccessRequestCreateOutcome.Created);
         return sutProvider;
     }
 
     private static void SetupHumanCreate(SutProvider<SubmitAccessRequestCommand> sutProvider) =>
         sutProvider.GetDependency<IAccessRequestRepository>()
-            .CreateAsync(Arg.Any<AccessRequest>())
-            .Returns(callInfo => callInfo.Arg<AccessRequest>());
+            .CreateIfNoOpenAsync(Arg.Any<AccessRequest>(), Arg.Any<DateTime>())
+            .Returns(AccessRequestCreateOutcome.Created);
 
     private static void SetupCipher(SutProvider<SubmitAccessRequestCommand> sutProvider, Guid userId, Guid cipherId,
         Guid? organizationId = null, bool licensed = true, bool userOwned = false)

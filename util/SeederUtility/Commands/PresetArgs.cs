@@ -15,7 +15,7 @@ public class PresetArgs : IArgumentModel
     [Option('l', "list", Description = "List all available presets and fixtures")]
     public bool List { get; set; }
 
-    [Option("output", Description = "Output format for --list: text or json (default: text)")]
+    [Option("output", Description = "Output format: text or json (default: text). With --list, json prints the preset catalog. Otherwise json prints the seeded credentials, including master password hashes and any organization API key, instead of the summary rows.")]
     public string? Output { get; set; }
 
     public OutputFormat GetOutputFormat() =>

@@ -11,6 +11,8 @@ public enum AccessAuditEventKind : byte
     RequestCancelled = 3,
     RequestExpiredUnanswered = 4, // not emitted yet
     RequestExpiredUnactivated = 5, // not emitted yet
+    /// <summary>A submit was refused by the rule's automated conditions; no request was created.</summary>
+    RequestSubmissionRejected = 6,
 
     // Access leases
     LeaseActivated = 10,
@@ -19,9 +21,18 @@ public enum AccessAuditEventKind : byte
     LeaseRevoked = 13,
     LeaseExpired = 14,
 
+    /// <summary>The lease's holder ended it early. <see cref="LeaseRevoked"/> is an approver revoking it.</summary>
+    LeaseEndedByRequestor = 15,
+
     // Credential access
     CredentialAccessed = 20, // not emitted yet
     CredentialAccessDenied = 21, // not emitted yet
+
+    /// <summary>A collection change left a gated cipher in a collection no enabled rule gates, or in none.</summary>
+    CredentialUngated = 22,
+
+    /// <summary>A whole-vault export released gated ciphers without a lease.</summary>
+    VaultExported = 23,
 
     // Rule administration
     RuleCreated = 30,

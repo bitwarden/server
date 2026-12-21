@@ -34,11 +34,11 @@ internal sealed class CreateUsersStep(
                 ? UserStatusDistributions.Realistic
                 : UserStatusDistributions.AllConfirmed);
 
-        var password = context.GetPassword();
-        var kdfIterations = context.GetKdfIterations();
-        var mangler = context.GetMangler();
-        var passwordHasher = context.GetPasswordHasher();
-        var progress = context.GetProgress();
+        var password = context.Password;
+        var kdfIterations = context.KdfIterations;
+        var mangler = context.Mangler;
+        var passwordHasher = context.PasswordHasher;
+        var progress = context.Progress;
 
         // Pre-compute mangled emails and statuses (ManglerService is not thread-safe)
         var mangledEmails = new string[count];
@@ -115,12 +115,14 @@ internal sealed class CreateUsersStep(
         var hardenedOrgUserIds = new List<Guid>(count);
         var inactiveOrgUserIds = new List<Guid>();
         var userDigests = new List<EntityRegistry.UserDigest>(count);
+        var userCredentials = new List<SeededUserCredentials>(count);
 
         for (var i = 0; i < count; i++)
         {
             var r = results[i];
             users.Add(r.User);
             organizationUsers.Add(r.OrgUser);
+            userCredentials.Add(SeededUserCredentials.ForOrganizationMember(r.User, r.OrgUser, r.Keys));
 
             if (r.IsConfirmed)
             {
@@ -138,6 +140,7 @@ internal sealed class CreateUsersStep(
         context.Registry.HardenedOrgUserIds.AddRange(hardenedOrgUserIds);
         context.Registry.InactiveOrgUserIds.AddRange(inactiveOrgUserIds);
         context.Registry.UserDigests.AddRange(userDigests);
+        context.Registry.UserCredentials.AddRange(userCredentials);
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingUsers));
     }

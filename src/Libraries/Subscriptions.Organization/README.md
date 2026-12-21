@@ -30,15 +30,17 @@ operations can resolve the command, and this library implements it.
 `ISendPrivilegedControlsSeatNeededEmailCommand` follow the same split: their contracts live in `Core` and this
 library implements them. A host that resolves any of these commands without mapping the endpoints calls
 `AddPrivilegedControlsSeatAutoscaling()`, which registers the reserve, autoscale, revert, and seat-needed email
-commands, the trial query, and the seat change set factory. `AddOrganizationSubscriptions()` calls it, so the Api host
-needs only that one.
+commands, the seat reservation validation query, the trial query, and the seat change set factory.
+`AddOrganizationSubscriptions()` calls it, so the Api host needs only that one.
 
 `MapOrganizationSubscriptionEndpoints()` attaches the group's cross-cutting chain and maps its
 endpoints to an empty group; the host owns the route prefix and mounts it at
 `/organizations/{organizationId:guid}/billing/subscription`. The chain applies the
 `OrganizationSubscriptions` tag, the `internal` group name (keeps these endpoints out of the public
 API spec), the authenticated `Application` policy, the `OrganizationBillingRequirement`, basic
-exception handling (from `Bit.ExceptionHandling`), `StripeCardErrorEndpointFilter` (turns a declined
+exception handling (from `Bit.ExceptionHandling`), `RequirePaymentProcessorEndpointFilter` (from `Core`; it sits inside the basic exception handling and answers
+400 `Not available without a payment processor.` before the handler runs when the deployment has no payment
+processor, `globalSettings:billing:hasPaymentProcessor=false`), `StripeCardErrorEndpointFilter` (turns a declined
 card into a 400 carrying Stripe's message; it sits inside the basic exception handling, which does not
 handle Stripe errors and would answer a declined card with a 500, so every charging endpoint added to
 the group gets the mapping), and a `Cache-Control: no-store` filter (the responses are per-organization
@@ -48,15 +50,15 @@ gates another: each endpoint declares its own. The Privileged Controls purchase 
 
 `MapOrganizationSubscriptionPurchaseEndpoints()` attaches a second group, which the host mounts at
 `/organizations/billing/subscription`. Its chain applies the `OrganizationSubscriptions` tag, the
-`internal` group name, the `Application` policy, basic exception handling, and an endpoint filter that
-sends `Cache-Control: no-store`. It has no `OrganizationBillingRequirement` and no organization id in its route, because the caller
+`internal` group name, the `Application` policy, basic exception handling, the
+`RequirePaymentProcessorEndpointFilter` guard, and an endpoint filter that sends `Cache-Control: no-store`. It has no `OrganizationBillingRequirement` and no organization id in its route, because the caller
 is buying an organization and doesn't have one yet. It lives here rather than in
 `Subscriptions.User` because libraries group endpoints by what they operate on, not by who calls
 them.
 
 `MapOrganizationPrivilegedControlsEndpoints()` attaches a third group, mounted at the same
 `/organizations/{organizationId:guid}/billing/subscription` prefix. It shares the organization-scoped chain
-(`OrganizationScopedEndpointGroup.MapOrganizationScopedGroup()`) and gates the whole group on
+(`OrganizationScopedEndpointGroup.MapOrganizationScopedGroup()`, payment processor guard included) and gates the whole group on
 `FeatureFlagKeys.PM39883_Pam_Billing_Support`. It maps the Privileged Controls seat change and removal endpoints; the Privileged
 Controls purchase endpoint is in the organization-scoped subscription group above, carrying the same flag on the
 endpoint itself. Like the other subscription groups, the host maps it on cloud only.
@@ -77,7 +79,7 @@ a provider user for a provider-managed organization; provider-managed billing is
 provider surface, so none of the organization's users reach these endpoints here.
 
 The Privileged Controls endpoints (`PUT .../privileged-controls` and `DELETE .../privileged-controls`) also require `StandaloneOrganizationOwnerRequirement`.
-The Admin Portal rejects Privileged Controls on provider-managed organizations, so this locks out no real customer.
+Staff manage Privileged Controls for provider-managed organizations in the Admin Portal.
 
 `restart/preview` does not narrow the baseline. It previews the existing restart endpoint
 (`POST organizations/{id}/billing/vnext/subscription/restart`), whose `ManageOrganizationBillingRequirement` admits the same
@@ -261,6 +263,7 @@ and any new caller must run the trial query first. The cost is one extra Stripe 
 | Plan not in the pricing service | 404 (pricing client), the same as the subscription response |
 | Privileged Controls off, `maxAutoscaleSeats` below the resulting seat total, or `maxAutoscaleSeats` above the Password Manager autoscale limit | 400 (command) |
 | Plan without Privileged Controls, fewer than one seat, a resulting total above the Password Manager seat count, or a decrease below occupied seats | 400 (factory) |
+| Hand-made subscription schedule attached, with `PM41286_BlockSelfServeOnManualSchedules` on | 400, contact-support message (command on a limit-only change, otherwise subscription update) |
 | Subscription not `trialing`, `active`, or `past_due`, or a Stripe input error | 400 (subscription update) |
 | Subscription schedule with no updatable phase, or another conflict inside the update | 409 (subscription update) |
 | Unmapped Stripe or unexpected error | 500 |
@@ -292,6 +295,7 @@ trial check costs one extra Stripe read per call, the same as the seat change.
 | Privileged Controls already off | 204, nothing changes |
 | Privileged Controls on with no seats and a seat line in Stripe | 400 (command) |
 | Privileged Controls on for a plan that doesn't support it | 409 (command), logged with the organization id and plan type |
+| Hand-made subscription schedule attached, with `PM41286_BlockSelfServeOnManualSchedules` on | 400, contact-support message (subscription update) |
 | Subscription not `trialing`, `active`, or `past_due`, or a Stripe input error | 400 (subscription update) |
 | Subscription schedule with no updatable phase, or another conflict inside the update | 409 (subscription update) |
 | Unmapped Stripe or unexpected error | 500 |
@@ -315,6 +319,7 @@ This library depends on `Core` as a documented deviation from the rule restricti
 | From Core | Used for |
 | --- | --- |
 | `Policies.Application` (`Bit.Core.Auth.Identity`) | Requiring the standard user authorization policy on the group |
+| `RequirePaymentProcessorEndpointFilter` (`Bit.Core.Billing.Filters`) | Refusing every endpoint in all three groups with a 400 when the deployment has no payment processor |
 | `FeatureFlagKeys` (`Bit.Core`) | Gating the Privileged Controls group, the Privileged Controls purchase endpoint, and cloud Privileged Controls seat reservations on `PM39883_Pam_Billing_Support` |
 | `BillingExtensions.IsOnPrivilegedControlsSalesInitiatedTrial`, `PrivilegedControlsAutoscaleLimitFits`, `SubscriptionExtensions.HasPrivilegedControlsSeats` (`Bit.Core.Billing.Extensions`) | The trial definition shared with the Api subscription response, the autoscale-limit rule shared with `OrganizationService` and the Admin Portal, and detecting the Stripe Privileged Controls seat line |
 | `IOrganizationRepository` (`Bit.Core.Repositories`) | Resolving the organization the preview is for |
@@ -329,11 +334,13 @@ This library depends on `Core` as a documented deviation from the rule restricti
 | `IPricingClient` (`Bit.Core.Billing.Pricing`), `Plan` (`Bit.Core.Models.StaticStore`) | Resolving the current and target plans' Stripe price ids and seat/flat shape; reading a plan's Privileged Controls support |
 | `OrganizationSubscriptionChangeSet` (`Bit.Core.Billing.Organizations.Models`) | Composing the plan change the same way the real upgrade does, then translating it into preview line items; building the Privileged Controls seat change and removing the seat line |
 | `IUpdateOrganizationSubscriptionCommand` (`Bit.Core.Billing.Organizations.Commands`), `BillingCommandResult` (`Bit.Core.Billing.Commands`) | Applying each Privileged Controls change (first purchase, seat change, autoscale, removal) to the subscription, and surfacing a failed update's message to the client through `GetValueOrThrowHttpException` |
+| `ISubscriptionChangesBlockedQuery` (`Bit.Core.Billing.Subscriptions.Schedules`), `SubscriptionChangesBlockedErrors` (`Bit.Core.Billing.Organizations`) | Refusing a limit-only Privileged Controls seat change when a hand-made schedule is attached; a change that reaches Stripe is refused inside `IUpdateOrganizationSubscriptionCommand` instead |
 | `IPrivilegedControlsSeatChangeSetFactory` (`Bit.Core.Billing.Organizations.Helpers`) | The factory contract Core owns so Admin Console can inject it; this library implements it |
 | `IAutoscalePrivilegedControlsSeatsCommand` (`Bit.Core.Billing.Organizations.Commands`), `AutoscalePrivilegedControlsSeatsResult` (`Bit.Core.Billing.Organizations.Models`) | The autoscale command contract and its result, which Core owns so hosts and Admin Console can resolve the command; this library implements it |
 | `IRevertPrivilegedControlsSeatsCommand` (`Bit.Core.Billing.Organizations.Commands`) | The contract for handing back autoscaled Privileged Controls seats, which Core owns so Admin Console can undo a reservation when the rest of an action fails; this library implements it |
 | `IReservePrivilegedControlsSeatsCommand`, `ISendPrivilegedControlsSeatNeededEmailCommand` (`Bit.Core.Billing.Organizations.Commands`), `PrivilegedControlsSeatReservationResult` (`Bit.Core.Billing.Organizations.Models`) | The reserve and seat-needed email command contracts and the reservation result, which Core owns so Admin Console member actions can reserve seats before granting access and email Owners when a joining member is left without one; this library implements them |
-| `PrivilegedControlsSeatLimitReachedError`, `CannotAutoscalePrivilegedControlsSeatsOnSelfHostError`, `NotEnoughPrivilegedControlsSeatsError`, `PrivilegedControlsSeatExpansionFailedError`, `PrivilegedControlsSeatReservationUnexpectedError` (`Bit.Core.Billing.Organizations`), `Error` (`Bit.Core.AdminConsole.Utilities.v2`) | The errors a reservation returns, which Admin Console member actions pass straight to the client |
+| `IValidatePrivilegedControlsSeatReservationQuery` (`Bit.Core.Billing.Organizations.Queries`) | The check-only counterpart of the reserve command, which Core owns so Admin Console member actions can learn whether Privileged Controls seats can be reserved before they buy Password Manager seats; it returns the error a reservation would fail with, or null, and changes nothing; this library implements it |
+| `PrivilegedControlsSeatLimitReachedError`, `CannotAutoscalePrivilegedControlsSeatsOnSelfHostError`, `NotEnoughPrivilegedControlsSeatsError`, `PrivilegedControlsSeatExpansionFailedError`, `PrivilegedControlsSeatReservationUnexpectedError` (`Bit.Core.Billing.Organizations`), `PrivilegedControlsSeatsMustNotExceedPasswordManagerSeatsError` (`Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers`), `Error` (`Bit.Core.AdminConsole.Utilities.v2`) | The errors a reservation returns, which Admin Console member actions pass straight to the client |
 | `ICountNewPamSeatsRequiredQuery` (`Bit.Core.Billing.Organizations.Queries`) | Checking an organization has the Privileged Controls seats a reservation needs where the seat count is a hard limit: on self-hosted, and on cloud with `PM39883_Pam_Billing_Support` off |
 | `IGlobalSettings` (`Bit.Core.Settings`), `CoreHelpers` (`Bit.Core.Utilities`) | Building the Owner email links and preventing auto-linking in email content |
 | `IReplaceOrganizationAndUpdateCacheCommand` (`Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces`) | Saving the organization's Privileged Controls seats and flags after the first purchase, a seat change, an autoscale, a revert, or removal |

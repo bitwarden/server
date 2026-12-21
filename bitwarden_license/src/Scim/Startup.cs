@@ -34,6 +34,7 @@ public class Startup
 
         // Settings
         var globalSettings = services.AddGlobalSettingsServices(Configuration, Environment);
+        services.AddGlobalSettingsBridge();
         services.Configure<ScimSettings>(Configuration.GetSection("ScimSettings"));
 
         // Data Protection
@@ -72,7 +73,7 @@ public class Startup
         services.AddBaseServices(globalSettings);
         services.AddDefaultServices(globalSettings);
         services.AddDistributedCache(globalSettings);
-        services.AddBillingOperations();
+        services.AddBillingOperations(Configuration);
         services.AddPrivilegedControlsSeatAutoscaling();
 
         services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();

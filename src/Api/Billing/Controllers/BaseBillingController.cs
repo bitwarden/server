@@ -1,11 +1,13 @@
 ﻿#nullable enable
 using Bit.Core.Billing.Commands;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Models.Api;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Bit.Api.Billing.Controllers;
 
+[RequirePaymentProcessor]
 public abstract class BaseBillingController : Controller
 {
     /// <summary>

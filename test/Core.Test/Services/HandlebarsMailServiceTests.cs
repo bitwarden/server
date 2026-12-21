@@ -1,4 +1,7 @@
-﻿using System.Reflection;
+﻿using System.Net;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Web;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.Auth.Entities;
@@ -12,6 +15,7 @@ using Bit.Core.Platform.Mail.Enqueuing;
 using Bit.Core.Services;
 using Bit.Core.Services.Mail;
 using Bit.Core.Settings;
+using Bit.Core.Utilities;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -272,6 +276,33 @@ public class HandlebarsMailServiceTests
             }
 
             await (Task)method.Invoke(handlebarsService, args);
+        }
+    }
+
+    [Fact]
+    public async Task SendRegistrationVerificationEmailAsync_ConcurrentFirstRenders_SendsEveryEmail()
+    {
+        // Arrange
+        const int concurrentSends = 32;
+        var tokens = Enumerable.Range(0, concurrentSends).Select(i => $"token{i}").ToList();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sends = tokens.Select(token => Task.Run(async () =>
+        {
+            await start.Task;
+            await _sut.SendRegistrationVerificationEmailAsync($"{token}@example.com", token, null);
+        })).ToList();
+
+        // Act
+        start.SetResult();
+        await Task.WhenAll(sends);
+
+        // Assert
+        foreach (var token in tokens)
+        {
+            await _mailDeliveryService.Received(1).SendEmailAsync(Arg.Is<MailMessage>(m =>
+                m.ToEmails.Contains($"{token}@example.com") &&
+                m.HtmlContent!.Contains($"token={token}&") &&
+                m.TextContent!.Contains($"token={token}&")));
         }
     }
 
@@ -717,5 +748,104 @@ public class HandlebarsMailServiceTests
         await _mailDeliveryService.Received(1).SendEmailAsync(Arg.Is<MailMessage>(m =>
             m.HtmlContent.Contains("Alice &amp; Bob") &&
             !m.HtmlContent.Contains("Alice &amp;amp; Bob")));
+    }
+
+    private const string InviteToken = "dG9rZW4+/=abc";
+    private const string InviteeEmail = "invitee@example.com";
+
+    private async Task<MailMessage> SendEmergencyAccessInviteAsync(string grantorName)
+    {
+        MailMessage captured = null;
+        await _mailDeliveryService.SendEmailAsync(Arg.Do<MailMessage>(m => captured = m));
+        var emergencyAccess = new EmergencyAccess { Id = Guid.NewGuid(), Email = InviteeEmail };
+
+        await _sut.SendEmergencyAccessInviteEmailAsync(emergencyAccess, grantorName, InviteToken);
+
+        Assert.NotNull(captured);
+        return captured;
+    }
+
+    // Every anchor href in the html, entity-decoded the way a browser reads an attribute value.
+    private static List<string> DecodedHrefs(string html) =>
+        Regex.Matches(html, @"<a\s[^>]*?href=(?:""(?<q>[^""]*)""|(?<u>[^\s>]+))", RegexOptions.IgnoreCase)
+            .Select(m => WebUtility.HtmlDecode(m.Groups["q"].Success ? m.Groups["q"].Value : m.Groups["u"].Value))
+            .ToList();
+
+    private static int AnchorCount(string html) =>
+        Regex.Matches(html, @"<a[\s>]", RegexOptions.IgnoreCase).Count;
+
+    private static string InviteHref(MailMessage message) =>
+        Assert.Single(DecodedHrefs(message.HtmlContent), h => h.Contains("/accept-emergency?"));
+
+    [Theory]
+    [InlineData("Q \"quoted\" <b>bold</b>")]
+    [InlineData("Q \" <i> &#58;&#47;&#47; &#46; x=")]
+    [InlineData("a &quot; b &#34; c & d # e = f ; g 'h' <i> \u00e9\u4e2d")]
+    public async Task SendEmergencyAccessInviteEmailAsync_SpecialCharactersInName_KeepsInviteLinkIntact(string grantorName)
+    {
+        var baseline = await SendEmergencyAccessInviteAsync("Grant Or");
+        var baselineAnchors = AnchorCount(baseline.HtmlContent);
+        var baselineOtherHrefs = DecodedHrefs(baseline.HtmlContent).Where(h => !h.Contains("/accept-emergency?"));
+
+        var message = await SendEmergencyAccessInviteAsync(grantorName);
+
+        Assert.Equal(baselineAnchors, AnchorCount(message.HtmlContent));
+        Assert.Equal(baselineOtherHrefs, DecodedHrefs(message.HtmlContent).Where(h => !h.Contains("/accept-emergency?")));
+        var href = InviteHref(message);
+        var query = HttpUtility.ParseQueryString(href[(href.IndexOf('?') + 1)..]);
+        Assert.Equal(new[] { "email", "id", "name", "token" }, query.AllKeys.OrderBy(k => k));
+        Assert.Equal(CoreHelpers.SanitizeForEmail(grantorName), query["name"]);
+        Assert.NotEmpty(query["name"]);
+        Assert.Equal(InviteeEmail, query["email"]);
+        Assert.Equal(InviteToken, query["token"]);
+    }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_SpaceAndNonAsciiInName_EncodesLinkAndShowsNameAsEntered()
+    {
+        var message = await SendEmergencyAccessInviteAsync("Zo\u00eb Q+R");
+
+        Assert.Contains("name=Zo%C3%AB+Q%2BR&", InviteHref(message));
+        Assert.Contains("Zo\u00eb Q+R", WebUtility.HtmlDecode(message.HtmlContent));
+    }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_AddressShapedName_EncodesSanitizedName()
+    {
+        var message = await SendEmergencyAccessInviteAsync("a@b.com");
+
+        Assert.Contains("name=a%5Bat%5Db%5Bdot%5Dcom&", InviteHref(message));
+    }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_TextBody_LinkIsNotHtmlEscaped()
+    {
+        var message = await SendEmergencyAccessInviteAsync("Grant Or");
+
+        Assert.Contains("&email=", message.TextContent);
+        Assert.DoesNotContain("&amp;email=", message.TextContent);
+    }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_LongNonAsciiName_TextBodyLinkIsOneUrl()
+    {
+        var message = await SendEmergencyAccessInviteAsync(new string('\u00e9', 60) + " " + new string('\u4e2d', 20));
+
+        var link = Assert.Single(
+            message.TextContent.Split('\n').Select(l => l.Trim()),
+            l => l.Contains("/accept-emergency?"));
+        Assert.DoesNotContain(' ', link);
+        Assert.Contains("&token=", link);
+    }
+
+    [Fact]
+    public async Task SendEmergencyAccessInviteEmailAsync_HtmlBody_EscapesLinkForAttribute()
+    {
+        var message = await SendEmergencyAccessInviteAsync("Grant Or");
+
+        var rawHref = Assert.Single(
+            Regex.Matches(message.HtmlContent, @"<a\s[^>]*?href=""(?<h>[^""]*/accept-emergency\?[^""]*)""").Select(m => m.Groups["h"].Value));
+        Assert.Contains("&amp;name=Grant+Or&amp;email=", rawHref);
+        Assert.DoesNotContain("&name=", rawHref);
     }
 }

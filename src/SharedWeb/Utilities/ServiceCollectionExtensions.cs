@@ -22,7 +22,6 @@ using Bit.Core.Auth.Services.Implementations;
 using Bit.Core.Auth.UserFeatures;
 using Bit.Core.Auth.UserFeatures.Devices;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess;
-using Bit.Core.Auth.UserFeatures.PasswordValidation;
 using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Billing.Providers.Services.NoopImplementations;
 using Bit.Core.Billing.Services;
@@ -164,6 +163,7 @@ public static class ServiceCollectionExtensions
         // registration wins — the shape AddOosServices uses for IProviderService. That override must
         // be a plain Add*; a TryAdd* would no-op against this default and leave leasing ungated.
         services.AddScoped<ICipherLeaseGate, UnrestrictedCipherLeaseGate>();
+        services.AddScoped<ILeasingBypassAudit, NoopLeasingBypassAudit>();
         services.AddUserServices(globalSettings);
         services.AddTrialInitiationServices();
         services.AddOrganizationServices(globalSettings);
@@ -284,6 +284,7 @@ public static class ServiceCollectionExtensions
                 serviceProvider.GetRequiredService<ILogger<DataProtectorTokenFactory<TwoFactorUserVerificationTokenable>>>()));
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IRegistrationEmailVerificationTokenableFactory, RegistrationEmailVerificationTokenableFactory>();
         services.AddSingleton<ISalesAssistedRegistrationTokenableFactory, SalesAssistedRegistrationTokenableFactory>();
         services.AddSingleton<IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable>>(
             serviceProvider => new DataProtectorTokenFactory<SalesAssistedRegistrationTokenable>(
@@ -415,7 +416,7 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services, GlobalSettings globalSettings)
     {
         services.AddScoped<IOrganizationDuoUniversalTokenProvider, OrganizationDuoUniversalTokenProvider>();
-        services.Configure<PasswordHasherOptions>(options => options.IterationCount = PasswordValidationConstants.PasswordHasherKdfIterations);
+        services.AddUserPasswordHasher();
         services.Configure<TwoFactorRememberTokenProviderOptions>(options =>
         {
             options.TokenLifespan = TimeSpan.FromDays(30);

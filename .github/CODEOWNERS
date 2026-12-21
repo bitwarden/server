@@ -35,9 +35,12 @@ src/Core/MailTemplates/Mjml/.mjmlconfig # This change allows teams to add compon
 **/Auth @bitwarden/team-auth-dev
 bitwarden_license/src/Sso @bitwarden/team-auth-dev
 bitwarden_license/test/Sso.IntegrationTest @bitwarden/team-auth-dev
+bitwarden_license/test/SSO.Test @bitwarden/team-auth-dev
+src/Api/Controllers/DevicesController.cs @bitwarden/team-auth-dev
 src/Identity @bitwarden/team-auth-dev
 src/Core/Identity @bitwarden/team-auth-dev
 src/Core/IdentityServer @bitwarden/team-auth-dev
+test/AUTH_INTEGRATION_TEST.md @bitwarden/team-auth-dev
 test/Identity.IntegrationTest @bitwarden/team-auth-dev
 test/Identity.Test @bitwarden/team-auth-dev
 
@@ -68,6 +71,7 @@ test/EventsProcessor.Test @bitwarden/team-data-insights-and-reporting-dev
 # Admin Console team
 **/AdminConsole @bitwarden/team-admin-console-dev
 src/Libraries/OrganizationAuthorization @bitwarden/team-admin-console-dev
+src/Libraries/DataMigrations @bitwarden/team-admin-console-dev
 test/Libraries/OrganizationAuthorization.Test @bitwarden/team-admin-console-dev
 bitwarden_license/src/Scim @bitwarden/team-admin-console-dev
 bitwarden_license/src/test/Scim.IntegrationTest @bitwarden/team-admin-console-dev
@@ -97,7 +101,7 @@ src/Libraries/Subscriptions.User @bitwarden/team-billing-dev
 test/Libraries/Subscriptions.User.Test @bitwarden/team-billing-dev
 **/Billing @bitwarden/team-billing-dev
 test/Billing.IntegrationTest @bitwarden/team-billing-dev
-**/AppHost @bitwarden/team-billing-dev @bitwarden/dept-architecture # joint ownership
+**/AppHost @bitwarden/team-billing-dev @bitwarden/tech-leads # joint ownership
 src/Admin/Controllers/ToolsController.cs @bitwarden/team-billing-dev
 src/Admin/Views/Tools @bitwarden/team-billing-dev
 
@@ -143,6 +147,6 @@ Directory.Build.props
 dev/docker-compose.yml
 
 # Claude related files
-.claude/ @bitwarden/team-ai-sme
+.claude/ @bitwarden/team-ai-sme @bitwarden/tech-leads
 .github/workflows/respond.yml @bitwarden/team-ai-sme
 .github/workflows/review-code.yml @bitwarden/team-ai-sme

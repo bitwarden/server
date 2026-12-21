@@ -15,6 +15,9 @@ public class Saml2Rsa15DeprecationNotifierTests
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _negativeWait = TimeSpan.FromMilliseconds(250);
 
+    // Each attempt waits at least 10 ms, so 500 attempts give the background email send at least 5 seconds.
+    private const int _maxQueueAttempts = 500;
+
     private readonly ISaml2Rsa15DeprecationNoticeCommand _command = Substitute.For<ISaml2Rsa15DeprecationNoticeCommand>();
     private readonly ILogger<Saml2Rsa15DeprecationNotifier> _logger = Substitute.For<ILogger<Saml2Rsa15DeprecationNotifier>>();
     private readonly Saml2Rsa15DeprecationNotifier _sut;
@@ -28,14 +31,15 @@ public class Saml2Rsa15DeprecationNotifierTests
 
     // The notifier releases an organization from the guard after the email send returns or throws, so a repeat call
     // can be dropped until then. Repeat the call until the command receives the expected number of calls.
+    // The limit counts attempts, not elapsed time. On a loaded test run, one await can resume seconds late.
+    // A time limit can then expire before the next attempt, although the guard was released long before.
     private async Task QueueUntilCommandCallCountAsync(Guid organizationId, int expected)
     {
-        var deadline = DateTime.UtcNow + _wait;
-        while (_command.ReceivedCalls().Count() < expected)
+        for (var attempt = 0; _command.ReceivedCalls().Count() < expected; attempt++)
         {
-            if (DateTime.UtcNow > deadline)
+            if (attempt == _maxQueueAttempts)
             {
-                throw new TimeoutException($"Expected {expected} command call(s).");
+                throw new TimeoutException($"Expected {expected} command call(s) after {_maxQueueAttempts} attempts.");
             }
             _sut.TryQueue(organizationId);
             await Task.Delay(10);

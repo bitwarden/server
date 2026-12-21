@@ -18,10 +18,13 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -65,6 +68,8 @@ public class OrganizationService : IOrganizationService
     private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand;
     private readonly IReservePrivilegedControlsSeatsCommand _reservePrivilegedControlsSeatsCommand;
     private readonly IRevertPrivilegedControlsSeatsCommand _revertPrivilegedControlsSeatsCommand;
+    private readonly IValidatePrivilegedControlsSeatReservationQuery _validatePrivilegedControlsSeatReservationQuery;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
 
     public OrganizationService(
         IOrganizationRepository organizationRepository,
@@ -91,7 +96,9 @@ public class OrganizationService : IOrganizationService
         TimeProvider timeProvider,
         IReplaceOrganizationAndUpdateCacheCommand replaceOrganizationAndUpdateCacheCommand,
         IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
-        IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand)
+        IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand,
+        IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -118,6 +125,8 @@ public class OrganizationService : IOrganizationService
         _replaceOrganizationAndUpdateCacheCommand = replaceOrganizationAndUpdateCacheCommand;
         _reservePrivilegedControlsSeatsCommand = reservePrivilegedControlsSeatsCommand;
         _revertPrivilegedControlsSeatsCommand = revertPrivilegedControlsSeatsCommand;
+        _validatePrivilegedControlsSeatReservationQuery = validatePrivilegedControlsSeatReservationQuery;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
     }
 
     public async Task<string> AdjustStorageAsync(Guid organizationId, short storageAdjustmentGb)
@@ -208,6 +217,11 @@ public class OrganizationService : IOrganizationService
                 $"Your plan has a seat limit of {plan.PasswordManager.MaxSeats}, ",
                 $"but you have specified a max autoscale count of {maxAutoscaleSeats}.",
                 "Reduce your max autoscale seat count."));
+        }
+
+        if (await _subscriptionChangesBlockedQuery.Run(organization))
+        {
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
         }
 
         organization.MaxAutoscaleSeats = maxAutoscaleSeats;
@@ -315,7 +329,7 @@ public class OrganizationService : IOrganizationService
                 .UpdatePasswordManagerSeats(additionalSeats)
                 .Build();
             var result = await _updateOrganizationSubscriptionCommand.Run(organization, changeSet);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
         }
         else
         {
@@ -596,6 +610,7 @@ public class OrganizationService : IOrganizationService
         var orgUserInvitedCount = 0;
         var exceptions = new List<Exception>();
         var events = new List<(OrganizationUser, EventType, DateTime?)>();
+        var now = _timeProvider.GetUtcNow();
         foreach (var (invite, externalId) in invites)
         {
             // Prevent duplicate invitations
@@ -617,19 +632,10 @@ public class OrganizationService : IOrganizationService
                         continue;
                     }
 
-                    var orgUser = new OrganizationUser
-                    {
-                        OrganizationId = organizationId,
-                        UserId = null,
-                        Email = email.ToLowerInvariant(),
-                        Key = null,
-                        Type = invite.Type.Value,
-                        Status = OrganizationUserStatusType.Invited,
-                        AccessSecretsManager = invite.AccessSecretsManager,
-                        ExternalId = externalId,
-                        CreationDate = DateTime.UtcNow,
-                        RevisionDate = DateTime.UtcNow,
-                    };
+                    var orgUser = OrganizationUser.CreateInvited(organizationId, email, invite.Type.Value, externalId,
+                        now);
+                    orgUser.AccessSecretsManager = invite.AccessSecretsManager;
+                    orgUser.ExternalName = invite.ExternalName;
 
                     if (invite.Type == OrganizationUserType.Custom)
                     {
@@ -678,14 +684,13 @@ public class OrganizationService : IOrganizationService
         // Promote the staged rows set aside above. They keep their Id and ExternalId because SCIM and
         // Directory Connector key off both, and only the fields the invite specifies are overwritten.
         // The reminder fields match what sending the invites stores, because the promotion is saved after the send.
-        var inviteReminderDueDate = _timeProvider.GetUtcNow().UtcDateTime
+        var inviteReminderDueDate = now.UtcDateTime
             .AddHours(InviteReminderSchedule.GetIntervalHours(_globalSettings, _logger));
         foreach (var (orgUser, invite) in stagedInvitations.Values)
         {
             orgUser.Type = invite.Type.Value;
-            orgUser.Status = OrganizationUserStatusType.Invited;
+            orgUser.Invite(now);
             orgUser.AccessSecretsManager = invite.AccessSecretsManager;
-            orgUser.RevisionDate = DateTime.UtcNow;
             orgUser.InviteReminderDueDate = inviteReminderDueDate;
             orgUser.InviteRemindersSentCount = 0;
             // Custom permissions only apply to the Custom role, and a staged row may already carry some.
@@ -712,6 +717,13 @@ public class OrganizationService : IOrganizationService
             ? stagedInvitations.Values.Count(s => s.OrgUser.AccessPam)
             : 0;
         var initialPrivilegedControlsSeats = organization.PamSeats;
+
+        var validationError = await _validatePrivilegedControlsSeatReservationQuery.RunAsync(
+            organization, privilegedControlsSeatsToReserve, Math.Max(0, newSeatsRequired));
+        if (validationError != null)
+        {
+            throw new BadRequestException(validationError.Message);
+        }
 
         // Staged rows whose promotion has actually committed, and so must be put back if the batch fails.
         var promotedStagedUsers = new List<OrganizationUser>();

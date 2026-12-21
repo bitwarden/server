@@ -3,7 +3,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 
 namespace Bit.Api.KeyManagement.Validators;
 
@@ -38,17 +38,20 @@ public class WebAuthnLoginKeyRotationValidator : IRotationValidator<IEnumerable<
             var keyToRotate = keysToRotate.FirstOrDefault(c => c.Id == webAuthnCredential.Id);
             if (keyToRotate == null)
             {
-                throw new BadRequestException("All existing webauthn prf keys must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingWebAuthnPrfKey,
+                    "All existing webauthn prf keys must be included in the rotation.");
             }
 
             if (keyToRotate.EncryptedUserKey == null)
             {
-                throw new BadRequestException("WebAuthn prf keys must have user-key during rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingWebAuthnUserKey,
+                    "WebAuthn prf keys must have user-key during rotation.");
             }
 
             if (keyToRotate.EncryptedPublicKey == null)
             {
-                throw new BadRequestException("WebAuthn prf keys must have public-key during rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingWebAuthnPublicKey,
+                    "WebAuthn prf keys must have public-key during rotation.");
             }
 
             result.Add(keyToRotate.ToWebAuthnRotateKeyData());

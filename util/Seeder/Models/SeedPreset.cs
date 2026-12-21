@@ -39,6 +39,7 @@ internal record SeedPresetOrganization
     public bool? LimitItemDeletion { get; init; }
     public bool? LimitCollectionCreation { get; init; }
     public bool? LimitCollectionDeletion { get; init; }
+    public bool? UsePam { get; init; }
 }
 
 internal record SeedPresetSso
@@ -46,6 +47,7 @@ internal record SeedPresetSso
     public string? Identifier { get; init; }
     public string? EncryptionType { get; init; }
     public string? Provider { get; init; }
+    public string? KeyConnectorUrl { get; init; }
 }
 
 /// <summary>

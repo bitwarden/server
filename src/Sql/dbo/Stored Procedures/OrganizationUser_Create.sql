@@ -17,7 +17,9 @@
     @AccessPam BIT = 0,
     @V2UpgradeToken VARCHAR(MAX) = NULL,
     @InviteReminderDueDate DATETIME2(7) = NULL,
-    @InviteRemindersSentCount TINYINT = NULL
+    @InviteRemindersSentCount TINYINT = NULL,
+    @ExternalName NVARCHAR(300) = NULL,
+    @ResetPasswordKeyContainedKeyId VARCHAR(32) = NULL
 AS
 BEGIN
     SET NOCOUNT ON
@@ -42,7 +44,9 @@ BEGIN
         [AccessPam],
         [V2UpgradeToken],
         [InviteReminderDueDate],
-        [InviteRemindersSentCount]
+        [InviteRemindersSentCount],
+        [ExternalName],
+        [ResetPasswordKeyContainedKeyId]
     )
     VALUES
     (
@@ -64,6 +68,8 @@ BEGIN
         @AccessPam,
         @V2UpgradeToken,
         @InviteReminderDueDate,
-        @InviteRemindersSentCount
+        @InviteRemindersSentCount,
+        @ExternalName,
+        @ResetPasswordKeyContainedKeyId
     )
 END

@@ -36,6 +36,12 @@ Additional flags include `--region`, `--kdf-iterations`, and `--plan-type`. Run 
 
 `--region` only changes generated vault items, so it needs `-c`. It sets the name locale for login usernames, the card brands, and identity names, titles, addresses, country code and SSN format. It does not change the item mix or which companies logins use. The default is `Global`.
 
+Add `--use-pam` for an org subscribed to Privileged Access Management. No plan turns PAM on by default, so this flag is the only way to get it, and every member the run seeds is created with `AccessPam = 1`. Presets can do the same with `"usePam": true` on the preset's `organization` block.
+
+```bash
+dotnet run -- organization -n "PAM Org" -d pam.example -u 10 --use-pam --mangle
+```
+
 Add `--stripe-billing` for an org whose subscription pages actually work — see [Stripe billing](#stripe-billing) below.
 
 ### `individual` - Seed an Individual User
@@ -92,6 +98,10 @@ Org presets accept `--mangle` (per-run unique IDs, emails, and identifiers, so y
 Pass `--no-data-protection` (on `organization`, `individual` or `preset`; SQL Server only) when another server will read the database, for example a shared DEV environment. Without it, `User.Key` and `User.MasterPassword` are protected with this machine's data-protection keys, so the seeded users can only log in on a server that holds the same keys. Use it only against DEV/QA databases that hold seeded accounts.
 
 For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
+
+## Credentials as JSON
+
+`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, KDF iterations and organization status (null for an individual) of every seeded user, plus the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
 
 ## Stripe billing
 

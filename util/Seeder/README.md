@@ -151,7 +151,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 
 - Static readonly arrays and classes
 - Deterministic (seeded randomness for reproducibility)
-- `GeographicRegion` sets the name locale for login usernames, the card brands, and identity names, titles, addresses, country code and SSN format
+- `GeographicRegion` sets the name locale for login usernames, the card brands, identity names, titles, addresses, country code and SSN format, and the locales and issuing countries of bank accounts, driver's licenses and passports
 - Enums provide the public API
 
 See `Data/README.md` for Generators and Distributions details.
@@ -160,7 +160,7 @@ See `Data/README.md` for Generators and Distributions details.
 
 **Purpose:** Injectable services that provide cross-cutting functionality via dependency injection.
 
-Context-aware string mangling for test isolation. Adds unique prefixes to emails and strings for collision-free test data. Enabled via `--mangle` CLI flag (SeederUtility) or application settings (SeederApi).
+Context-aware string mangling for test isolation. Adds a unique id to emails as a plus-address tag (`user+a1b2c3d4@domain`) and to other strings as a prefix (`a1b2c3d4-name`) for collision-free test data. Mail to a mangled email reaches the original mailbox at providers that support plus addressing. Enabled via `--mangle` CLI flag (SeederUtility) or application settings (SeederApi).
 
 ## Rust SDK Integration
 

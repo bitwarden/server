@@ -4,7 +4,6 @@
 using Bit.Api.Auth.Models.Request;
 using Bit.Api.Auth.Models.Request.Accounts;
 using Bit.Api.Auth.Models.Response.TwoFactor;
-using Bit.Api.Models.Request;
 using Bit.Api.Models.Response;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity;
@@ -17,6 +16,7 @@ using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
+using Bit.Core.Settings;
 using Bit.Core.Tokens;
 using Bit.Core.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -25,7 +25,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Bit.Api.Auth.Controllers;
 
-// TODO: PM-39393 - Clean up Obsolete endpoints in this controller 
 [Route("two-factor")]
 [Authorize(Policies.Web)]
 public class TwoFactorController : Controller
@@ -45,6 +44,7 @@ public class TwoFactorController : Controller
     private readonly IStartTwoFactorWebAuthnRegistrationCommand _startTwoFactorWebAuthnRegistrationCommand;
     private readonly ICompleteTwoFactorWebAuthnRegistrationCommand _completeTwoFactorWebAuthnRegistrationCommand;
     private readonly IDeleteTwoFactorWebAuthnCredentialCommand _deleteTwoFactorWebAuthnCredentialCommand;
+    private readonly IGlobalSettings _globalSettings;
 
     public TwoFactorController(
         IUserService userService,
@@ -61,7 +61,8 @@ public class TwoFactorController : Controller
         ITwoFactorEmailService twoFactorEmailService,
         IStartTwoFactorWebAuthnRegistrationCommand startTwoFactorWebAuthnRegistrationCommand,
         ICompleteTwoFactorWebAuthnRegistrationCommand completeTwoFactorWebAuthnRegistrationCommand,
-        IDeleteTwoFactorWebAuthnCredentialCommand deleteTwoFactorWebAuthnCredentialCommand)
+        IDeleteTwoFactorWebAuthnCredentialCommand deleteTwoFactorWebAuthnCredentialCommand,
+        IGlobalSettings globalSettings)
     {
         _userService = userService;
         _organizationRepository = organizationRepository;
@@ -78,6 +79,7 @@ public class TwoFactorController : Controller
         _startTwoFactorWebAuthnRegistrationCommand = startTwoFactorWebAuthnRegistrationCommand;
         _completeTwoFactorWebAuthnRegistrationCommand = completeTwoFactorWebAuthnRegistrationCommand;
         _deleteTwoFactorWebAuthnCredentialCommand = deleteTwoFactorWebAuthnCredentialCommand;
+        _globalSettings = globalSettings;
     }
 
     [HttpGet("")]
@@ -90,7 +92,7 @@ public class TwoFactorController : Controller
         }
 
         var providers = user.GetTwoFactorProviders()?.Select(
-            p => new TwoFactorProviderResponseModel(p.Key, p.Value));
+            p => new TwoFactorProviderResponseModel(p.Key, p.Value, _globalSettings.WebAuthn));
         return new ListResponseModel<TwoFactorProviderResponseModel>(providers);
     }
 
@@ -110,7 +112,7 @@ public class TwoFactorController : Controller
         }
 
         var providers = organization.GetTwoFactorProviders()?.Select(
-            p => new TwoFactorProviderResponseModel(p.Key, p.Value));
+            p => new TwoFactorProviderResponseModel(p.Key, p.Value, _globalSettings.WebAuthn));
         return new ListResponseModel<TwoFactorProviderResponseModel>(providers);
     }
 
@@ -151,14 +153,6 @@ public class TwoFactorController : Controller
 
         await _userService.UpdateTwoFactorProviderAsync(user, TwoFactorProviderType.Authenticator);
         return new TwoFactorAuthenticatorUpdateResponseModel(user);
-    }
-
-    [HttpPost("authenticator")]
-    [Obsolete("This endpoint is deprecated. Use PUT /authenticator instead.")]
-    public async Task<TwoFactorAuthenticatorUpdateResponseModel> PostAuthenticator(
-        [FromBody] TwoFactorAuthenticatorUpdateRequestModel model)
-    {
-        return await PutAuthenticator(model);
     }
 
     [HttpDelete("authenticator")]
@@ -216,13 +210,6 @@ public class TwoFactorController : Controller
         return new TwoFactorYubiKeyUpdateResponseModel(user);
     }
 
-    [HttpPost("yubikey")]
-    [Obsolete("This endpoint is deprecated. Use PUT /yubikey instead.")]
-    public async Task<TwoFactorYubiKeyUpdateResponseModel> PostYubiKey([FromBody] TwoFactorYubiKeyUpdateRequestModel model)
-    {
-        return await PutYubiKey(model);
-    }
-
     [HttpPost("get-duo")]
     public async Task<TwoFactorDuoResponseModel> GetDuo([FromBody] SecretVerificationRequestModel model)
     {
@@ -254,13 +241,6 @@ public class TwoFactorController : Controller
         model.ToUser(user);
         await _userService.UpdateTwoFactorProviderAsync(user, TwoFactorProviderType.Duo);
         return new TwoFactorDuoUpdateResponseModel(user);
-    }
-
-    [HttpPost("duo")]
-    [Obsolete("This endpoint is deprecated. Use PUT /duo instead.")]
-    public async Task<TwoFactorDuoUpdateResponseModel> PostDuo([FromBody] TwoFactorDuoUpdateRequestModel model)
-    {
-        return await PutDuo(model);
     }
 
     [HttpPost("~/organizations/{id}/two-factor/get-duo")]
@@ -323,20 +303,12 @@ public class TwoFactorController : Controller
         return new TwoFactorOrganizationDuoUpdateResponseModel(organization);
     }
 
-    [HttpPost("~/organizations/{id}/two-factor/duo")]
-    [Obsolete("This endpoint is deprecated. Use PUT /organizations/{id}/two-factor/duo instead.")]
-    public async Task<TwoFactorOrganizationDuoUpdateResponseModel> PostOrganizationDuo(string id,
-        [FromBody] TwoFactorDuoUpdateRequestModel model)
-    {
-        return await PutOrganizationDuo(id, model);
-    }
-
     [HttpPost("get-webauthn")]
     public async Task<TwoFactorWebAuthnResponseModel> GetWebAuthn([FromBody] SecretVerificationRequestModel model)
     {
         var user = await ValidateUserBySecretAsync(model);
         var userVerificationToken = MintProtectedUserVerificationToken(user, TwoFactorProviderType.WebAuthn);
-        return new TwoFactorWebAuthnResponseModel(user, userVerificationToken);
+        return new TwoFactorWebAuthnResponseModel(user, userVerificationToken, _globalSettings.WebAuthn);
     }
 
     [HttpPost("get-webauthn-challenge")]
@@ -361,14 +333,7 @@ public class TwoFactorController : Controller
             throw new BadRequestException("Unable to complete WebAuthn registration.");
         }
 
-        return new TwoFactorWebAuthnUpdateResponseModel(user);
-    }
-
-    [HttpPost("webauthn")]
-    [Obsolete("This endpoint is deprecated. Use PUT /webauthn instead.")]
-    public async Task<TwoFactorWebAuthnUpdateResponseModel> PostWebAuthn([FromBody] TwoFactorWebAuthnUpdateRequestModel model)
-    {
-        return await PutWebAuthn(model);
+        return new TwoFactorWebAuthnUpdateResponseModel(user, _globalSettings.WebAuthn);
     }
 
     [HttpDelete("webauthn")]
@@ -388,7 +353,7 @@ public class TwoFactorController : Controller
             throw new BadRequestException("Unable to delete WebAuthn credential.");
         }
 
-        return new TwoFactorWebAuthnDeleteResponseModel(user);
+        return new TwoFactorWebAuthnDeleteResponseModel(user, _globalSettings.WebAuthn);
     }
 
     [HttpDelete("webauthn/all")]
@@ -505,34 +470,12 @@ public class TwoFactorController : Controller
         return new TwoFactorEmailUpdateResponseModel(user);
     }
 
-    [HttpPost("email")]
-    [Obsolete("This endpoint is deprecated. Use PUT /email instead.")]
-    public async Task<TwoFactorEmailUpdateResponseModel> PostEmail([FromBody] TwoFactorEmailUpdateRequestModel model)
-    {
-        return await PutEmail(model);
-    }
-
     [HttpPost("get-recover")]
     public async Task<TwoFactorRecoverResponseModel> GetRecover([FromBody] SecretVerificationRequestModel model)
     {
         var user = await ValidateUserBySecretAsync(model);
         var response = new TwoFactorRecoverResponseModel(user);
         return response;
-    }
-
-    [Obsolete("Leaving this for backwards compatibility on clients")]
-    [HttpGet("get-device-verification-settings")]
-    public Task<DeviceVerificationResponseModel> GetDeviceVerificationSettings()
-    {
-        return Task.FromResult(new DeviceVerificationResponseModel(false, false));
-    }
-
-    [Obsolete("Leaving this for backwards compatibility on clients")]
-    [HttpPut("device-verification-settings")]
-    public Task<DeviceVerificationResponseModel> PutDeviceVerificationSettings(
-        [FromBody] DeviceVerificationRequestModel model)
-    {
-        return Task.FromResult(new DeviceVerificationResponseModel(false, false));
     }
 
     /// <summary>Verifies the principal user's secret (master password or OTP) and returns the user.</summary>
