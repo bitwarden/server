@@ -249,6 +249,7 @@ public static partial class FeatureFlagKeys
     public const string P384Passkeys = "p384-passkeys";
     public const string P521Passkeys = "p521-passkeys";
     public const string MlDsaPasskeys = "ml-dsa-passkeys";
+    public const string PostQuantumE2eCryptoM1 = "post-quantum-e2e-crypto-m1";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
