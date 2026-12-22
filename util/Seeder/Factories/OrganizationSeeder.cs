@@ -74,6 +74,7 @@ internal static class OrganizationExtensions
         };
 
         organizationUser.AccessPam = organization.UsePam;
+        organizationUser.AccessSecretsManager = organization.SmSeats.HasValue;
         return organizationUser;
     }
 
