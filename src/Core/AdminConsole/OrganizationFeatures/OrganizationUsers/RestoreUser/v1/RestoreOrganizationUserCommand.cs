@@ -114,16 +114,17 @@ public class RestoreOrganizationUserCommand(
         var seatCounts = await organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(organization.Id);
         var availableSeats = organization.Seats.GetValueOrDefault(0) - seatCounts.Total;
         var initialPasswordManagerSeats = organization.Seats;
+        var passwordManagerSeatsToAdd = OccupiesPasswordManagerSeat(status) && availableSeats < 1 ? 1 : 0;
 
         // An admin restore is rejected before any Password Manager seat is bought when the seat could not be reserved.
         if (restoresPrivilegedControlsAccess && systemUser is null)
         {
-            await ValidatePrivilegedControlsSeatsOrThrowAsync(organization, 1, availableSeats < 1 ? 1 : 0);
+            await ValidatePrivilegedControlsSeatsOrThrowAsync(organization, 1, passwordManagerSeatsToAdd);
         }
 
-        if (availableSeats < 1)
+        if (passwordManagerSeatsToAdd > 0)
         {
-            await organizationService.AutoAddSeatsAsync(organization, 1); // Hooray
+            await organizationService.AutoAddSeatsAsync(organization, passwordManagerSeatsToAdd); // Hooray
         }
 
         var userTwoFactorIsEnabled = false;
@@ -166,7 +167,8 @@ public class RestoreOrganizationUserCommand(
             }
         }
 
-        await organizationUserRepository.RestoreAsync(organizationUser.Id, status);
+        organizationUser.Restore();
+        await organizationUserRepository.RestoreAsync(organizationUser.Id, organizationUser.Status);
 
         if (status == OrganizationUserStatusType.Invited)
         {
@@ -192,6 +194,14 @@ public class RestoreOrganizationUserCommand(
                 defaultCollectionName);
         }
     }
+
+    /// <summary>
+    /// Whether a member restored to this status occupies a Password Manager seat. Staged members never do.
+    /// </summary>
+    private static bool OccupiesPasswordManagerSeat(OrganizationUserStatusType status) =>
+        status is OrganizationUserStatusType.Invited
+            or OrganizationUserStatusType.Accepted
+            or OrganizationUserStatusType.Confirmed;
 
     /// <summary>
     /// Fails the restore before any Password Manager seat is bought when the Privileged Controls seats it needs could
@@ -317,11 +327,15 @@ public class RestoreOrganizationUserCommand(
         var organization = await organizationRepository.GetByIdAsync(organizationId);
         var seatCounts = await organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(organization.Id);
         var availableSeats = organization.Seats.GetValueOrDefault(0) - seatCounts.Total;
-        var newSeatsRequired = organizationUserIds.Count() - availableSeats;
         var initialPasswordManagerSeats = organization.Seats;
 
-        // Only revoked members are restored, and only those returning to a seat-using status with Privileged
-        // Controls access need a seat.
+        // Only revoked members are restored, and only those returning to a seat-using status need a seat.
+        var passwordManagerSeatsRequested = filteredUsers.Count(u =>
+            u.Status == OrganizationUserStatusType.Revoked
+            && OccupiesPasswordManagerSeat(u.GetPriorActiveOrganizationUserStatusType()));
+        var newSeatsRequired = passwordManagerSeatsRequested - availableSeats;
+
+        // Of those, only members with Privileged Controls access need a Privileged Controls seat.
         var privilegedControlsSeatsRequested = filteredUsers.Count(u =>
             u.Status == OrganizationUserStatusType.Revoked
             && u.AccessPam
@@ -395,10 +409,8 @@ public class RestoreOrganizationUserCommand(
                     CheckForOtherFreeOrganizationOwnership(organizationUser, orgUsersAndOrgs);
                 }
 
-                var status = organizationUser.GetPriorActiveOrganizationUserStatusType();
-
-                await organizationUserRepository.RestoreAsync(organizationUser.Id, status);
-                organizationUser.Status = status;
+                organizationUser.Restore();
+                await organizationUserRepository.RestoreAsync(organizationUser.Id, organizationUser.Status);
 
                 if (organizationUser.UserId.HasValue)
                 {

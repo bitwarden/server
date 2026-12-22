@@ -12,8 +12,11 @@ See [LIBRARY.md](../LIBRARY.md) for the shape all libraries under `src/Libraries
 `GetAccountSubscriptionPurchasePreviewHandler`) and the queries behind them
 (`IGetSubscriptionUpgradePreviewQuery`, `IGetSubscriptionPurchasePreviewQuery`) — and the
 `Bit.Invoicing` library they depend on. `MapUserSubscriptionEndpoints()` creates the group, applies its
-cross-cutting chain (tags, the `internal` group name, the `Application` policy, exception handling), and
-maps the endpoints below; the host mounts it at `/account/billing/subscription`.
+cross-cutting chain (tags, the `internal` group name, the `Application` policy, exception handling, the
+payment processor guard), and maps the endpoints below; the host mounts it at `/account/billing/subscription`.
+The guard, `RequirePaymentProcessorEndpointFilter` from `Core`, sits inside the exception handling and answers
+400 `Not available without a payment processor.` before the handler runs when the deployment has no payment
+processor (`globalSettings:billing:hasPaymentProcessor=false`).
 
 Everything else is `internal`. The only types a consumer reads are `Bit.Invoicing`'s `InvoicePreview`
 and `SubscriptionPreview`.
@@ -84,6 +87,7 @@ Documented deviation from the Libraries-do-not-reference-Core rule, per ADR-0032
 | --- | --- |
 | `Policies.Application` (`Bit.Core.Auth.Identity`) | Authorization policy on the group |
 | `IUserService`, `User` (`Bit.Core.Services`, `Bit.Core.Entities`) | Resolving the caller |
+| `RequirePaymentProcessorEndpointFilter` (`Bit.Core.Billing.Filters`) | Refusing every endpoint with a 400 when the deployment has no payment processor |
 | `IStripeAdapter` (`Bit.Core.Billing.Services`) | Reading the user's subscription items |
 | `IPricingClient` (`Bit.Core.Billing.Pricing`) | Premium price ids, the upgrade target plan, and the Premium purchase plan |
 | `Plan` (`Bit.Core.Models.StaticStore`) | The upgrade target plan's price ids returned by `IPricingClient` |

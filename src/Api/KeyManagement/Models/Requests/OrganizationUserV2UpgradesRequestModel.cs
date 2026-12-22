@@ -61,7 +61,7 @@ public class OrganizationUserV2UpgradeRequestModel
     /// does not contain a usable user key. The member keeps their vault, and the organization's enrollment policy
     /// prompts them to enroll again. A blank key is rejected, because only a key or its absence is meaningful.
     /// </summary>
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string? AccountRecoveryKey { get; init; }
 
     public OrganizationUserAccountRecoveryKeyUpdate ToData()
@@ -70,7 +70,9 @@ public class OrganizationUserV2UpgradeRequestModel
         {
             OrganizationUserId = OrganizationUserId,
             UserKeyId = UserKeyId,
-            AccountRecoveryKey = AccountRecoveryKey
+            AccountRecoveryKey = AccountRecoveryKey,
+            // The upgrade wraps the member's current user key. The write applies only when UserKeyId is that key's id.
+            AccountRecoveryKeyContainedKeyId = AccountRecoveryKey is null ? null : UserKeyId
         };
     }
 }

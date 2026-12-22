@@ -58,6 +58,32 @@ public class CreateStagedOrganizationUsersCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RunAsync_StampsRowsAndEventsWithSameCreationDate(
+        Organization organization,
+        SutProvider<CreateStagedOrganizationUsersCommand> sutProvider)
+    {
+        var request = BuildRequest(organization, ("user1@example.com", "ext-1"), ("user2@example.com", "ext-2"));
+
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .SelectKnownEmailsAsync(organization.Id, Arg.Any<IEnumerable<string>>(), false)
+            .Returns(new List<string>());
+
+        var result = await sutProvider.Sut.RunAsync(request);
+
+        var creationDate = result.AsSuccess.First().CreationDate;
+        Assert.All(result.AsSuccess, ou =>
+        {
+            Assert.Equal(creationDate, ou.CreationDate);
+            Assert.Equal(creationDate, ou.RevisionDate);
+        });
+        await sutProvider.GetDependency<IEventService>()
+            .Received(1)
+            .LogOrganizationUserEventsAsync(
+                Arg.Is<IEnumerable<(OrganizationUser, EventType, EventSystemUser, DateTime?)>>(events =>
+                    events.All(e => e.Item4 == creationDate)));
+    }
+
+    [Theory, BitAutoData]
     public async Task RunAsync_EmitsStagedEvent_NotInvitedEvent(
         Organization organization,
         SutProvider<CreateStagedOrganizationUsersCommand> sutProvider)

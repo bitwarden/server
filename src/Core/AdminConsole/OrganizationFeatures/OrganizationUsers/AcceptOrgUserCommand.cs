@@ -163,10 +163,7 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
             await _deleteEmergencyAccessCommand.DeleteAllByUserIdAsync(user.Id);
         }
 
-        orgUser.Status = OrganizationUserStatusType.Accepted;
-        orgUser.UserId = user.Id;
-        orgUser.Email = null;
-        orgUser.ClearInviteReminders();
+        orgUser.Accept(user.Id);
 
         await _organizationUserRepository.ReplaceAsync(orgUser);
 

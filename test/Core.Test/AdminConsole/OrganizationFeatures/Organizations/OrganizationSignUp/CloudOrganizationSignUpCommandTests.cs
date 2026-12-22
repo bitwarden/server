@@ -68,7 +68,17 @@ public class CloudOrganizationSignUpCommandTests
                 && o.SmServiceAccounts == null
                 && o.UseRiskInsights == plan.HasRiskInsights));
         await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).CreateAsync(
-            Arg.Is<OrganizationUser>(o => o.AccessSecretsManager == signup.UseSecretsManager));
+            Arg.Is<OrganizationUser>(o =>
+                o.AccessSecretsManager == signup.UseSecretsManager &&
+                o.Id != Guid.Empty &&
+                o.OrganizationId == result.Organization.Id &&
+                o.UserId == signup.Owner.Id &&
+                o.Key == signup.OwnerKey &&
+                o.Email == null &&
+                o.Type == OrganizationUserType.Owner &&
+                o.Status == OrganizationUserStatusType.Confirmed &&
+                o.CreationDate == result.Organization.CreationDate &&
+                o.RevisionDate == result.Organization.CreationDate));
 
         // Families does not enable RiskInsights, so the created organization must have UseRiskInsights false.
         Assert.False(plan.HasRiskInsights);

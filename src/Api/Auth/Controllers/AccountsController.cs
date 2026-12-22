@@ -481,7 +481,8 @@ public class AccountsController : Controller
 
         var response = new ProfileResponseModel(user, accountKeys, organizationUserDetails, providerUserDetails,
             providerUserOrganizationDetails, twoFactorEnabled,
-            hasPremiumFromOrg, organizationIdsClaimingActiveUser, organizationUserDetailsNew);
+            hasPremiumFromOrg, organizationIdsClaimingActiveUser, organizationUserDetailsNew,
+            reversePremiumTrialEnabled: IsReversePremiumTrialEnabled());
         return response;
     }
 
@@ -513,7 +514,8 @@ public class AccountsController : Controller
         var organizationIdsClaimingActiveUser = await GetOrganizationIdsClaimingUserAsync(user.Id);
         var userAccountKeys = await _userAccountKeysQuery.Run(user);
 
-        var response = new ProfileResponseModel(user, userAccountKeys, null, null, null, twoFactorEnabled, hasPremiumFromOrg, organizationIdsClaimingActiveUser);
+        var response = new ProfileResponseModel(user, userAccountKeys, null, null, null, twoFactorEnabled, hasPremiumFromOrg, organizationIdsClaimingActiveUser,
+            reversePremiumTrialEnabled: IsReversePremiumTrialEnabled());
         return response;
     }
 
@@ -532,7 +534,8 @@ public class AccountsController : Controller
         var organizationIdsClaimingActiveUser = await GetOrganizationIdsClaimingUserAsync(user.Id);
         var accountKeys = await _userAccountKeysQuery.Run(user);
 
-        var response = new ProfileResponseModel(user, accountKeys, null, null, null, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationIdsClaimingActiveUser);
+        var response = new ProfileResponseModel(user, accountKeys, null, null, null, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationIdsClaimingActiveUser,
+            reversePremiumTrialEnabled: IsReversePremiumTrialEnabled());
         return response;
     }
 
@@ -915,6 +918,9 @@ public class AccountsController : Controller
     {
         await SetUserVerifyDevicesAsync(request);
     }
+
+    private bool IsReversePremiumTrialEnabled() =>
+        _featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial);
 
     private async Task<IEnumerable<Guid>> GetOrganizationIdsClaimingUserAsync(Guid userId)
     {

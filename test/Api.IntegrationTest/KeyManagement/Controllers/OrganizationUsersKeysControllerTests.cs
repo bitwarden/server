@@ -16,10 +16,8 @@ namespace Bit.Api.IntegrationTest.KeyManagement.Controllers;
 public class OrganizationUsersKeysControllerTests : IClassFixture<ApiApplicationFactory>, IAsyncLifetime
 {
     private const string _userKeyId = "0123456789abcdef0123456789abcdef";
-    private const string _v1AccountRecoveryKey =
-        "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=";
-    private const string _v2AccountRecoveryKey =
-        "2.06CDSJjTZaigYHUuswIq5A==|trxgZl2RCkYrrmCvGE9WNA==|w5p05eI5wsaYeSyWtsAPvBX63vj798kIMxBTfSB0BQg=";
+    private const string _v1AccountRecoveryKey = "4.AOs41Hd8OQiCPXjyJKCiDA==";
+    private const string _v2AccountRecoveryKey = "4.06CDSJjTZaigYHUuswIq5A==";
     private const string _v2UpgradeToken =
         """{"WrappedUserKey1":"7.AOs41Hd8OQiCPXjyJKCiDA==","WrappedUserKey2":"7.Mi1iaXR3YXJkZW4tZGF0YQo="}""";
 
@@ -183,10 +181,11 @@ public class OrganizationUsersKeysControllerTests : IClassFixture<ApiApplication
         var upgrade = await _client.PostAsJsonAsync(UpgradesUri(), RequestFor(organizationUser.Id, _userKeyId));
         upgrade.EnsureSuccessStatusCode();
 
-        // Assert - the key is replaced and the token is cleared
+        // Assert - the key and its contained key id are replaced, and the token is cleared
         var written = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(written);
         Assert.Equal(_v2AccountRecoveryKey, written.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
 
         var pendingAfter = await _client.GetAsync(PendingUpgradesUri());
@@ -212,10 +211,11 @@ public class OrganizationUsersKeysControllerTests : IClassFixture<ApiApplication
         var upgrade = await _client.PostAsJsonAsync(UpgradesUri(), RequestFor(organizationUser.Id, _userKeyId));
         upgrade.EnsureSuccessStatusCode();
 
-        // Assert - the key is replaced and the token is cleared
+        // Assert - the key and its contained key id are replaced, and the token is cleared
         var written = await _organizationUserRepository.GetByIdAsync(organizationUser.Id);
         Assert.NotNull(written);
         Assert.Equal(_v2AccountRecoveryKey, written.ResetPasswordKey);
+        Assert.Equal(_userKeyId, written.ResetPasswordKeyContainedKeyId);
         Assert.Null(written.V2UpgradeToken);
 
         var pendingAfter = await _client.GetAsync(PendingUpgradesUri());

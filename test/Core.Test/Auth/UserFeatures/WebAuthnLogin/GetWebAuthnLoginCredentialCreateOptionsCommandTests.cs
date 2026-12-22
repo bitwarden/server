@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.WebAuthnLogin.Implementations;
+using Bit.Core.Auth.Utilities;
 using Bit.Core.Entities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -45,5 +46,27 @@ public class GetWebAuthnLoginCredentialCreateOptionsTests
         sutProvider.GetDependency<IFido2>()
             .Received()
             .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p => p.ExcludeCredentials.Count == 1));
+    }
+
+    /// <summary>
+    /// The registration options list the server's accepted key algorithms in preference order, so the authenticator
+    /// creates the passkey with the first one it supports.
+    /// </summary>
+    [Theory, BitAutoData]
+    internal async Task RequestsAlgorithmsInPreferenceOrder(SutProvider<GetWebAuthnLoginCredentialCreateOptionsCommand> sutProvider, User user)
+    {
+        // Arrange
+        sutProvider.GetDependency<IWebAuthnCredentialRepository>()
+            .GetManyByUserIdAsync(user.Id)
+            .Returns(new List<WebAuthnCredential>());
+
+        // Act
+        await sutProvider.Sut.GetWebAuthnLoginCredentialCreateOptionsAsync(user);
+
+        // Assert
+        sutProvider.GetDependency<IFido2>()
+            .Received(1)
+            .RequestNewCredential(Arg.Is<RequestNewCredentialParams>(p =>
+                p.PubKeyCredParams.SequenceEqual(WebAuthnCredentialAlgorithms.PreferenceOrder)));
     }
 }

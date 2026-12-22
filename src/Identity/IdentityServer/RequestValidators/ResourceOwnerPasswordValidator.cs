@@ -75,7 +75,7 @@ public class ResourceOwnerPasswordValidator : BaseRequestValidator<ResourceOwner
         _deviceValidator = deviceValidator;
     }
 
-    public async Task ValidateAsync(ResourceOwnerPasswordValidationContext context)
+    public async Task ValidateAsync(ResourceOwnerPasswordValidationContext context, CancellationToken ct)
     {
         var user = await _userManager.FindByEmailAsync(context.UserName.ToLowerInvariant());
         // We want to keep this device around incase the device is new for the user.

@@ -332,18 +332,12 @@ public class UpgradePremiumToOrganizationCommand(
         await organizationAbilityCacheService.UpsertOrganizationAbilityAsync(organization);
 
         // Create OrganizationUser for the upgrading user as owner
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Key = key,
-            AccessSecretsManager = false,
-            Type = OrganizationUserType.Owner,
-            Status = OrganizationUserStatusType.Confirmed,
-            CreationDate = organization.CreationDate,
-            RevisionDate = organization.CreationDate
-        };
-        organizationUser.SetNewId();
+        var organizationUser = OrganizationUser.CreateConfirmed(
+            organization.Id,
+            user.Id,
+            key,
+            OrganizationUserType.Owner,
+            creationDate: organization.CreationDate);
         await organizationUserRepository.CreateAsync(organizationUser);
 
         return organizationUser;

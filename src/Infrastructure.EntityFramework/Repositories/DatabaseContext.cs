@@ -1,5 +1,6 @@
 ﻿using Bit.Core;
 using Bit.Core.Dirt.Reports.Models.Data;
+using Bit.DataMigrations;
 using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
 using Bit.Infrastructure.EntityFramework.Auth.Models;
 using Bit.Infrastructure.EntityFramework.Billing.Models;
@@ -116,6 +117,7 @@ public class DatabaseContext : DbContext
         //  `Infrastructure.EntityFramework` Module. Note to get the assembly we can use a random class
         //   from this module.
         builder.ApplyConfigurationsFromAssembly(typeof(DatabaseContext).Assembly);
+        builder.ApplyConfigurationsFromAssembly(typeof(DataMigrationState).Assembly);
 
         // Going forward use `IEntityTypeConfiguration` in the Configurations folder for managing
         // Entity Framework code first database configurations.
@@ -372,6 +374,15 @@ public class DatabaseContext : DbContext
             builder.Entity<Organization>().Property(e => e.Identifier).UseCollation(postgresIndetermanisticCollation);
             builder.Entity<SsoUser>().Property(e => e.ExternalId).UseCollation(postgresIndetermanisticCollation);
             //
+        }
+
+        if (Database.IsMySql())
+        {
+            // MySQL and MariaDB read double-quoted names as string literals, so the constraint from
+            // PlayItemEntityTypeConfiguration never references a column and rejects every row.
+            builder.Entity<PlayItem>().ToTable(t => t.HasCheckConstraint(
+                "CK_PlayItem_UserOrOrganizationOrProvider",
+                "((CASE WHEN `UserId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `OrganizationId` IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN `ProviderId` IS NOT NULL THEN 1 ELSE 0 END)) = 1"));
         }
 
         eCipher.ToTable(nameof(Cipher));

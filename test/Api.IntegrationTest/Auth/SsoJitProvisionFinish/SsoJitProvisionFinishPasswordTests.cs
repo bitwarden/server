@@ -237,8 +237,7 @@ public class SsoJitProvisionFinishPasswordTests : IClassFixture<ApiApplicationFa
         var user = await _userRepository.GetByEmailAsync(userEmail);
         Assert.NotNull(user);
 
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, userEmail,
-            OrganizationUserType.User, userStatusType: OrganizationUserStatusType.Invited);
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, userEmail);
 
         await _loginHelper.LoginAsync(userEmail);
 

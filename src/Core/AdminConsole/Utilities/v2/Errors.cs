@@ -13,4 +13,5 @@ public abstract record NotFoundError(string Message = "Resource not found.") : E
 
 public abstract record BadRequestError(string Message) : Error(Message);
 public abstract record ConflictError(string Message) : Error(Message);
+public abstract record UnprocessableEntityError(string Message) : Error(Message);
 public abstract record InternalError(string Message) : Error(Message);

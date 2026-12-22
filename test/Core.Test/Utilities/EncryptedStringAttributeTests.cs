@@ -12,10 +12,6 @@ public class EncryptedStringAttributeTests
     [InlineData("AAECAwQFBgcICQoLDA0ODw==|Y3Q=|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")] // Valid legacy headerless iv|ct|mac
     [InlineData("0.AAECAwQFBgcICQoLDA0ODw==|QmFzZTY0UGFydA==")] // Valid AesCbc256_B64 as a number
     [InlineData("2.AAECAwQFBgcICQoLDA0ODw==|QmFzZTY0UGFydA==|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")] // Valid AesCbc256_HmacSha256_B64 as a number
-    [InlineData("3.QmFzZTY0UGFydA==")] // Valid Rsa2048_OaepSha256_B64 as a number
-    [InlineData("4.QmFzZTY0UGFydA==")] // Valid Rsa2048_OaepSha1_B64 as a number
-    [InlineData("5.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Valid Rsa2048_OaepSha256_HmacSha256_B64 as a number
-    [InlineData("6.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Valid Rsa2048_OaepSha1_HmacSha256_B64 as a number
     [InlineData("7.QmFzZTY0UGFydA==")] // Valid CoseEncrypt0B64 as a number
     [InlineData("0.AAECAwQFBgcICQoLDA0ODw==|AAAA")] // Unpadded CT with padded IV
     [InlineData("AAECAwQFBgcICQoLDA0OD/==|lGD=")] // Non-canonical = padding on both pieces (headerless)
@@ -43,10 +39,6 @@ public class EncryptedStringAttributeTests
     [InlineData("0.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid AesCbc256_B64 as a number
     [InlineData("1.AAECAwQFBgcICQoLDA0ODw==|QmFzZTY0UGFydA==|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")] // Removed encryption type number
     [InlineData("2.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==|QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid AesCbc256_HmacSha256_B64 as a number
-    [InlineData("3.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid Rsa2048_OaepSha256_B64 as a number
-    [InlineData("4.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid Rsa2048_OaepSha1_B64 as a number
-    [InlineData("5.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid Rsa2048_OaepSha256_HmacSha256_B64 as a number
-    [InlineData("6.QmFzZTY0UGFydA==|QmFzZTY0UGFydA==|QmFzZTY0UGFydA==")] // Invalid Rsa2048_OaepSha1_HmacSha256_B64 as a number
     [InlineData("0.AA!!AB==|Y3Q=")] // Invalid char in prefix with non-canonical last char
     [InlineData("0.AAAAB==|Y3Q=")] // Piece length not multiple of 4
     [InlineData("0.====|Y3Q=")] // Padding-only piece
@@ -59,6 +51,8 @@ public class EncryptedStringAttributeTests
     [InlineData("AAECAwQFBgcICQoLDA0ODw==|Y3Q=|AAECAw==")] // Short mac, headerless iv|ct|mac
     [InlineData("2.lGD=|lGD=|lGD=")] // Non-canonical padding, but short IV and mac
     [InlineData("P|CfDJ8AAAAAAAAAAAAAAAAAAAAAAAA")] // Database field protection sentinel, not an encrypted string
+    [InlineData("4.QmFzZTY0UGFydA==")] // Rsa2048_OaepSha1_B64 is an unsigned shared key
+    [InlineData(UnsignedSharedKeyAttributeTests.CoseUnsignedSharedKey)] // Unprefixed COSE_Encrypt is an unsigned shared key
     public void IsValid_ReturnsFalse_WhenInvalid(string input)
     {
         var sut = new EncryptedStringAttribute();
@@ -72,13 +66,14 @@ public class EncryptedStringAttributeTests
     public void EncryptionTypeMap_HasEntry_ForEachEnumValue()
     {
         var enumValues = Enum.GetValues<EncryptionType>();
-        Assert.Equal(enumValues.Length, EncryptedStringAttribute._encryptionTypeToRequiredPiecesMap.Count);
+        var symmetric = EncryptedStringAttribute._encryptionTypeToRequiredPiecesMap;
+        var unsignedSharedKey = UnsignedSharedKeyAttribute._encryptionTypeToRequiredPiecesMap;
+        Assert.Equal(enumValues.Length, symmetric.Count + unsignedSharedKey.Count);
 
         foreach (var enumValue in enumValues)
         {
-            // Go a step further and ensure that the map contains a value for each value instead of just casting
-            // a random number for one of the keys.
-            Assert.True(EncryptedStringAttribute._encryptionTypeToRequiredPiecesMap.ContainsKey(enumValue));
+            // Every type belongs to exactly one of the two attributes.
+            Assert.True(symmetric.ContainsKey(enumValue) ^ unsignedSharedKey.ContainsKey(enumValue));
         }
     }
 

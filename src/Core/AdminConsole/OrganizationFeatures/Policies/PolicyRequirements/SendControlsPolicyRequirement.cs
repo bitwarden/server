@@ -32,7 +32,9 @@ public class SendControlsPolicyRequirement : IPolicyRequirement
     public string? AllowedDomains { get; init; }
 
     /// <summary>
-    /// Indicates the types of Send that can be created
+    /// Indicates the types of Send that can be created: the intersection of the allowed types of every
+    /// applicable policy. Null means no restriction. Empty means no type is allowed (and
+    /// <see cref="DisableSend"/> is true).
     /// </summary>
     public SendType[]? AllowedSendTypes { get; init; }
 
@@ -52,14 +54,36 @@ public class SendControlsPolicyRequirementFactory : BasePolicyRequirementFactory
             .Select(p => p.GetDataModel<SendControlsPolicyData>())
             .Aggregate(
                 new SendControlsPolicyRequirement(),
-                (result, data) => new SendControlsPolicyRequirement
+                (result, data) =>
                 {
-                    DisableSend = result.DisableSend || data.DisableSend,
-                    DisableHideEmail = result.DisableHideEmail || data.DisableHideEmail,
-                    WhoCanAccess = result.WhoCanAccess ?? data.WhoCanAccess,
-                    AllowedDomains = result.AllowedDomains ?? data.AllowedDomains,
-                    AllowedSendTypes = result.AllowedSendTypes ?? data.AllowedSendTypes,
-                    DeletionHours = result.DeletionHours ?? data.DeletionHours,
+                    var allowedSendTypes = IntersectAllowedSendTypes(result.AllowedSendTypes, data.AllowedSendTypes);
+                    return new SendControlsPolicyRequirement
+                    {
+                        // If the organizations' allowed Send types do not overlap, no Send type can be
+                        // created, so Send is effectively disabled for the user.
+                        DisableSend = result.DisableSend || data.DisableSend || allowedSendTypes is { Length: 0 },
+                        DisableHideEmail = result.DisableHideEmail || data.DisableHideEmail,
+                        WhoCanAccess = result.WhoCanAccess ?? data.WhoCanAccess,
+                        AllowedDomains = result.AllowedDomains ?? data.AllowedDomains,
+                        AllowedSendTypes = allowedSendTypes,
+                        DeletionHours = result.DeletionHours ?? data.DeletionHours,
+                    };
                 });
+    }
+
+    /// <summary>
+    /// Combines two allowed Send type restrictions so that only types permitted by both remain.
+    /// A null value means the policy does not restrict Send types and is ignored.
+    /// An empty result means no Send type is permitted.
+    /// </summary>
+    private static SendType[]? IntersectAllowedSendTypes(SendType[]? current, SendType[]? next)
+    {
+        if (next == null)
+        {
+            return current;
+        }
+
+        var combined = current == null ? next.Distinct() : current.Intersect(next);
+        return combined.Order().ToArray();
     }
 }

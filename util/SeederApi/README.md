@@ -60,7 +60,7 @@ curl -X POST http://localhost:5000/seed \
 ```json
 {
   "mangleMap": {
-    "test@example.com": "1854b016+test@example.com",
+    "test@example.com": "test+1854b016@example.com",
     "42bcf05d-7ad0-4e27-8b53-b3b700acc664": "42bcf05d-7ad0-4e27-8b53-b3b700acc664"
   },
   "result": null
@@ -282,6 +282,8 @@ curl -X POST http://localhost:5000/seed \
   account email. The response includes `twoFactorRecoveryCode` so the recovery login flow can be tested.
 - `corruptPrivateKey` — when true, stores an undecryptable private key. The web Data Recovery tool only flags it
   when the user also has at least one personal cipher (seed one with `UserLoginCipherScene`).
+- `accountAgeDays` — backdates the account's creation date by this many days. Defaults to 0 (created now). Accounts
+  under 24 hours old skip new device verification, so set 1 or more to test it.
 
 Enum fields (`gateway`) must be sent as their **numeric value**. In the example below, `gateway: 0` is `Stripe`.
 
@@ -301,6 +303,106 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 ```
+
+</details>
+
+<details>
+<summary>Changing an Existing User's KDF Settings</summary>
+
+`UserKdfChangeScene` changes the PBKDF2 iterations of a user that already exists, the way a client does with the
+change-KDF endpoint. The same user key is re-wrapped under a master key derived with the new settings and the stored
+master password hash is replaced, so the vault stays readable and the password still logs in.
+
+The usual use is after a client's first login: put the account back on weak settings so the next unlock (master
+password, PIN, or login with device) exercises the client's KDF upgrade. Clients treat PBKDF2 below 600,000 iterations
+as too weak; the response's `needsKdfUpdate` says whether the new settings fall in that range.
+
+| Argument         | Required      | Notes                                                                 |
+| ---------------- | ------------- | --------------------------------------------------------------------- |
+| `userId`         | Yes           | The user to change, for example `userId` from `SingleUserScene`.      |
+| `password`       | Yes           | The user's current master password. A wrong password fails the scene. |
+| `kdfIterations`  | Yes           | PBKDF2 iterations, 5,000 to 2,000,000.                                |
+
+Like the change-KDF endpoint, the scene keeps the security stamp, so a logged-in client stays logged in. It sends no
+push notification, so the client sees the new settings after its next sync (or on its next login).
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserKdfChangeScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "password": "REPLACE_ME",
+      "kdfIterations": 5000
+    }
+  }'
+```
+
+The response contains `userId`, `kdfIterations`, and `needsKdfUpdate`. The scene
+creates no rows; destroying the play that seeded the user deletes it.
+
+</details>
+
+<details id="seeding-a-reverse-premium-trial">
+<summary>Seeding a Reverse Premium Trial</summary>
+
+`UserReversePremiumTrialScene` moves an existing user into a chosen reverse Premium trial state, or on to another
+one. Seed the user with `SingleUserScene` first. The trial columns are insert-only in the server, so the scene writes
+them directly, and it stamps the user's revision dates so a signed-in client re-syncs. It does not touch the
+`pm-35254-reverse-premium-trial` feature flag: a trial grants Premium only while the flag is on and the end date has
+not passed.
+
+| Argument                     | Effect                                                                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trialDaysLeft`              | Trial group, end date = now + N days, creation date = end date − 30 days. 0 or less is a trial that ended that many days ago.                                                 |
+| `reversePremiumTrialEndDate` | The end date, as an ISO 8601 timestamp, read as UTC when it has no offset. Wins over `trialDaysLeft`. Valid only with the Trial group.                                                                       |
+| `reversePremiumTrialGroup`   | `0` Ineligible, `1` Control, `2` Trial. With `trialDaysLeft` it must be Trial. Omit it for an account that was never evaluated. Trial needs an end date; Control and Ineligible clear it. |
+| `accountAgeDays`             | The creation date, N days ago. Wins over the date `trialDaysLeft` derives.                                                                                                    |
+| `clearReversePremiumTrial`   | `true` returns the account to never evaluated: group and end date become null, creation date is unchanged. Wins over the other trial values. |
+
+The scene also takes `userId`, and leaves every value you do not send as it is. A Trial group without an end date,
+or an end date without the Trial group, returns HTTP 400.
+
+Create a user, give it 5 days left, then move the same account to an ended trial:
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "SingleUserScene",
+    "arguments": {
+      "email": "trial@example.com",
+      "password": "REPLACE_ME"
+    }
+  }'
+
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserReversePremiumTrialScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "trialDaysLeft": 5
+    }
+  }'
+
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "UserReversePremiumTrialScene",
+    "arguments": {
+      "userId": "<userId from SingleUserScene>",
+      "trialDaysLeft": -2
+    }
+  }'
+```
+
+The response contains the effective `creationDate`, `reversePremiumTrialGroup` and `reversePremiumTrialEndDate`.
 
 </details>
 
@@ -368,6 +470,161 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 ```
+
+</details>
+
+<details>
+<summary>Seeding a PAM Access Request</summary>
+
+Two scenes seed an access request for a member on a cipher and leave it in one lifecycle state, one per approval path.
+Use the one that matches the collection's access rule; the scene does not check the rule's conditions.
+
+| Scene                                         | Rule                         | `sceneExitState` values                                            |
+| --------------------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `OrganizationHumanApprovalAccessRequestScene` | `requireHumanApproval: true` | `Pending`, `Approved`, `Denied`, `Cancelled`, `Started`, `Revoked` |
+| `OrganizationAutoApprovedAccessRequestScene`  | No `requireHumanApproval`    | `Approved`, `Cancelled`, `Started`, `Revoked`                      |
+
+Both write through the same guarded repository calls the server uses, so the rows match what the web vault would
+create. The response contains `accessRequestId`, plus `accessLeaseId` for `Started` and `Revoked`.
+
+| `sceneExitState` | Result                                       |
+| ---------------- | -------------------------------------------- |
+| `Pending`        | Waiting for an approver                      |
+| `Approved`       | Approved, not started                        |
+| `Denied`         | Denied by the approver                       |
+| `Cancelled`      | Withdrawn by the requester before it started |
+| `Started`        | Approved and started, with an active lease   |
+| `Revoked`        | Started, then the approver revoked the lease |
+
+Seed these first:
+
+1. `SingleOrganizationScene` with `overrides.usePam: true`.
+2. `OrganizationUserScene` for the requester, `Confirmed`.
+3. `OrganizationCollectionScene` that gives the requester's `organizationUserId` access, and the approver `manage`.
+4. `OrganizationAccessRuleScene` that governs the collection.
+5. `OrganizationLoginCipherScene` with the collection in `collectionIds`.
+
+Request fields:
+
+- `organizationId`, `collectionId`, `cipherId`, `requesterUserId`, `sceneExitState` (required). The collection must
+  belong to the organization and be governed by an access rule, and the requester must be a member.
+- `approverUserId`: an organization member who approves, denies or revokes. Required for every human-approval state
+  except `Pending` and `Cancelled`, and for `Revoked` on the auto-approved scene. To act on the request in the web
+  vault, the approver must be able to manage the collection.
+- `reason`: the requester's reason. The human-approval scene uses a placeholder when it is omitted.
+- `decisionComment`: the approver's comment, or the revoke reason for `Revoked`. `Denied` gets a placeholder.
+- `durationSeconds` (default 3600). The human-approval scene also takes `startsInSeconds` (default 0); a positive
+  value seeds a future window.
+
+The scenes validate with the shared Seeder guards (organization, collection, cipher, membership) and do not re-check
+what the server would (PAM enabled, the rule's maximum duration, collection access, the approver's role), so the
+caller sets those up.
+
+A requester can hold only one open or approved request, or one live lease, per cipher. To seed several states for one
+requester, use one cipher per state.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationHumanApprovalAccessRequestScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "collectionId": "<collectionId>",
+      "cipherId": "<cipherId>",
+      "requesterUserId": "<memberUserId>",
+      "approverUserId": "<ownerUserId>",
+      "sceneExitState": "Started",
+      "reason": "Investigating an incident"
+    }
+  }'
+```
+
+</details>
+
+<details>
+<summary>Seeding PAM Credential Rotation</summary>
+
+These scenes seed the Credential rotation pages without the web vault. Seed a target system, then a managed credential
+on it. For an access connector, use `OrganizationAccessConnectorScene` (see "Seeding PAM Access Connector State").
+
+| Scene                                    | Creates                                                       |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| `OrganizationAutomaticTargetSystemScene` | An active automatic target system                             |
+| `OrganizationManualTargetSystemScene`    | An active manual target system                                |
+| `OrganizationManagedCredentialScene`     | An enabled managed credential with no schedule, never rotated |
+
+Seed these first:
+
+1. `SingleOrganizationScene` with `overrides.usePam: true`.
+2. `OrganizationLoginCipherScene` for each credential to rotate.
+
+Request fields:
+
+- Target system: `organizationId`, `name`. The response contains `targetSystemId`.
+- Managed credential: `organizationId`, `cipherId`, `targetSystemId`. Use an organization cipher with no managed
+  credential yet, and a target system in the same organization. The response contains `rotationConfigId`.
+
+> [!NOTE]
+> Only the web vault can seal a target system's settings (kind, password policy, ending sessions) and a credential's
+> account, so the scenes store a placeholder. The web vault lists the rows, flags the target systems as failing their
+> integrity check, and lets you delete them, block a delete, and mark a manual credential as rotated. It refuses to
+> create a managed credential on a seeded target system, and can't show whether a seeded target can end sessions.
+
+The scenes validate with the shared Seeder guards (organization, cipher) and do not re-check what the server would, so
+the caller sets the rest up.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationManagedCredentialScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "cipherId": "<cipherId>",
+      "targetSystemId": "<targetSystemId>"
+    }
+  }'
+```
+
+</details>
+
+<details>
+<summary>Seeding an Organization Invite Link</summary>
+
+`OrganizationInviteLinkScene` creates an invite link for an existing organization and returns the full, working
+invite URL, including the `?key=` secret. The sealed invite and its secret come from the same SDK code the clients use,
+so a new user whose email is in an allowed domain can open the URL and reach account creation for the organization.
+
+The organization must be able to use invite links (Enterprise plans can by default; otherwise pass
+`overrides.useInviteLinks: true` to `SingleOrganizationScene`) and must not already have a link. Pass the
+`organizationKeyB64` that `SingleOrganizationScene` returned.
+
+Request fields:
+
+- `organizationId`, `organizationKeyB64`, `allowedDomains` (required). Domains are lowercased and trimmed, and blank
+  entries are dropped, as the server does; at least one must remain.
+- `supportsConfirmation` (default false). The server does not support auto-confirmation through a link yet.
+
+The response contains `inviteLinkId`, `code`, `inviteUrlFragment` (`#/join/{organizationId}/{code}?key={secret}`) and
+`inviteUrl` (the fragment on `globalSettings.baseServiceUri.vault`). Use the fragment when your web vault address
+differs from the SeederApi's configured one. The secret is a credential: it exists only in the response and is never
+stored on the server, so do not log it.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -d '{
+    "template": "OrganizationInviteLinkScene",
+    "arguments": {
+      "organizationId": "<organizationId>",
+      "organizationKeyB64": "<organizationKeyB64>",
+      "allowedDomains": ["acme.example"]
+    }
+  }'
+```
+
+The web vault only shows the join page when the `pm-32497-generate-invite-link` feature flag is on.
 
 </details>
 
@@ -454,6 +711,56 @@ Stripe's test-mode auto-cancel, about 90 days. The shared account has rate limit
 When Stripe fails part-way, the error's `details` names any customer already created; cancel it in Stripe. A user
 can then be billed again. An organization keeps that customer ID, so the scene refuses it; seed a fresh organization
 instead.
+
+</details>
+
+<details>
+<summary>Seeding Cipher Attachments</summary>
+
+`CipherAttachmentScene` attaches encrypted files to an existing cipher of any type, personal or organization-owned.
+Seed the cipher with a cipher scene (for example `UserLoginCipherScene` or `OrganizationSecureNoteCipherScene`)
+first, then post its `cipherId` here.
+
+| Argument             | Required                       | Notes                                                                    |
+| -------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `cipherId`           | Yes                            | Cipher to attach the files to.                                           |
+| `userKey`            | For a personal cipher          | The owner's `decryptedKeyB64` from `SingleUserScene`.                    |
+| `organizationKey`    | For an organization cipher     | The `organizationKeyB64` from `SingleOrganizationScene`.                 |
+| `attachments`        | Yes, at least one              | Each item has `file` (a bundled sample), optional `fileName` and optional `attachmentVersion`. |
+
+`file` names one of the samples in [`Seeder/Seeds/attachments`](../Seeder/Seeds/attachments), such as
+`mock-seeder-data-recovery-codes-1.txt` or `mock-seeder-data-expense-report-3.pdf`. `fileName` is the name the vault
+shows and defaults to `file`. `attachmentVersion` (`v0`, `v1` or `v2`) defaults to `v2` when the cipher was seeded
+with `useCipherKey`, otherwise `v1`. `v0` and `v1` are only allowed on a cipher without a cipher key, and `v2` only on
+one with.
+
+The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
+same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative
+one against its own working directory, so the Api would not find the files. Without a store configured, the scene
+fails rather than record attachments with no file behind them.
+
+On Azure storage the scene uploads to the private `attachments-v2` container, as clients do, and records the
+attachment as unvalidated first. The Api's Event Grid hook then validates it, if one is set up.
+
+The scene rejects a key that does not decrypt the cipher, and reads and encrypts every file before writing any, so a
+rejected request stores nothing.
+
+```json
+{
+    "template": "CipherAttachmentScene",
+    "arguments": {
+        "cipherId": "<cipherId from UserLoginCipherScene>",
+        "userKey": "<decryptedKeyB64 from SingleUserScene>",
+        "attachments": [
+            { "file": "mock-seeder-data-recovery-codes-1.txt", "fileName": "recovery-codes.txt" },
+            { "file": "mock-seeder-data-expense-report-3.pdf" }
+        ]
+    }
+}
+```
+
+The response contains `cipherId` and, for each attachment, its `attachmentId`, `fileName`, and encrypted `size`.
+Destroying the play deletes the cipher rows with their owner; the blobs stay in attachment storage.
 
 </details>
 

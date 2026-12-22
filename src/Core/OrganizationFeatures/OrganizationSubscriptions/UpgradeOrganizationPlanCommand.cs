@@ -107,7 +107,7 @@ public class UpgradeOrganizationPlanCommand : IUpgradeOrganizationPlanCommand
                 organization,
                 plan,
                 upgrade.Keys);
-            result.GetValueOrThrow();
+            result.GetValueOrThrowHttpException();
             return new Tuple<bool, string>(true, null);
         }
 

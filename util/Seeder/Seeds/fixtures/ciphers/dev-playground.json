@@ -208,6 +208,66 @@
         "keyFingerprint": "SHA256:ExampleFakeFingerprintDevPlayground"
       },
       "notes": "Read-only deploy key for the prod-web-01 host."
+    },
+    {
+      "type": "bankAccount",
+      "name": "Operating Account",
+      "cipherEncryption": "cipherKey",
+      "bankAccount": {
+        "bankName": "Harborline Bank",
+        "nameOnAccount": "Dev Org LLC",
+        "accountType": "checking",
+        "accountNumber": "000314159265",
+        "routingNumber": "110000000",
+        "swiftCode": "HRBLUS30",
+        "bankContactPhone": "+1-503-555-0150"
+      },
+      "notes": "Payroll and vendor payments. Wires over $10k need a second approver."
+    },
+    {
+      "type": "bankAccount",
+      "name": "Cash Reserve",
+      "bankAccount": {
+        "bankName": "Harborline Bank",
+        "nameOnAccount": "Dev Org LLC",
+        "accountType": "moneyMarket",
+        "accountNumber": "000271828182",
+        "routingNumber": "110000000",
+        "swiftCode": "HRBLUS30"
+      },
+      "notes": "Runway reserve. Transfers go to the Operating Account only."
+    },
+    {
+      "type": "driversLicense",
+      "name": "Office Van Driver's License",
+      "driversLicense": {
+        "firstName": "Diego",
+        "lastName": "Fuentes",
+        "dateOfBirth": "1991-08-14",
+        "licenseNumber": "F4829301756",
+        "issuingCountry": "United States",
+        "issueDate": "2023-05-02",
+        "expirationDate": "2031-05-01"
+      },
+      "notes": "On file for the office van insurance policy."
+    },
+    {
+      "type": "passport",
+      "name": "Founder Travel Passport",
+      "cipherEncryption": "cipherKey",
+      "passport": {
+        "surname": "Owner",
+        "givenName": "Owen",
+        "dateOfBirth": "1984-03-22",
+        "birthPlace": "Portland",
+        "nationality": "United States",
+        "passportNumber": "DV482913576K",
+        "passportType": "P",
+        "issuingCountry": "United States",
+        "issueDate": "2022-09-12",
+        "expirationDate": "2032-09-11"
+      },
+      "notes": "Used for conference travel bookings."
     }
   ]
 }

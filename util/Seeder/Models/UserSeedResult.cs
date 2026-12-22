@@ -11,6 +11,7 @@ public record UserSeedResult(
     bool Premium,
     int CiphersCount,
     int FoldersCount,
+    SeedCredentials Credentials,
     string? GatewayCustomerId = null,
     string? GatewaySubscriptionId = null)
 {
@@ -22,6 +23,7 @@ public record UserSeedResult(
             result.Premium,
             result.CiphersCount,
             result.FoldersCount,
+            result.Credentials,
             result.GatewayCustomerId,
             result.GatewaySubscriptionId);
 }

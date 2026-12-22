@@ -41,6 +41,8 @@ public class ConfirmManyOrganizationUsersTests
         Assert.NotNull(updated);
         Assert.Equal(OrganizationUserStatusType.Confirmed, updated.Status);
         Assert.Equal("key-accepted", updated.Key);
+        Assert.Equal(acceptedUser.Id, updated.UserId);
+        Assert.Null(updated.Email);
         Assert.Equal(before, updated.RevisionDate, TimeSpan.FromSeconds(1));
 
         // The already-confirmed user's status is unchanged

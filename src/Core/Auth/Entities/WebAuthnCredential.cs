@@ -14,7 +14,6 @@ public class WebAuthnCredential : ITableObject<Guid>
     public Guid UserId { get; set; }
     [MaxLength(50)]
     public string Name { get; set; }
-    [MaxLength(256)]
     public string PublicKey { get; set; }
     [MaxLength(256)]
     public string CredentialId { get; set; }
@@ -26,7 +25,6 @@ public class WebAuthnCredential : ITableObject<Guid>
     /// <summary>
     /// User key encrypted with this WebAuthn credential's public key (EncryptedPublicKey field).
     /// </summary>
-    [MaxLength(2000)]
     public string EncryptedUserKey { get; set; }
 
     /// <summary>
