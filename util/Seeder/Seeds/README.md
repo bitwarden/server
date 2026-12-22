@@ -10,7 +10,7 @@ Hand-crafted JSON fixtures and preset configurations for Bitwarden Seeder test d
 
 ## How Presets Work
 
-Fixtures (organizations, rosters, ciphers) are independent building blocks that never reference each other. A preset composes them together and defines cross-cutting relationships like folder assignments and favorites. Presets can reference fixture files, generate data inline, or mix both. See [docs/architecture.md](docs/architecture.md) for the full architecture guide.
+Fixtures (organizations, rosters, ciphers, secrets) are independent building blocks that never reference each other. A preset composes them together and defines cross-cutting relationships like folder assignments and favorites. Presets can reference fixture files, generate data inline, or mix both. See [docs/architecture.md](docs/architecture.md) for the full architecture guide.
 
 ## Presets
 
@@ -31,4 +31,4 @@ For verification queries used during density development, see [docs/verification
 
 ## Writing Fixtures
 
-For how to create new organization, roster, and cipher fixtures, see [docs/fixtures.md](docs/fixtures.md).
+For how to create new organization, roster, cipher, and secrets fixtures, see [docs/fixtures.md](docs/fixtures.md).

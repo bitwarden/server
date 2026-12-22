@@ -8,8 +8,8 @@ using Bit.Seeder.Steps;
 namespace Bit.Seeder.Pipeline;
 
 /// <summary>
-/// Registers cipher and folder steps on a <see cref="RecipeBuilder"/>: fixture and generated ciphers, attachments,
-/// folders, and the preset's cipher-to-collection, folder and favorite assignments.
+/// Registers cipher, folder and secret steps on a <see cref="RecipeBuilder"/>: fixture and generated ciphers,
+/// attachments, folders, secrets, and the preset's cipher-to-collection, folder and favorite assignments.
 /// </summary>
 public static class RecipeBuilderCipherExtensions
 {
@@ -247,6 +247,24 @@ public static class RecipeBuilderCipherExtensions
 
             builder.HasPersonalCiphers = true;
             builder.AddStep(_ => new GeneratePersonalCiphersStep(countPerUser, typeDist, pwDist, density, repromptEveryNthCipher));
+            return builder;
+        }
+
+        internal RecipeBuilder UseSecrets(string fixture)
+        {
+            builder.AddStep(_ => CreateSecretsStep.FromFixture(fixture));
+            return builder;
+        }
+
+        internal RecipeBuilder AddSecrets(int count, int projects)
+        {
+            if (!builder.HasGenerator)
+            {
+                throw new InvalidOperationException(
+                    "Generated secrets require a generator. Call WithGenerator() first.");
+            }
+
+            builder.AddStep(_ => CreateSecretsStep.FromCounts(count, projects));
             return builder;
         }
     }

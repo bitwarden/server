@@ -228,6 +228,27 @@
       },
       "required": ["countPerUser"]
     },
+    "secrets": {
+      "type": "object",
+      "description": "Secrets Manager projects and secrets. Use 'fixture' for a named fixture, or 'count' and 'projects' for generated data. Requires 'organization.secretsManager'.",
+      "additionalProperties": false,
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "description": "Name of a secrets fixture file (e.g., 'enterprise-basic'). Wins over 'count' and 'projects'."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of secrets to generate."
+        },
+        "projects": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of projects to generate. With 0, every generated secret is in no project."
+        }
+      }
+    },
     "policies": {
       "type": "object",
       "description": "Organization policy configuration.",

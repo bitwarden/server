@@ -533,6 +533,60 @@ public class PresetValidatorTests
         Assert.Contains("3 members", ex.Message);
     }
 
+    public static TheoryData<SecretsPresetCase> SecretsPresetsThatCannotSeed() =>
+    [
+        new() { HasSecretsManager = false, Expected = "has 'secrets' but no 'organization.secretsManager'" },
+        new() { Expected = "puts secrets in projects it doesn't list: 'DATABASE_URL' in 'billing-api (staging)'" },
+        new() { ExtraProject = "billing-api (production)", Expected = "lists 'billing-api (production)' more than once" },
+        new() { IsIndividual = true, Expected = "organization-only fields: secrets" }
+    ];
+
+    [Theory]
+    [MemberData(nameof(SecretsPresetsThatCannotSeed))]
+    public void Secrets_PresetThatCannotSeedThem_Throws(SecretsPresetCase presetCase)
+    {
+        var reader = new SeederStepTestHelpers.StubSeedReader().Add("secrets.vault", new SeedSecretCatalog
+        {
+            Projects =
+            [
+                new SeedProject { Name = "billing-api (production)" },
+                new SeedProject { Name = presetCase.ExtraProject }
+            ],
+            Secrets =
+            [
+                new SeedSecret { Key = "API_KEY", Value = "listed", Project = "billing-api (production)" },
+                new SeedSecret { Key = "LOG_LEVEL", Value = "no project" },
+                new SeedSecret { Key = "DATABASE_URL", Value = "unlisted", Project = "billing-api (staging)" }
+            ]
+        });
+        var preset = new SeedPreset
+        {
+            Organization = presetCase.IsIndividual ? null : new SeedPresetOrganization
+            {
+                Name = "Acme",
+                Domain = "acme.example",
+                Seats = 10,
+                SecretsManager = presetCase.HasSecretsManager ? new SeedPresetSecretsManager() : null
+            },
+            User = presetCase.IsIndividual
+                ? new SeedPresetIndividualUser { Email = "ada@acme.example", Premium = false, MaxStorageGb = 0 }
+                : null,
+            Secrets = new SeedPresetSecrets { Fixture = "vault" }
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "features.vault", reader));
+
+        Assert.Contains(presetCase.Expected, ex.Message);
+    }
+
+    public sealed record SecretsPresetCase
+    {
+        public bool IsIndividual { get; init; }
+        public bool HasSecretsManager { get; init; } = true;
+        public string ExtraProject { get; init; } = "billing-api (development)";
+        public required string Expected { get; init; }
+    }
+
     private static SeedPreset WithSecretsManager(SeedPreset preset, SeedPresetSecretsManager secretsManager) =>
         preset with
         {

@@ -78,7 +78,9 @@ internal sealed class RecipeExecutor
                 context.OrgKeys?.Key,
                 context.Registry.UserCredentials),
             context.Owner?.GatewayCustomerId,
-            context.Owner?.GatewaySubscriptionId);
+            context.Owner?.GatewaySubscriptionId,
+            context.Projects.Count,
+            context.Secrets.Count);
 
         var progress = context.Progress;
         progress?.Report(new PhaseStarted(SeederPhases.CommittingToDatabase, null));
