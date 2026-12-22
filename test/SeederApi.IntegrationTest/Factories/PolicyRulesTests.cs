@@ -1,4 +1,5 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyUpdateEvents.Interfaces;
 using Bit.Seeder.Factories;
@@ -46,4 +47,42 @@ public class PolicyRulesTests
     [InlineData("")]
     public void TryParseName_NumberOrUnknown_ReturnsFalse(string name) =>
         Assert.False(PolicyRules.TryParseName(name, out _));
+
+    [Fact]
+    public void EnsureCanSet_TurnOnWithoutSingleOrg_Throws()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            PolicyRules.EnsureCanSet(PolicyType.ResetPassword, true, [Row(PolicyType.SingleOrg, false)]));
+
+        Assert.Contains("ResetPassword", ex.Message);
+        Assert.Contains("SingleOrg", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureCanSet_TurnOnWithSingleOrg_Passes() =>
+        PolicyRules.EnsureCanSet(PolicyType.ResetPassword, true, [Row(PolicyType.SingleOrg, true)]);
+
+    [Fact]
+    public void EnsureCanSet_TurnOffWithoutSingleOrg_Passes() =>
+        PolicyRules.EnsureCanSet(PolicyType.ResetPassword, false, []);
+
+    [Fact]
+    public void EnsureCanSet_TurnOffSingleOrgWhileNeeded_Throws()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => PolicyRules.EnsureCanSet(
+            PolicyType.SingleOrg, false, [Row(PolicyType.SingleOrg, true), Row(PolicyType.RequireSso, true)]));
+
+        Assert.Contains("RequireSso", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureCanSet_TurnOffSingleOrgWhenDependentIsOff_Passes() =>
+        PolicyRules.EnsureCanSet(
+            PolicyType.SingleOrg, false, [Row(PolicyType.SingleOrg, true), Row(PolicyType.RequireSso, false)]);
+
+    [Fact]
+    public void EnsureCanSet_UndefinedType_Throws() =>
+        Assert.Throws<InvalidOperationException>(() => PolicyRules.EnsureCanSet((PolicyType)99, true, []));
+
+    private static Policy Row(PolicyType type, bool enabled) => PolicySeeder.Create(Guid.NewGuid(), type, enabled);
 }

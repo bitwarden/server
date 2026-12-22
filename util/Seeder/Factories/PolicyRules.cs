@@ -1,3 +1,4 @@
+﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 
 namespace Bit.Seeder.Factories;
@@ -41,4 +42,37 @@ public static class PolicyRules
     /// </summary>
     public static IReadOnlyList<PolicyType> FindMissingSingleOrg(IReadOnlyCollection<PolicyType> enabled) =>
         enabled.Contains(PolicyType.SingleOrg) ? [] : enabled.Where(RequiresSingleOrg.Contains).ToList();
+
+    /// <summary>
+    /// Throws when setting the policy would leave a policy that needs Single Organization enabled without it.
+    /// </summary>
+    /// <param name="type">The policy to set</param>
+    /// <param name="enabled">Whether the policy is being turned on or off</param>
+    /// <param name="existing">The organization's current policies</param>
+    /// <exception cref="InvalidOperationException">Thrown when the type is undefined or the dependency is not met</exception>
+    internal static void EnsureCanSet(PolicyType type, bool enabled, IReadOnlyCollection<Policy> existing)
+    {
+        if (!Enum.IsDefined(type))
+        {
+            throw new InvalidOperationException($"{type} is not a PolicyType value.");
+        }
+
+        var enabledTypes = existing.Where(p => p.Enabled).Select(p => p.Type).ToHashSet();
+
+        if (enabled && RequiresSingleOrg.Contains(type) && !enabledTypes.Contains(PolicyType.SingleOrg))
+        {
+            throw new InvalidOperationException(
+                $"Policy {type} requires the SingleOrg policy. Turn on SingleOrg first.");
+        }
+
+        if (!enabled && type == PolicyType.SingleOrg)
+        {
+            var dependents = enabledTypes.Where(RequiresSingleOrg.Contains).ToList();
+            if (dependents.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"SingleOrg is required by {string.Join(", ", dependents)}. Turn those policies off first.");
+            }
+        }
+    }
 }

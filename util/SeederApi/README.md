@@ -268,6 +268,44 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
+<summary>Setting an Organization Policy</summary>
+
+`OrganizationPolicyScene` turns one policy of an existing organization on or off. The organization's plan must have
+policies (Enterprise), or set `overrides.usePolicies` when you seed it.
+
+| Argument         | Required | Notes                                                                                        |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `organizationId` | Yes      | The organization, for example `organizationId` from `SingleOrganizationScene`.               |
+| `type`           | Yes      | The **numeric value** of the `PolicyType`. In the example below, `3` is `SingleOrg`.         |
+| `enabled`        | Yes      | `true` turns the policy on, `false` turns it off.                                            |
+| `data`           | No       | The policy's settings, with camelCase keys, for example `{ "autoEnrollEnabled": true }`.     |
+
+If the organization already has the policy, the scene replaces it. Leaving out `data` resets the settings.
+
+A policy that needs Single Organization is rejected until `SingleOrg` is on, and `SingleOrg` can't be turned off while
+such a policy is on.
+
+> [!NOTE]
+> The scene writes the policy row only. Apart from the Single Organization dependency, it does not apply the server's
+> policy rules or side effects, so the caller sets up any other state the policy needs.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "OrganizationPolicyScene",
+    "arguments": {
+      "organizationId": "42bcf05d-7ad0-4e27-8b53-b3b700acc664",
+      "type": 3,
+      "enabled": true
+    }
+  }'
+```
+
+</details>
+
+<details>
 <summary>Seeding a User with Billing Gateway Identity</summary>
 
 `SingleUserScene` seeds a standalone user. Beyond `email` and `password`, the request accepts:
