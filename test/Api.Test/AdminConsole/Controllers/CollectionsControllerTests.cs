@@ -824,7 +824,7 @@ public class CollectionsControllerTests
         sutProvider.GetDependency<ICurrentContext>()
             .UserId.Returns(actingUser.Id);
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
-            .IsEnabled(FeatureFlagKeys.AuthorizationServices)
+            .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
             .Returns(newAuthorizationEnabled);
     }
 

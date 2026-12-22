@@ -261,7 +261,7 @@ public class CollectionsController : Controller
             throw new NotFoundException("One or more collections not found.");
         }
 
-        var authorized = _featureService.IsEnabled(FeatureFlagKeys.AuthorizationServices)
+        var authorized = _featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
             ? await AuthorizeBulkCollectionAccessAsync(orgId, collections)
             : (await _authorizationService.AuthorizeAsync(User, collections,
                 [BulkCollectionOperations.ModifyUserAccess, BulkCollectionOperations.ModifyGroupAccess])).Succeeded;
