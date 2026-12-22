@@ -1,174 +1,80 @@
 ﻿using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Api.AdminConsole.Authorization.Groups;
 using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Context;
-using Bit.Core.Entities;
+using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations;
-using Bit.Core.Repositories;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
-using NSubstitute.ReturnsExtensions;
 using Xunit;
 
 namespace Bit.Api.Test.AdminConsole.Authorization;
 
+/// <summary>
+/// Covers what the endpoint tests cannot reach, because the controller or its role attribute rejects the request first.
+/// GroupsControllerCollectionAccessTests in Api.IntegrationTest covers the rest.
+/// </summary>
 [SutProviderCustomize]
 public class GroupsAuthorizationServiceTests
 {
     [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_ReturnsThePostedCollectionsTheCallerCannotModify(
-        SutProvider<GroupsAuthorizationService> sutProvider,
-        Guid organizationId, Guid groupId, Guid authorizedCollectionId, Guid unauthorizedCollectionId)
+    public async Task AuthorizeCreateAsync_WhenCallerCannotManageGroups_ReturnsNotAuthorized(
+        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId)
     {
-        List<Guid> postedCollectionIds = [authorizedCollectionId, unauthorizedCollectionId];
-        SetupGroupAccess(sutProvider, organizationId, postedCollectionIds, [authorizedCollectionId]);
+        sutProvider.GetDependency<ICurrentContext>().ManageGroups(organizationId).Returns(false);
 
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, postedCollectionIds, [], []);
+        var error = await sutProvider.Sut.AuthorizeCreateAsync(organizationId, []);
 
-        Assert.Equal([unauthorizedCollectionId], result.UnauthorizedPostedCollectionIds);
+        Assert.IsType<GroupSaveNotAuthorized>(error);
     }
 
     [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_ReturnsTheCurrentCollectionsTheCallerCannotModify(
-        SutProvider<GroupsAuthorizationService> sutProvider,
-        Guid organizationId, Guid groupId, Guid authorizedCollectionId, Guid unauthorizedCollectionId)
+    public async Task AuthorizeUpdateAsync_WhenCallerCannotManageGroups_ReturnsNotAuthorized(
+        SutProvider<GroupsAuthorizationService> sutProvider, Group group)
     {
-        List<Guid> currentCollectionIds = [authorizedCollectionId, unauthorizedCollectionId];
-        SetupGroupAccess(sutProvider, organizationId, currentCollectionIds, [authorizedCollectionId]);
+        sutProvider.GetDependency<ICurrentContext>().ManageGroups(group.OrganizationId).Returns(false);
 
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], currentCollectionIds, []);
+        var result = await sutProvider.Sut.AuthorizeUpdateAsync(group.OrganizationId, group, [], []);
 
-        Assert.Equal([unauthorizedCollectionId], result.UnauthorizedCurrentCollectionIds);
-    }
-
-    /// <summary>
-    /// A collection that does not exist, or that belongs to another organization, is left out of the authorization
-    /// service's result. The caller must see it as unauthorized rather than as silently ignored.
-    /// </summary>
-    [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenAPostedCollectionDoesNotExist_ReportsItAsUnauthorized(
-        SutProvider<GroupsAuthorizationService> sutProvider,
-        Guid organizationId, Guid groupId, Guid unknownCollectionId)
-    {
-        List<Guid> postedCollectionIds = [unknownCollectionId];
-        SetupGroupAccess(sutProvider, organizationId, postedCollectionIds, []);
-
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, postedCollectionIds, [], []);
-
-        Assert.Equal([unknownCollectionId], result.UnauthorizedPostedCollectionIds);
+        Assert.IsType<GroupSaveNotAuthorized>(result.AsError);
     }
 
     [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenCreatingAGroup_CanAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid callerUserId)
+    public async Task AuthorizeUpdateAsync_WhenGroupBelongsToAnotherOrganization_ReturnsNotAuthorized(
+        SutProvider<GroupsAuthorizationService> sutProvider, Group group, Guid organizationId)
     {
-        SetupSelfAsPostedMember(sutProvider, organizationId, callerUserId,
-            allowAdminAccessToAllCollectionItems: false, callerIsAlreadyInGroup: false, out var postedUserIds);
+        sutProvider.GetDependency<ICurrentContext>().ManageGroups(Arg.Any<Guid>()).Returns(true);
 
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, null, [], [], postedUserIds);
+        var result = await sutProvider.Sut.AuthorizeUpdateAsync(organizationId, group, [], []);
 
-        Assert.True(result.CanAddSelfToGroup);
+        Assert.IsType<GroupSaveNotAuthorized>(result.AsError);
     }
 
     [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenAddingSelfToAGroup_CannotAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid groupId, Guid callerUserId)
+    public async Task AuthorizeUpdateAsync_ReturnsPostedAccessAndCurrentAccessTheCallerCannotChange(
+        SutProvider<GroupsAuthorizationService> sutProvider, Group group,
+        Guid editedId, Guid removedId, Guid readonlyId)
     {
-        SetupSelfAsPostedMember(sutProvider, organizationId, callerUserId,
-            allowAdminAccessToAllCollectionItems: false, callerIsAlreadyInGroup: false, out var postedUserIds);
+        var posted = new CollectionAccessSelection { Id = editedId, Manage = true };
+        var readonlyAccess = new CollectionAccessSelection { Id = readonlyId, HidePasswords = true };
+        List<CollectionAccessSelection> current =
+            [new() { Id = editedId, ReadOnly = true }, new() { Id = removedId }, readonlyAccess];
 
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], [], postedUserIds);
-
-        Assert.False(result.CanAddSelfToGroup);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenAlreadyInTheGroup_CanAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid groupId, Guid callerUserId)
-    {
-        SetupSelfAsPostedMember(sutProvider, organizationId, callerUserId,
-            allowAdminAccessToAllCollectionItems: false, callerIsAlreadyInGroup: true, out var postedUserIds);
-
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], [], postedUserIds);
-
-        Assert.True(result.CanAddSelfToGroup);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenAdminAccessToAllCollectionItemsIsAllowed_CanAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid groupId, Guid callerUserId)
-    {
-        SetupSelfAsPostedMember(sutProvider, organizationId, callerUserId,
-            allowAdminAccessToAllCollectionItems: true, callerIsAlreadyInGroup: false, out var postedUserIds);
-
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], [], postedUserIds);
-
-        Assert.True(result.CanAddSelfToGroup);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenTheCallerIsNotAnOrganizationMember_CanAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid groupId, Guid callerUserId)
-    {
-        SetupOrganizationAbility(sutProvider, organizationId, allowAdminAccessToAllCollectionItems: false);
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(callerUserId);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callerUserId).ReturnsNull();
-
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], [], [Guid.NewGuid()]);
-
-        Assert.True(result.CanAddSelfToGroup);
-    }
-
-    [Theory, BitAutoData]
-    public async Task AuthorizeSaveAsync_WhenNotAddingSelf_CanAddSelf(
-        SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId, Guid groupId, Guid callerUserId,
-        OrganizationUser callerOrganizationUser, Guid otherOrganizationUserId)
-    {
-        SetupOrganizationAbility(sutProvider, organizationId, allowAdminAccessToAllCollectionItems: false);
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(callerUserId);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callerUserId).Returns(callerOrganizationUser);
-
-        var result = await sutProvider.Sut.AuthorizeSaveAsync(organizationId, groupId, [], [],
-            [otherOrganizationUserId]);
-
-        Assert.True(result.CanAddSelfToGroup);
-        await sutProvider.GetDependency<IGroupRepository>().DidNotReceiveWithAnyArgs()
-            .GetManyUserIdsByIdAsync(default);
-    }
-
-    private static void SetupGroupAccess(SutProvider<GroupsAuthorizationService> sutProvider, Guid organizationId,
-        IReadOnlyCollection<Guid> requestedCollectionIds, HashSet<Guid> authorizedCollectionIds) =>
-        sutProvider.GetDependency<ICollectionAuthorizationService>()
-            .AuthorizeModifyGroupAccessAsync(organizationId,
-                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(requestedCollectionIds)))
-            .Returns(authorizedCollectionIds);
-
-    private static void SetupOrganizationAbility(SutProvider<GroupsAuthorizationService> sutProvider,
-        Guid organizationId, bool allowAdminAccessToAllCollectionItems) =>
+        sutProvider.GetDependency<ICurrentContext>().ManageGroups(group.OrganizationId).Returns(true);
         sutProvider.GetDependency<IOrganizationAbilityCacheService>()
-            .GetOrganizationAbilityAsync(organizationId)
-            .Returns(new OrganizationAbility
-            {
-                Id = organizationId,
-                AllowAdminAccessToAllCollectionItems = allowAdminAccessToAllCollectionItems,
-            });
+            .GetOrganizationAbilityAsync(group.OrganizationId)
+            .Returns(new OrganizationAbility { AllowAdminAccessToAllCollectionItems = true });
+        sutProvider.GetDependency<IGroupRepository>().GetByIdWithCollectionsAsync(group.Id)
+            .Returns(new Tuple<Group?, ICollection<CollectionAccessSelection>>(group, current));
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyGroupAccessAsync(group.OrganizationId, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(new HashSet<Guid> { editedId, removedId });
 
-    private static void SetupSelfAsPostedMember(SutProvider<GroupsAuthorizationService> sutProvider,
-        Guid organizationId, Guid callerUserId, bool allowAdminAccessToAllCollectionItems,
-        bool callerIsAlreadyInGroup, out List<Guid> postedUserIds)
-    {
-        var callerOrganizationUser = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = organizationId };
-        postedUserIds = [callerOrganizationUser.Id];
+        var result = await sutProvider.Sut.AuthorizeUpdateAsync(group.OrganizationId, group, [posted], []);
 
-        SetupOrganizationAbility(sutProvider, organizationId, allowAdminAccessToAllCollectionItems);
-        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(callerUserId);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetByOrganizationAsync(organizationId, callerUserId).Returns(callerOrganizationUser);
-        sutProvider.GetDependency<IGroupRepository>().GetManyUserIdsByIdAsync(Arg.Any<Guid>())
-            .Returns(callerIsAlreadyInGroup ? [callerOrganizationUser.Id] : new List<Guid>());
+        Assert.Equal([posted, readonlyAccess], result.AsSuccess);
     }
 }

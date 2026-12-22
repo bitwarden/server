@@ -1,8 +1,10 @@
 ﻿using System.Security.Claims;
 using Bit.Api.AdminConsole.Authorization.Collections;
+using Bit.Api.AdminConsole.Authorization.Groups;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request;
 using Bit.Api.Models.Request;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Groups.Interfaces;
@@ -311,4 +313,53 @@ public class GroupsControllerPutTests
             .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns(callInfo => callInfo.Arg<IEnumerable<Guid>>().Select(guid => new Collection { Id = guid }).ToList());
     }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Put_WithCollectionAuthorizationServices_SavesTheAuthorizedCollectionAccess(
+        Organization organization, Group group, GroupRequestModel groupRequestModel,
+        List<CollectionAccessSelection> authorizedAccess, SutProvider<GroupsController> sutProvider)
+    {
+        group.OrganizationId = organization.Id;
+        EnableCollectionAuthorizationServices(sutProvider);
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IGroupRepository>().GetByIdAsync(group.Id).Returns(group);
+        var postedCollectionIds = groupRequestModel.Collections.Select(c => c.Id).ToList();
+        sutProvider.GetDependency<IGroupsAuthorizationService>()
+            .AuthorizeUpdateAsync(organization.Id, group,
+                Arg.Is<IReadOnlyCollection<CollectionAccessSelection>>(access =>
+                    access.Select(a => a.Id).SequenceEqual(postedCollectionIds)),
+                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(groupRequestModel.Users)))
+            .Returns(authorizedAccess);
+
+        await sutProvider.Sut.Put(organization.Id, group.Id, groupRequestModel);
+
+        await sutProvider.GetDependency<IUpdateGroupCommand>().Received(1)
+            .UpdateGroupAsync(group, organization, authorizedAccess, groupRequestModel.Users);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Put_WithCollectionAuthorizationServices_NotAuthorized_Throws(Organization organization,
+        Group group, GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
+    {
+        group.OrganizationId = organization.Id;
+        EnableCollectionAuthorizationServices(sutProvider);
+        sutProvider.GetDependency<IGroupRepository>().GetByIdAsync(group.Id).Returns(group);
+        sutProvider.GetDependency<IGroupsAuthorizationService>()
+            .AuthorizeUpdateAsync(organization.Id, group, Arg.Any<IReadOnlyCollection<CollectionAccessSelection>>(),
+                Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(new CannotAddSelfToGroup());
+
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.Put(organization.Id, group.Id, groupRequestModel));
+
+        await sutProvider.GetDependency<IUpdateGroupCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateGroupAsync(default!, default!, default, default);
+    }
+
+    private static void EnableCollectionAuthorizationServices(SutProvider<GroupsController> sutProvider) =>
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
+            .Returns(true);
 }

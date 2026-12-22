@@ -1,7 +1,11 @@
 ﻿using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.AdminConsole.Utilities.v2;
+using Bit.Core.AdminConsole.Utilities.v2.Results;
 using Bit.Core.Context;
+using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 
 namespace Bit.Api.AdminConsole.Authorization.Groups;
@@ -13,51 +17,73 @@ public class GroupsAuthorizationService(
     IOrganizationAbilityCacheService organizationAbilityCacheService,
     ICollectionAuthorizationService collectionAuthorizationService) : IGroupsAuthorizationService
 {
-    public async Task<GroupsAuthorizationResult> AuthorizeSaveAsync(
-        Guid organizationId,
-        Guid? groupId,
-        IReadOnlyCollection<Guid> postedCollectionIds,
-        IReadOnlyCollection<Guid> currentCollectionIds,
-        IReadOnlyCollection<Guid> postedUserIds)
+    public async Task<Error?> AuthorizeCreateAsync(Guid organizationId, IReadOnlyCollection<Guid> postedCollectionIds)
     {
-        var authorizedPostedCollectionIds =
-            await collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(organizationId, postedCollectionIds);
-        var authorizedCurrentCollectionIds =
-            await collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(organizationId, currentCollectionIds);
+        if (!await currentContext.ManageGroups(organizationId))
+        {
+            return new GroupSaveNotAuthorized();
+        }
 
-        return new GroupsAuthorizationResult(
-            await CanAddSelfToGroupAsync(organizationId, groupId, postedUserIds),
-            postedCollectionIds.Except(authorizedPostedCollectionIds).ToHashSet(),
-            currentCollectionIds.Except(authorizedCurrentCollectionIds).ToHashSet());
+        var authorizedCollectionIds =
+            await collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(organizationId, postedCollectionIds);
+
+        return postedCollectionIds.All(authorizedCollectionIds.Contains) ? null : new GroupSaveNotAuthorized();
     }
 
-    private async Task<bool> CanAddSelfToGroupAsync(
+    public async Task<CommandResult<List<CollectionAccessSelection>>> AuthorizeUpdateAsync(
         Guid organizationId,
-        Guid? groupId,
+        Group group,
+        IReadOnlyCollection<CollectionAccessSelection> postedCollections,
         IReadOnlyCollection<Guid> postedUserIds)
     {
-        // Creating a group has never had this rule. It is not watertight on update either: a caller can create an
-        // empty group with themselves in it, then add collections through update as an existing member.
-        if (groupId is null)
+        if (group.OrganizationId != organizationId || !await currentContext.ManageGroups(organizationId))
         {
-            return true;
+            return new GroupSaveNotAuthorized();
         }
 
-        var organizationAbility = await organizationAbilityCacheService.GetOrganizationAbilityAsync(organizationId);
+        if (await IsAddingSelfWithoutPermissionAsync(group, postedUserIds))
+        {
+            return new CannotAddSelfToGroup();
+        }
+
+        var (_, currentCollections) = await groupRepository.GetByIdWithCollectionsAsync(group.Id);
+
+        var collectionIds = postedCollections.Concat(currentCollections).Select(c => c.Id).Distinct().ToList();
+        var authorizedCollectionIds =
+            await collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(organizationId, collectionIds);
+
+        if (postedCollections.Any(c => !authorizedCollectionIds.Contains(c.Id)))
+        {
+            return new GroupSaveNotAuthorized();
+        }
+
+        return postedCollections
+            .Concat(currentCollections.Where(c => !authorizedCollectionIds.Contains(c.Id)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Returns true if the caller is adding themselves to the group in an organization that does not allow admins to
+    /// access all collections. Otherwise they could give themselves collection access through the group.
+    /// </summary>
+    private async Task<bool> IsAddingSelfWithoutPermissionAsync(Group group, IReadOnlyCollection<Guid> postedUserIds)
+    {
+        var organizationAbility =
+            await organizationAbilityCacheService.GetOrganizationAbilityAsync(group.OrganizationId);
         if (organizationAbility is { AllowAdminAccessToAllCollectionItems: true } || !currentContext.UserId.HasValue)
         {
-            return true;
+            return false;
         }
 
-        // A provider is not an organization member, so it has no organization user to add.
+        // Null if the caller is a provider user who is not also a member of the organization.
         var callerOrganizationUser =
-            await organizationUserRepository.GetByOrganizationAsync(organizationId, currentContext.UserId.Value);
+            await organizationUserRepository.GetByOrganizationAsync(group.OrganizationId, currentContext.UserId.Value);
         if (callerOrganizationUser is null || !postedUserIds.Contains(callerOrganizationUser.Id))
         {
-            return true;
+            return false;
         }
 
-        var currentGroupUserIds = await groupRepository.GetManyUserIdsByIdAsync(groupId.Value);
-        return currentGroupUserIds.Contains(callerOrganizationUser.Id);
+        var currentUserIds = await groupRepository.GetManyUserIdsByIdAsync(group.Id);
+        return !currentUserIds.Contains(callerOrganizationUser.Id);
     }
 }

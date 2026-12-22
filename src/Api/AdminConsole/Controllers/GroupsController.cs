@@ -10,11 +10,11 @@ using Bit.Api.AdminConsole.Models.Response;
 using Bit.Api.Models.Response;
 using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.OrganizationFeatures.Groups;
 using Bit.Core.AdminConsole.OrganizationFeatures.Groups.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
 using Bit.Core.Exceptions;
-using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.OrganizationAuthorization;
@@ -133,28 +133,22 @@ public class GroupsController : Controller
     [Authorize<ManageGroupsRequirement>]
     public async Task<GroupResponseModel> Post([FromRoute] Guid orgId, [FromBody] GroupRequestModel model)
     {
-        // Check the user has permission to grant access to the collections for the new group
-        if (model.Collections?.Any() == true)
+        if (_featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices))
         {
-            bool authorized;
-            if (_featureService.IsEnabled(FeatureFlagKeys.AuthorizationServices))
+            var error = await _groupsAuthorizationService.AuthorizeCreateAsync(
+                orgId, model.Collections?.Select(c => c.Id).ToList() ?? []);
+            if (error is not null)
             {
-                var authorizationResult = await _groupsAuthorizationService.AuthorizeSaveAsync(
-                    orgId,
-                    groupId: null,
-                    model.Collections.Select(c => c.Id).ToList(),
-                    currentCollectionIds: [],
-                    model.Users?.ToList() ?? []);
-                authorized = authorizationResult.UnauthorizedPostedCollectionIds.Count == 0;
+                throw error.ToException();
             }
-            else
-            {
-                var collections = await _collectionRepository.GetManyByManyIdsAsync(model.Collections.Select(a => a.Id));
-                authorized =
-                    (await _authorizationService.AuthorizeAsync(User, collections, BulkCollectionOperations.ModifyGroupAccess))
-                    .Succeeded;
-            }
-
+        }
+        // Check the user has permission to grant access to the collections for the new group
+        else if (model.Collections?.Any() == true)
+        {
+            var collections = await _collectionRepository.GetManyByManyIdsAsync(model.Collections.Select(a => a.Id));
+            var authorized =
+                (await _authorizationService.AuthorizeAsync(User, collections, BulkCollectionOperations.ModifyGroupAccess))
+                .Succeeded;
             if (!authorized)
             {
                 throw new NotFoundException();
@@ -172,63 +166,17 @@ public class GroupsController : Controller
     [Authorize<ManageGroupsRequirement>]
     public async Task<GroupResponseModel> Put([FromRoute] Guid orgId, Guid id, [FromBody] GroupRequestModel model)
     {
+        if (_featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices))
+        {
+            return await PutVNextAsync(orgId, id, model);
+        }
+
         var (group, currentAccess) = await _groupRepository.GetByIdWithCollectionsAsync(id);
         if (group == null || group.OrganizationId != orgId)
         {
             throw new NotFoundException();
         }
 
-        var readonlyCollectionIds = _featureService.IsEnabled(FeatureFlagKeys.AuthorizationServices)
-            ? await AuthorizeGroupSaveAsync(orgId, id, model, currentAccess)
-            : await AuthorizeGroupSaveWithHandlerAsync(orgId, id, model, currentAccess);
-
-        // The client only sends collections that the saving user has permissions to edit.
-        // We need to combine these with collections that the user doesn't have permissions for, so that we don't
-        // accidentally overwrite those
-        var editedCollectionAccess = model.Collections
-            .Select(c => c.ToSelectionReadOnly());
-        var readonlyCollectionAccess = currentAccess
-            .Where(ca => readonlyCollectionIds.Contains(ca.Id));
-        var collectionsToSave = editedCollectionAccess
-            .Concat(readonlyCollectionAccess)
-            .ToList();
-
-        var organization = await _organizationRepository.GetByIdAsync(orgId);
-
-        await _updateGroupCommand.UpdateGroupAsync(model.ToGroup(group), organization, collectionsToSave, model.Users);
-        return new GroupResponseModel(group);
-    }
-
-    /// <summary>
-    /// Authorizes the group save and returns the IDs of the group's current collections that the caller cannot
-    /// change.
-    /// </summary>
-    private async Task<IReadOnlySet<Guid>> AuthorizeGroupSaveAsync(Guid orgId, Guid id, GroupRequestModel model,
-        ICollection<CollectionAccessSelection> currentAccess)
-    {
-        var authorizationResult = await _groupsAuthorizationService.AuthorizeSaveAsync(
-            orgId,
-            id,
-            model.Collections.Select(c => c.Id).ToList(),
-            currentAccess.Select(ca => ca.Id).ToList(),
-            model.Users?.ToList() ?? []);
-
-        if (!authorizationResult.CanAddSelfToGroup)
-        {
-            throw new BadRequestException("You cannot add yourself to groups.");
-        }
-
-        if (authorizationResult.UnauthorizedPostedCollectionIds.Count > 0)
-        {
-            throw new NotFoundException();
-        }
-
-        return authorizationResult.UnauthorizedCurrentCollectionIds;
-    }
-
-    private async Task<IReadOnlySet<Guid>> AuthorizeGroupSaveWithHandlerAsync(Guid orgId, Guid id,
-        GroupRequestModel model, ICollection<CollectionAccessSelection> currentAccess)
-    {
         // Authorization check:
         // If admins are not allowed access to all collections, you cannot add yourself to a group.
         // No error is thrown for this, we just don't update groups.
@@ -259,6 +207,9 @@ public class GroupsController : Controller
             }
         }
 
+        // The client only sends collections that the saving user has permissions to edit.
+        // We need to combine these with collections that the user doesn't have permissions for, so that we don't
+        // accidentally overwrite those
         var currentCollections = await _collectionRepository
             .GetManyByManyIdsAsync(currentAccess.Select(cas => cas.Id));
 
@@ -272,7 +223,43 @@ public class GroupsController : Controller
             }
         }
 
-        return readonlyCollectionIds;
+        var editedCollectionAccess = model.Collections
+            .Select(c => c.ToSelectionReadOnly());
+        var readonlyCollectionAccess = currentAccess
+            .Where(ca => readonlyCollectionIds.Contains(ca.Id));
+        var collectionsToSave = editedCollectionAccess
+            .Concat(readonlyCollectionAccess)
+            .ToList();
+
+        var organization = await _organizationRepository.GetByIdAsync(orgId);
+
+        await _updateGroupCommand.UpdateGroupAsync(model.ToGroup(group), organization, collectionsToSave, model.Users);
+        return new GroupResponseModel(group);
+    }
+
+    private async Task<GroupResponseModel> PutVNextAsync(Guid orgId, Guid id, GroupRequestModel model)
+    {
+        var group = await _groupRepository.GetByIdAsync(id);
+        if (group == null || group.OrganizationId != orgId)
+        {
+            throw new NotFoundException();
+        }
+
+        var authorizationResult = await _groupsAuthorizationService.AuthorizeUpdateAsync(
+            orgId,
+            group,
+            model.Collections.Select(c => c.ToSelectionReadOnly()).ToList(),
+            model.Users?.ToList() ?? []);
+        if (authorizationResult.IsError)
+        {
+            throw authorizationResult.AsError.ToException();
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(orgId);
+
+        await _updateGroupCommand.UpdateGroupAsync(
+            model.ToGroup(group), organization, authorizationResult.AsSuccess, model.Users);
+        return new GroupResponseModel(group);
     }
 
     [HttpDelete("{id}")]
