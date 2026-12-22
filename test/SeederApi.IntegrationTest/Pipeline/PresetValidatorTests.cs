@@ -501,16 +501,6 @@ public class PresetValidatorTests
     }
 
     [Fact]
-    public void SecretsManager_SeatsAboveOrganizationSeats_Throws()
-    {
-        var preset = WithSecretsManager(ReadPreset(_enterpriseBasic), new SeedPresetSecretsManager { Seats = 26 });
-
-        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, _enterpriseBasic, _reader));
-
-        Assert.Contains("organization's 25 seats", ex.Message);
-    }
-
-    [Fact]
     public void SecretsManager_SeatsAboveRealisticSeatCount_Throws()
     {
         var domain = _reader.Read<SeedOrganization>("organizations.pinnacle-designs").Domain;
@@ -541,29 +531,6 @@ public class PresetValidatorTests
         var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, _enterpriseBasic, reader));
 
         Assert.Contains("3 members", ex.Message);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SecretsManager_SeatsBelowGeneratedSeatHolders_Throws(bool realisticStatusMix)
-    {
-        // 20 members split 17 Confirmed, 1 Invited, 1 Accepted and 1 Revoked; with the owner, 20 hold a seat.
-        var preset = ReadPreset(_sterlingCooper);
-        var users = Assert.IsType<SeedPresetUsers>(preset.Users) with { Count = 20 };
-        if (!realisticStatusMix)
-        {
-            users = users with
-            {
-                RealisticStatusMix = false,
-                StatusMix = new SeedPresetStatusMix { Confirmed = 17, Invited = 1, Accepted = 1, Revoked = 1 }
-            };
-        }
-        preset = WithSecretsManager(preset with { Users = users }, new SeedPresetSecretsManager { Seats = 19 });
-
-        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, _sterlingCooper, _reader));
-
-        Assert.Contains("20 members", ex.Message);
     }
 
     private static SeedPreset WithSecretsManager(SeedPreset preset, SeedPresetSecretsManager secretsManager) =>

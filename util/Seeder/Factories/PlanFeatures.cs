@@ -153,8 +153,9 @@ public static class PlanFeatures
         }
 
         var effectiveSeats = ResolveSmSeats(smSeats, smBase.FixedSeats, seats);
+        var machineAccounts = machineAccountLimit ?? smBase.MachineAccounts;
         if (smBase.FixedSeats is { } fixedSeats &&
-            (effectiveSeats != fixedSeats || (machineAccountLimit ?? smBase.MachineAccounts) != smBase.MachineAccounts))
+            (effectiveSeats != fixedSeats || machineAccounts != smBase.MachineAccounts))
         {
             throw Rejected(
                 $"The {planType} plan has fixed limits of {fixedSeats} Secrets Manager seats and {smBase.MachineAccounts} machine accounts.");
