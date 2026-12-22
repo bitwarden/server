@@ -171,6 +171,9 @@ public class SendValidationServiceTests
         sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendOptionsPolicyRequirement>(userId)
             .Returns(new SendOptionsPolicyRequirement { DisableHideEmail = true });
 
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendControlsPolicyRequirement>(userId)
+            .Returns(new SendControlsPolicyRequirement());
+
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.ValidateUserCanSaveAsync(userId, send));
         Assert.Contains("you are not allowed to hide your email address", exception.Message);
     }
@@ -277,6 +280,67 @@ public class SendValidationServiceTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.ValidateUserCanSaveAsync(userId, send));
         Assert.Equal("Due to an Enterprise policy your Sends must be protected by email verification and access granted only to the following domain(s): bitwarden.com", exception.Message);
+    }
+
+    [Theory]
+    [BitAutoData(SendType.Text, SendType.File, "File")]
+    [BitAutoData(SendType.File, SendType.Text, "Text")]
+    public async Task ValidateUserCanSaveAsync_WhenSendTypeNotAllowedByPolicy_Throws(
+        SendType sendType, SendType allowedSendType, string allowedSendTypeName,
+        SutProvider<SendValidationService> sutProvider, Send send, Guid userId)
+    {
+        send.Type = sendType;
+        send.HideEmail = false;
+        StubPolicies(sutProvider, userId);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendControlsPolicyRequirement>(userId)
+            .Returns(new SendControlsPolicyRequirement { AllowedSendTypes = [allowedSendType] });
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.ValidateUserCanSaveAsync(userId, send));
+        Assert.Equal($"Due to an Enterprise policy your Sends must be of the following types: {allowedSendTypeName}", exception.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateUserCanSaveAsync_WhenSendTypeNotAllowedByPolicy_ListsItemType(
+        SutProvider<SendValidationService> sutProvider, Send send, Guid userId)
+    {
+        send.Type = SendType.Text;
+        send.HideEmail = false;
+        StubPolicies(sutProvider, userId);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendControlsPolicyRequirement>(userId)
+            .Returns(new SendControlsPolicyRequirement { AllowedSendTypes = [SendType.File, SendType.Item] });
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.ValidateUserCanSaveAsync(userId, send));
+        Assert.Equal("Due to an Enterprise policy your Sends must be of the following types: File, Item", exception.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateUserCanSaveAsync_WhenSendTypeAllowedByPolicy_Success(
+        SutProvider<SendValidationService> sutProvider, Send send, Guid userId)
+    {
+        send.Type = SendType.Text;
+        send.HideEmail = false;
+        StubPolicies(sutProvider, userId);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendControlsPolicyRequirement>(userId)
+            .Returns(new SendControlsPolicyRequirement { AllowedSendTypes = [SendType.Text, SendType.File] });
+
+        // No exception implies success
+        await sutProvider.Sut.ValidateUserCanSaveAsync(userId, send);
+    }
+
+    [Theory]
+    [BitAutoData(SendType.Text)]
+    [BitAutoData(SendType.File)]
+    public async Task ValidateUserCanSaveAsync_WhenNoSendTypeAllowedByPolicy_ThrowsSendDisabled(
+        SendType sendType, SutProvider<SendValidationService> sutProvider, Send send, Guid userId)
+    {
+        send.Type = sendType;
+        send.HideEmail = false;
+        StubPolicies(sutProvider, userId);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<SendControlsPolicyRequirement>(userId)
+            .Returns(new SendControlsPolicyRequirement { DisableSend = true, AllowedSendTypes = [] });
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.ValidateUserCanSaveAsync(userId, send));
+        Assert.Equal("Due to an Enterprise policy, you are only able to delete an existing Send.", exception.Message);
     }
 
     [Theory, BitAutoData]

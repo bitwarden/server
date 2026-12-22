@@ -79,7 +79,7 @@ public class SsoController : Controller
     [HttpGet]
     public async Task<IActionResult> Login(string returnUrl)
     {
-        var context = await _interaction.GetAuthorizationContextAsync(returnUrl);
+        var context = await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
 
         var domainHint = context.Parameters.AllKeys.Contains("domain_hint") ?
             context.Parameters["domain_hint"] : null;
@@ -194,7 +194,7 @@ public class SsoController : Controller
         // Retrieve return URL
         var returnUrl = result.Properties.Items["return_url"] ?? "~/";
 
-        var context = await _interaction.GetAuthorizationContextAsync(returnUrl);
+        var context = await _interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted);
         if (context != null)
         {
             if (IsNativeClient(context))

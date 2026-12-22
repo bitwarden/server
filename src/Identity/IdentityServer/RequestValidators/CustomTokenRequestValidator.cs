@@ -81,7 +81,7 @@ public class CustomTokenRequestValidator : BaseRequestValidator<CustomTokenReque
     // CurrentContext.DeviceIdentifier. CurrentContextMiddleware reads only /connect/token
     // headers, which carry neither value, so LaunchDarkly cannot bucket these flags unless code
     // first sets both values manually from the validated refresh-token Subject claims.
-    public async Task ValidateAsync(CustomTokenRequestValidationContext context)
+    public async Task ValidateAsync(CustomTokenRequestValidationContext context, CancellationToken ct)
     {
         Debug.Assert(context.Result is not null);
 
