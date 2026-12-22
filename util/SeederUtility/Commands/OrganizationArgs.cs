@@ -91,6 +91,15 @@ public class OrganizationArgs : IArgumentModel
     [Option("policy", Description = "Policy to turn on, with optional JSON settings. Repeat to add multiple, e.g. --policy singleOrg --policy 'resetPassword={\"autoEnrollEnabled\":true}'")]
     public List<string>? Policies { get; set; }
 
+    [Option("use-sm", Description = "Enable Secrets Manager. Every seeded member gets Secrets Manager access. Not valid on families-annually.")]
+    public bool UseSecretsManager { get; set; }
+
+    [Option("sm-seats", Description = "Secrets Manager seats (default: the organization's seats, or 2 on free). Requires --use-sm.")]
+    public int? SmSeats { get; set; }
+
+    [Option("sm-machine-account-limit", Description = "Secrets Manager machine account limit (default: the plan's base: 50 on enterprise and teams-annually, 20 on teams-monthly and teams-starter, 3 on free). Requires --use-sm.")]
+    public int? SmMachineAccountLimit { get; set; }
+
     [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and subscription for the organization. Requires a sk_test_ key and pricingUri; not valid with --plan-type free.")]
     public bool StripeBilling { get; set; }
 
@@ -145,6 +154,12 @@ public class OrganizationArgs : IArgumentModel
                 "The Free plan has no Stripe subscription. Choose a paid --plan-type or drop --stripe-billing.");
         }
 
+        if (!UseSecretsManager && (SmSeats.HasValue || SmMachineAccountLimit.HasValue))
+        {
+            throw new ArgumentException(
+                "--sm-seats and --sm-machine-account-limit only apply to Secrets Manager. Add --use-sm or drop them.");
+        }
+
         if (KdfIterations < 5_000)
         {
             throw new ArgumentException("KDF iterations must be at least 5,000.");
@@ -183,6 +198,9 @@ public class OrganizationArgs : IArgumentModel
             LimitCollectionCreation = LimitCollectionCreation,
             LimitCollectionDeletion = LimitCollectionDeletion,
             UsePam = UsePam,
+            SecretsManager = UseSecretsManager
+                ? new SecretsManagerOptions { Seats = SmSeats, MachineAccountLimit = SmMachineAccountLimit }
+                : null,
         },
     };
 

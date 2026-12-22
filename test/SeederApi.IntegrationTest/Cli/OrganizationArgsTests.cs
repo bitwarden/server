@@ -307,6 +307,19 @@ public class OrganizationArgsTests
         return args;
     }
 
+    [Theory]
+    [InlineData(10, null)]
+    [InlineData(null, 60)]
+    public void Validate_SmFlagsWithoutSecretsManager_Throws(int? smSeats, int? machineAccountLimit)
+    {
+        var args = BaseArgs();
+        args.SmSeats = smSeats;
+        args.SmMachineAccountLimit = machineAccountLimit;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("--use-sm", ex.Message);
+    }
+
     private static OrganizationArgs BaseArgs() => new()
     {
         Name = "Org",

@@ -23,16 +23,28 @@ internal sealed class CreateUsersStep(
 {
     private const int _rsaPoolSize = 100;
 
+    /// <summary>
+    /// Invited, Accepted and Confirmed members, as <c>OrganizationUser_ReadOccupiedSmSeatCountByOrganizationId</c>
+    /// counts them. Revoked members don't.
+    /// </summary>
+    internal static int CountSeatOccupants(
+        int count,
+        bool realisticStatusMix,
+        Distribution<OrganizationUserStatusType>? statusMix = null) =>
+        ResolveStatusMix(count, realisticStatusMix, statusMix)
+            .GetCounts(count)
+            .Where(c => c.Value is OrganizationUserStatusType.Invited
+                or OrganizationUserStatusType.Accepted
+                or OrganizationUserStatusType.Confirmed)
+            .Sum(c => c.Count);
+
     public void Execute(SeederContext context)
     {
         var org = context.RequireOrganization();
         var orgKey = context.RequireOrgKey();
         var domain = context.RequireDomain();
 
-        var statusDistribution = statusMix
-            ?? (realisticStatusMix && count >= 10
-                ? UserStatusDistributions.Realistic
-                : UserStatusDistributions.AllConfirmed);
+        var statusDistribution = ResolveStatusMix(count, realisticStatusMix, statusMix);
 
         var password = context.Password;
         var kdfIterations = context.KdfIterations;
@@ -144,6 +156,15 @@ internal sealed class CreateUsersStep(
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingUsers));
     }
+
+    private static Distribution<OrganizationUserStatusType> ResolveStatusMix(
+        int count,
+        bool realisticStatusMix,
+        Distribution<OrganizationUserStatusType>? statusMix) =>
+        statusMix
+            ?? (realisticStatusMix && count >= 10
+                ? UserStatusDistributions.Realistic
+                : UserStatusDistributions.AllConfirmed);
 
     private static bool StatusRequiresOrgKey(OrganizationUserStatusType status) =>
         status is OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked;

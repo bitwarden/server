@@ -109,6 +109,12 @@ public class CreateUsersStepTests
         Assert.Contains("'users.adminCount' 11 exceeds the 10 Confirmed members", ex.Message);
     }
 
+    [Fact]
+    public void CountSeatOccupants_RealisticMix_ExcludesRevoked()
+    {
+        Assert.Equal(19, CreateUsersStep.CountSeatOccupants(20, realisticStatusMix: true));
+    }
+
     private static SeederContext ExecuteWithStatusMixAndTwoAdmins()
     {
         var context = NewContext(new SeederSettings());

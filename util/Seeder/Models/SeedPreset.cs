@@ -40,6 +40,7 @@ internal record SeedPresetOrganization
     public bool? LimitCollectionCreation { get; init; }
     public bool? LimitCollectionDeletion { get; init; }
     public bool? UsePam { get; init; }
+    public SeedPresetSecretsManager? SecretsManager { get; init; }
 }
 
 internal record SeedPresetSso
