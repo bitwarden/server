@@ -4,7 +4,6 @@ using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Models.Request;
 using Bit.Core;
-using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Repositories;
@@ -170,7 +169,6 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
         await AssertAccessAddedAsync(response, collections);
     }
 
-    // Both permissions are needed.
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(true, false, false)]
@@ -321,7 +319,8 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
 
     private async Task<(Organization Organization, OrganizationUser Owner)> SignUpOrganizationAsync()
     {
-        var ownerEmail = await CreateAccountAsync();
+        var ownerEmail = $"integration-test{Guid.NewGuid()}@bitwarden.com";
+        await _factory.LoginWithNewAccount(ownerEmail);
         var (organization, owner) = await OrganizationTestHelpers.SignUpAsync(_factory,
             plan: PlanType.EnterpriseAnnually,
             ownerEmail: ownerEmail,
@@ -330,30 +329,13 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
         return (organization, owner);
     }
 
-    private async Task<string> CreateAccountAsync()
-    {
-        var email = $"integration-test{Guid.NewGuid()}@bitwarden.com";
-        await _factory.LoginWithNewAccount(email);
-        return email;
-    }
+    private Task<(string Email, OrganizationUser OrganizationUser)> CreateMemberAsync(
+        OrganizationUserType type, Permissions? permissions = null) =>
+        OrganizationTestHelpers.CreateNewUserWithAccountAsync(_factory, _organization.Id, type, permissions);
 
-    private async Task<(string Email, OrganizationUser OrganizationUser)> CreateMemberAsync(
-        OrganizationUserType type, Permissions? permissions = null)
-    {
-        var email = await CreateAccountAsync();
-        var organizationUser = await OrganizationTestHelpers.CreateUserAsync(_factory, _organization.Id, email, type,
-            permissions: permissions);
-        return (email, organizationUser);
-    }
-
-    private async Task<string> CreateProviderUserAsync(ProviderType providerType)
-    {
-        var email = await CreateAccountAsync();
-        var provider = await ProviderTestHelpers.CreateProviderAndLinkToOrganizationAsync(
-            _factory, _organization.Id, providerType);
-        await ProviderTestHelpers.CreateProviderUserAsync(_factory, provider.Id, email, ProviderUserType.ServiceUser);
-        return email;
-    }
+    private Task<string> CreateProviderUserAsync(ProviderType providerType) =>
+        ProviderTestHelpers.CreateProviderUserWithAccountAsync(
+            _factory, _organization.Id, providerType, ProviderUserType.ServiceUser);
 
     private async Task<string> CreateUserOfDisabledProviderAsync()
     {
@@ -373,21 +355,13 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
     private async Task<Collection[]> CreateCollectionsManagedByOwnerAsync() =>
         [await CreateCollectionAsync(_owner.Id), await CreateCollectionAsync(_owner.Id)];
 
-    private async Task<Collection> CreateDefaultCollectionAsync(Guid organizationUserId)
-    {
-        await OrganizationTestHelpers.EnableOrganizationDataOwnershipPolicyAsync(_factory, _organization.Id);
-        var collectionRepository = _factory.GetService<ICollectionRepository>();
-        await collectionRepository.CreateDefaultCollectionsAsync(_organization.Id, [organizationUserId], "My Items");
-        return (await collectionRepository.GetManyByOrganizationIdAsync(_organization.Id))
-            .Single(c => c.Type == CollectionType.DefaultUserCollection);
-    }
+    private Task<Collection> CreateDefaultCollectionAsync(Guid organizationUserId) =>
+        OrganizationTestHelpers.CreateDefaultCollectionAsync(_factory, _organization.Id, organizationUserId);
 
     private async Task SetAllowAdminAccessToAllCollectionItemsAsync(bool value)
     {
         _organization.AllowAdminAccessToAllCollectionItems = value;
-        await _factory.GetService<IOrganizationRepository>().ReplaceAsync(_organization);
-        // ReplaceAsync does not refresh the ability cache.
-        await _factory.GetService<IOrganizationAbilityCacheService>().UpsertOrganizationAbilityAsync(_organization);
+        await OrganizationTestHelpers.SaveOrganizationAsync(_factory, _organization);
     }
 
     private async Task<HttpResponseMessage> PostAsync(

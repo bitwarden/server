@@ -4,7 +4,6 @@ using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Models.Request;
 using Bit.Core;
-using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Enums.Provider;
@@ -257,7 +256,7 @@ public class CollectionsControllerPutTests : IClassFixture<ApiApplicationFactory
         var collection = await CreateCollectionAsync(users:
             [new CollectionAccessSelection { Id = organizationUser.Id, Manage = true }]);
         _organization.Enabled = false;
-        await SaveOrganizationAsync();
+        await OrganizationTestHelpers.SaveOrganizationAsync(_factory, _organization);
 
         var response = await PutAsync(email, collection.Id, authorizationServicesEnabled);
 
@@ -554,15 +553,10 @@ public class CollectionsControllerPutTests : IClassFixture<ApiApplicationFactory
         return (email, organizationUser);
     }
 
-    private async Task<string> CreateProviderUserAsync(
-        ProviderType providerType, ProviderUserType providerUserType, Guid? organizationId = null)
-    {
-        var email = await CreateAccountAsync();
-        var provider = await ProviderTestHelpers.CreateProviderAndLinkToOrganizationAsync(
-            _factory, organizationId ?? _organization.Id, providerType);
-        await ProviderTestHelpers.CreateProviderUserAsync(_factory, provider.Id, email, providerUserType);
-        return email;
-    }
+    private Task<string> CreateProviderUserAsync(
+        ProviderType providerType, ProviderUserType providerUserType, Guid? organizationId = null) =>
+        ProviderTestHelpers.CreateProviderUserWithAccountAsync(
+            _factory, organizationId ?? _organization.Id, providerType, providerUserType);
 
     private async Task<string> CreateUserOfDisabledProviderAsync(ProviderType providerType)
     {
@@ -591,26 +585,13 @@ public class CollectionsControllerPutTests : IClassFixture<ApiApplicationFactory
     private Task<Collection> CreateCollectionManagedByOwnerAsync() =>
         CreateCollectionAsync(users: [new CollectionAccessSelection { Id = _owner.Id, Manage = true }]);
 
-    private async Task<Collection> CreateDefaultCollectionAsync(Guid organizationUserId)
-    {
-        await OrganizationTestHelpers.EnableOrganizationDataOwnershipPolicyAsync(_factory, _organization.Id);
-        var collectionRepository = _factory.GetService<ICollectionRepository>();
-        await collectionRepository.CreateDefaultCollectionsAsync(_organization.Id, [organizationUserId], "My Items");
-        return (await collectionRepository.GetManyByOrganizationIdAsync(_organization.Id))
-            .Single(c => c.Type == CollectionType.DefaultUserCollection);
-    }
+    private Task<Collection> CreateDefaultCollectionAsync(Guid organizationUserId) =>
+        OrganizationTestHelpers.CreateDefaultCollectionAsync(_factory, _organization.Id, organizationUserId);
 
     private async Task SetAllowAdminAccessToAllCollectionItemsAsync(bool value)
     {
         _organization.AllowAdminAccessToAllCollectionItems = value;
-        await SaveOrganizationAsync();
-    }
-
-    private async Task SaveOrganizationAsync()
-    {
-        await _factory.GetService<IOrganizationRepository>().ReplaceAsync(_organization);
-        // ReplaceAsync does not refresh the ability cache.
-        await _factory.GetService<IOrganizationAbilityCacheService>().UpsertOrganizationAbilityAsync(_organization);
+        await OrganizationTestHelpers.SaveOrganizationAsync(_factory, _organization);
     }
 
     private async Task<HttpResponseMessage> PutAsync(
