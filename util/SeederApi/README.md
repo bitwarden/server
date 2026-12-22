@@ -270,8 +270,8 @@ curl -X POST http://localhost:5000/seed \
 <details>
 <summary>Setting an Organization Policy</summary>
 
-`OrganizationPolicyScene` turns one policy of an existing organization on or off. The organization's plan must have
-policies (Enterprise), or set `overrides.usePolicies` when you seed it.
+`OrganizationPolicyScene` turns one policy of an existing organization on or off. It does not check `UsePolicies`, so you
+can seed policies on an organization whose plan no longer has them.
 
 | Argument         | Required | Notes                                                                                        |
 | ---------------- | -------- | -------------------------------------------------------------------------------------------- |

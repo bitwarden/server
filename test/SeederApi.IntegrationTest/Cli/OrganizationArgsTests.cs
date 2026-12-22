@@ -292,14 +292,12 @@ public class OrganizationArgsTests
     }
 
     [Fact]
-    public void Validate_PolicyOnPlanWithoutPolicies_Throws()
+    public void Validate_PolicyOnPlanWithoutPolicies_Passes()
     {
         var args = ArgsWithPolicies("singleOrg");
         args.PlanType = "teams-annually";
 
-        var ex = Assert.Throws<ArgumentException>(args.Validate);
-
-        Assert.Contains("--plan-type", ex.Message);
+        args.Validate();
     }
 
     private static OrganizationArgs ArgsWithPolicies(params string[] policies)

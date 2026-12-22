@@ -58,4 +58,16 @@ public class CreatePoliciesStepTests
 
         Assert.Equal(data, Assert.Single(context.Policies).Data);
     }
+
+    [Fact]
+    public void Execute_UsePoliciesOff_AddsRow()
+    {
+        var context = NewContext(new SeederSettings());
+        PreloadOrganization(context);
+        context.Organization!.UsePolicies = false;
+
+        new CreatePoliciesStep([(PolicyType.SingleOrg, true, null)]).Execute(context);
+
+        Assert.True(Assert.Single(context.Policies).Enabled);
+    }
 }

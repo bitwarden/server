@@ -1,5 +1,6 @@
 ﻿using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
+using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.Test.Common.Helpers;
@@ -43,6 +44,17 @@ public class OrganizationPolicySceneTests(InPlaySeederApiApplicationFactory fact
         Assert.Equal(created.Id, replaced.Id);
         Assert.False(replaced.Enabled);
         Assert.Null(replaced.Data);
+    }
+
+    [Fact]
+    public async Task SeedAsync_UsePoliciesOff_CreatesRow()
+    {
+        var organizationId =
+            (await factory.SeedOrganizationAsync(_playId, new OrganizationOverrides { UsePolicies = false })).OrganizationId;
+
+        await SetAsync(organizationId, PolicyType.SingleOrg, enabled: true);
+
+        Assert.True(Assert.Single(await GetPoliciesAsync(organizationId)).Enabled);
     }
 
     private async Task SetAsync(

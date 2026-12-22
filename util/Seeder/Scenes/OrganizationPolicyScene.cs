@@ -36,11 +36,6 @@ public class OrganizationPolicyScene(
     public async Task<SceneResult> SeedAsync(Request request)
     {
         var organization = await organizationRepository.GetOrganizationOrThrowAsync(request.OrganizationId);
-        if (!organization.UsePolicies)
-        {
-            throw new InvalidOperationException(
-                $"Organization {request.OrganizationId} cannot use policies; seed it on a plan that has them (Enterprise) or set Overrides.UsePolicies.");
-        }
 
         var policies = await policyRepository.GetManyByOrganizationIdAsync(organization.Id);
         PolicyRules.EnsureCanSet(request.Type, request.Enabled, policies.ToList());

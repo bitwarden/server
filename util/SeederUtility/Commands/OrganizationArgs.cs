@@ -135,7 +135,7 @@ public class OrganizationArgs : IArgumentModel
 
         var planType = PlanFeatures.Parse(PlanType);
 
-        ParsePolicies(Policies, planType);
+        ParsePolicies(Policies);
 
         StripeBillingArgs.Validate(StripeBilling, SkipTrial, TrialDays, StripeCard, StripeAddress);
 
@@ -165,7 +165,7 @@ public class OrganizationArgs : IArgumentModel
         Groups = Groups ?? 0,
         Collections = Collections ?? 0,
         ClaimedDomains = ClaimedDomains ?? [],
-        Policies = ParsePolicies(Policies, PlanFeatures.Parse(PlanType)),
+        Policies = ParsePolicies(Policies),
         RealisticStatusMix = MixStatuses,
         StructureModel = ParseOrgStructure(Structure),
         Region = ParseGeographicRegion(Region),
@@ -186,17 +186,11 @@ public class OrganizationArgs : IArgumentModel
         },
     };
 
-    private static List<(PolicyType Type, bool Enabled, string? Data)> ParsePolicies(
-        List<string>? policies, CorePlanType planType)
+    private static List<(PolicyType Type, bool Enabled, string? Data)> ParsePolicies(List<string>? policies)
     {
         if (policies is not { Count: > 0 })
         {
             return [];
-        }
-
-        if (!PlanFeatures.SupportsPolicies(planType))
-        {
-            throw new ArgumentException("--policy needs a plan that has policies. Use an Enterprise --plan-type.");
         }
 
         var parsed = policies.Select(ParsePolicy).ToList();

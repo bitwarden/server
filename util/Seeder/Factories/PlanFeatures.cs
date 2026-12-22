@@ -140,16 +140,6 @@ public static class PlanFeatures
         org.SmServiceAccounts = smServiceAccounts ?? baseServiceAccounts;
     }
 
-    /// <summary>
-    /// Whether an organization on the plan can use policies.
-    /// </summary>
-    public static bool SupportsPolicies(PlanType planType)
-    {
-        var organization = new Organization();
-        Apply(organization, planType);
-        return organization.UsePolicies;
-    }
-
     public static PlanType Parse(string? planTypeString)
     {
         if (string.IsNullOrEmpty(planTypeString))

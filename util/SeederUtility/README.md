@@ -45,7 +45,7 @@ Add `--use-pam` for an org subscribed to Privileged Access Management. No plan t
 dotnet run -- organization -n "PAM Org" -d pam.example -u 10 --use-pam --mangle
 ```
 
-Add `--policy <name>` to turn on an organization policy, and repeat it for more. Names are `PolicyType` names. Add settings as JSON with camelCase keys: `--policy 'name={...}'`. Policies need an Enterprise plan, and a policy that needs Single Organization is rejected unless `singleOrg` is listed too. This writes policy rows only: apart from that dependency, it does not apply the server's policy rules or side effects.
+Add `--policy <name>` to turn on an organization policy, and repeat it for more. Names are `PolicyType` names. Add settings as JSON with camelCase keys: `--policy 'name={...}'`. A policy that needs Single Organization is rejected unless `singleOrg` is listed too. This writes policy rows only: apart from that dependency, it does not apply the server's policy rules or side effects.
 
 Add `--stripe-billing` for an org whose subscription pages actually work — see [Stripe billing](#stripe-billing) below.
 
