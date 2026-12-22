@@ -279,41 +279,6 @@ public class GroupsControllerPutTests
         await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.Put(organization.Id, group.Id, groupRequestModel));
     }
 
-    private void Put_Setup(SutProvider<GroupsController> sutProvider, Organization organization,
-        bool adminAccess, Group group, OrganizationUser? savingUser, List<CollectionAccessSelection> currentCollectionAccess,
-        List<Guid> currentGroupUsers)
-    {
-        var orgId = organization.Id = group.OrganizationId;
-
-        // Arrange org and orgAbility
-        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
-        sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(orgId)
-            .Returns(new OrganizationAbility
-            {
-                Id = organization.Id,
-                AllowAdminAccessToAllCollectionItems = adminAccess
-            });
-
-        // Arrange user
-        // If no savingUser provided, they're not an org user, just return a random guid
-        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(savingUser?.UserId ?? CoreHelpers.GenerateComb());
-
-        // Arrange repositories
-        sutProvider.GetDependency<IGroupRepository>().GetManyUserIdsByIdAsync(group.Id).Returns(currentGroupUsers ?? []);
-        sutProvider.GetDependency<IGroupRepository>().GetByIdWithCollectionsAsync(group.Id)
-            .Returns(new Tuple<Group?, ICollection<CollectionAccessSelection>>(group, currentCollectionAccess ?? []));
-        if (savingUser != null)
-        {
-            sutProvider.GetDependency<IOrganizationUserRepository>().GetByOrganizationAsync(orgId, savingUser.UserId!.Value)
-                .Returns(savingUser);
-        }
-
-        // Collection repository: return mock Collection objects for any ids passed in
-        sutProvider.GetDependency<ICollectionRepository>()
-            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
-            .Returns(callInfo => callInfo.Arg<IEnumerable<Guid>>().Select(guid => new Collection { Id = guid }).ToList());
-    }
-
     [Theory]
     [BitAutoData]
     public async Task Put_WithNewAuthorizationEnabled_SavesTheAuthorizedCollectionAccess(
@@ -356,6 +321,41 @@ public class GroupsControllerPutTests
 
         await sutProvider.GetDependency<IUpdateGroupCommand>().DidNotReceiveWithAnyArgs()
             .UpdateGroupAsync(default!, default!, default, default);
+    }
+
+    private void Put_Setup(SutProvider<GroupsController> sutProvider, Organization organization,
+        bool adminAccess, Group group, OrganizationUser? savingUser, List<CollectionAccessSelection> currentCollectionAccess,
+        List<Guid> currentGroupUsers)
+    {
+        var orgId = organization.Id = group.OrganizationId;
+
+        // Arrange org and orgAbility
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(orgId)
+            .Returns(new OrganizationAbility
+            {
+                Id = organization.Id,
+                AllowAdminAccessToAllCollectionItems = adminAccess
+            });
+
+        // Arrange user
+        // If no savingUser provided, they're not an org user, just return a random guid
+        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(savingUser?.UserId ?? CoreHelpers.GenerateComb());
+
+        // Arrange repositories
+        sutProvider.GetDependency<IGroupRepository>().GetManyUserIdsByIdAsync(group.Id).Returns(currentGroupUsers ?? []);
+        sutProvider.GetDependency<IGroupRepository>().GetByIdWithCollectionsAsync(group.Id)
+            .Returns(new Tuple<Group?, ICollection<CollectionAccessSelection>>(group, currentCollectionAccess ?? []));
+        if (savingUser != null)
+        {
+            sutProvider.GetDependency<IOrganizationUserRepository>().GetByOrganizationAsync(orgId, savingUser.UserId!.Value)
+                .Returns(savingUser);
+        }
+
+        // Collection repository: return mock Collection objects for any ids passed in
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(callInfo => callInfo.Arg<IEnumerable<Guid>>().Select(guid => new Collection { Id = guid }).ToList());
     }
 
     private static void EnableNewAuthorization(SutProvider<GroupsController> sutProvider) =>

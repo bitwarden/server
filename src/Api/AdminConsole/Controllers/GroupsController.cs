@@ -283,7 +283,7 @@ public class GroupsController : Controller
     private async Task<GroupResponseModel> PutVNextAsync(Guid orgId, Guid id, GroupRequestModel model)
     {
         var group = await _groupRepository.GetByIdAsync(id);
-        if (group == null || group.OrganizationId != orgId)
+        if (group == null)
         {
             throw new NotFoundException();
         }
