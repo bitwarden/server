@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
@@ -81,9 +82,11 @@ public class SsoTestDataBuilder
     private bool? _wantAssertionsSignedFlagEnabled;
     private bool? _ssoJitProvisionValidOrgUserFlagEnabled;
     private bool? _rsa15DeprecationFlagEnabled;
+    private bool? _enableStrictClaimTypeMatchingFlagEnabled;
     private int _rsa15DeprecationEmailCooldownInDays = 7;
     private bool _mockMailer = false;
     private IMailDeliveryService? _mailDeliveryService;
+    private Func<string?, IEnumerable<Claim>>? _externalClaimsFactory;
 
     public SsoTestDataBuilder WithOrganization(Action<Organization> configure)
     {
@@ -145,6 +148,18 @@ public class SsoTestDataBuilder
     public SsoTestDataBuilder WithConfiguration(string key, string? value)
     {
         _configuration[key] = value;
+        return this;
+    }
+
+    /// <summary>
+    /// Replaces the <c>email</c> claim of the external authentication result with the claims that
+    /// <paramref name="buildClaims"/> returns. The function receives the email address of the user that
+    /// <see cref="WithUser"/> creates, so a test can put that address in any claim. The result keeps the
+    /// subject claim and the name claim, and it adds the returned claims after them in the given order.
+    /// </summary>
+    public SsoTestDataBuilder WithExternalClaims(Func<string?, IEnumerable<Claim>> buildClaims)
+    {
+        _externalClaimsFactory = buildClaims;
         return this;
     }
 
@@ -243,6 +258,16 @@ public class SsoTestDataBuilder
     }
 
     /// <summary>
+    /// Sets the <see cref="FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching"/> feature flag for the test.
+    /// An unset flag is off, so every claim type matches by letters only. Remove this method with the feature flag.
+    /// </summary>
+    public SsoTestDataBuilder WithPM43656EnableStrictClaimTypeMatchingFlag(bool enabled = true)
+    {
+        _enableStrictClaimTypeMatchingFlagEnabled = enabled;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the minimum number of days between RSA 1.5 deprecation emails to one organization.
     /// A value of 0 or less turns the email off.
     /// </summary>
@@ -331,8 +356,8 @@ public class SsoTestDataBuilder
     }
 
     /// <summary>
-    /// Replaces the host's <see cref="SamlEnvironment"/> object. This method sets
-    /// <c>SpSigningCertificate</c> to a non-null value.
+    /// Replaces the host's <see cref="SamlEnvironment"/> object. This method adds the certificate
+    /// to <c>ServiceCertificates</c> as one entry with <c>Use = Both</c> and <c>Status = Current</c>.
     /// Without this method, <c>DynamicAuthenticationSchemeProvider.GetSaml2AuthenticationScheme</c>
     /// never adds a Service Provider (SP) certificate. Without this method, the published SP
     /// metadata has no <c>KeyDescriptor</c> elements.
@@ -368,10 +393,11 @@ public class SsoTestDataBuilder
                     .Returns(_ => MockSuccessfulAuthResult.Build(
                         organizationId,
                         providerUserId,
-                        userEmail,
+                        _externalClaimsFactory is null ? userEmail : null,
                         userName,
                         acrValue: null,
-                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}"));
+                        _manualLinkingToken is null ? _userIdentifier : $"{user!.Id},{_manualLinkingToken}",
+                        _externalClaimsFactory?.Invoke(userEmail)));
             }
             else
             {
@@ -408,7 +434,8 @@ public class SsoTestDataBuilder
         // 1.b Replace SamlEnvironment with a version that has a test SP signing certificate, if the test requests it
         if (_samlSigningCertificate != null)
         {
-            var samlEnvironment = new SamlEnvironment { SpSigningCertificate = _samlSigningCertificate };
+            var samlEnvironment = new SamlEnvironment();
+            samlEnvironment.ServiceCertificates.Add(_samlSigningCertificate);
             factory.ConfigureServices(services =>
             {
                 services.RemoveAll<SamlEnvironment>();
@@ -484,7 +511,8 @@ public class SsoTestDataBuilder
         // 1.f Configure IFeatureService to reflect the feature flag the test requests. An unset flag is off.
         if (_wantAssertionsSignedFlagEnabled.HasValue
             || _ssoJitProvisionValidOrgUserFlagEnabled.HasValue
-            || _rsa15DeprecationFlagEnabled.HasValue)
+            || _rsa15DeprecationFlagEnabled.HasValue
+            || _enableStrictClaimTypeMatchingFlagEnabled.HasValue)
         {
             factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(svc =>
             {
@@ -494,6 +522,8 @@ public class SsoTestDataBuilder
                     .Returns(_ssoJitProvisionValidOrgUserFlagEnabled ?? false);
                 svc.IsEnabled(FeatureFlagKeys.PM42283_Rsa15Deprecation)
                     .Returns(_rsa15DeprecationFlagEnabled ?? false);
+                svc.IsEnabled(FeatureFlagKeys.PM43656_EnableStrictClaimTypeMatching)
+                    .Returns(_enableStrictClaimTypeMatchingFlagEnabled ?? false);
             });
         }
 
