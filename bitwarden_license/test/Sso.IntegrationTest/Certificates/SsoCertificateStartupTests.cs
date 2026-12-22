@@ -280,7 +280,7 @@ public class SsoCertificateStartupTests
 
     private static async Task<X509Certificate2> GetTokenSigningCertificateAsync(SsoApplicationFactory factory)
     {
-        var credential = await factory.GetService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await factory.GetService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
         return Assert.IsType<X509SecurityKey>(credential.Key).Certificate;
     }
 

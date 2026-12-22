@@ -231,7 +231,7 @@ public class SsoSigningCertificateTests : IClassFixture<IdentityServerCertificat
 
         using var provider = BuildProvider("Production", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
         Assert.Equal(KeyId(sso), credential.Kid);
         Assert.Equivalent(new[] { KeyId(sso), KeyId(ssoStaged), KeyId(ssoRetired) },
             await GetPublishedKeyIdsAsync(provider), strict: true);
@@ -244,7 +244,7 @@ public class SsoSigningCertificateTests : IClassFixture<IdentityServerCertificat
 
         using var provider = BuildProvider("Development", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
         Assert.NotNull(credential);
         Assert.DoesNotContain("RS256", credential.Kid);
     }
@@ -331,7 +331,7 @@ public class SsoSigningCertificateTests : IClassFixture<IdentityServerCertificat
         var keyIds = new List<string>();
         foreach (var store in provider.GetServices<IValidationKeysStore>())
         {
-            keyIds.AddRange((await store.GetValidationKeysAsync()).Select(key => key.Key.KeyId));
+            keyIds.AddRange((await store.GetValidationKeysAsync(CancellationToken.None)).Select(key => key.Key.KeyId));
         }
         return keyIds;
     }

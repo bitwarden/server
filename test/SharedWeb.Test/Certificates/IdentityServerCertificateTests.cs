@@ -160,7 +160,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
         using var provider = BuildProvider("Production", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
 
         Assert.Equal(certificate.Thumbprint + "RS256", credential.Kid);
     }
@@ -176,7 +176,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
         using var provider = BuildProvider("Development", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
 
         Assert.Equal(certificate.Thumbprint + "RS256", credential.Kid);
     }
@@ -188,7 +188,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
         using var provider = BuildProvider("Development", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
 
         Assert.NotNull(credential);
         Assert.False(string.IsNullOrEmpty(credential.Kid));
@@ -205,7 +205,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
             using var provider = BuildProvider("Development", globalSettings);
 
-            var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+            var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
 
             Assert.NotNull(credential);
             Assert.True(File.Exists(Path.Combine(directory, "signingkey.jwk")));
@@ -278,7 +278,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
         using var provider = BuildProvider("Production", globalSettings);
 
-        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+        var credential = await provider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
         Assert.Equal(KeyId(active), credential.Kid);
         Assert.Equivalent(new[] { KeyId(active), KeyId(staged), KeyId(retired) },
             await GetPublishedKeyIdsAsync(provider), strict: true);
@@ -314,7 +314,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
 
         var stagedKeyIds = await GetPublishedKeyIdsAsync(stagedProvider);
         var promotedCredential =
-            await promotedProvider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync();
+            await promotedProvider.GetRequiredService<ISigningCredentialStore>().GetSigningCredentialsAsync(CancellationToken.None);
         Assert.Contains(promotedCredential.Kid, stagedKeyIds);
         Assert.NotEqual(KeyId(current), promotedCredential.Kid);
     }
@@ -381,7 +381,7 @@ public class IdentityServerCertificateTests : IClassFixture<IdentityServerCertif
         var keyIds = new List<string>();
         foreach (var store in provider.GetServices<IValidationKeysStore>())
         {
-            keyIds.AddRange((await store.GetValidationKeysAsync()).Select(key => key.Key.KeyId));
+            keyIds.AddRange((await store.GetValidationKeysAsync(CancellationToken.None)).Select(key => key.Key.KeyId));
         }
         return keyIds;
     }

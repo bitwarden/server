@@ -129,7 +129,7 @@ public class SsoSigningKeyTests
 
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IAuthorizationCodeStore>()
-            .StoreAuthorizationCodeAsync(authorizationCode);
+            .StoreAuthorizationCodeAsync(authorizationCode, CancellationToken.None);
     }
 
     private static async Task<string> GetTokenEndpointPathAsync(HttpClient client)
