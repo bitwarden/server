@@ -1,4 +1,5 @@
-﻿using Bit.Seeder.Data.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.SeederUtility.Commands;
 using Xunit;
@@ -235,6 +236,77 @@ public class OrganizationArgsTests
     {
         // Null means "leave the plan default alone" rather than explicitly turning PAM off.
         Assert.Null(BaseArgs().ToOptions().Overrides?.UsePam);
+    }
+
+    [Fact]
+    public void ToOptions_Policies_MapsNamesAndData()
+    {
+        var args = ArgsWithPolicies("resetPassword={\"autoEnrollEnabled\": true}", "singleOrg");
+
+        args.Validate();
+
+        Assert.Equal(
+            [
+                (PolicyType.ResetPassword, true, """{"autoEnrollEnabled":true}"""),
+                (PolicyType.SingleOrg, true, null)
+            ],
+            args.ToOptions().Policies);
+    }
+
+    [Fact]
+    public void ToOptions_PolicyDataWithEqualsAndCommas_StaysWhole()
+    {
+        var args = ArgsWithPolicies("masterPassword={\"minLength\":14,\"note\":\"a=b,c\"}");
+
+        args.Validate();
+
+        Assert.Equal("""{"minLength":14,"note":"a=b,c"}""", Assert.Single(args.ToOptions().Policies).Data);
+    }
+
+    [Fact]
+    public void ToOptions_NoPolicies_IsEmpty() => Assert.Empty(BaseArgs().ToOptions().Policies);
+
+    [Theory]
+    [InlineData("require2fa", "require2fa")]
+    [InlineData("3", "'3'")]
+    [InlineData("masterPassword=", "MasterPassword")]
+    [InlineData("masterPassword={oops", "MasterPassword")]
+    [InlineData("masterPassword=[1]", "MasterPassword")]
+    [InlineData("masterPassword=null", "MasterPassword")]
+    [InlineData("masterPassword={\"minLength\":5}", "MasterPassword")]
+    [InlineData("requireSso", "SingleOrg")]
+    public void Validate_InvalidPolicy_Throws(string policy, string expected)
+    {
+        var ex = Assert.Throws<ArgumentException>(ArgsWithPolicies(policy).Validate);
+
+        Assert.Contains("--policy", ex.Message);
+        Assert.Contains(expected, ex.Message);
+    }
+
+    [Fact]
+    public void Validate_RepeatedPolicy_Throws()
+    {
+        var ex = Assert.Throws<ArgumentException>(ArgsWithPolicies("singleOrg", "SingleOrg").Validate);
+
+        Assert.Contains("more than once", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_PolicyOnPlanWithoutPolicies_Throws()
+    {
+        var args = ArgsWithPolicies("singleOrg");
+        args.PlanType = "teams-annually";
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+
+        Assert.Contains("--plan-type", ex.Message);
+    }
+
+    private static OrganizationArgs ArgsWithPolicies(params string[] policies)
+    {
+        var args = BaseArgs();
+        args.Policies = [.. policies];
+        return args;
     }
 
     private static OrganizationArgs BaseArgs() => new()

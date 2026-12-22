@@ -30,6 +30,9 @@ dotnet run -- organization -n MyOrgNoCiphers -u 100 -d myorg-no-ciphers.example
 
 # With custom password and plan type
 dotnet run -- organization -n CustomOrg -d custom.example -u 10 -c 100 -g 3 --password "MyTestPassword1" --plan-type teams-annually
+
+# With policies turned on, one of them with settings
+dotnet run -- organization -n PolicyOrg -u 1 -d policy.example --policy singleOrg --policy 'resetPassword={"autoEnrollEnabled":true}'
 ```
 
 Additional flags include `--region`, `--kdf-iterations`, and `--plan-type`. Run `dotnet run -- organization --help` for the full list.
@@ -41,6 +44,8 @@ Add `--use-pam` for an org subscribed to Privileged Access Management. No plan t
 ```bash
 dotnet run -- organization -n "PAM Org" -d pam.example -u 10 --use-pam --mangle
 ```
+
+Add `--policy <name>` to turn on an organization policy, and repeat it for more. Names are `PolicyType` names. Add settings as JSON with camelCase keys: `--policy 'name={...}'`. Policies need an Enterprise plan, and a policy that needs Single Organization is rejected unless `singleOrg` is listed too. This writes policy rows only: apart from that dependency, it does not apply the server's policy rules or side effects.
 
 Add `--stripe-billing` for an org whose subscription pages actually work — see [Stripe billing](#stripe-billing) below.
 
