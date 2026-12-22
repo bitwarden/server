@@ -277,24 +277,6 @@ public class CollectionsController : Controller
             model.Groups?.Select(g => g.ToSelectionReadOnly()).ToList());
     }
 
-    /// <summary>
-    /// Determines if the caller can modify both the user access and the group access of every collection.
-    /// </summary>
-    private async Task<bool> AuthorizeBulkCollectionAccessAsync(Guid orgId, ICollection<Collection> collections)
-    {
-        // An empty result from the authorization service does not mean authorized.
-        if (collections.Count == 0)
-        {
-            return false;
-        }
-
-        var collectionIds = collections.Select(collection => collection.Id).ToList();
-        var authorizedForUserAccess = await _collectionAuthorizationService.AuthorizeModifyUserAccessAsync(orgId, collectionIds);
-        var authorizedForGroupAccess = await _collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(orgId, collectionIds);
-
-        return collectionIds.All(id => authorizedForUserAccess.Contains(id) && authorizedForGroupAccess.Contains(id));
-    }
-
     [HttpDelete("{id}")]
     public async Task Delete(Guid orgId, [InjectCollection] Collection collection)
     {
@@ -323,5 +305,23 @@ public class CollectionsController : Controller
         }
 
         await _deleteCollectionCommand.DeleteManyAsync(collections);
+    }
+
+    /// <summary>
+    /// Checks that the caller can modify user and group access for every collection.
+    /// </summary>
+    private async Task<bool> AuthorizeBulkCollectionAccessAsync(Guid orgId, ICollection<Collection> collections)
+    {
+        // All() returns true for an empty list, so reject it here.
+        if (collections.Count == 0)
+        {
+            return false;
+        }
+
+        var collectionIds = collections.Select(c => c.Id).ToList();
+        var authorizedForUserAccess = await _collectionAuthorizationService.AuthorizeModifyUserAccessAsync(orgId, collectionIds);
+        var authorizedForGroupAccess = await _collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(orgId, collectionIds);
+
+        return collectionIds.All(id => authorizedForUserAccess.Contains(id) && authorizedForGroupAccess.Contains(id));
     }
 }

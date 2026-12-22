@@ -21,8 +21,8 @@ using Xunit;
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
 
 /// <summary>
-/// Authorization tests for <c>POST organizations/{orgId}/collections/bulk-access</c>. Every case runs with
-/// <see cref="FeatureFlagKeys.CollectionAuthorizationServices"/> on and off. Where the two paths differ, a comment says why.
+/// Authorization tests for <c>POST organizations/{orgId}/collections/bulk-access</c>, with
+/// <see cref="FeatureFlagKeys.CollectionAuthorizationServices"/> on and off.
 /// </summary>
 public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplicationFactory>, IAsyncLifetime
 {
@@ -170,7 +170,7 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
         await AssertAccessAddedAsync(response, collections);
     }
 
-    // The endpoint changes user and group access together, so one of the two permissions is not enough.
+    // Both permissions are needed.
     [Theory]
     [InlineData(true, false, true)]
     [InlineData(true, false, false)]
@@ -365,7 +365,7 @@ public class CollectionsControllerBulkAccessTests : IClassFixture<ApiApplication
         return email;
     }
 
-    /// <summary>Creates a collection. It is orphaned unless a manager is given.</summary>
+    // Without a manager, the collection is orphaned.
     private Task<Collection> CreateCollectionAsync(Guid? managerId = null) =>
         OrganizationTestHelpers.CreateCollectionAsync(_factory, _organization.Id, $"collection-{Guid.NewGuid()}",
             users: managerId is null ? null : [new CollectionAccessSelection { Id = managerId.Value, Manage = true }]);
