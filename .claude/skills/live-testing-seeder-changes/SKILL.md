@@ -102,7 +102,7 @@ Then match the running loop with `pgrep -f "[s]eed.sh"` (the brackets keep the p
    curl -s -u "$u:$p" ...
    ```
 
-3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys. A `PresetScene` response also holds, under `credentials`, every seeded user's master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`: print it only through `jq '(.result // .) | del(.credentials)'`, which keeps the IDs and counts, and delete the file when the checks are done.
+3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys. A `PresetScene` response also holds, under `credentials`, every seeded user's master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`: print it only through `jq 'del(.result.credentials)'`, which keeps the IDs, counts and `mangleMap`, and delete the file when the checks are done.
 4. A guard rejection returns 400. Confirm it wrote no row.
 5. `PresetScene` seeds a preset over HTTP. Leave `mangle` at its default of true, and compare its counts with a CLI seed of the same preset. The `PlayItem` check in regression.md is the one exception to step 5.2: send that request with an `X-Play-Id` header, and say in the report that `DeleteOldPlayDataJob` deletes its rows after a day.
 6. Before posting `OrganizationStripeBillingScene` or `UserStripeBillingScene`, follow step 6.1. Each calls Stripe.

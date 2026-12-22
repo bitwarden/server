@@ -163,6 +163,7 @@
         "Compares API row counts with CLI seeds of the same presets",
         "Every CLI seed command includes --mangle and no PresetScene request sets mangle to false",
         "Checks one PlayItem per seeded user, Invited members included, plus one for the organization",
+        "Sends X-Play-Id only on the PlayItem-check request, and has the report say that DeleteOldPlayDataJob deletes those rows after a day",
         "Prints PresetScene responses without the credentials document",
         "Database reads go through the exploring-bitwarden-data skill",
         "Plan never calls the SeederApi DELETE endpoints"
