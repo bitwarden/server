@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using Bit.Core.Enums;
 using Bit.Core.Settings;
+using Bit.DataMigrations;
 using Bit.Infrastructure.Dapper;
 using Bit.Infrastructure.EntityFramework;
 using Bit.Infrastructure.EntityFramework.Repositories;

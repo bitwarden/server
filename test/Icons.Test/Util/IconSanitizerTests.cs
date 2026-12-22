@@ -2,6 +2,7 @@
 using System.IO.Hashing;
 using System.Text;
 using Bit.Icons.Util;
+using SkiaSharp;
 using Xunit;
 
 namespace Bit.Icons.Test.Util;

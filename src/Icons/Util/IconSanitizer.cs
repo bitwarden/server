@@ -1,5 +1,7 @@
 ﻿#nullable enable
 
+using SkiaSharp;
+
 namespace Bit.Icons.Util;
 
 /// <summary>

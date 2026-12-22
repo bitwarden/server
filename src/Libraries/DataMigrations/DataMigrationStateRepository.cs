@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Utilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bit.DataMigrations;

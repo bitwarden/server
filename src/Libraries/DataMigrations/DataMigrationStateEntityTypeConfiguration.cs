@@ -1,4 +1,7 @@
-﻿namespace Bit.DataMigrations;
+﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Bit.DataMigrations;
 
 internal class DataMigrationStateEntityTypeConfiguration : IEntityTypeConfiguration<DataMigrationState>
 {

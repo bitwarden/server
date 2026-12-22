@@ -7,6 +7,7 @@ using Bit.Icons.Services;
 using Bit.Icons.Test.Util;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using SkiaSharp;
 using Xunit;
 
 namespace Bit.Icons.Test.Models;
