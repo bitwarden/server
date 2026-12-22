@@ -18,6 +18,7 @@ internal sealed class CreateOrganizationStep : IStep
     private readonly int? _seats;
     private readonly PlanType _planType;
     private readonly OrganizationOverrides? _overrides;
+    private readonly SecretsManagerOptions? _secretsManager;
 
     private CreateOrganizationStep(
         string? fixtureName,
@@ -25,7 +26,8 @@ internal sealed class CreateOrganizationStep : IStep
         string? domain,
         int? seats,
         PlanType planType,
-        OrganizationOverrides? overrides)
+        OrganizationOverrides? overrides,
+        SecretsManagerOptions? secretsManager)
     {
         if (fixtureName is null && (name is null || domain is null))
         {
@@ -39,22 +41,28 @@ internal sealed class CreateOrganizationStep : IStep
         _seats = seats;
         _planType = planType;
         _overrides = overrides;
+        _secretsManager = secretsManager;
     }
 
     internal static CreateOrganizationStep FromFixture(
         string fixtureName,
         string? planType = null,
         int? seats = null,
-        OrganizationOverrides? overrides = null) =>
-        new(fixtureName, null, null, seats, PlanFeatures.Parse(planType), overrides);
+        OrganizationOverrides? overrides = null,
+        SecretsManagerOptions? secretsManager = null) =>
+        new(fixtureName, null, null, seats, PlanFeatures.Parse(planType), overrides, secretsManager);
 
     internal static CreateOrganizationStep FromParams(
         string name,
         string domain,
         int? seats = null,
         PlanType planType = PlanType.EnterpriseAnnually,
-        OrganizationOverrides? overrides = null) =>
-        new(null, name, domain, seats, planType, overrides);
+        OrganizationOverrides? overrides = null,
+        SecretsManagerOptions? secretsManager = null) =>
+        new(null, name, domain, seats, planType, overrides, secretsManager);
+
+    internal static int ResolveSeats(int? seats, PlanType planType, string domain) =>
+        seats ?? PlanFeatures.GenerateRealisticSeatCount(planType, domain);
 
     public void Execute(SeederContext context)
     {
@@ -78,7 +86,7 @@ internal sealed class CreateOrganizationStep : IStep
             name = nameOverride;
         }
 
-        var seats = _seats ?? PlanFeatures.GenerateRealisticSeatCount(_planType, domain);
+        var seats = ResolveSeats(_seats, _planType, domain);
         var orgKeys = RustSdkService.GenerateOrganizationKeys();
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed
@@ -89,7 +97,10 @@ internal sealed class CreateOrganizationStep : IStep
                 PlanType = _planType,
                 PublicKey = orgKeys.PublicKey,
                 PrivateKey = orgKeys.PrivateKey,
-                Overrides = _overrides
+                Overrides = _overrides,
+                EnableSecretsManager = _secretsManager is not null,
+                SmSeats = _secretsManager?.Seats,
+                SmServiceAccounts = _secretsManager?.MachineAccountLimit
             },
             context.Mangler);
 

@@ -78,6 +78,23 @@
         "usePam": {
           "type": "boolean",
           "description": "When true, the organization is subscribed to Privileged Access Management and seeded members are created with PAM access."
+        },
+        "secretsManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Turns on Secrets Manager with seats. Every seeded member gets Secrets Manager access.",
+          "properties": {
+            "seats": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Secrets Manager seats. Defaults to the organization's seats, or 2 on the Free plan."
+            },
+            "machineAccountLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Machine account limit. Defaults to the plan's base: 50 on Enterprise and Teams annual, 20 on Teams monthly and Teams Starter, 3 on Free."
+            }
+          }
         }
       }
     },

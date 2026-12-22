@@ -3,6 +3,8 @@ using Bit.Core.Billing.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Services;
+using Bit.Seeder.Steps;
 
 namespace Bit.Seeder.Pipeline;
 
@@ -28,7 +30,7 @@ internal static class PresetValidator
         PolicyType.FillAssist,
     ];
 
-    internal static void Validate(Models.SeedPreset preset, string presetName)
+    internal static void Validate(Models.SeedPreset preset, string presetName, ISeedReader reader)
     {
         var hasOrg = preset.Organization is not null;
         var hasUser = preset.User is not null;
@@ -58,6 +60,7 @@ internal static class PresetValidator
             ValidatePolicies(preset, presetName);
             ValidateSso(preset, presetName);
             ValidateUsers(preset, presetName);
+            ValidateSecretsManager(preset, presetName, reader);
             ValidateDefaultCollections(preset, presetName);
         }
     }
@@ -423,6 +426,51 @@ internal static class PresetValidator
                 $"Preset '{presetName}' has 'users.adminCount' {users.AdminCount}; " +
                 $"it must be between 0 and 'users.count' ({users.Count}).");
         }
+    }
+
+    private static void ValidateSecretsManager(Models.SeedPreset preset, string presetName, ISeedReader reader)
+    {
+        if (preset.Organization is not { SecretsManager: { } secretsManager } org)
+        {
+            return;
+        }
+
+        var planType = PlanFeatures.Parse(org.PlanType);
+        if (ResolveOrganizationSeats(org, planType, reader) is not { } seats)
+        {
+            return;
+        }
+
+        PlanFeatures.ValidateSecretsManagerSubscription(
+            $"Preset '{presetName}'",
+            planType,
+            seats,
+            CountOccupiedSeats(preset, reader),
+            secretsManager.Seats,
+            secretsManager.MachineAccountLimit);
+    }
+
+    private static int? ResolveOrganizationSeats(Models.SeedPresetOrganization org, PlanType planType, ISeedReader reader)
+    {
+        var domain = org.Fixture is not null
+            ? reader.Read<Models.SeedOrganization>($"organizations.{org.Fixture}").Domain
+            : org.Domain;
+
+        return domain is null ? org.Seats : CreateOrganizationStep.ResolveSeats(org.Seats, planType, domain);
+    }
+
+    private static int CountOccupiedSeats(Models.SeedPreset preset, ISeedReader reader)
+    {
+        if (preset.Roster?.Fixture is { } rosterFixture)
+        {
+            var roster = reader.Read<Models.SeedRoster>($"rosters.{rosterFixture}");
+            return roster.Users.Count + (roster.HasOwner ? 0 : 1);
+        }
+
+        return 1 + (preset.Users is { } users
+            ? CreateUsersStep.CountSeatOccupants(
+                users.Count, users.RealisticStatusMix, PresetLoader.ParseStatusMix(users.StatusMix))
+            : 0);
     }
 
     /// <summary>

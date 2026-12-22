@@ -23,15 +23,17 @@ public static class RecipeBuilderOrganizationExtensions
         /// <param name="planType">Optional plan type override (from preset)</param>
         /// <param name="seats">Optional seats override (from preset)</param>
         /// <param name="overrides">Optional org-level overrides applied on top of plan defaults. Null keeps all plan defaults.</param>
+        /// <param name="secretsManager">Optional Secrets Manager opt-in. Null leaves SmSeats NULL.</param>
         /// <returns>The builder for fluent chaining</returns>
         public RecipeBuilder UseOrganization(
             string fixture,
             string? planType = null,
             int? seats = null,
-            OrganizationOverrides? overrides = null)
+            OrganizationOverrides? overrides = null,
+            SecretsManagerOptions? secretsManager = null)
         {
             builder.HasOrg = true;
-            builder.AddStep(_ => CreateOrganizationStep.FromFixture(fixture, planType, seats, overrides));
+            builder.AddStep(_ => CreateOrganizationStep.FromFixture(fixture, planType, seats, overrides, secretsManager));
             return builder;
         }
 
@@ -43,16 +45,18 @@ public static class RecipeBuilderOrganizationExtensions
         /// <param name="seats">Number of user seats</param>
         /// <param name="planType">Billing plan type (defaults to EnterpriseAnnually)</param>
         /// <param name="overrides">Optional org-level overrides applied on top of plan defaults. Null keeps all plan defaults.</param>
+        /// <param name="secretsManager">Optional Secrets Manager opt-in. Null leaves SmSeats NULL.</param>
         /// <returns>The builder for fluent chaining</returns>
         public RecipeBuilder CreateOrganization(
             string name,
             string domain,
             int? seats = null,
             PlanType planType = PlanType.EnterpriseAnnually,
-            OrganizationOverrides? overrides = null)
+            OrganizationOverrides? overrides = null,
+            SecretsManagerOptions? secretsManager = null)
         {
             builder.HasOrg = true;
-            builder.AddStep(_ => CreateOrganizationStep.FromParams(name, domain, seats, planType, overrides));
+            builder.AddStep(_ => CreateOrganizationStep.FromParams(name, domain, seats, planType, overrides, secretsManager));
             return builder;
         }
 

@@ -165,6 +165,8 @@ internal record SeedRoster
     public required List<SeedRosterUser> Users { get; init; }
     public List<SeedRosterGroup>? Groups { get; init; }
     public List<SeedRosterCollection>? Collections { get; init; }
+
+    public bool HasOwner => Users.Any(u => string.Equals(u.Role, "owner", StringComparison.OrdinalIgnoreCase));
 }
 
 internal record SeedRosterUser

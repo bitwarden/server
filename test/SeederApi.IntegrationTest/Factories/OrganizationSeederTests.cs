@@ -135,6 +135,32 @@ public class OrganizationSeederTests
         Assert.False(unlicensedMember.AccessPam);
     }
 
+    [Fact]
+    public void CreateOrganizationUserWithKey_OrganizationWithSmSeats_GrantsSecretsManagerAccess()
+    {
+        var organization = OrganizationSeeder.Create(
+            Seed() with { EnableSecretsManager = true }, new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        var member = organization.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Revoked, "orgKey");
+
+        Assert.True(member.AccessSecretsManager);
+    }
+
+    [Fact]
+    public void CreateOrganizationUserWithKey_EnterpriseWithoutSmSeats_DeniesSecretsManagerAccess()
+    {
+        var organization = OrganizationSeeder.Create(
+            Seed() with { PlanType = PlanType.EnterpriseAnnually }, new NoOpManglerService());
+        var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
+
+        var member = organization.CreateOrganizationUserWithKey(
+            user, OrganizationUserType.User, OrganizationUserStatusType.Confirmed, "orgKey");
+
+        Assert.False(member.AccessSecretsManager);
+    }
+
     [Theory]
     [InlineData(OrganizationUserStatusType.Invited, false, false, false)]
     [InlineData(OrganizationUserStatusType.Staged, false, false, true)]

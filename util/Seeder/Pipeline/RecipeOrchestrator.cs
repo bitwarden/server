@@ -3,6 +3,7 @@ using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Services;
+using Bit.Seeder.Steps;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -120,12 +121,26 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     /// <param name="options">The CLI options describing the organization to seed</param>
     /// <param name="services">The service collection to register steps in</param>
     /// <returns>The recipe name the steps are keyed under</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the Secrets Manager opt-in doesn't fit the organization</exception>
     internal static string RegisterRecipe(OrganizationVaultOptions options, IServiceCollection services)
     {
+        var seats = options.Users + 1;
+        if (options.SecretsManager is { } secretsManager)
+        {
+            PlanFeatures.ValidateSecretsManagerSubscription(
+                $"Organization '{options.Name}'",
+                options.PlanType,
+                seats,
+                1 + CreateUsersStep.CountSeatOccupants(options.Users, options.RealisticStatusMix),
+                secretsManager.Seats,
+                secretsManager.MachineAccountLimit);
+        }
+
         var recipeName = "from-options";
         var builder = services.AddRecipe(recipeName);
 
-        builder.CreateOrganization(options.Name, options.Domain, options.Users + 1, options.PlanType, options.Overrides);
+        builder.CreateOrganization(
+            options.Name, options.Domain, seats, options.PlanType, options.Overrides, options.SecretsManager);
         builder.AddOrganizationApiKey();
 
         if (options.ClaimedDomains.Count > 0)
