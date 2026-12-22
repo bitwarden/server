@@ -32,6 +32,22 @@ public class PolicyRulesTests
     public void FindMissingSingleOrg_WithSingleOrg_ReturnsEmpty() =>
         Assert.Empty(PolicyRules.FindMissingSingleOrg([PolicyType.ResetPassword, PolicyType.SingleOrg]));
 
+    [Fact]
+    public void WithSingleOrg_PolicyNeedsIt_PutsSingleOrgFirst() =>
+        Assert.Equal(
+            [PolicyType.SingleOrg, PolicyType.ResetPassword, PolicyType.RequireSso],
+            PolicyRules.WithSingleOrg([PolicyType.ResetPassword, PolicyType.RequireSso]));
+
+    [Fact]
+    public void WithSingleOrg_NoPolicyNeedsIt_ReturnsSamePolicies() =>
+        Assert.Equal([PolicyType.MasterPassword], PolicyRules.WithSingleOrg([PolicyType.MasterPassword]));
+
+    [Fact]
+    public void WithSingleOrg_AlreadyListed_DoesNotRepeatIt() =>
+        Assert.Equal(
+            [PolicyType.SingleOrg, PolicyType.RequireSso],
+            PolicyRules.WithSingleOrg([PolicyType.SingleOrg, PolicyType.RequireSso]));
+
     [Theory]
     [InlineData("singleOrg")]
     [InlineData("SINGLEORG")]

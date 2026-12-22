@@ -44,6 +44,15 @@ public static class PolicyRules
         enabled.Contains(PolicyType.SingleOrg) ? [] : enabled.Where(RequiresSingleOrg.Contains).ToList();
 
     /// <summary>
+    /// Returns the policies in an order they can be turned on. Single Organization comes first when one of
+    /// them needs it, and is added if it is not listed.
+    /// </summary>
+    internal static IReadOnlyList<PolicyType> WithSingleOrg(IReadOnlyCollection<PolicyType> types) =>
+        types.Any(RequiresSingleOrg.Contains)
+            ? [PolicyType.SingleOrg, .. types.Where(t => t != PolicyType.SingleOrg)]
+            : [.. types];
+
+    /// <summary>
     /// Throws when setting the policy would leave a policy that needs Single Organization enabled without it.
     /// </summary>
     /// <param name="type">The policy to set</param>
