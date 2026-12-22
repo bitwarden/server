@@ -129,12 +129,6 @@ public class OrganizationVaultOptions
     public StripeBillingOptions? StripeBilling { get; init; }
 
     /// <summary>
-    /// When set, turns on Secrets Manager with seats, and every seeded member gets Secrets Manager access.
-    /// Null (the default) leaves SmSeats NULL and gives no member access.
-    /// </summary>
-    public SecretsManagerOptions? SecretsManager { get; init; }
-
-    /// <summary>
     /// Optional overrides for collection management settings applied on top of the organization's initial values.
     /// Null means "leave all collection management settings unchanged from <see cref="Bit.Seeder.Factories.OrganizationSeeder.Create"/>".
     /// </summary>

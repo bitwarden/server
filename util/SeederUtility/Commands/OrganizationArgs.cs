@@ -180,9 +180,6 @@ public class OrganizationArgs : IArgumentModel
         PlanType = PlanFeatures.Parse(PlanType),
         KdfIterations = KdfIterations,
         StripeBilling = StripeBillingArgs.ToOptions(StripeBilling, SkipTrial, TrialDays, StripeCard, StripeAddress),
-        SecretsManager = UseSecretsManager
-            ? new SecretsManagerOptions { Seats = SmSeats, MachineAccountLimit = SmMachineAccountLimit }
-            : null,
         Overrides = new()
         {
             UseAutomaticUserConfirmation = UseAutomaticUserConfirmation,
@@ -191,6 +188,9 @@ public class OrganizationArgs : IArgumentModel
             LimitCollectionCreation = LimitCollectionCreation,
             LimitCollectionDeletion = LimitCollectionDeletion,
             UsePam = UsePam,
+            SecretsManager = UseSecretsManager
+                ? new SecretsManagerOptions { Seats = SmSeats, MachineAccountLimit = SmMachineAccountLimit }
+                : null,
         },
     };
 

@@ -136,10 +136,11 @@ public class OrganizationSeederTests
     }
 
     [Fact]
-    public void CreateOrganizationUserWithKey_OrganizationWithSmSeats_GrantsSecretsManagerAccess()
+    public void CreateOrganizationUserWithKey_SecretsManagerOverride_GrantsSecretsManagerAccess()
     {
         var organization = OrganizationSeeder.Create(
-            Seed() with { EnableSecretsManager = true }, new NoOpManglerService());
+            Seed() with { Overrides = new OrganizationOverrides { SecretsManager = new SecretsManagerOptions() } },
+            new NoOpManglerService());
         var user = new User { Id = Guid.NewGuid(), Email = "member@acme.test" };
 
         var member = organization.CreateOrganizationUserWithKey(

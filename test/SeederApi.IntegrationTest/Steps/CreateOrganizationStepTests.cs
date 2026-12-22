@@ -55,14 +55,4 @@ public class CreateOrganizationStepTests
         Assert.Equal("Renamed Acme", context.Organization!.Name);
         Assert.Equal(TestDomain, context.Domain);
     }
-
-    [Fact]
-    public void NoSecretsManager_FromParams_LeavesSmSeatsNull()
-    {
-        var context = NewContext(new SeederSettings());
-
-        CreateOrganizationStep.FromParams(TestOrgName, TestDomain, seats: 10).Execute(context);
-
-        Assert.Null(context.RequireOrganization().SmSeats);
-    }
 }

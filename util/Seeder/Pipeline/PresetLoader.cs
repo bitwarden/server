@@ -118,7 +118,7 @@ internal static class PresetLoader
         if (org.Fixture is not null)
         {
             builder.UseOrganization(
-                org.Fixture, org.PlanType, org.Seats, ToOverrides(org), ToSecretsManagerOptions(org.SecretsManager));
+                org.Fixture, org.PlanType, org.Seats, ToOverrides(org));
 
             // If using a fixture and domain not explicitly provided, read it from the fixture
             if (domain is null)
@@ -131,7 +131,7 @@ internal static class PresetLoader
         {
             var planType = PlanFeatures.Parse(org.PlanType);
             builder.CreateOrganization(
-                org.Name, org.Domain, org.Seats, planType, ToOverrides(org), ToSecretsManagerOptions(org.SecretsManager));
+                org.Name, org.Domain, org.Seats, planType, ToOverrides(org));
             domain = org.Domain;
         }
 
@@ -289,6 +289,7 @@ internal static class PresetLoader
         LimitCollectionCreation = org.LimitCollectionCreation,
         LimitCollectionDeletion = org.LimitCollectionDeletion,
         UsePam = org.UsePam,
+        SecretsManager = ToSecretsManagerOptions(org.SecretsManager),
     };
 
     private static SecretsManagerOptions? ToSecretsManagerOptions(SeedPresetSecretsManager? block) =>

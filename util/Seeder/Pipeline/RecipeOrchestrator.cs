@@ -125,7 +125,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     internal static string RegisterRecipe(OrganizationVaultOptions options, IServiceCollection services)
     {
         var seats = options.Users + 1;
-        if (options.SecretsManager is { } secretsManager)
+        if (options.Overrides?.SecretsManager is { } secretsManager)
         {
             PlanFeatures.ValidateSecretsManagerSubscription(
                 $"Organization '{options.Name}'",
@@ -140,7 +140,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         var builder = services.AddRecipe(recipeName);
 
         builder.CreateOrganization(
-            options.Name, options.Domain, seats, options.PlanType, options.Overrides, options.SecretsManager);
+            options.Name, options.Domain, seats, options.PlanType, options.Overrides);
         builder.AddOrganizationApiKey();
 
         if (options.ClaimedDomains.Count > 0)

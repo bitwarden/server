@@ -18,7 +18,6 @@ internal sealed class CreateOrganizationStep : IStep
     private readonly int? _seats;
     private readonly PlanType _planType;
     private readonly OrganizationOverrides? _overrides;
-    private readonly SecretsManagerOptions? _secretsManager;
 
     private CreateOrganizationStep(
         string? fixtureName,
@@ -26,8 +25,7 @@ internal sealed class CreateOrganizationStep : IStep
         string? domain,
         int? seats,
         PlanType planType,
-        OrganizationOverrides? overrides,
-        SecretsManagerOptions? secretsManager)
+        OrganizationOverrides? overrides)
     {
         if (fixtureName is null && (name is null || domain is null))
         {
@@ -41,25 +39,22 @@ internal sealed class CreateOrganizationStep : IStep
         _seats = seats;
         _planType = planType;
         _overrides = overrides;
-        _secretsManager = secretsManager;
     }
 
     internal static CreateOrganizationStep FromFixture(
         string fixtureName,
         string? planType = null,
         int? seats = null,
-        OrganizationOverrides? overrides = null,
-        SecretsManagerOptions? secretsManager = null) =>
-        new(fixtureName, null, null, seats, PlanFeatures.Parse(planType), overrides, secretsManager);
+        OrganizationOverrides? overrides = null) =>
+        new(fixtureName, null, null, seats, PlanFeatures.Parse(planType), overrides);
 
     internal static CreateOrganizationStep FromParams(
         string name,
         string domain,
         int? seats = null,
         PlanType planType = PlanType.EnterpriseAnnually,
-        OrganizationOverrides? overrides = null,
-        SecretsManagerOptions? secretsManager = null) =>
-        new(null, name, domain, seats, planType, overrides, secretsManager);
+        OrganizationOverrides? overrides = null) =>
+        new(null, name, domain, seats, planType, overrides);
 
     internal static int ResolveSeats(int? seats, PlanType planType, string domain) =>
         seats ?? PlanFeatures.GenerateRealisticSeatCount(planType, domain);
@@ -97,10 +92,7 @@ internal sealed class CreateOrganizationStep : IStep
                 PlanType = _planType,
                 PublicKey = orgKeys.PublicKey,
                 PrivateKey = orgKeys.PrivateKey,
-                Overrides = _overrides,
-                EnableSecretsManager = _secretsManager is not null,
-                SmSeats = _secretsManager?.Seats,
-                SmServiceAccounts = _secretsManager?.MachineAccountLimit
+                Overrides = _overrides
             },
             context.Mangler);
 

@@ -115,6 +115,11 @@ public static class PlanFeatures
         org.UsePhishingBlocker = overrides.UsePhishingBlocker ?? org.UsePhishingBlocker;
         // Off-path only: the EnableSecretsManager gate in OrganizationSeeder.Create runs after this and forces SM on when set, so pair this with EnableSecretsManager=false to disable SM.
         org.UseSecretsManager = overrides.UseSecretsManager ?? org.UseSecretsManager;
+
+        if (overrides.SecretsManager is { } secretsManager)
+        {
+            EnableSecretsManager(org, secretsManager.Seats, secretsManager.MachineAccountLimit);
+        }
     }
 
     /// <summary>
