@@ -7,6 +7,7 @@ using Bit.Admin.Utilities;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Models;
+using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -22,8 +23,13 @@ namespace Bit.Admin.Controllers;
 [Authorize]
 public class UsersController : Controller
 {
+    // The pricing client sets no timeout of its own, so a stalled pricing service would otherwise hold the edit page
+    // for the HTTP client's default 100 seconds.
+    private static readonly TimeSpan _premiumPlanLookupTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IUserRepository _userRepository;
     private readonly ICipherRepository _cipherRepository;
+    private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly IStripePaymentService _paymentService;
     private readonly GlobalSettings _globalSettings;
     private readonly IAccessControlService _accessControlService;
@@ -31,11 +37,14 @@ public class UsersController : Controller
     private readonly IUserService _userService;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly ISubscriberService _subscriberService;
+    private readonly IPricingClient _pricingClient;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<UsersController> _logger;
 
     public UsersController(
         IUserRepository userRepository,
         ICipherRepository cipherRepository,
+        IOrganizationUserRepository organizationUserRepository,
         IStripePaymentService paymentService,
         GlobalSettings globalSettings,
         IAccessControlService accessControlService,
@@ -43,10 +52,13 @@ public class UsersController : Controller
         IUserService userService,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService,
         ISubscriberService subscriberService,
+        IPricingClient pricingClient,
+        TimeProvider timeProvider,
         ILogger<UsersController> logger)
     {
         _userRepository = userRepository;
         _cipherRepository = cipherRepository;
+        _organizationUserRepository = organizationUserRepository;
         _paymentService = paymentService;
         _globalSettings = globalSettings;
         _accessControlService = accessControlService;
@@ -54,6 +66,8 @@ public class UsersController : Controller
         _userService = userService;
         _featureService = featureService;
         _subscriberService = subscriberService;
+        _pricingClient = pricingClient;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -99,7 +113,8 @@ public class UsersController : Controller
 
         var isTwoFactorEnabled = await _twoFactorIsEnabledQuery.TwoFactorIsEnabledAsync(user);
         var verifiedDomain = await _userService.IsClaimedByAnyOrganizationAsync(user.Id);
-        return View(UserViewModel.MapViewModel(user, isTwoFactorEnabled, ciphers, verifiedDomain));
+        var needsRecoveryKeyV2Update = await NeedsRecoveryKeyV2UpdateAsync(user.Id);
+        return View(UserViewModel.MapViewModel(user, isTwoFactorEnabled, ciphers, verifiedDomain, needsRecoveryKeyV2Update));
     }
 
     [SelfHosted(NotSelfHostedOnly = true)]
@@ -144,8 +159,50 @@ public class UsersController : Controller
         var isTwoFactorEnabled = await _twoFactorIsEnabledQuery.TwoFactorIsEnabledAsync(user);
         var verifiedDomain = await _userService.IsClaimedByAnyOrganizationAsync(user.Id);
         var deviceVerificationRequired = await _userService.ActiveNewDeviceVerificationException(user.Id);
+        var needsRecoveryKeyV2Update = await NeedsRecoveryKeyV2UpdateAsync(user.Id);
+        var premiumProvidedStorageGb = _accessControlService.UserHasPermission(Permission.User_UpgradePremium)
+            ? await GetPremiumProvidedStorageGbAsync(user.Id)
+            : null;
 
-        return View(new UserEditModel(user, isTwoFactorEnabled, ciphers, billingInfo, billingHistoryInfo, _globalSettings, verifiedDomain, deviceVerificationRequired));
+        return View(new UserEditModel(user, isTwoFactorEnabled, ciphers, billingInfo, billingHistoryInfo, _globalSettings, verifiedDomain, deviceVerificationRequired, needsRecoveryKeyV2Update)
+        {
+            PremiumProvidedStorageGb = premiumProvidedStorageGb
+        });
+    }
+
+    // Base storage the Upgrade Premium button fills in. Null when the available Premium plan can't be loaded in time
+    // or has no storage allowance, so the page still renders. No fallback number: support can't correct the read-only
+    // field.
+    private async Task<int?> GetPremiumProvidedStorageGbAsync(Guid userId)
+    {
+        try
+        {
+            var premiumPlan = await _pricingClient.GetAvailablePremiumPlan()
+                .WaitAsync(_premiumPlanLookupTimeout, _timeProvider);
+            if (premiumPlan.Storage is { Provided: > 0 })
+            {
+                return premiumPlan.Storage.Provided;
+            }
+
+            _logger.LogError(
+                "The available Premium plan provides no storage for the Upgrade Premium defaults on user {UserId}.",
+                userId);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "Failed to load the available Premium plan for the Upgrade Premium defaults on user {UserId}.",
+                userId);
+            return null;
+        }
+    }
+
+    // Enrolled members whose recovery key still awaits an admin's V2 re-wrap, e.g. after a forced key rotation.
+    private async Task<bool> NeedsRecoveryKeyV2UpdateAsync(Guid userId)
+    {
+        var memberships = await _organizationUserRepository.GetManyByUserAsync(userId);
+        return memberships.Any(m => m.V2UpgradeToken != null && m.IsEnrolledInAccountRecovery());
     }
 
     [HttpPost]

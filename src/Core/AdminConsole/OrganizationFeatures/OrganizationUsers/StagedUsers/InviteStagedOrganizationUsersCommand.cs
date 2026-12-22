@@ -4,6 +4,8 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
 using Bit.Core.AdminConsole.Utilities.v2;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
+using Bit.Core.Billing.Organizations.Commands;
+using Bit.Core.Billing.Organizations.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
@@ -26,6 +28,9 @@ public class InviteStagedOrganizationUsersCommand(
     IUpdateSecretsManagerSubscriptionCommand updateSecretsManagerSubscriptionCommand,
     IStripePaymentService stripePaymentService,
     IPricingClient pricingClient,
+    IValidatePrivilegedControlsSeatReservationQuery validatePrivilegedControlsSeatReservationQuery,
+    IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
+    IRevertPrivilegedControlsSeatsCommand revertPrivilegedControlsSeatsCommand,
     ISendOrganizationInvitesCommand sendOrganizationInvitesCommand,
     IEventService eventService,
     TimeProvider timeProvider,
@@ -57,6 +62,15 @@ public class InviteStagedOrganizationUsersCommand(
         var seatsToAdd = await CountSeatsToAddAsync(organization, eligible.Count);
         var secretsManagerSeatsToAdd = await CountSecretsManagerSeatsToAddAsync(organization, eligible);
 
+        // Checked before any seat is bought, so a rejection leaves nothing to hand back.
+        var membersWithPrivilegedControls = eligible.Count(organizationUser => organizationUser.AccessPam);
+        var privilegedControlsValidationError = await validatePrivilegedControlsSeatReservationQuery.RunAsync(
+            organization, membersWithPrivilegedControls, seatsToAdd);
+        if (privilegedControlsValidationError is not null)
+        {
+            return privilegedControlsValidationError;
+        }
+
         var secretsManagerValidationError = await ValidateSecretsManagerSeatsAsync(organization, seatsToAdd, secretsManagerSeatsToAdd);
         if (secretsManagerValidationError is not null)
         {
@@ -71,6 +85,7 @@ public class InviteStagedOrganizationUsersCommand(
 
         // Captured before the subscription grows, because a successful update writes the new total onto the entity.
         var initialSecretsManagerSeats = organization.SmSeats;
+        var initialPrivilegedControlsSeats = organization.PamSeats;
 
         // Password Manager seats first: the subscription rejects more Secrets Manager seats than it has PM seats.
         var secretsManagerSeatReservationError = await AdjustSecretsManagerSeatsAsync(organization, secretsManagerSeatsToAdd, dryRun: false);
@@ -80,12 +95,23 @@ public class InviteStagedOrganizationUsersCommand(
             return secretsManagerSeatReservationError;
         }
 
+        var privilegedControlsSeatReservation = await reservePrivilegedControlsSeatsCommand.RunAsync(organization, membersWithPrivilegedControls);
+        if (!privilegedControlsSeatReservation.Success)
+        {
+            // Privileged Controls seats go back first: Password Manager seats can't drop below them.
+            await ReleasePrivilegedControlsSeatsAsync(organization, initialPrivilegedControlsSeats);
+            await ReleaseSecretsManagerSeatsAsync(organization, secretsManagerSeatsToAdd, initialSecretsManagerSeats);
+            await ReleaseSeatsAsync(organization, seatsToAdd);
+            return privilegedControlsSeatReservation.Error!;
+        }
+
         try
         {
             await InviteAsync(eligible, organization, request.PerformedBy);
         }
         catch
         {
+            await ReleasePrivilegedControlsSeatsAsync(organization, initialPrivilegedControlsSeats);
             await ReleaseSecretsManagerSeatsAsync(organization, secretsManagerSeatsToAdd, initialSecretsManagerSeats);
             await ReleaseSeatsAsync(organization, seatsToAdd);
             throw;
@@ -146,15 +172,14 @@ public class InviteStagedOrganizationUsersCommand(
     /// </remarks>
     private async Task InviteAsync(List<OrganizationUser> organizationUsers, Organization organization, Guid performedBy)
     {
-        var revisionDate = timeProvider.GetUtcNow().UtcDateTime;
+        var revisionDate = timeProvider.GetUtcNow();
         var previousRevisionDates = organizationUsers.ToDictionary(
             organizationUser => organizationUser.Id,
             organizationUser => organizationUser.RevisionDate);
 
         foreach (var organizationUser in organizationUsers)
         {
-            organizationUser.Status = OrganizationUserStatusType.Invited;
-            organizationUser.RevisionDate = revisionDate;
+            organizationUser.Invite(revisionDate);
         }
 
         await organizationUserRepository.ReplaceManyAsync(organizationUsers);
@@ -389,6 +414,29 @@ public class InviteStagedOrganizationUsersCommand(
             logger.LogError(ex,
                 "Failed to release {SeatsToRelease} auto-added seat(s) for organization {OrganizationId}",
                 seatsToRelease, organization.Id);
+        }
+    }
+
+    /// <summary>
+    /// Restores the Privileged Controls seat count captured before the reservation when a later step means
+    /// nobody will be invited.
+    /// </summary>
+    private async Task ReleasePrivilegedControlsSeatsAsync(Organization organization, int? initialPrivilegedControlsSeats)
+    {
+        if (initialPrivilegedControlsSeats is null || initialPrivilegedControlsSeats == organization.PamSeats)
+        {
+            return;
+        }
+
+        try
+        {
+            await revertPrivilegedControlsSeatsCommand.RunAsync(organization, initialPrivilegedControlsSeats.Value);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "Failed to release Privileged Controls seat(s) for organization {OrganizationId}",
+                organization.Id);
         }
     }
 }

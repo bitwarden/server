@@ -1,10 +1,9 @@
-﻿using System.Net;
-using System.Text.Json;
+﻿using System.Text.Json;
 using Bit.Core.Billing.Services;
 using Bit.Seeder.Scenes;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
-using Duende.IdentityModel.Client;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;
@@ -13,34 +12,23 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 /// Reproduces cloud QA/dev, where no licensing certificate is configured and constructing
 /// <see cref="ILicensingService"/> throws.
 /// </summary>
-public class SingleUserSceneLicensingTests : IAsyncLifetime
+public class SingleUserSceneLicensingTests : IClassFixture<ThrowingLicensingSeederApiApplicationFactory>, IAsyncLifetime
 {
-    private const string Username = "username";
-    private const string Password = "pass";
-
-    private readonly SeederApiApplicationFactory _factory;
+    private readonly ThrowingLicensingSeederApiApplicationFactory _factory;
     private readonly HttpClient _client;
 
-    public SingleUserSceneLicensingTests()
+    public SingleUserSceneLicensingTests(ThrowingLicensingSeederApiApplicationFactory factory)
     {
-        _factory = new SeederApiApplicationFactory();
-        _factory.ConfigureAuth(Username, Password);
-        _factory.ConfigureServices(services =>
-        {
-            services.RemoveAll<ILicensingService>();
-            services.AddSingleton<ILicensingService>(_ => throw new Exception("Invalid licensing certificate."));
-        });
-        _client = _factory.CreateClient();
-        _client.SetBasicAuthentication(Username, Password);
+        _factory = factory;
+        _client = _factory.CreateAuthenticatedClient();
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public Task DisposeAsync()
     {
-        await _client.DeleteAsync("/seed");
         _client.Dispose();
-        await _factory.DisposeAsync();
+        return Task.CompletedTask;
     }
 
     [Theory]
@@ -59,31 +47,6 @@ public class SingleUserSceneLicensingTests : IAsyncLifetime
             })
         }, Guid.NewGuid().ToString());
 
-        response.EnsureSuccessStatusCode();
-    }
-
-    [Fact]
-    public async Task SeedEndpoint_CloudHost_SelfHostedPremium_ReturnsBadRequestWithoutCreatingUser()
-    {
-        var email = $"cloud-selfhost-{Guid.NewGuid()}@bitwarden.com";
-
-        var response = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
-        {
-            Template = nameof(SingleUserScene),
-            Arguments = JsonSerializer.SerializeToElement(new SingleUserScene.Request
-            {
-                Email = email,
-                Password = "asdfasdfasdf",
-                Premium = true,
-                SelfHosted = true
-            })
-        }, Guid.NewGuid().ToString());
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("cloud mode", await response.Content.ReadAsStringAsync());
-
-        // The mangler prefixes the local part, so match on the suffix.
-        var db = _factory.GetDatabaseContext();
-        Assert.False(db.Users.Any(u => u.Email.EndsWith(email)));
+        await Assert.SuccessResponseAsync(response);
     }
 }

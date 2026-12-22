@@ -17,6 +17,7 @@ public static class PolicyServiceCollectionExtensions
         services.AddScoped<IPolicyRequirementQuery, PolicyRequirementQuery>();
         services.AddScoped<IPolicyQuery, PolicyQuery>();
         services.AddScoped<IPreAccessEnforcerQuery, PreAccessEnforcerQuery>();
+        services.AddScoped<IJoinOrganizationPolicyValidationService, JoinOrganizationPolicyValidationService>();
         services.AddScoped<IPolicyEventHandlerFactory, PolicyEventHandlerHandlerFactory>();
 
         services.AddScoped<IAutomaticUserConfirmationPolicyEnforcementHandler, AutomaticUserConfirmationPolicyEnforcementHandler>();
@@ -43,6 +44,7 @@ public static class PolicyServiceCollectionExtensions
         services.AddScoped<IPolicyUpdateEvent, SendControlsSyncPolicyEvent>();
         services.AddScoped<IPolicyUpdateEvent, OrganizationUserNotificationPolicyEventHandler>();
         services.AddScoped<IPolicyUpdateEvent, FillAssistPolicyEventHandler>();
+        services.AddScoped<IPolicyUpdateEvent, AutotypeGaPolicyEventHandler>();
     }
 
     private static void AddPolicyRequirements(this IServiceCollection services)

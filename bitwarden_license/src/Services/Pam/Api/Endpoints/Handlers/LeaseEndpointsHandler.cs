@@ -9,15 +9,11 @@ using Bit.Services.Pam.OrganizationFeatures.Queries.Interfaces;
 
 namespace Bit.Services.Pam.Api.Endpoints.Handlers;
 
-/// <summary>
-/// Handler for the <c>leases</c> resource. The Minimal API endpoints (see <c>LeaseEndpoints</c>) resolve this
-/// handler from DI.
-/// </summary>
+/// <summary>Handler for the <c>leases</c> resource.</summary>
 public class LeaseEndpointsHandler(
     IUserService userService,
     TimeProvider timeProvider,
     IListActiveLeasesQuery listActiveLeasesQuery,
-    IListLeaseHistoryQuery listLeaseHistoryQuery,
     IAccessLeaseRepository accessLeaseRepository,
     IRevokeAccessLeaseCommand revokeAccessLeaseCommand,
     IRequestLeaseExtensionCommand requestLeaseExtensionCommand)
@@ -27,15 +23,6 @@ public class LeaseEndpointsHandler(
         var userId = userService.GetProperUserId(user)!.Value;
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var leases = await listActiveLeasesQuery.GetActiveAsync(userId, now);
-        return new ListResponseModel<AccessLeaseResponseModel>(
-            leases.Select(l => new AccessLeaseResponseModel(l, now)));
-    }
-
-    public async Task<ListResponseModel<AccessLeaseResponseModel>> GetHistory(ClaimsPrincipal user)
-    {
-        var userId = userService.GetProperUserId(user)!.Value;
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var leases = await listLeaseHistoryQuery.GetHistoryAsync(userId, now);
         return new ListResponseModel<AccessLeaseResponseModel>(
             leases.Select(l => new AccessLeaseResponseModel(l, now)));
     }

@@ -14,6 +14,7 @@ using Bit.Core.Exceptions;
 using Bit.Core.Models;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations;
+using Bit.Core.Pam.Services;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
@@ -26,6 +27,7 @@ using Bit.Core.Vault.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Bit.Core.Test.Services;
@@ -2763,6 +2765,10 @@ public class CipherServiceTests
         sutProvider.GetDependency<ICollectionRepository>()
             .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns(new List<Collection> { defaultCollection });
+        // The target collections are not default collections.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(targetCollectionIds)))
+            .Returns(new List<Collection>());
         // The acting user owns no default collections.
         sutProvider.GetDependency<ICollectionRepository>()
             .GetManyByUserIdAsync(userId)
@@ -2826,6 +2832,68 @@ public class CipherServiceTests
         sutProvider.GetDependency<ICollectionRepository>()
             .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns(new List<Collection> { foreignDefaultCollection, sharedCollection });
+        // The target collections are not default collections.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(targetCollectionIds)))
+            .Returns(new List<Collection>());
+
+        await sutProvider.Sut.ValidateBulkCollectionAssignmentAsync(targetCollectionIds, new[] { cipher.Id }, userId);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateBulkCollectionAssignmentAsync_AddingToAnotherUsersDefaultCollection_ThrowsNotFound(
+        SutProvider<CipherService> sutProvider,
+        Guid userId,
+        Guid cipherId,
+        Collection foreignDefaultCollection)
+    {
+        foreignDefaultCollection.Type = CollectionType.DefaultUserCollection;
+        var targetCollectionIds = new[] { foreignDefaultCollection.Id };
+
+        // The requested (added) collection is another member's default collection.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection> { foreignDefaultCollection });
+        // The acting user owns no default collections.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(userId)
+            .Returns(new List<CollectionDetails>());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.ValidateBulkCollectionAssignmentAsync(targetCollectionIds, new[] { cipherId }, userId));
+
+        // Rejected from the target collections alone, before any cipher is loaded.
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().GetByIdAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateBulkCollectionAssignmentAsync_AddingToOwnDefaultCollection_DoesNotThrow(
+        SutProvider<CipherService> sutProvider,
+        Guid userId,
+        Cipher cipher,
+        Collection ownDefaultCollection)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        ownDefaultCollection.Type = CollectionType.DefaultUserCollection;
+        var targetCollectionIds = new[] { ownDefaultCollection.Id };
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetByIdAsync(cipher.Id)
+            .Returns(cipher);
+        // The cipher is not in any collection yet.
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid>());
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(targetCollectionIds)))
+            .Returns(new List<Collection> { ownDefaultCollection });
+        // The acting user owns the requested default collection.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(userId)
+            .Returns(new List<CollectionDetails>
+            {
+                new() { Id = ownDefaultCollection.Id, Type = CollectionType.DefaultUserCollection }
+            });
 
         await sutProvider.Sut.ValidateBulkCollectionAssignmentAsync(targetCollectionIds, new[] { cipher.Id }, userId);
     }
@@ -2874,5 +2942,617 @@ public class CipherServiceTests
             .Returns(new List<Collection> { sharedCollection });
 
         await sutProvider.Sut.ValidateBulkCollectionAssignmentAsync(targetCollectionIds, new[] { cipher.Id }, userId, removeCollections: true);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_OrgAdmin_CipherOnlyInAnotherUsersDefaultCollection_ThrowsNotFound(
+        SutProvider<CipherService> sutProvider,
+        Guid savingUserId,
+        Cipher cipher,
+        Collection foreignDefaultCollection,
+        List<Guid> targetCollectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        foreignDefaultCollection.Type = CollectionType.DefaultUserCollection;
+
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid> { foreignDefaultCollection.Id });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection> { foreignDefaultCollection });
+        // The saving user owns no default collections.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(savingUserId)
+            .Returns(new List<CollectionDetails>());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.SaveCollectionsAsync(cipher, targetCollectionIds, savingUserId, true));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .UpdateCollectionsForAdminAsync(default, default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_CipherOnlyInAnotherUsersDefaultCollection_ThrowsNotFound(
+        SutProvider<CipherService> sutProvider,
+        Guid savingUserId,
+        Cipher cipher,
+        Collection foreignDefaultCollection,
+        List<Guid> targetCollectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        foreignDefaultCollection.Type = CollectionType.DefaultUserCollection;
+
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid> { foreignDefaultCollection.Id });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection> { foreignDefaultCollection });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(savingUserId)
+            .Returns(new List<CollectionDetails>());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            sutProvider.Sut.SaveCollectionsAsync(cipher, targetCollectionIds, savingUserId, false));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs()
+            .UpdateCollectionsAsync(default, default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_OrgAdmin_CipherAlsoInSharedCollection_UpdatesCollections(
+        SutProvider<CipherService> sutProvider,
+        Guid savingUserId,
+        Cipher cipher,
+        Collection foreignDefaultCollection,
+        Collection sharedCollection,
+        List<Guid> targetCollectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        foreignDefaultCollection.Type = CollectionType.DefaultUserCollection;
+        sharedCollection.Type = CollectionType.SharedCollection;
+
+        // The cipher already lives in a shared collection alongside another member's default collection.
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid> { foreignDefaultCollection.Id, sharedCollection.Id });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection> { foreignDefaultCollection, sharedCollection });
+
+        PassesCollectionChangesThrough(sutProvider);
+
+        await sutProvider.Sut.SaveCollectionsAsync(cipher, targetCollectionIds, savingUserId, true);
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .Received(1)
+            .UpdateCollectionsForAdminAsync(cipher.Id, cipher.OrganizationId.Value, targetCollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_OrgAdmin_UnassignedCipher_UpdatesCollections(
+        SutProvider<CipherService> sutProvider,
+        Guid savingUserId,
+        Cipher cipher,
+        List<Guid> targetCollectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid>());
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection>());
+
+        PassesCollectionChangesThrough(sutProvider);
+
+        await sutProvider.Sut.SaveCollectionsAsync(cipher, targetCollectionIds, savingUserId, true);
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .Received(1)
+            .UpdateCollectionsForAdminAsync(cipher.Id, cipher.OrganizationId.Value, targetCollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_OrgAdmin_CipherInOwnDefaultCollection_UpdatesCollections(
+        SutProvider<CipherService> sutProvider,
+        Guid savingUserId,
+        Cipher cipher,
+        Collection ownDefaultCollection,
+        List<Guid> targetCollectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        ownDefaultCollection.Type = CollectionType.DefaultUserCollection;
+
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetCollectionIdsByCipherIdAsync(cipher.Id)
+            .Returns(new List<Guid> { ownDefaultCollection.Id });
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new List<Collection> { ownDefaultCollection });
+        // The saving user owns the default collection the cipher lives in.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(savingUserId)
+            .Returns(new List<CollectionDetails>
+            {
+                new() { Id = ownDefaultCollection.Id, Type = CollectionType.DefaultUserCollection }
+            });
+
+        PassesCollectionChangesThrough(sutProvider);
+
+        await sutProvider.Sut.SaveCollectionsAsync(cipher, targetCollectionIds, savingUserId, true);
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .Received(1)
+            .UpdateCollectionsForAdminAsync(cipher.Id, cipher.OrganizationId.Value, targetCollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_AdminCreateInAnotherUsersDefaultCollection_ThrowsAndDoesNotCreate(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, Collection foreignDefaultCollection)
+    {
+        var collectionIds = ArrangeAdminCreate(sutProvider, cipher, foreignDefaultCollection, CollectionType.DefaultUserCollection);
+        // The saving user owns no default collections.
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(savingUserId)
+            .Returns(new List<CollectionDetails>());
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.SaveAsync(
+            cipher, savingUserId, null, collectionIds, skipPermissionCheck: true, limitCollectionScope: false));
+
+        // A generic permission message, so the response reveals nothing about the collection.
+        Assert.Equal("You do not have permissions to edit this.", exception.Message);
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().CreateAsync(default(Cipher)!, default(IEnumerable<Guid>)!);
+        await sutProvider.GetDependency<ICipherSyncPushService>()
+            .DidNotReceiveWithAnyArgs().PushSyncCipherCreateAsync(default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_AdminCreateInOwnDefaultCollection_Creates(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, Collection ownDefaultCollection)
+    {
+        var collectionIds = ArrangeAdminCreate(sutProvider, cipher, ownDefaultCollection, CollectionType.DefaultUserCollection);
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByUserIdAsync(savingUserId)
+            .Returns(new List<CollectionDetails>
+            {
+                new() { Id = ownDefaultCollection.Id, Type = CollectionType.DefaultUserCollection }
+            });
+
+        await sutProvider.Sut.SaveAsync(
+            cipher, savingUserId, null, collectionIds, skipPermissionCheck: true, limitCollectionScope: false);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1).CreateAsync(cipher, collectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_AdminCreateInSharedCollection_CreatesWithoutOwnershipLookup(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, Collection sharedCollection)
+    {
+        var collectionIds = ArrangeAdminCreate(sutProvider, cipher, sharedCollection, CollectionType.SharedCollection);
+
+        await sutProvider.Sut.SaveAsync(
+            cipher, savingUserId, null, collectionIds, skipPermissionCheck: true, limitCollectionScope: false);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1).CreateAsync(cipher, collectionIds);
+        await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs().GetManyByUserIdAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_AdminCreateWithDefaultCollectionFromAnotherOrganization_IgnoresIt(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, Collection otherOrgDefaultCollection)
+    {
+        var collectionIds = ArrangeAdminCreate(sutProvider, cipher, otherOrgDefaultCollection, CollectionType.DefaultUserCollection);
+        // Collections outside the organization are ignored so the error cannot reveal anything about another organization.
+        otherOrgDefaultCollection.OrganizationId = Guid.NewGuid();
+
+        await sutProvider.Sut.SaveAsync(
+            cipher, savingUserId, null, collectionIds, skipPermissionCheck: true, limitCollectionScope: false);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1).CreateAsync(cipher, collectionIds);
+        await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs().GetManyByUserIdAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_UserScopedCreate_DoesNotCheckDefaultCollections(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, Collection collection)
+    {
+        // The user-scoped create sproc already limits collections to those the user can access.
+        var collectionIds = ArrangeAdminCreate(sutProvider, cipher, collection, CollectionType.DefaultUserCollection);
+
+        await sutProvider.Sut.SaveAsync(cipher, savingUserId, null, collectionIds, skipPermissionCheck: true);
+
+        Assert.Equal(savingUserId, cipher.UserId);
+        await sutProvider.GetDependency<ICipherRepository>().Received(1).CreateAsync(cipher, collectionIds);
+        await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs().GetManyByManyIdsAsync(default!);
+        await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs().GetManyByUserIdAsync(default);
+    }
+
+    private static List<Guid> ArrangeAdminCreate(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Collection collection, CollectionType collectionType)
+    {
+        cipher.Id = default;
+        cipher.UserId = null;
+        cipher.OrganizationId = Guid.NewGuid();
+        collection.OrganizationId = cipher.OrganizationId.Value;
+        collection.Type = collectionType;
+        var collectionIds = new List<Guid> { collection.Id };
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(collectionIds)
+            .Returns(new List<Collection> { collection });
+        return collectionIds;
+    }
+
+    /// <summary>
+    /// Makes the leasing bypass audit run the collection write it wraps, as the open-source default does.
+    /// </summary>
+    private static void PassesCollectionChangesThrough(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ILeasingBypassAudit>()
+            .AuditCollectionChangeAsync(default, default, default!, default!)
+            .ReturnsForAnyArgs(ci => ci.ArgAt<Func<Task>>(3)());
+
+    private static void RefusesMutation(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateAsync(Arg.Any<Guid>(), Arg.Any<Cipher>())
+            .ThrowsAsync(new NotFoundException());
+
+    private static void RefusesBulkMutation(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateManyAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Cipher>>())
+            .ThrowsAsync(new NotFoundException());
+
+    private static void RefusesAdminMutation(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateAsAdminAsync(Arg.Any<Guid>(), Arg.Any<Cipher>())
+            .ThrowsAsync(new NotFoundException());
+
+    private static void RefusesAdminBulkMutation(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ICipherLeaseGate>()
+            .EnsureCanMutateManyAsAdminAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<IEnumerable<Cipher>>())
+            .ThrowsAsync(new NotFoundException());
+
+    private static void OwnsPersonalCipher(SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid userId)
+    {
+        cipher.UserId = userId;
+        cipher.OrganizationId = null;
+        cipher.Edit = true;
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(userId).Returns(new User { Id = userId });
+    }
+
+    private static ICipherLeaseGate DidNotGate(SutProvider<CipherService> sutProvider) =>
+        sutProvider.GetDependency<ICipherLeaseGate>().DidNotReceiveWithAnyArgs();
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_GatedCipher_ThrowsAndDoesNotPersist(
+        SutProvider<CipherService> sutProvider, Cipher cipher)
+    {
+        // A personal cipher clears the edit-permission check, so the gate is the only thing left to refuse.
+        cipher.OrganizationId = null;
+        var savingUserId = cipher.UserId!.Value;
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.SaveAsync(cipher, savingUserId, null));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().ReplaceAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_NewCipher_DoesNotConsultTheGate(
+        SutProvider<CipherService> sutProvider, Cipher cipher)
+    {
+        // A cipher that does not exist yet is in no collection, so no rule can govern it.
+        cipher.Id = default;
+        cipher.OrganizationId = null;
+
+        await sutProvider.Sut.SaveAsync(cipher, cipher.UserId!.Value, null);
+
+        await DidNotGate(sutProvider).EnsureCanMutateAsync(default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_SkipPermissionCheck_TakesTheAdminDecision(
+        SutProvider<CipherService> sutProvider, Cipher cipher)
+    {
+        // skipPermissionCheck marks an admin save, which reaches the cipher through org-wide permissions.
+        cipher.OrganizationId = Guid.NewGuid();
+        RefusesAdminMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SaveAsync(cipher, cipher.UserId!.Value, null, skipPermissionCheck: true));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().ReplaceAsync(default!);
+        await DidNotGate(sutProvider).EnsureCanMutateAsync(default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveDetailsAsync_GatedCipher_ThrowsAndDoesNotPersist(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher)
+    {
+        cipher.OrganizationId = null;
+        var savingUserId = cipher.UserId!.Value;
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SaveDetailsAsync(cipher, savingUserId, null));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().ReplaceAsync(default(CipherDetails)!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveDetailsAsync_PartialShapedWrite_RefusedBeforeTheLeaseGateAndNotPersisted(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher)
+    {
+        // The guard's 400 explains the refusal; the gate's 404 would not.
+        cipher.OrganizationId = null;
+        RefusesMutation(sutProvider);
+        sutProvider.GetDependency<IPartialCipherWriteGuard>()
+            .EnsureNotPartialShapedAsync(cipher)
+            .ThrowsAsync(new BadRequestException("partial-shaped"));
+
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SaveDetailsAsync(cipher, cipher.UserId!.Value, null));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().ReplaceAsync(default(CipherDetails)!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_SkipPermissionCheck_StillConsultsThePartialGuard(
+        SutProvider<CipherService> sutProvider, Cipher cipher)
+    {
+        // Admin saves skip the lease gate, not the partial-shape check.
+        cipher.OrganizationId = null;
+
+        await sutProvider.Sut.SaveAsync(cipher, cipher.UserId!.Value, null, skipPermissionCheck: true);
+
+        await sutProvider.GetDependency<IPartialCipherWriteGuard>().Received(1).EnsureNotPartialShapedAsync(cipher);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteAsync_GatedCipher_ThrowsAndDoesNotDelete(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid deletingUserId)
+    {
+        OwnsPersonalCipher(sutProvider, cipher, deletingUserId);
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.DeleteAsync(cipher, deletingUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().DeleteAsync(default!);
+        await sutProvider.GetDependency<IAttachmentStorageService>()
+            .DidNotReceiveWithAnyArgs().DeleteAttachmentsForCipherAsync(default);
+    }
+
+    [Theory, OrganizationCipherCustomize, BitAutoData]
+    public async Task DeleteAsync_OrgAdmin_TakesTheAdminDecision(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid deletingUserId)
+    {
+        // An admin acts through org-wide permissions, so leasing resolves from the organization's collections.
+        RefusesAdminMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.DeleteAsync(cipher, deletingUserId, orgAdmin: true));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().DeleteAsync(default!);
+        await DidNotGate(sutProvider).EnsureCanMutateAsync(default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SoftDeleteAsync_GatedCipher_ThrowsAndDoesNotSoftDelete(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid deletingUserId)
+    {
+        OwnsPersonalCipher(sutProvider, cipher, deletingUserId);
+        cipher.DeletedDate = null;
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.SoftDeleteAsync(cipher, deletingUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().UpsertAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RestoreAsync_GatedCipher_ThrowsAndDoesNotRestore(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid restoringUserId)
+    {
+        OwnsPersonalCipher(sutProvider, cipher, restoringUserId);
+        cipher.DeletedDate = DateTime.UtcNow.AddDays(-1);
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.RestoreAsync(cipher, restoringUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs().UpsertAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_GatedCipher_ThrowsAndDoesNotReassign(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, List<Guid> collectionIds)
+    {
+        // Only an org-owned cipher has collections to reassign, and only an org collection can be gated.
+        cipher.OrganizationId = Guid.NewGuid();
+        sutProvider.GetDependency<ICipherRepository>().GetCanEditByIdAsync(savingUserId, cipher.Id).Returns(true);
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SaveCollectionsAsync(cipher, collectionIds, savingUserId, orgAdmin: false));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs().UpdateCollectionsAsync(default, default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_OrgAdmin_GatedCipher_ThrowsAndDoesNotReassign(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, List<Guid> collectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        RefusesAdminMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SaveCollectionsAsync(cipher, collectionIds, savingUserId, orgAdmin: true));
+
+        await sutProvider.GetDependency<ICollectionCipherRepository>()
+            .DidNotReceiveWithAnyArgs().UpdateCollectionsForAdminAsync(default, default, default!);
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public async Task SaveCollectionsAsync_ReassignsInsideTheLeasingBypassAudit(
+        bool orgAdmin, SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, List<Guid> collectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        var organizationId = cipher.OrganizationId.Value;
+        sutProvider.GetDependency<ICipherRepository>().GetCanEditByIdAsync(savingUserId, cipher.Id).Returns(true);
+
+        await sutProvider.Sut.SaveCollectionsAsync(cipher, collectionIds, savingUserId, orgAdmin);
+
+        // The substitute audit never runs the write it is handed, so no write proves the write sits inside it.
+        await sutProvider.GetDependency<ILeasingBypassAudit>().Received(1).AuditCollectionChangeAsync(organizationId,
+            savingUserId, Arg.Is<IEnumerable<Guid>>(ids => ids.Single() == cipher.Id), Arg.Any<Func<Task>>());
+        var collectionCipherRepository = sutProvider.GetDependency<ICollectionCipherRepository>();
+        await collectionCipherRepository.DidNotReceiveWithAnyArgs().UpdateCollectionsAsync(default, default, default!);
+        await collectionCipherRepository.DidNotReceiveWithAnyArgs()
+            .UpdateCollectionsForAdminAsync(default, default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveCollectionsAsync_GatedCipher_NeverReachesTheLeasingBypassAudit(
+        SutProvider<CipherService> sutProvider, Cipher cipher, Guid savingUserId, List<Guid> collectionIds)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        sutProvider.GetDependency<ICipherRepository>().GetCanEditByIdAsync(savingUserId, cipher.Id).Returns(true);
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SaveCollectionsAsync(cipher, collectionIds, savingUserId, orgAdmin: false));
+
+        await sutProvider.GetDependency<ILeasingBypassAudit>()
+            .DidNotReceiveWithAnyArgs().AuditCollectionChangeAsync(default, default, default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteAttachmentAsync_GatedCipher_ThrowsAndDoesNotDelete(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, string attachmentId, Guid deletingUserId)
+    {
+        OwnsPersonalCipher(sutProvider, cipher, deletingUserId);
+        // Must be on the cipher, or the missing-attachment NotFoundException masks the gate check.
+        cipher.Attachments = JsonSerializer.Serialize(
+            new Dictionary<string, CipherAttachment.MetaData> { { attachmentId, new CipherAttachment.MetaData() } });
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.DeleteAttachmentAsync(cipher, attachmentId, deletingUserId, orgAdmin: false));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().DeleteAttachmentAsync(default, default!);
+        await sutProvider.GetDependency<IAttachmentStorageService>()
+            .DidNotReceiveWithAnyArgs().DeleteAttachmentAsync(default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateCipherEditForAttachmentAsync_GatedCipher_Throws(
+        SutProvider<CipherService> sutProvider, Cipher cipher)
+    {
+        // Attaching a file to a leased credential is a mutation like any other.
+        cipher.OrganizationId = null;
+        var savingUserId = cipher.UserId!.Value;
+        // Enough storage plumbing that validation succeeds without the gate.
+        var user = new User { Id = savingUserId, Premium = true, MaxStorageGb = 100, Storage = 0 };
+        sutProvider.GetDependency<IUserRepository>().GetByIdAsync(savingUserId).Returns(user);
+        sutProvider.GetDependency<IUserService>().CanAccessPremium(user).Returns(true);
+        RefusesMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.ValidateCipherEditForAttachmentAsync(
+            cipher, savingUserId, orgAdmin: false, requestLength: 1024));
+    }
+
+    [Theory, BitAutoData]
+    public async Task MoveManyAsync_MovesWithoutTheLeaseGate(
+        SutProvider<CipherService> sutProvider, Guid movingUserId, List<Guid> cipherIds)
+    {
+        // Folders are per user and leave Data unchanged, so a move needs no lease.
+        await sutProvider.Sut.MoveManyAsync(cipherIds, null, movingUserId);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1).MoveAsync(cipherIds, null, movingUserId);
+        await sutProvider.GetDependency<ICipherLeaseGate>()
+            .DidNotReceiveWithAnyArgs().EnsureCanMutateManyAsync(default, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteManyAsync_OneGatedCipher_ThrowsAndDeletesNothing(
+        SutProvider<CipherService> sutProvider, List<CipherDetails> ciphers, Guid deletingUserId)
+    {
+        var cipherIds = ciphers.Select(c => c.Id).ToArray();
+        foreach (var cipher in ciphers)
+        {
+            OwnsPersonalCipher(sutProvider, cipher, deletingUserId);
+        }
+        sutProvider.GetDependency<ICipherRepository>().GetManyByUserIdAsync(deletingUserId).Returns(ciphers);
+        RefusesBulkMutation(sutProvider);
+
+        // All-or-nothing: the gate refuses the batch, so not even the ungated ciphers in it are deleted.
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.DeleteManyAsync(cipherIds, deletingUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().DeleteAsync(default(IEnumerable<Guid>)!, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteManyAsync_OrgAdmin_OneGatedCipher_ThrowsAndDeletesNothing(
+        SutProvider<CipherService> sutProvider, List<Cipher> ciphers, Guid organizationId, Guid deletingUserId)
+    {
+        sutProvider.GetDependency<ICipherRepository>().GetManyByOrganizationIdAsync(organizationId).Returns(ciphers);
+        RefusesAdminBulkMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.DeleteManyAsync(
+            ciphers.Select(c => c.Id), deletingUserId, organizationId, orgAdmin: true));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().DeleteByIdsOrganizationIdAsync(default!, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SoftDeleteManyAsync_OneGatedCipher_ThrowsAndSoftDeletesNothing(
+        SutProvider<CipherService> sutProvider, List<CipherDetails> ciphers, Guid deletingUserId)
+    {
+        var cipherIds = ciphers.Select(c => c.Id).ToArray();
+        foreach (var cipher in ciphers)
+        {
+            OwnsPersonalCipher(sutProvider, cipher, deletingUserId);
+        }
+        sutProvider.GetDependency<ICipherRepository>().GetManyByUserIdAsync(deletingUserId).Returns(ciphers);
+        RefusesBulkMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.SoftDeleteManyAsync(cipherIds, deletingUserId, null, false));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().SoftDeleteAsync(default!, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RestoreManyAsync_OneGatedCipher_ThrowsAndRestoresNothing(
+        SutProvider<CipherService> sutProvider, List<CipherDetails> ciphers, Guid restoringUserId)
+    {
+        var cipherIds = ciphers.Select(c => c.Id).ToArray();
+        foreach (var cipher in ciphers)
+        {
+            OwnsPersonalCipher(sutProvider, cipher, restoringUserId);
+            cipher.DeletedDate = DateTime.UtcNow.AddDays(-1);
+        }
+        sutProvider.GetDependency<ICipherRepository>().GetManyByUserIdAsync(restoringUserId).Returns(ciphers);
+        RefusesBulkMutation(sutProvider);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.RestoreManyAsync(cipherIds, restoringUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>()
+            .DidNotReceiveWithAnyArgs().RestoreAsync(default!, default);
     }
 }

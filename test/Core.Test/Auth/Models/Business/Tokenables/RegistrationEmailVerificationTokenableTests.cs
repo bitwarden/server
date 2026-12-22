@@ -1,9 +1,12 @@
-﻿using AutoFixture.Xunit2;
+﻿using System.Text.Json.Nodes;
+using AutoFixture.Xunit2;
 using Bit.Core.Tokens;
 
 namespace Bit.Core.Test.Auth.Models.Business.Tokenables;
 
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Business.Tokenables;
+using Bit.Test.Common.Helpers;
 using Xunit;
 
 public class RegistrationEmailVerificationTokenableTests
@@ -17,7 +20,7 @@ public class RegistrationEmailVerificationTokenableTests
     [Fact]
     public void Constructor_NullEmail_ThrowsArgumentNullException()
     {
-        Assert.Throws<ArgumentNullException>(() => new RegistrationEmailVerificationTokenable(null, null, default));
+        Assert.Throws<ArgumentNullException>(() => RegistrationEmailVerificationTokenTestHelper.Create(null, null, default));
     }
 
     /// <summary>
@@ -26,40 +29,82 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void Constructor_NullOptionalProps_PropertiesSetToDefault(string email)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, null, default);
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, null, default);
 
         Assert.Equal(email, token.Email);
         Assert.Equal(default, token.Name);
         Assert.Equal(default, token.ReceiveMarketingEmails);
+        Assert.False(token.EmailSent);
     }
 
     /// <summary>
     /// Tests that when a valid inputs are provided to the constructor, the resulting token properties match the user.
     /// </summary>
     [Theory, AutoData]
-    public void Constructor_ValidInputs_PropertiesSetFromInputs(string email, string name, bool receiveMarketingEmails)
+    public void Constructor_ValidInputs_PropertiesSetFromInputs(string email, string name, bool receiveMarketingEmails, bool emailSent)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails);
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails, emailSent);
 
         Assert.Equal(email, token.Email);
         Assert.Equal(name, token.Name);
         Assert.Equal(receiveMarketingEmails, token.ReceiveMarketingEmails);
+        Assert.Equal(emailSent, token.EmailSent);
     }
 
     /// <summary>
-    /// Tests the default expiration behavior immediately after initialization.
+    /// The parameterless constructor exists for deserialization only. It sets no expiration, so a token
+    /// built without the factory is already expired.
     /// </summary>
     [Fact]
-    public void Constructor_AfterInitialization_ExpirationSetToExpectedDuration()
+    public void ParameterlessConstructor_SetsNoExpiration_TokenIsNotValid()
     {
-        var before = DateTime.UtcNow;
         var token = new RegistrationEmailVerificationTokenable();
-        var after = DateTime.UtcNow;
 
-        Assert.InRange(
-            token.ExpirationDate,
-            before + RegistrationEmailVerificationTokenable.GetTokenLifetime(),
-            after + RegistrationEmailVerificationTokenable.GetTokenLifetime());
+        Assert.Equal(default, token.ExpirationDate);
+        Assert.False(token.Valid);
+    }
+
+    /// <summary>
+    /// A token serialized before RegistrationSource existed must read back as null (unknown),
+    /// never as Standard.
+    /// </summary>
+    [Theory, AutoData]
+    public void FromToken_PayloadWithoutRegistrationSource_ReadsAsNull(string email, string name)
+    {
+        var payload = System.Text.Json.Nodes.JsonNode.Parse(
+            RegistrationEmailVerificationTokenTestHelper.Create(email, name, emailSent: true).ToToken().ToString())!
+            .AsObject();
+        Assert.True(payload.Remove(nameof(RegistrationEmailVerificationTokenable.RegistrationSource)));
+
+        var token = Bit.Core.Tokens.Tokenable.FromToken<RegistrationEmailVerificationTokenable>(payload.ToJsonString());
+
+        Assert.Null(token.RegistrationSource);
+        Assert.Equal(email, token.Email);
+        Assert.True(token.Valid);
+    }
+
+    /// <summary>
+    /// Every binding property survives serialization, including the registration source.
+    /// </summary>
+    [Theory]
+    [InlineAutoData(RegistrationSource.Standard)]
+    [InlineAutoData(RegistrationSource.PremiumIntent)]
+    [InlineAutoData(RegistrationSource.PaidPlanTrial)]
+    public void ToTokenFromToken_RoundTrip_PreservesAllProperties(RegistrationSource source, string email, string name)
+    {
+        var original = RegistrationEmailVerificationTokenTestHelper.Create(
+            email, name, receiveMarketingEmails: true, emailSent: true, registrationSource: source);
+
+        var token = Bit.Core.Tokens.Tokenable.FromToken<RegistrationEmailVerificationTokenable>(
+            original.ToToken().ToString());
+
+        Assert.Equal(email, token.Email);
+        Assert.Equal(name, token.Name);
+        Assert.True(token.ReceiveMarketingEmails);
+        Assert.True(token.EmailSent);
+        Assert.Equal(source, token.RegistrationSource);
+        // The expiration is serialized to millisecond precision.
+        Assert.Equal(original.ExpirationDate, token.ExpirationDate, TimeSpan.FromMilliseconds(1));
     }
 
     /// <summary>
@@ -84,7 +129,8 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void Valid_WrongIdentifier_ReturnsFalse(string email, string name, bool receiveMarketingEmails)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails) { Identifier = "InvalidIdentifier" };
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
+        token.Identifier = "InvalidIdentifier";
 
         Assert.False(token.Valid);
     }
@@ -95,7 +141,7 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void Valid_ValidInputs_ReturnsTrue(string email, string name, bool receiveMarketingEmails)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails);
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
 
         Assert.True(token.Valid);
     }
@@ -106,10 +152,8 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void Valid_ExpiredToken_ReturnsFalse(string email, string name, bool receiveMarketingEmails)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails)
-        {
-            ExpirationDate = DateTime.UtcNow.AddMinutes(-1)
-        };
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
+        token.ExpirationDate = DateTime.UtcNow.AddMinutes(-1);
 
         Assert.False(token.Valid);
     }
@@ -122,10 +166,8 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void TokenIsValid_ExpiredToken_ReturnsTrue(string email, string name, bool receiveMarketingEmails)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails)
-        {
-            ExpirationDate = DateTime.UtcNow.AddMinutes(-1)
-        };
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
+        token.ExpirationDate = DateTime.UtcNow.AddMinutes(-1);
 
         Assert.True(token.TokenIsValid(email));
     }
@@ -136,7 +178,7 @@ public class RegistrationEmailVerificationTokenableTests
     [Theory, AutoData]
     public void TokenIsValid_WrongEmail_ReturnsFalse(string email, string name, bool receiveMarketingEmails)
     {
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails);
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
 
         Assert.False(token.TokenIsValid("wrong@email.com"));
     }
@@ -149,13 +191,53 @@ public class RegistrationEmailVerificationTokenableTests
     public void FromToken_SerializedToken_PreservesExpirationDate(string email, string name, bool receiveMarketingEmails)
     {
         var expectedDateTime = DateTime.UtcNow.AddHours(-5);
-        var token = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails)
-        {
-            ExpirationDate = expectedDateTime
-        };
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails);
+        token.ExpirationDate = expectedDateTime;
 
         var result = Tokenable.FromToken<RegistrationEmailVerificationTokenable>(token.ToToken());
 
         Assert.Equal(expectedDateTime, result.ExpirationDate, precision: _timeTolerance);
+    }
+
+    /// <summary>
+    /// Tests that EmailSent survives serialization.
+    /// </summary>
+    [Theory]
+    [InlineAutoData(true)]
+    [InlineAutoData(false)]
+    public void FromToken_SerializedToken_PreservesEmailSent(bool emailSent, string email, string name, bool receiveMarketingEmails)
+    {
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails, emailSent);
+
+        var result = Tokenable.FromToken<RegistrationEmailVerificationTokenable>(token.ToToken());
+
+        Assert.Equal(emailSent, result.EmailSent);
+    }
+
+    // TODO: PM-45479 - Assert false once EmailSent is non-nullable, or delete this test.
+    /// <summary>
+    /// Tests that a token serialized before EmailSent existed deserializes with EmailSent null.
+    /// </summary>
+    [Theory, AutoData]
+    public void FromToken_TokenWithoutEmailSent_EmailSentIsNull(string email, string name, bool receiveMarketingEmails)
+    {
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(email, name, receiveMarketingEmails, emailSent: true);
+        var json = JsonNode.Parse(token.ToToken().ToString())!.AsObject();
+        json.Remove(nameof(RegistrationEmailVerificationTokenable.EmailSent));
+
+        var result = Tokenable.FromToken<RegistrationEmailVerificationTokenable>(json.ToJsonString());
+
+        Assert.Null(result.EmailSent);
+    }
+
+    /// <summary>
+    /// The default value must not be a known source. Standard is the only source eligible for some
+    /// features, so a defaulted value that read as Standard would grant eligibility by accident.
+    /// </summary>
+    [Fact]
+    public void RegistrationSource_DefaultValue_IsNotADefinedSource()
+    {
+        Assert.False(Enum.IsDefined(default(RegistrationSource)));
+        Assert.NotEqual(RegistrationSource.Standard, default(RegistrationSource?).GetValueOrDefault());
     }
 }

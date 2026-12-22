@@ -1,6 +1,6 @@
 ﻿using Bit.Api.Vault.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
 
@@ -30,7 +30,8 @@ public class FolderRotationValidator : IRotationValidator<IEnumerable<FolderWith
             var folder = folders.FirstOrDefault(c => c.Id == existing.Id);
             if (folder == null)
             {
-                throw new BadRequestException("All existing folders must be included in the rotation.");
+                throw new AccountKeyRotationException(AccountKeyRotationFailureReason.MissingFolder,
+                    "All existing folders must be included in the rotation.");
             }
             result.Add(folder.ToFolder(existing));
         }

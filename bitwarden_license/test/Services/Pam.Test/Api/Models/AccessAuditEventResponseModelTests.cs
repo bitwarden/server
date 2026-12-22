@@ -1,4 +1,5 @@
-﻿using Bit.Pam.Enums;
+﻿using Bit.Core.Enums;
+using Bit.Pam.Enums;
 using Bit.Pam.Models;
 using Bit.Services.Pam.Api.Models.Response;
 using Xunit;
@@ -31,6 +32,8 @@ public class AccessAuditEventResponseModelTests
             RequesterName = "Grace",
             RequesterEmail = "grace@example.com",
             RuleName = "Production database",
+            IpAddress = "203.0.113.7",
+            DeviceType = DeviceType.ChromeExtension,
         };
 
         var model = new AccessAuditEventResponseModel(auditEvent);
@@ -52,9 +55,10 @@ public class AccessAuditEventResponseModelTests
         Assert.Equal(auditEvent.RequesterName, model.RequesterName);
         Assert.Equal(auditEvent.RequesterEmail, model.RequesterEmail);
         Assert.Equal(auditEvent.RuleName, model.RuleName);
+        Assert.Equal(auditEvent.IpAddress, model.IpAddress);
+        Assert.Equal(auditEvent.DeviceType, model.DeviceType);
     }
 
-    // Stored timestamps with an unspecified kind are marked UTC.
     [Fact]
     public void Constructor_MarksTimestampsAsUtc()
     {
@@ -73,7 +77,6 @@ public class AccessAuditEventResponseModelTests
         Assert.Equal(9, model.OccurredAt.Hour);
     }
 
-    // No actor means a system event.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -89,7 +92,6 @@ public class AccessAuditEventResponseModelTests
         Assert.Equal(!hasActor, model.Automated);
     }
 
-    // An attempt with no outcome is incomplete.
     [Theory]
     [InlineData(AccessAuditEventPhase.Attempt, true)]
     [InlineData(AccessAuditEventPhase.Outcome, false)]
@@ -111,7 +113,6 @@ public class AccessAuditEventResponseModelTests
         Assert.Throws<ArgumentNullException>(() => new AccessAuditEventResponseModel(null!));
     }
 
-    // Every domain kind must have a wire name.
     [Fact]
     public void KindNames_CoverEveryDomainKind()
     {

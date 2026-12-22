@@ -2,7 +2,7 @@
 using Bit.Api.KeyManagement.Validators;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture;
@@ -34,8 +34,9 @@ public class EmergencyAccessRotationValidatorTests
         sutProvider.GetDependency<IEmergencyAccessRepository>().GetManyDetailsByGrantorIdAsync(user.Id)
             .Returns(userEmergencyAccess);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, emergencyAccessKeys));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingEmergencyAccess, exception.Reason);
     }
 
     [Theory]
@@ -130,8 +131,9 @@ public class EmergencyAccessRotationValidatorTests
             .Returns(userEmergencyAccess);
         emergencyAccessKeys.First().KeyEncrypted = null;
 
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sutProvider.Sut.ValidateAsync(user, emergencyAccessKeys));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingEmergencyAccessKey, exception.Reason);
     }
 
     [Theory]
@@ -152,6 +154,8 @@ public class EmergencyAccessRotationValidatorTests
         sutProvider.GetDependency<IEmergencyAccessRepository>().GetManyDetailsByGrantorIdAsync(user.Id)
             .Returns(userEmergencyAccess);
 
-        await Assert.ThrowsAsync<BadRequestException>(async () => await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<EmergencyAccessWithIdRequestModel>()));
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
+            await sutProvider.Sut.ValidateAsync(user, Enumerable.Empty<EmergencyAccessWithIdRequestModel>()));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingEmergencyAccess, exception.Reason);
     }
 }

@@ -5,6 +5,8 @@ using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 using Xunit;
 
 namespace Bit.Core.Test.Tokens;
@@ -74,6 +76,37 @@ public class DataProtectorTokenFactoryTests
         Assert.False(result);
         Assert.Null(data);
     }
+
+    [Theory, BitAutoData]
+    public void TryUnprotect_Fails_DoesNotLogToken(TestTokenable tokenable)
+    {
+        var sutProvider = GetSutProvider();
+        var token = sutProvider.Sut.Protect(tokenable) + "fail decryption";
+
+        sutProvider.Sut.TryUnprotect(token, out _);
+
+        Assert.DoesNotContain(GetLogEntries(sutProvider), entry => entry.Message.Contains(token));
+    }
+
+    [Theory, BitAutoData]
+    public void TryUnprotect_Fails_LogsTokenTypeAtInformation(TestTokenable tokenable)
+    {
+        var sutProvider = GetSutProvider();
+        var token = sutProvider.Sut.Protect(tokenable) + "fail decryption";
+
+        sutProvider.Sut.TryUnprotect(token, out _);
+
+        Assert.Contains(GetLogEntries(sutProvider), entry =>
+            entry.Level == LogLevel.Information && entry.Message.Contains(nameof(TestTokenable)));
+    }
+
+    private static List<(LogLevel Level, string Message)> GetLogEntries(
+        SutProvider<DataProtectorTokenFactory<TestTokenable>> sutProvider) =>
+        sutProvider.GetDependency<ILogger<DataProtectorTokenFactory<TestTokenable>>>().ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments())
+            .Select(args => ((LogLevel)args[0]!, args[2]!.ToString()!))
+            .ToList();
 
     [Theory, BitAutoData]
     public void TokenValid_FalseIfUnprotectFails(TestTokenable tokenable)

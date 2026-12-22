@@ -37,6 +37,7 @@ public static class Constants
     // TODO: PM-34798 Update with actual version once the feature is implemented
     public const string PM32009NewItemTypeMinimumVersion = "2026.2.0";
     public const string DenyLegacyUserMinimumVersion = "2025.6.0";
+    public const string PamPartialCipherMinimumVersion = "2026.11.1";
 
     /// <summary>
     /// Domain suffixes for Bitwarden cloud-hosted environments.
@@ -127,25 +128,26 @@ public static class TokenPurposes
     public const string LinkSso = "LinkSso";
 }
 
-public static class AuthenticationSchemes
-{
-    public const string BitwardenExternalCookieAuthenticationScheme = "bw.external";
-}
-
 [FlagKeyCollection]
 public static partial class FeatureFlagKeys
 {
     /* Admin Console Team */
     public const string ScimInviteUserOptimization = "pm-16811-optimize-invite-user-flow-to-fail-fast";
-    public const string AutomaticConfirmUsers = "pm-19934-auto-confirm-organization-users";
-    public const string BulkAutoConfirmOnLogin = "pm-35803-browser-auto-confirm-log-in";
     public const string GenerateInviteLink = "pm-32497-generate-invite-link";
     public const string InviteLinkAutoConfirm = "pm-34429-invite-link-auto-confirm";
-    public const string InviteLinkNotification = "pm-39601-invite-link-notification";
-    public const string PM35153CollectionSdkDecryption = "pm-35153-collection-sdk-decryption";
+    public const string AutoReinviteUsers = "pm-39473-auto-reinvite-users";
+    public const string AutoConfirmDelayAcceptedEmail = "pm-46755-auto-confirm-delay-accepted-email";
     public const string PM43375CollectionsDecryptListFailures = "pm-43375-collections-decrypt-list-failures";
+    public const string SsoJitProvisionValidOrgUser = "pm-34092-invalid-org-users";
     public const string PoliciesInAcceptedState = "pm-34145-policies-in-accepted-state";
+    public const string MembersTableV2 = "pm-37463-members-table-v2";
+    public const string OrganizationMembershipSdk = "pm-41568-org-memberships-v2";
+    public const string GroupsTableV2 = "pm-43419-groups-table-v2";
+    public const string AccountRecoveryMultiOrgCheck = "pm-47148-account-recovery-multi-org-check";
+    public const string AdminDeviceApprovalSdk = "pm-46382-org-memberships-v2-device-approval";
+    public const string AccountRecoverySdk = "pm-46381-org-memberships-v2-account-recovery";
     public const string AuthorizationServices = "pm-35160-authorization-services";
+    public const string CollectionAuthorizationServices = "pm-49379-collection-authorization-services";
 
     /* Architecture */
     public const string DesktopMigrationMilestone1 = "desktop-ui-migration-milestone-1";
@@ -155,7 +157,6 @@ public static partial class FeatureFlagKeys
     public const string DesktopMigrationSettings = "desktop-ui-settings-dialog";
 
     /* Auth Team */
-    public const string Otp6Digits = "pm-18612-otp-6-digits";
     public const string MjmlWelcomeEmailTemplates = "pm-21741-mjml-welcome-email";
     public const string SafariAccountSwitching = "pm-5594-safari-account-switching";
     public const string PM27086_UpdateAuthenticationApisForInputPassword = "pm-27086-update-authentication-apis-for-input-password";
@@ -169,16 +170,27 @@ public static partial class FeatureFlagKeys
     public const string PM35092AuthSalesAssistedTrials = "pm-35092-auth-sales-assisted-trials";
     public const string PM27060_PasswordPreloginFromSdk = "pm-27060-password-prelogin-from-sdk";
     public const string PM42982_WantAssertionsSigned = "pm-42982-want-assertions-signed";
+    public const string PM42283_Rsa15Deprecation = "pm-42283-rsa-1-5-deprecation";
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
+    public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
+
+    /// <summary>
+    /// Feature flag that turns on strict matching of claim types in SSO. A URI claim type then matches only the same URI.
+    /// When the flag is off, every claim type matches by letters only.
+    /// </summary>
+    public const string PM43656_EnableStrictClaimTypeMatching = "pm-43656-enable-strict-claim-type-matching";
 
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";
+    public const string FillAssistRuleFallback = "fill-assist-rule-fallback";
+    public const string FillAssistDefaultOn = "fill-assist-default-on";
     public const string NotificationUndeterminedCipherScenarioLogic = "undetermined-cipher-scenario-logic";
     public const string EnableAutofillTriage = "enable-autofill-triage";
     public const string PM39071_DefaultPasswordManagerPrompt = "pm-39071-default-password-manager-prompt";
     public const string LitInlineMenuComponents = "lit-inline-menu-components";
     public const string EnableBasicAuthResponse = "enable-basic-auth-response";
+    public const string EnableInlineMenuFiltering = "enable-inline-menu-filtering";
 
     /* Desktop Native Team */
     public const string SSHAgentV2 = "ssh-agent-v2";
@@ -194,9 +206,25 @@ public static partial class FeatureFlagKeys
     public const string PM32581_UseUpdateOrganizationSubscriptionCommand = "pm-32581-use-update-organization-subscription-command";
     public const string PM34515_BrowserDesktopCheckout = "pm-34515-browser-desktop-checkout";
     public const string DebugDisableSelfHostPremiumCheck = "debug-disable-self-host-premium-check";
+    /// <summary>
+    /// Gates the reverse Premium trial: enrollment at registration, the premium access check and the
+    /// profile's trial end date.
+    /// </summary>
+    /// <remarks>
+    /// Turn this on or off for everyone. Do not target it at individual users, organizations or a
+    /// percentage. The premium check reads it in the caller's context, which is not always the user
+    /// being checked (the bulk check covers many users in one call), so a targeted rollout would give
+    /// different answers for the same user. The share of new accounts that get a trial is set
+    /// separately.
+    /// </remarks>
+    public const string PM35254_ReversePremiumTrial = "pm-35254-reverse-premium-trial";
+    public const string PM35254_ReversePremiumTrialPercentage = "pm-35254-reverse-premium-trial-percentage";
     public const string PM35215_BusinessPlanPriceMigration = "pm-35215-business-plan-price-migration";
     public const string PM38333_AnnualBillingSavings = "pm-38333-annual-billing-savings";
     public const string PM38728_SendInvoicePriceMigration = "pm-38728-send-invoice-price-migration";
+    public const string PM39883_Pam_Billing_Support = "pm-39883-pam-billing-support";
+    public const string PM41286_BlockSelfServeOnManualSchedules = "pm-41286-block-self-serve-on-manual-schedules";
+    public const string PM42214_FeatureBasedUpgradePaths = "pm-42214-feature-based-upgrade-paths";
 
     /* Key Management Team */
     public const string PrivateKeyRegeneration = "pm-12241-private-key-regeneration";
@@ -206,7 +234,6 @@ public static partial class FeatureFlagKeys
     public const string SharedUnlockPart2 = "innovation-sprint-shared-unlock-part-2";
     public const string EnrollAeadOnKeyRotation = "enroll-aead-on-key-rotation";
     public const string ForceUpdateKDFSettings = "pm-18021-force-update-kdf-settings";
-    public const string UnlockWithMasterPasswordUnlockData = "pm-23246-unlock-with-master-password-unlock-data";
     public const string NoLogoutOnKdfChange = "pm-23995-no-logout-on-kdf-change";
     public const string V2RegistrationTDEJIT = "pm-27279-v2-registration-tde-jit";
     public const string EnableAccountEncryptionV2KeyConnectorRegistration = "enable-account-encryption-v2-key-connector-registration";
@@ -219,6 +246,11 @@ public static partial class FeatureFlagKeys
     public const string EnableAccountEncryptionV2JitPasswordRegistration = "enable-account-encryption-v2-jit-password-registration";
     public const string EnableAccountEncryptionV2PasswordRegistration = "pm-27278-v2-password-registration";
     public const string ForceUpgradeV2Encryption = "force-upgrade-v2-encryption";
+    public const string PostQuantumSshKeys = "post-quantum-ssh-keys";
+    public const string P384Passkeys = "p384-passkeys";
+    public const string P521Passkeys = "p521-passkeys";
+    public const string MlDsaPasskeys = "ml-dsa-passkeys";
+    public const string PostQuantumE2eCryptoM1 = "post-quantum-e2e-crypto-m1";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
@@ -234,33 +266,37 @@ public static partial class FeatureFlagKeys
     public const string CxpExportMobile = "cxp-export-mobile";
     public const string DeviceAuthKey = "pm-27581-device-auth-key";
     public const string PremiumUpgradePath = "pm-31697-premium-upgrade-path";
+    public const string MobileAttachmentUpdates = "pm-34224-mobile-attachment-updates";
     public const string MobileCardScanner = "pm-34171-card-scanner";
+    public const string SdkPinUnlock = "pm-31059-sdk-pin-unlock";
+    public const string AccountSetupOnboardingOnSignIn = "pm-44455-account-setup-onboarding-on-sign-in";
+    public const string MobileSdkCipherOperations = "pm-44389-mobile-sdk-cipher-operations";
+    public const string MobileAutofillImprovementsV1 = "pm-47903-mobile-autofill-improvements-v1";
+    public const string MobileIdentityAutofill = "pm-38138-mobile-identity-autofill";
 
     /* Platform Team */
     public const string WebPush = "web-push";
     public const string ContentScriptIpcFramework = "content-script-ipc-channel-framework";
-    public const string WebAuthnRelatedOrigins = "pm-30529-webauthn-related-origins";
-    public const string ElectronStorageCache = "pm-32783-electron-storage-cache";
     public const string AttachmentUploadProgress = "pm-34410-attachment-upload-progress";
     public const string OrgCipherPushFanout = "pm-35168-org-cipher-push-fanout";
     public const string FedRampGovRegion = "fedramp-gov-region";
     public const string ManagedDeviceFramework = "pm-27719-managed-device-framework";
     public const string FlightRecorderTsLogging = "pm-30935-flight-recorder-ts-logging";
+    public const string DesktopJsonFileStorage = "pm-47525-desktop-json-file-storage";
 
     /* Tools Team */
     public const string SendControls = "pm-31885-send-controls";
     public const string SdkSendsApi = "pm-30110-sdk-sends-api";
-    public const string SendEventLogging = "pm-36560-send-event-logging";
     public const string SendControlsExistingSends = "pm-31885-send-controls-existing-sends";
     public const string TemporaryItemSharing = "pm-34203-temporary-item-sharing";
     public const string ImportRefresh = "pm-35053-import-upgrade";
+    public const string ImportPreview = "pm-42210-import-preview";
 
     /* Vault Team */
     public const string CipherKeyEncryption = "cipher-key-encryption";
     public const string PM28190CipherSharingOpsToSdk = "pm-28190-cipher-sharing-ops-to-sdk";
     public const string PhishingDetection = "phishing-detection";
     public const string PM22134SdkCipherListView = "pm-22134-sdk-cipher-list-view";
-    public const string MigrateMyVaultToMyItems = "pm-20558-migrate-myvault-to-myitems";
     public const string PM27632_CipherCrudOperationsToSdk = "pm-27632-cipher-crud-operations-to-sdk";
     public const string PM28191_CipherAdminOpsToSdk = "pm-28191-cipher-admin-ops-to-sdk";
     public const string PM32180_PremiumUpsellAccountAge = "pm-32180-premium-upsell-account-age";
@@ -279,24 +315,33 @@ public static partial class FeatureFlagKeys
     public const string PM29968_FillAfterSave = "pm-29968-fill-after-save";
     public const string PM32380_BtnTextAddCreate = "pm-32380-btn-text-add-create";
     public const string PM40201_DeriveSSHKeys = "pm-40201-derive-ssh-keys";
+    public const string PM45335_ExtensionWelcomePage = "pm-45335-extension-welcome-page";
 
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";
+    public const string SmCli = "sm-2107-cli";
+    public const string SmTableV2 = "sm-2034-table-v-2";
+    public const string SM1269_SdkClientVersionMinimum = "sm-1269-sdk-client-version-minimum";
 
     /* Skunkworks Team */
+    public const string DesktopWebAuthnClientWindows = "pm-46060-desktop-webauthn-client-windows";
+    public const string DesktopWebAuthnClientMacOs = "pm-46059-desktop-webauthn-client-macos";
+    public const string DesktopWebAuthnClientLinux = "pm-46061-desktop-webauthn-client-linux";
     public const string MacOsNativeCredentialSync = "macos-native-credential-sync";
     public const string WindowsNativeCredentialSync = "windows-native-credential-sync";
 
     /* DIRT Team */
-    public const string AccessIntelligenceVersion2 = "pm-31920-access-intelligence-azure-file-storage";
     public const string EventManagementForBlumira = "event-management-for-blumira";
     public const string EventManagementForDataDogAndCrowdStrike = "event-management-for-datadog-and-crowdstrike";
     public const string EventDiagnosticLogging = "pm-27666-siem-event-log-debugging";
     public const string EventManagementForHuntress = "event-management-for-huntress";
     public const string EventManagementForSplunk = "event-management-for-splunk";
+    public const string EventManagementForTeams = "event-management-for-teams";
+    public const string EventManagementForSlack = "event-management-for-slack";
     public const string Milestone11AppPageImprovements = "pm-30538-dirt-milestone-11-app-page-improvements";
     public const string AccessIntelligenceNewArchitecture = "pm-31936-access-intelligence-new-architecture";
     public const string PasskeyDirectoryReport = "inno-passkey-directory-report";
+    public const string PasskeyDirectoryReportOrganizations = "inno-passkey-directory-report-organizations";
     public const string AccessIntelligenceAdoptionUxImprovements = "pm-34723-access-intelligence-adoption-ux-improvements";
     public const string EventManagementForGenericHec = "event-management-for-generic-hec";
     public const string BrowserExtensionHealthReport = "pm-35928-premium-user-health-reports";
@@ -309,9 +354,20 @@ public static partial class FeatureFlagKeys
     public const string PamAccessConnector = "pm-42354-rotation-daemon";
 
     /// <summary>
+    /// Sends leasing-gated ciphers to browser extensions in the partial shape. Clients older than
+    /// <see cref="Constants.PamPartialCipherMinimumVersion"/> never receive it, whatever the flag says.
+    /// </summary>
+    public const string PamBrowserPartialCiphers = "pam-121-browser-partial-ciphers";
+
+    /// <summary>
     /// Kill switch for the PAM SQL audit trail. Turning it on stops the writes and withdraws the read endpoint.
     /// </summary>
     public const string PamDisableSqlAuditLogging = "pm-42480-disable-pam-sql-audit-logging";
+
+    /// <summary>
+    /// Kill switch for the partial-cipher write guard. Turning it on lets partial-shaped cipher writes through again.
+    /// </summary>
+    public const string PamDisablePartialCipherWriteGuard = "pam-317-disable-partial-cipher-write-guard";
 
     /* VFO */
     public const string VFO1Foundation = "vfo1-foundation";

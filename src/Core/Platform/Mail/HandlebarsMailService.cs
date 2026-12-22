@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
@@ -45,9 +46,13 @@ public class HandlebarsMailService : IMailService
     private readonly IMailEnqueuingService _mailEnqueuingService;
     private readonly IDistributedCache _distributedCache;
     private readonly ILogger<HandlebarsMailService> _logger;
-    private readonly Dictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
+    private readonly ConcurrentDictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
 
-    private bool _registeredHelpersAndPartials = false;
+    /// <summary>
+    /// Started once in the constructor, so concurrent first renders wait for the same registration
+    /// instead of rendering before the layouts and helpers exist.
+    /// </summary>
+    private readonly Task _registerHelpersAndPartials;
 
     public HandlebarsMailService(
         GlobalSettings globalSettings,
@@ -61,6 +66,7 @@ public class HandlebarsMailService : IMailService
         _mailEnqueuingService = mailEnqueuingService;
         _distributedCache = distributedCache;
         _logger = logger;
+        _registerHelpersAndPartials = RegisterHelpersAndPartialsAsync();
     }
 
     public async Task SendVerifyEmailEmailAsync(string email, Guid userId, string token)
@@ -105,8 +111,7 @@ public class HandlebarsMailService : IMailService
         ProductTierType productTier,
         IEnumerable<ProductType> products,
         int trialLength,
-        bool paymentOptional = false,
-        int? pamSeatMinimum = null)
+        bool paymentOptional = false)
     {
         var message = CreateDefaultMessage("Verify your email", email);
         var model = new TrialInitiationVerifyEmail
@@ -119,8 +124,7 @@ public class HandlebarsMailService : IMailService
             ProductTier = productTier,
             Product = products,
             TrialLength = trialLength,
-            PaymentOptional = paymentOptional,
-            PamSeatMinimum = pamSeatMinimum
+            PaymentOptional = paymentOptional
         };
         await AddMessageContentAsync(message, "Billing.TrialInitiationVerifyEmail", model);
         message.MetaData.Add("SendGridBypassListManagement", true);
@@ -423,6 +427,45 @@ public class HandlebarsMailService : IMailService
                 ExpirationDate = expirationDate,
                 Url = url,
                 ButtonText = buttonText,
+                InviterEmail = orgInvitesInfo.InviterEmail,
+                CurrentYear = DateTime.UtcNow.Year.ToString()
+            });
+        });
+
+        await EnqueueMailAsync(messageModels);
+    }
+
+    public async Task SendOrganizationInviteReminderEmailsAsync(OrganizationInvitesInfo orgInvitesInfo, int reminderNumber)
+    {
+        var messageModels = orgInvitesInfo.OrgUserTokenPairs.Select(orgUserTokenPair =>
+        {
+            Debug.Assert(orgUserTokenPair.OrgUser.Email is not null);
+
+            var organizationName = CoreHelpers.PreventEmailAutoLinking(orgInvitesInfo.OrganizationName);
+
+            var (subject, templateName) = reminderNumber switch
+            {
+                1 => ($"Reminder: You're invited to join {orgInvitesInfo.OrganizationName} on Bitwarden",
+                    "AdminConsole.OrganizationInvite.OrganizationInviteReminder1View"),
+                2 => ($"Don't miss out: Your {orgInvitesInfo.OrganizationName} invite is still waiting",
+                    "AdminConsole.OrganizationInvite.OrganizationInviteReminder2View"),
+                3 => ($"Last chance: Your {orgInvitesInfo.OrganizationName} invite is about to expire",
+                    "AdminConsole.OrganizationInvite.OrganizationInviteReminder3View"),
+                _ => throw new ArgumentOutOfRangeException(nameof(reminderNumber), reminderNumber,
+                    "Reminder number must be 1, 2, or 3.")
+            };
+
+            var url = BuildInvitationUrl(orgInvitesInfo, orgUserTokenPair.OrgUser, orgUserTokenPair.Token);
+            var expirationDate = $"{orgUserTokenPair.Token.ExpirationDate.ToLongDateString()} {orgUserTokenPair.Token.ExpirationDate.ToShortTimeString()} UTC";
+
+            var message = CreateDefaultMessage(subject, orgUserTokenPair.OrgUser.Email);
+
+            return new MailQueueMessage(message, templateName, new
+            {
+                OrganizationName = organizationName,
+                Email = orgUserTokenPair.OrgUser.Email,
+                ExpirationDate = expirationDate,
+                Url = url,
                 InviterEmail = orgInvitesInfo.InviterEmail,
                 CurrentYear = DateTime.UtcNow.Year.ToString()
             });
@@ -919,14 +962,14 @@ public class HandlebarsMailService : IMailService
     private async Task<string?> RenderAsync<T>(string templateName, T model)
         where T : notnull
     {
-        await RegisterHelpersAndPartialsAsync();
+        await _registerHelpersAndPartials;
         if (!_templateCache.TryGetValue(templateName, out var template))
         {
             var source = await ReadSourceAsync(templateName);
             if (source != null)
             {
                 template = Handlebars.Compile(source);
-                _templateCache.Add(templateName, template);
+                _templateCache.TryAdd(templateName, template);
             }
         }
         return template != null ? template(model) : null;
@@ -991,12 +1034,6 @@ public class HandlebarsMailService : IMailService
 
     private async Task RegisterHelpersAndPartialsAsync()
     {
-        if (_registeredHelpersAndPartials)
-        {
-            return;
-        }
-        _registeredHelpersAndPartials = true;
-
         var basicHtmlLayoutSource = await ReadSourceAsync("Layouts.Basic.html");
         Handlebars.RegisterTemplate("BasicHtmlLayout", basicHtmlLayoutSource);
         var basicTextLayoutSource = await ReadSourceAsync("Layouts.Basic.text");
@@ -1197,9 +1234,11 @@ public class HandlebarsMailService : IMailService
         }
 
         var message = CreateDefaultMessage($"Emergency Access Contact Invite", emergencyAccess.Email);
+        var sanitizedName = CoreHelpers.SanitizeForEmail(name);
         var model = new EmergencyAccessInvitedViewModel
         {
-            Name = CoreHelpers.SanitizeForEmail(name),
+            Name = sanitizedName,
+            NameUrlEncoded = WebUtility.UrlEncode(sanitizedName),
             Email = WebUtility.UrlEncode(emergencyAccess.Email),
             Id = emergencyAccess.Id.ToString(),
             Token = WebUtility.UrlEncode(token),

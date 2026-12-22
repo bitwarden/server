@@ -10,7 +10,10 @@ public record UserSeedResult(
     string? Password,
     bool Premium,
     int CiphersCount,
-    int FoldersCount)
+    int FoldersCount,
+    SeedCredentials Credentials,
+    string? GatewayCustomerId = null,
+    string? GatewaySubscriptionId = null)
 {
     internal static UserSeedResult From(PipelineExecutionResult result) =>
         new(result.UserId!.Value,
@@ -19,5 +22,8 @@ public record UserSeedResult(
             result.Password,
             result.Premium,
             result.CiphersCount,
-            result.FoldersCount);
+            result.FoldersCount,
+            result.Credentials,
+            result.GatewayCustomerId,
+            result.GatewaySubscriptionId);
 }

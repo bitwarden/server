@@ -27,6 +27,6 @@ public class DeviceKeysUpdateRequestModel
     public string EncryptedPublicKey { get; set; }
 
     [Required]
-    [EncryptedString]
+    [UnsignedSharedKey]
     public string EncryptedUserKey { get; set; }
 }

@@ -1,4 +1,5 @@
 CREATE PROCEDURE [dbo].[Collection_ReadManyByIdsWithPermissions]
+    @OrganizationId UNIQUEIDENTIFIER,
     @Ids [dbo].[GuidIdArray] READONLY,
     @UserId UNIQUEIDENTIFIER,
     @IncludeAccessRelationships BIT
@@ -6,20 +7,64 @@ AS
 BEGIN
     SET NOCOUNT ON
 
+    -- The caller's membership in this org. It only counts if it is Confirmed and the org is Enabled.
+    DECLARE @Memberships TABLE (
+        [OrganizationUserId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+        [OrganizationId] UNIQUEIDENTIFIER NOT NULL
+    )
+
+    INSERT INTO @Memberships ([OrganizationUserId], [OrganizationId])
+    SELECT
+        OU.[Id],
+        OU.[OrganizationId]
+    FROM
+        [dbo].[OrganizationUser] OU
+    INNER JOIN
+        [dbo].[Organization] O ON O.[Id] = OU.[OrganizationId]
+    WHERE
+        OU.[UserId] = @UserId
+        AND OU.[OrganizationId] = @OrganizationId
+        AND OU.[Status] = 2 -- Confirmed
+        AND O.[Enabled] = 1
+
+    -- The groups the caller is in, through those memberships.
+    DECLARE @UserGroups TABLE (
+        [OrganizationUserId] UNIQUEIDENTIFIER NOT NULL,
+        [GroupId] UNIQUEIDENTIFIER NOT NULL,
+        PRIMARY KEY ([OrganizationUserId], [GroupId])
+    )
+
+    INSERT INTO @UserGroups ([OrganizationUserId], [GroupId])
+    SELECT
+        GU.[OrganizationUserId],
+        GU.[GroupId]
+    FROM
+        [dbo].[GroupUser] GU
+    INNER JOIN
+        @Memberships M ON M.[OrganizationUserId] = GU.[OrganizationUserId]
+
+    -- A #temp table (not the TVP) so the statements below are planned for the number of ids actually passed.
+    -- The unnamed inline primary key lets SQL Server cache the table between calls.
+    -- Only ids in @OrganizationId go in, so every result set below is scoped to that org.
+    CREATE TABLE #CollectionIds (
+        [Id] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY
+    )
+
+    INSERT INTO #CollectionIds ([Id])
+    SELECT DISTINCT
+        I.[Id]
+    FROM
+        @Ids I
+    INNER JOIN
+        [dbo].[Collection] C ON C.[Id] = I.[Id]
+    WHERE
+        C.[OrganizationId] = @OrganizationId
+
     SELECT
         C.*,
-        MIN(CASE
-            WHEN
-                COALESCE(CU.[ReadOnly], CG.[ReadOnly], 0) = 0
-            THEN 0
-            ELSE 1
-        END) AS [ReadOnly],
-        MIN(CASE
-            WHEN
-                COALESCE(CU.[HidePasswords], CG.[HidePasswords], 0) = 0
-            THEN 0
-            ELSE 1
-        END) AS [HidePasswords],
+        -- ReadOnly and HidePasswords are the Edit (2) and ViewPassword (1) parts of the highest rank, inverted; no rank means 3
+        1 - (ISNULL(MAX(R.[Rank]), 3) / 2) % 2 AS [ReadOnly],
+        1 - ISNULL(MAX(R.[Rank]), 3) % 2 AS [HidePasswords],
         MAX(CASE
             WHEN
                 COALESCE(CU.[Manage], CG.[Manage], 0) = 0
@@ -56,23 +101,29 @@ BEGIN
     FROM
         [dbo].[CollectionView] C
     INNER JOIN
-        @Ids I ON I.[Id] = C.[Id]
-    LEFT JOIN
-        [dbo].[Organization] O ON O.[Id] = C.[OrganizationId]
+        #CollectionIds I ON I.[Id] = C.[Id]
     LEFT JOIN
         -- Only a Confirmed member of an Enabled org counts as Assigned or Manage.
-        [dbo].[OrganizationUser] OU ON C.[OrganizationId] = OU.[OrganizationId]
-            AND OU.[UserId] = @UserId
-            AND OU.[Status] = 2 -- Confirmed
-            AND O.[Enabled] = 1
+        @Memberships M ON M.[OrganizationId] = C.[OrganizationId]
     LEFT JOIN
-        [dbo].[CollectionUser] CU ON CU.[CollectionId] = C.[Id] AND CU.[OrganizationUserId] = OU.[Id]
+        [dbo].[CollectionUser] CU ON CU.[CollectionId] = C.[Id] AND CU.[OrganizationUserId] = M.[OrganizationUserId]
     LEFT JOIN
-        [dbo].[GroupUser] GU ON CU.[CollectionId] IS NULL AND GU.[OrganizationUserId] = OU.[Id]
+        @UserGroups UG ON CU.[CollectionId] IS NULL AND UG.[OrganizationUserId] = M.[OrganizationUserId]
     LEFT JOIN
-        [dbo].[CollectionGroup] CG ON CG.[CollectionId] = C.[Id] AND CG.[GroupId] = GU.[GroupId]
+        [dbo].[CollectionGroup] CG ON CG.[CollectionId] = C.[Id] AND CG.[GroupId] = UG.[GroupId]
     LEFT JOIN
         [dbo].[AccessRule] AR ON AR.[Id] = C.[AccessRuleId]
+    -- Rank orders a grant by Manage, then Edit, then ViewPassword; a group with no grant on this collection has no rank
+    CROSS APPLY (
+        SELECT
+            CASE
+                WHEN CU.[CollectionId] IS NULL AND CG.[CollectionId] IS NULL THEN NULL
+                ELSE
+                    CASE WHEN COALESCE(CU.[Manage], CG.[Manage], 0) = 1 THEN 4 ELSE 0 END
+                    + CASE WHEN COALESCE(CU.[ReadOnly], CG.[ReadOnly], 0) = 0 THEN 2 ELSE 0 END
+                    + CASE WHEN COALESCE(CU.[HidePasswords], CG.[HidePasswords], 0) = 0 THEN 1 ELSE 0 END
+            END AS [Rank]
+    ) R
     GROUP BY
         C.[Id],
         C.[OrganizationId],
@@ -96,7 +147,7 @@ BEGIN
         FROM
             [dbo].[CollectionGroup] CG
         INNER JOIN
-            @Ids I ON I.[Id] = CG.[CollectionId]
+            #CollectionIds I ON I.[Id] = CG.[CollectionId]
 
         SELECT
             CU.[CollectionId],
@@ -107,6 +158,6 @@ BEGIN
         FROM
             [dbo].[CollectionUser] CU
         INNER JOIN
-            @Ids I ON I.[Id] = CU.[CollectionId]
+            #CollectionIds I ON I.[Id] = CU.[CollectionId]
     END
 END

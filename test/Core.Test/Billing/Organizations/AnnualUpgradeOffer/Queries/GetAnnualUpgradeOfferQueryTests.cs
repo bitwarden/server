@@ -7,6 +7,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Models;
 using Bit.Core.Billing.Organizations.PlanMigration.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Test.Billing.Mocks.Plans;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -23,6 +24,7 @@ public class GetAnnualUpgradeOfferQueryTests
         Substitute.For<IGetChurnOfferCohortMembershipQuery>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ILogger<GetAnnualUpgradeOfferQuery> _logger =
         Substitute.For<ILogger<GetAnnualUpgradeOfferQuery>>();
     private readonly GetAnnualUpgradeOfferQuery _query;
@@ -43,7 +45,7 @@ public class GetAnnualUpgradeOfferQueryTests
         _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(_annualLatestPlan);
         _query = new GetAnnualUpgradeOfferQuery(
             _logger, _getChurnOfferCohortMembershipQuery,
-            _pricingClient, _stripeAdapter);
+            _pricingClient, _stripeAdapter, _subscriptionChangesBlockedQuery);
     }
 
     private static Organization CreateOrganization(PlanType planType) => new()
@@ -143,6 +145,25 @@ public class GetAnnualUpgradeOfferQueryTests
         subscription.ScheduleId = id;
         subscription.Schedule = schedule;
         return schedule;
+    }
+
+    [Fact]
+    public async Task Run_SubscriptionChangesBlocked_ReturnsNull()
+    {
+        var organization = CreateOrganization(PlanType.TeamsMonthly);
+        var monthlyPlan = new TeamsPlan(false);
+        var annualPlan = new TeamsPlan(true);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsMonthly).Returns(monthlyPlan);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(annualPlan);
+        var subscription = SetupSubscription(organization,
+            new SubscriptionItem { Price = new Price { Id = monthlyPlan.PasswordManager.StripeSeatPlanId }, Quantity = 20 });
+        SetupPreviews(monthlyTotal: 8_000, annualTotal: 72_000);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var result = await _query.Run(organization);
+
+        Assert.Null(result);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().CreateInvoicePreviewAsync(default!);
     }
 
     [Fact]

@@ -71,6 +71,7 @@ public class CollectionCipherRepository : BaseEntityFrameworkRepository, ICollec
             var dbContext = GetDatabaseContext(scope);
             var data = await new CollectionCipherReadByUserIdQuery(userId)
                 .Run(dbContext)
+                .Distinct()
                 .ToArrayAsync();
             return data;
         }
@@ -97,6 +98,18 @@ public class CollectionCipherRepository : BaseEntityFrameworkRepository, ICollec
                 .Where(cc => cc.CipherId == cipherId)
                 .Select(cc => cc.CollectionId)
                 .ToListAsync();
+        }
+    }
+
+    public async Task<ICollection<CollectionCipher>> GetManyByCipherIdsAsync(IEnumerable<Guid> cipherIds)
+    {
+        var cipherIdList = cipherIds.ToList();
+        using (var scope = ServiceScopeFactory.CreateScope())
+        {
+            var dbContext = GetDatabaseContext(scope);
+            return await dbContext.CollectionCiphers
+                .Where(cc => cipherIdList.Contains(cc.CipherId))
+                .ToArrayAsync();
         }
     }
 

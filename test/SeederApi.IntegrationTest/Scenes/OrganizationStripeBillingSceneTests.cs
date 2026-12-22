@@ -1,0 +1,168 @@
+﻿using System.Net;
+using System.Text.Json;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Enums;
+using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Options;
+using Bit.Seeder.Scenes;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Bit.SeederApi.Models.Request;
+using Bit.SeederApi.Models.Response;
+using Bit.Test.Common.Helpers;
+using Xunit;
+
+namespace Bit.SeederApi.IntegrationTest.Scenes;
+
+/// <summary>
+/// Drives <see cref="OrganizationStripeBillingScene"/> through POST /seed with the Stripe billing service
+/// substituted, so nothing reaches Stripe or the pricing service.
+/// </summary>
+public class OrganizationStripeBillingSceneTests
+    : IClassFixture<OrganizationStripeBillingSeederApiApplicationFactory>, IAsyncLifetime
+{
+    private readonly OrganizationStripeBillingSeederApiApplicationFactory _factory;
+    private readonly HttpClient _client;
+    private readonly string _playId = Guid.NewGuid().ToString();
+
+    public OrganizationStripeBillingSceneTests(OrganizationStripeBillingSeederApiApplicationFactory factory)
+    {
+        _factory = factory;
+        _client = _factory.CreateAuthenticatedClient();
+    }
+
+    public Task InitializeAsync()
+    {
+        _factory.ResetBilling();
+        return Task.CompletedTask;
+    }
+
+    public Task DisposeAsync()
+    {
+        _client.Dispose();
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task SeedEndpoint_BillsTheExistingOrganizationWithTheRequestedOptions()
+    {
+        var organizationId = await SeedOrganizationAsync();
+        _factory.SimulateBillingSucceeds("cus_x", "sub_x");
+
+        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
+        {
+            OrganizationId = organizationId,
+            TrialDays = 7,
+            Card = "mastercard",
+            Address = "de-vat"
+        });
+
+        await Assert.SuccessResponseAsync(response);
+        await _factory.AssertBilledOnceAsync(
+            organizationId,
+            new StripeBillingOptions
+            {
+                SkipTrial = false,
+                TrialDays = 7,
+                Profile = new StripeBillingProfile
+                {
+                    Card = StripeTestCard.Mastercard,
+                    Address = StripeTestAddress.GermanyWithVatId
+                }
+            });
+
+        var result = await ReadResultAsync(response);
+        Assert.Equal(organizationId, result.GetProperty("organizationId").GetGuid());
+        Assert.Equal("cus_x", result.GetProperty("gatewayCustomerId").GetString());
+        Assert.Equal("sub_x", result.GetProperty("gatewaySubscriptionId").GetString());
+    }
+
+    [Fact]
+    public async Task SeedEndpoint_OrganizationAlreadyLinkedToAGateway_ReturnsBadRequestWithoutBilling()
+    {
+        var organizationId = await SeedOrganizationAsync(gatewayCustomerId: "cus_123");
+
+        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
+        {
+            OrganizationId = organizationId
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("already linked", await response.Content.ReadAsStringAsync());
+        await _factory.AssertNotBilledAsync();
+    }
+
+    [Fact]
+    public async Task SeedEndpoint_ProviderManagedClient_ReturnsBadRequestWithoutBilling()
+    {
+        var organizationId = await SeedOrganizationAsync();
+        await _factory.MarkOrganizationProviderManagedAsync(organizationId);
+
+        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
+        {
+            OrganizationId = organizationId
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("provider-managed", await response.Content.ReadAsStringAsync());
+        await _factory.AssertNotBilledAsync();
+    }
+
+    [Fact]
+    public async Task SeedEndpoint_StripeFailure_ReturnsTheCustomerToCancel()
+    {
+        var organizationId = await SeedOrganizationAsync();
+        _factory.SimulateBillingFails(
+            "Stripe billing failed. Gateway customer: cus_orphan. Cancel any orphaned Stripe objects.",
+            new Exception("Stripe error"));
+
+        var response = await PostBillingAsync(new OrganizationStripeBillingScene.Request
+        {
+            OrganizationId = organizationId
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("cus_orphan", await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<Guid> SeedOrganizationAsync(string? gatewayCustomerId = null)
+    {
+        var user = await ReadResultAsync(await PostSceneAsync(nameof(SingleUserScene), new SingleUserScene.Request
+        {
+            Email = $"billing-owner-{Guid.NewGuid():N}@example.com",
+            Password = "asdfasdfasdf",
+            EmailVerified = true
+        }));
+
+        var organization = await ReadResultAsync(await PostSceneAsync(nameof(SingleOrganizationScene),
+            new SingleOrganizationScene.Request
+            {
+                OwnerUserId = user.GetProperty("userId").GetGuid(),
+                PlanType = PlanType.TeamsAnnually,
+                Name = "Billing Org",
+                Domain = $"billing-{Guid.NewGuid():N}.example",
+                Seats = 5,
+                Gateway = gatewayCustomerId is null ? null : GatewayType.Stripe,
+                GatewayCustomerId = gatewayCustomerId
+            }));
+
+        return organization.GetProperty("organizationId").GetGuid();
+    }
+
+    private Task<HttpResponseMessage> PostBillingAsync(OrganizationStripeBillingScene.Request request) =>
+        PostSceneAsync(nameof(OrganizationStripeBillingScene), request);
+
+    private Task<HttpResponseMessage> PostSceneAsync<TRequest>(string template, TRequest arguments) =>
+        _client.PostAsJsonAsync("/seed", new SeedRequestModel
+        {
+            Template = template,
+            Arguments = JsonSerializer.SerializeToElement(arguments)
+        }, _playId);
+
+    private static async Task<JsonElement> ReadResultAsync(HttpResponseMessage response)
+    {
+        await Assert.SuccessResponseAsync(response);
+        var model = await response.Content.ReadFromJsonAsync<SceneResponseModel>();
+        Assert.NotNull(model?.Result);
+        return (JsonElement)model.Result;
+    }
+}

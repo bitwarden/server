@@ -4,11 +4,15 @@
 using System.Globalization;
 
 using Bit.Core.Auth.Settings;
+using Fido2NetLib.Objects;
 
 namespace Bit.Core.Settings;
 
 public class GlobalSettings : IGlobalSettings
 {
+    public const int DefaultOrganizationInviteReminderBatchSize = 500;
+    public const int DefaultOrganizationInviteReminderIntervalHours = 120; // 5 days
+
     private string _mailTemplateDirectory;
     private string _licenseDirectory;
 
@@ -45,12 +49,31 @@ public class GlobalSettings : IGlobalSettings
     public virtual string HibpApiKey { get; set; }
     public virtual bool DisableUserRegistration { get; set; }
     public virtual int SalesAssistedRegistrationTokenLifetimeDays { get; set; } = 5;
+    public virtual int RegistrationEmailVerificationTokenLifetimeMinutes { get; set; } = 15;
     public virtual bool SuppressOnboardingInterstitials { get; set; }
     public virtual bool DisableEmailNewDevice { get; set; }
     public virtual bool EnableNewDeviceVerification { get; set; }
     public virtual bool EnableCloudCommunication { get; set; } = false;
+    /// <summary>
+    /// Lifetime of organization member invite links, in hours.
+    /// </summary>
     public virtual int OrganizationInviteExpirationHours { get; set; } = 120; // 5 days
+    public virtual int OrganizationInviteReminderBatchSize { get; set; } = DefaultOrganizationInviteReminderBatchSize; // Set to 0 to turn off invite reminders
+    /// <summary>
+    /// Hours from the invite to the first reminder, and between each later reminder.
+    /// 0 sends each reminder on the next job run. Negative values use the default.
+    /// </summary>
+    public virtual int OrganizationInviteReminderIntervalHours { get; set; } = DefaultOrganizationInviteReminderIntervalHours;
+    /// <summary>
+    /// Lifetime of emergency access invite links, in hours.
+    /// </summary>
+    public virtual int EmergencyAccessInviteExpirationHours { get; set; } = 120; // 5 days
+    /// <summary>
+    /// Lifetime of provider setup, provider member, and business unit conversion invite links, in hours.
+    /// </summary>
+    public virtual int ProviderInviteExpirationHours { get; set; } = 120; // 5 days
     public virtual int TwoFactorUserVerificationTokenLifetimeInMinutes { get; set; } = 30;
+    public virtual int TwoFactorRememberTokenLifetimeInDays { get; set; } = 30;
     public virtual int DeviceLastActivityCacheTtlHours { get; set; } = 120; // 5 days
     public virtual string EventGridKey { get; set; }
     public virtual bool TestPlayIdTrackingEnabled { get; set; } = false;
@@ -73,6 +96,13 @@ public class GlobalSettings : IGlobalSettings
     public virtual FileStorageSettings Send { get; set; }
     public virtual FileStorageSettings OrganizationReport { get; set; }
     public virtual IdentityServerSettings IdentityServer { get; set; } = new IdentityServerSettings();
+    /// <summary>
+    /// The certificates of the SSO host. This section is not <see cref="Sso"/>.
+    /// Only the SSO host reads these settings.
+    /// In cloud, the SSO host must set the signing role and the encryption role, unless it is a Development host.
+    /// A self-hosted or Development SSO host may leave a role not set. That role then uses the Identity certificates.
+    /// </summary>
+    public virtual SsoServerSettings SsoServer { get; set; } = new SsoServerSettings();
     public virtual DataProtectionSettings DataProtection { get; set; }
     public virtual NotificationHubPoolSettings NotificationHubPool { get; set; } = new();
     public virtual YubicoSettings Yubico { get; set; } = new YubicoSettings();
@@ -94,6 +124,7 @@ public class GlobalSettings : IGlobalSettings
     public virtual IWebPushSettings WebPush { get; set; } = new WebPushSettings();
     public virtual int SendAccessTokenLifetimeInMinutes { get; set; } = 5;
     public virtual bool EnableEmailVerification { get; set; }
+    public virtual bool EnableOpenInviteLinkEmailVerification { get; set; } = true;
     public virtual string KdfDefaultHashKey { get; set; }
     public virtual string PricingUri { get; set; }
     public virtual string PricingApiKey { get; set; }
@@ -522,11 +553,28 @@ public class GlobalSettings : IGlobalSettings
         }
     }
 
-    public class IdentityServerSettings
+    public class IdentityServerSettings : ICertificateSettings
     {
         public string CertificateLocation { get; set; } = "identity.pfx";
         public string CertificateThumbprint { get; set; }
         public string CertificatePassword { get; set; }
+        /// <summary>
+        /// The name of the active Identity signing certificate blob. A cloud host loads this blob from the
+        /// "certificates" container when no thumbprint is set. The password and the storage connection string
+        /// must have values. A self-hosted host does not use this setting.
+        /// </summary>
+        public string BlobName { get; set; } = "identity.pfx";
+        /// <summary>
+        /// The staged Identity signing certificate. When <see cref="FutureCertificateSettings.Enabled"/> is true,
+        /// the host publishes the certificate key for token validation. When <see cref="FutureCertificateSettings.Active"/>
+        /// is also true, the host signs tokens with this certificate. A cloud host and a self-hosted host use this setting.
+        /// </summary>
+        public FutureCertificateSettings FutureCertificate { get; set; } = new();
+        /// <summary>
+        /// The retired Identity signing certificates. The host publishes the key of each enabled certificate
+        /// for token validation, but does not sign tokens with it. A cloud host and a self-hosted host use this setting.
+        /// </summary>
+        public RetiredCertificateSettings[] ValidationCertificates { get; set; } = [];
         public string RedisConnectionString { get; set; }
         public string CosmosConnectionString { get; set; }
         public string LicenseKey { get; set; } = "eyJhbGciOiJQUzI1NiIsImtpZCI6IklkZW50aXR5U2VydmVyTGljZW5zZUtleS83Y2VhZGJiNzgxMzA0NjllODgwNjg5MTAyNTQxNGYxNiIsInR5cCI6ImxpY2Vuc2Urand0In0.eyJpc3MiOiJodHRwczovL2R1ZW5kZXNvZnR3YXJlLmNvbSIsImF1ZCI6IklkZW50aXR5U2VydmVyIiwiaWF0IjoxNzY1MDY1NjAwLCJleHAiOjE3OTY1MTUyMDAsImNvbXBhbnlfbmFtZSI6IkJpdHdhcmRlbiBJbmMuIiwiY29udGFjdF9pbmZvIjoiY29udGFjdEBkdWVuZGVzb2Z0d2FyZS5jb20iLCJlZGl0aW9uIjoiU3RhcnRlciIsImlkIjoiOTUxNSIsImZlYXR1cmUiOlsiaXN2IiwidW5saW1pdGVkX2NsaWVudHMiXSwiY2xpZW50X2xpbWl0IjowfQ.rWUsq-XBKNwPG7BRKG-vShXHuyHLHJCh0sEWdWT4Rkz4ArIPOAepEp9wNya-hxFKkBTFlPaQ5IKk4wDTvkQkuq1qaI_v6kSCdaP9fvXp0rmh4KcFEffVLB-wAOK2S2Cld5DzdyCoskUUfwNQP7xuLsz2Ydxe_whSRIdv8bsMbvTC3Kl8PYZPZ4MxqW8rSZ_mEuCpSe5-Q40sB7aiu_7YmWLJaKrfBTIqYH-XuzQj36Aemoei0efcntej-gvxovy-5SiSEsGuRZj41rjEZYOuj5KgHihJViO1VDHK6CNtlu2Ks8bkv6G2hO-TkF16Y28ywEG_beLEf_s5dzhbDBDbvA";
@@ -570,6 +618,127 @@ public class GlobalSettings : IGlobalSettings
     }
 
 #nullable enable
+    /// <summary>
+    /// A staged certificate that replaces the active certificate of its role. A cloud host loads it from blob storage
+    /// or from the certificate store. A self-hosted host loads it from a file.
+    /// </summary>
+    public class FutureCertificateSettings : ICertificateSettings
+    {
+        /// <inheritdoc/>
+        public string? CertificateLocation { get; set; }
+        /// <inheritdoc/>
+        public string? CertificateThumbprint { get; set; }
+        /// <inheritdoc/>
+        public string? CertificatePassword { get; set; }
+        /// <inheritdoc/>
+        public string? BlobName { get; set; }
+        /// <summary>
+        /// When true, the host loads this certificate, and startup stops if the certificate does not load.
+        /// When false, the host ignores this slot. The default is false.
+        /// A cloud host and a self-hosted host use this setting.
+        /// </summary>
+        public bool Enabled { get; set; }
+        /// <summary>
+        /// When true, and <see cref="Enabled"/> is true, this certificate becomes the active certificate of its role.
+        /// The host then ignores the root certificate settings of the role. The default is false.
+        /// A cloud host and a self-hosted host use this setting.
+        /// </summary>
+        public bool Active { get; set; }
+    }
+
+    /// <summary>
+    /// A retired certificate that the host keeps for validation or decryption only. A cloud host loads it from blob storage
+    /// or from the certificate store. A self-hosted host loads it from a file.
+    /// </summary>
+    public class RetiredCertificateSettings : ICertificateSettings
+    {
+        /// <inheritdoc/>
+        public string? CertificateLocation { get; set; }
+        /// <inheritdoc/>
+        public string? CertificateThumbprint { get; set; }
+        /// <inheritdoc/>
+        public string? CertificatePassword { get; set; }
+        /// <inheritdoc/>
+        public string? BlobName { get; set; }
+        /// <summary>
+        /// When true, the host loads this certificate, and startup stops if the certificate does not load.
+        /// When false, the host ignores this entry. The default is true.
+        /// A cloud host and a self-hosted host use this setting.
+        /// </summary>
+        public bool Enabled { get; set; } = true;
+    }
+
+    /// <summary>
+    /// The SSO signing certificates. The root fields identify the active SSO signing certificate,
+    /// unless an enabled <see cref="FutureCertificate"/> is active. The active certificate signs the SSO host OIDC tokens,
+    /// the SAML requests, and the SAML metadata.
+    /// In cloud, the SSO host must set this role, or startup fails, unless it is a Development host.
+    /// A self-hosted or Development SSO host may leave this role not set. The role then uses the Identity active,
+    /// staged, and retired certificates, in addition to its own staged and retired certificates.
+    /// The root fields have no default value.
+    /// </summary>
+    public class SsoServerSettings : ICertificateSettings
+    {
+        /// <inheritdoc/>
+        public string? CertificateLocation { get; set; }
+        /// <inheritdoc/>
+        public string? CertificateThumbprint { get; set; }
+        /// <inheritdoc/>
+        public string? CertificatePassword { get; set; }
+        /// <inheritdoc/>
+        public string? BlobName { get; set; }
+        /// <summary>
+        /// The staged SSO signing certificate. When <see cref="FutureCertificateSettings.Enabled"/> is true,
+        /// the host publishes the certificate key for OIDC token validation. The SAML metadata then lists the certificate
+        /// as a future signing certificate. When <see cref="FutureCertificateSettings.Active"/> is also true,
+        /// the host signs with this certificate. A cloud host and a self-hosted host may use this setting.
+        /// </summary>
+        public FutureCertificateSettings FutureCertificate { get; set; } = new();
+        /// <summary>
+        /// The retired SSO signing certificates. The host publishes the key of each enabled certificate
+        /// for OIDC token validation, but does not sign with it. A cloud host and a self-hosted host may use this setting.
+        /// </summary>
+        public RetiredCertificateSettings[] ValidationCertificates { get; set; } = [];
+        /// <summary>
+        /// The SSO encryption certificates. The host decrypts SAML assertions with them.
+        /// A cloud host and a self-hosted host may use this setting.
+        /// </summary>
+        public SsoServerEncryptionSettings Encryption { get; set; } = new();
+    }
+
+    /// <summary>
+    /// The SSO encryption certificates. The root fields identify the active SSO encryption certificate,
+    /// unless an enabled <see cref="FutureCertificate"/> is active. The host decrypts SAML assertions with
+    /// the active certificate. The SAML metadata publishes it.
+    /// In cloud, the SSO host must set this role, or startup fails, unless it is a Development host.
+    /// A self-hosted or Development SSO host may leave this role not set. The role then uses the Identity active
+    /// and staged certificates, in addition to its own staged and retired certificates.
+    /// The root fields have no default value.
+    /// </summary>
+    public class SsoServerEncryptionSettings : ICertificateSettings
+    {
+        /// <inheritdoc/>
+        public string? CertificateLocation { get; set; }
+        /// <inheritdoc/>
+        public string? CertificateThumbprint { get; set; }
+        /// <inheritdoc/>
+        public string? CertificatePassword { get; set; }
+        /// <inheritdoc/>
+        public string? BlobName { get; set; }
+        /// <summary>
+        /// The staged SSO encryption certificate. When <see cref="FutureCertificateSettings.Enabled"/> is true,
+        /// the host decrypts SAML assertions with this certificate. The SAML metadata does not publish it.
+        /// When <see cref="FutureCertificateSettings.Active"/> is also true, this certificate becomes the active
+        /// encryption certificate. A cloud host and a self-hosted host may use this setting.
+        /// </summary>
+        public FutureCertificateSettings FutureCertificate { get; set; } = new();
+        /// <summary>
+        /// The retired SSO encryption certificates. The host decrypts SAML assertions with each enabled certificate.
+        /// The SAML metadata does not publish them. A cloud host and a self-hosted host may use this setting.
+        /// </summary>
+        public RetiredCertificateSettings[] DecryptionCertificates { get; set; } = [];
+    }
+
     public class DataProtectionSettings
     {
         private readonly GlobalSettings _globalSettings;
@@ -708,6 +877,51 @@ public class GlobalSettings : IGlobalSettings
     {
         public int PremiumMaximumAllowedCredentials { get; set; } = 10;
         public int NonPremiumMaximumAllowedCredentials { get; set; } = 5;
+
+        private const string _algorithmsNeedingReviewKey =
+            $"{nameof(GlobalSettings)}:{nameof(GlobalSettings.WebAuthn)}:{nameof(AlgorithmsNeedingReview)}";
+        private string[] _algorithmsNeedingReview = [];
+
+        /// <summary>
+        /// Case-insensitive <see cref="COSE.Algorithm"/> names of the key algorithms whose WebAuthn credentials need
+        /// user review. Read <see cref="CoseAlgorithmsNeedingReview"/> for the parsed values.
+        /// </summary>
+        /// <remarks>
+        /// A string array so that a wrong entry stops startup of every service that binds <see cref="GlobalSettings"/>.
+        /// Binding an enum array skips entries that it cannot convert, with no error.
+        /// </remarks>
+        /// <exception cref="ArgumentException">A value is not a COSE algorithm name, for example a number.</exception>
+        public string[] AlgorithmsNeedingReview
+        {
+            get => _algorithmsNeedingReview;
+            set
+            {
+                var names = value ?? [];
+                CoseAlgorithmsNeedingReview = names.Select(ParseCoseAlgorithmName).ToList();
+                _algorithmsNeedingReview = names;
+            }
+        }
+
+        /// <summary>
+        /// The algorithms named in <see cref="AlgorithmsNeedingReview"/>.
+        /// </summary>
+        public IReadOnlyList<COSE.Algorithm> CoseAlgorithmsNeedingReview { get; private set; } = [];
+
+        private static COSE.Algorithm ParseCoseAlgorithmName(string name)
+        {
+            // Enum.TryParse also accepts numbers, so match against the names.
+            var trimmedName = name?.Trim();
+            var match = Enum.GetNames<COSE.Algorithm>()
+                .FirstOrDefault(n => string.Equals(n, trimmedName, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                throw new ArgumentException(
+                    $"'{name}' in {_algorithmsNeedingReviewKey} is not a COSE algorithm name. " +
+                    "Use a name such as RS256.");
+            }
+
+            return Enum.Parse<COSE.Algorithm>(match);
+        }
     }
 
     public class BraintreeSettings
@@ -770,9 +984,25 @@ public class GlobalSettings : IGlobalSettings
 
     public class SsoSettings : ISsoSettings
     {
+        private string _rsa15DeprecationDate;
+
         public int CacheLifetimeInSeconds { get; set; } = 60;
         public double SsoTokenLifetimeInSeconds { get; set; } = 5;
         public bool EnforceSsoPolicyForAllUsers { get; set; }
+        /// <summary>
+        /// Minimum number of days between RSA 1.5 deprecation emails to one organization.
+        /// The default is 7. A value of 0 or less turns the email off.
+        /// </summary>
+        public int Rsa15DeprecationEmailCooldownInDays { get; set; } = 7;
+        /// <summary>
+        /// Date shown in the RSA 1.5 deprecation email, as display text.
+        /// The default is "January 19, 2027". An empty or whitespace value uses the default.
+        /// </summary>
+        public string Rsa15DeprecationDate
+        {
+            get => string.IsNullOrWhiteSpace(_rsa15DeprecationDate) ? "January 19, 2027" : _rsa15DeprecationDate;
+            set => _rsa15DeprecationDate = value;
+        }
     }
 
     public class StripeSettings

@@ -13,14 +13,19 @@ BEGIN
     DECLARE @OrgId [UNIQUEIDENTIFIER] = @OrganizationId;
 
     -- STEP 2. Find the caller's membership row in this organization.
+    -- Only a confirmed member of an enabled organization gets permissions.
     DECLARE @OrganizationUserId [UNIQUEIDENTIFIER] = (
         SELECT TOP 1
-            [Id]
+            [OU].[Id]
         FROM
-            [dbo].[OrganizationUser]
+            [dbo].[OrganizationUser] [OU]
+        INNER JOIN
+            [dbo].[Organization] [O] ON [O].[Id] = [OU].[OrganizationId]
         WHERE
-            [OrganizationId] = @OrganizationId
-            AND [UserId] = @UserId
+            [OU].[OrganizationId] = @OrganizationId
+            AND [OU].[UserId] = @UserId
+            AND [OU].[Status] = 2 -- 2 = Confirmed
+            AND [O].[Enabled] = 1
     );
 
     -- STEP 3. Load every direct member grant in the organization into a work table.
@@ -72,14 +77,9 @@ BEGIN
     -- Access Intelligence needs My Items collections to attribute items in a member's personal vault.
     SELECT
         [C].*,
-        CAST(MIN(CASE
-            WHEN COALESCE([CU].[ReadOnly], [CG].[ReadOnly], 0) = 0 THEN 0
-            ELSE 1
-        END) AS BIT) AS [ReadOnly],
-        CAST(MIN(CASE
-            WHEN COALESCE([CU].[HidePasswords], [CG].[HidePasswords], 0) = 0 THEN 0
-            ELSE 1
-        END) AS BIT) AS [HidePasswords],
+        -- ReadOnly and HidePasswords are the Edit (2) and ViewPassword (1) parts of the highest rank, inverted; no rank means 3
+        CAST(1 - (ISNULL(MAX([R].[Rank]), 3) / 2) % 2 AS BIT) AS [ReadOnly],
+        CAST(1 - ISNULL(MAX([R].[Rank]), 3) % 2 AS BIT) AS [HidePasswords],
         CAST(MAX(CASE
             WHEN COALESCE([CU].[Manage], [CG].[Manage], 0) = 0 THEN 0
             ELSE 1
@@ -107,6 +107,17 @@ BEGIN
         AND [CG].[GroupId] = [UG].[GroupId]
     LEFT JOIN
         [dbo].[AccessRule] [AR] ON [AR].[Id] = [C].[AccessRuleId]
+    -- Rank orders a grant by Manage, then Edit, then ViewPassword; a group with no grant on this collection has no rank
+    CROSS APPLY (
+        SELECT
+            CASE
+                WHEN [CU].[CollectionId] IS NULL AND [CG].[CollectionId] IS NULL THEN NULL
+                ELSE
+                    CASE WHEN COALESCE([CU].[Manage], [CG].[Manage], 0) = 1 THEN 4 ELSE 0 END
+                    + CASE WHEN COALESCE([CU].[ReadOnly], [CG].[ReadOnly], 0) = 0 THEN 2 ELSE 0 END
+                    + CASE WHEN COALESCE([CU].[HidePasswords], [CG].[HidePasswords], 0) = 0 THEN 1 ELSE 0 END
+            END AS [Rank]
+    ) [R]
     WHERE
         [C].[OrganizationId] = @OrganizationId
         AND [C].[Type] IN (0, 1)

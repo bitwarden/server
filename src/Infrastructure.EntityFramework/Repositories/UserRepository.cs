@@ -421,6 +421,7 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
             {
                 Id = user.Id,
                 PersonalPremium = user.Premium,
+                ReversePremiumTrialEndDate = user.ReversePremiumTrialEndDate,
                 OrganizationPremium = user.OrganizationUsers
                     .Any(ou => ou.Organization != null &&
                                ou.Organization.Enabled == true &&

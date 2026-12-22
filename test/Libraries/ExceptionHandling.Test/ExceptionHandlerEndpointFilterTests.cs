@@ -173,6 +173,19 @@ public class ExceptionHandlerEndpointFilterTests
     }
 
     [Fact]
+    public async Task UnprocessableEntityException_Returns422WithExceptionMessage()
+    {
+        await using var app = await TestApp.CreateAsync(
+            () => throw new UnprocessableEntityException("invalid reference"));
+
+        var response = await app.Client.GetAsync("/test");
+        var body = await ReadJsonAsync(response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("invalid reference", body.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task AggregateException_FallsToDefault500()
     {
         await using var app = await TestApp.CreateAsync(
@@ -233,6 +246,7 @@ public class ExceptionHandlerEndpointFilterTests
         nameof(NotFoundException) => () => throw new NotFoundException("ignored"),
         nameof(UnauthorizedAccessException) => () => throw new UnauthorizedAccessException(),
         nameof(ConflictException) => () => throw new ConflictException("already exists"),
+        nameof(UnprocessableEntityException) => () => throw new UnprocessableEntityException("invalid reference"),
         _ => throw new ArgumentOutOfRangeException(nameof(exceptionName), exceptionName, null),
     };
 
@@ -243,6 +257,7 @@ public class ExceptionHandlerEndpointFilterTests
     [InlineData(nameof(NotFoundException))]
     [InlineData(nameof(UnauthorizedAccessException))]
     [InlineData(nameof(ConflictException))]
+    [InlineData(nameof(UnprocessableEntityException))]
     public async Task DevelopmentEnvironment_DoesNotExposeExceptionDetailsForAHandledException(
         string exceptionName)
     {
@@ -306,6 +321,7 @@ public class ExceptionHandlerEndpointFilterTests
     [InlineData(StatusCodes.Status402PaymentRequired)]
     [InlineData(StatusCodes.Status404NotFound)]
     [InlineData(StatusCodes.Status409Conflict)]
+    [InlineData(StatusCodes.Status422UnprocessableEntity)]
     [InlineData(StatusCodes.Status500InternalServerError)]
     public async Task WithBasicExceptionHandling_RegistersProducesResponseTypeMetadataForStatusCode(int statusCode)
     {

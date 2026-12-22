@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Text.Json;
 using Bit.Core.Settings;
 using Bit.Infrastructure.Dapper.Repositories;
 using Bit.Pam.Entities;
@@ -22,10 +23,34 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         : base(connectionString, readOnlyConnectionString)
     { }
 
-    public async Task CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision)
+    public async Task<AccessRequestCreateOutcome> CreateIfNoOpenAsync(AccessRequest request, DateTime now)
     {
         await using var connection = new SqlConnection(ConnectionString);
-        await connection.ExecuteAsync(
+        var result = await connection.ExecuteScalarAsync<int>(
+            $"[{Schema}].[AccessRequest_CreateIfNoOpen]",
+            new
+            {
+                request.Id,
+                request.OrganizationId,
+                request.CollectionId,
+                request.CipherId,
+                request.RequesterId,
+                request.NotBefore,
+                request.NotAfter,
+                request.Reason,
+                request.CreationDate,
+                request.RuleId,
+                Now = now,
+            },
+            commandType: CommandType.StoredProcedure);
+
+        return (AccessRequestCreateOutcome)result;
+    }
+
+    public async Task<AccessRequestCreateOutcome> CreateAutoApprovedAsync(AccessRequest request, AccessDecision decision)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        var result = await connection.ExecuteScalarAsync<int>(
             $"[{Schema}].[AccessRequest_CreateAutoApproved]",
             new
             {
@@ -43,6 +68,8 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
                 request.RuleId,
             },
             commandType: CommandType.StoredProcedure);
+
+        return (AccessRequestCreateOutcome)result;
     }
 
     public async Task<AccessRequest?> GetActivePendingByRequesterIdCipherIdAsync(Guid requesterId, Guid cipherId, DateTime now)
@@ -107,7 +134,41 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         return results.Select(row => row.Derive(now)).ToList();
     }
 
-    public async Task<ICollection<AccessRequestDetails>> GetManyInboxHistoryByCollectionIdsAsync(IEnumerable<Guid> collectionIds, DateTime since, DateTime now)
+    public async Task<AccessRequestHistoryPage> GetHistoryPageAsync(AccessRequestHistoryFilter filter)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        using var results = await connection.QueryMultipleAsync(
+            $"[{Schema}].[AccessRequest_ReadHistoryPage]",
+            new
+            {
+                ManageableCollectionIds = filter.ManageableCollectionIds.ToGuidIdArrayTVP(),
+                filter.UserId,
+                filter.Since,
+                filter.Now,
+                filter.Skip,
+                filter.Take,
+                Statuses = JsonList(filter.Statuses.Select(status => (byte)status)),
+                CollectionIds = JsonList(filter.CollectionIds),
+                RequesterIds = JsonList(filter.RequesterIds),
+            },
+            commandType: CommandType.StoredProcedure);
+
+        var requesters = (await results.ReadAsync<AccessRequestHistoryRequester>()).ToList();
+        var collectionIds = (await results.ReadAsync<Guid>()).ToList();
+        var total = await results.ReadSingleAsync<int>();
+        var requests = await ReadDetailsWithDecisionsAsync(results, filter.Now);
+
+        return new AccessRequestHistoryPage
+        {
+            Requests = requests,
+            Total = total,
+            Requesters = requesters,
+            CollectionIds = collectionIds,
+        };
+    }
+
+    public async Task<ICollection<AccessRequestDetails>> GetManyInboxApprovedByCollectionIdsAsync(
+        IEnumerable<Guid> collectionIds, DateTime now)
     {
         var ids = collectionIds.ToList();
         if (ids.Count == 0)
@@ -117,8 +178,8 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
 
         await using var connection = new SqlConnection(ConnectionString);
         using var results = await connection.QueryMultipleAsync(
-            $"[{Schema}].[AccessRequest_ReadInboxHistoryByCollectionIds]",
-            new { CollectionIds = ids.ToGuidIdArrayTVP(), Since = since, Now = now },
+            $"[{Schema}].[AccessRequest_ReadInboxApprovedByCollectionIds]",
+            new { CollectionIds = ids.ToGuidIdArrayTVP(), Now = now },
             commandType: CommandType.StoredProcedure);
 
         return await ReadDetailsWithDecisionsAsync(results, now);
@@ -198,17 +259,22 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
                 Now = now,
                 request.RuleId,
                 DenialComment = denialComment,
+                decision.ConditionKind,
             },
             commandType: CommandType.StoredProcedure);
 
         return (AccessLeaseExtendOutcome)result;
     }
 
+    private static string? JsonList<T>(IEnumerable<T> values)
+    {
+        var selected = values.ToList();
+        return selected.Count == 0 ? null : JsonSerializer.Serialize(selected);
+    }
+
     /// <summary>
-    /// Reads a two-result-set access-request projection: result 1 is the raw request rows (stored facts only), result
-    /// 2 is every decision row (human or automatic) keyed by AccessRequestId (ordered oldest-first by the procedure).
-    /// Derives each row's statuses against <paramref name="now"/> and groups the decisions onto each request's
-    /// <see cref="AccessRequestDetails.Decisions"/>; a pending request keeps its empty list.
+    /// Reads the request rows, then the decision rows oldest first, deriving each request's statuses against
+    /// <paramref name="now"/>.
     /// </summary>
     private static async Task<List<AccessRequestDetails>> ReadDetailsWithDecisionsAsync(SqlMapper.GridReader reader, DateTime now)
     {
@@ -229,11 +295,8 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
     }
 
     /// <summary>
-    /// A raw request-projection row: the <see cref="AccessRequestDetails"/> it becomes, plus the stored
-    /// action and the produced lease's action the procedures additionally project.
-    /// Dapper maps inherited columns by name, so a new model column can't silently drop; <see cref="Derive"/> stamps
-    /// derived statuses via the shared <see cref="AccessRequestDetails.StampDerivedStatuses"/>. Derived statuses
-    /// never cross the wire from SQL.
+    /// Inherits the read model so Dapper maps every column by name, and adds the stored actions <see cref="Derive"/>
+    /// turns into statuses. Derived statuses never come from SQL.
     /// </summary>
     private sealed class DetailsRow : AccessRequestDetails
     {
@@ -251,7 +314,6 @@ public class AccessRequestRepository : Repository<AccessRequest, Guid>, IAccessR
         }
     }
 
-    /// <summary>A decision row from the decision result set, carrying its AccessRequestId for grouping.</summary>
     private sealed class DecisionRow
     {
         public Guid AccessRequestId { get; set; }

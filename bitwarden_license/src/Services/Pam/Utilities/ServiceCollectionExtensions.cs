@@ -1,6 +1,14 @@
-﻿using Bit.Core.Pam.Services;
+﻿using Bit.Core.Pam.AccessConnector.Commands;
+using Bit.Core.Pam.AccessConnector.Queries;
+using Bit.Core.Pam.Services;
 using Bit.HttpExtensions;
+using Bit.Services.Pam.AccessConnector;
+using Bit.Services.Pam.AccessConnector.Api.Endpoints.Filters;
 using Bit.Services.Pam.AccessConnector.Api.Endpoints.Handlers;
+using Bit.Services.Pam.AccessConnector.Commands;
+using Bit.Services.Pam.AccessConnector.Commands.Interfaces;
+using Bit.Services.Pam.AccessConnector.Queries;
+using Bit.Services.Pam.AccessConnector.Queries.Interfaces;
 using Bit.Services.Pam.AccessConnector.Rotation.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Api.Endpoints;
 using Bit.Services.Pam.Api.Endpoints.Handlers;
@@ -29,8 +37,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<RotationJobEndpointsHandler>();
         services.AddScoped<RotationAttemptEndpointsHandler>();
 
-        // Must stay AddScoped, not TryAdd, to override AddBaseServices' UnrestrictedCipherLeaseGate.
+        // Must stay AddScoped, not TryAdd, to override AddBaseServices' UnrestrictedCipherLeaseGate and
+        // NoopLeasingBypassAudit.
         services.AddScoped<ICipherLeaseGate, CipherLeaseGate>();
+        services.AddScoped<ILeasingBypassAudit, LeasingBypassAudit>();
 
         // Pure and stateless, so a singleton is safe.
         services.AddSingleton<IAccessRuleEngine, AccessRuleEngine>();
@@ -52,10 +62,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IListInboxHistoryQuery, ListInboxHistoryQuery>();
         services.AddScoped<IListMyAccessRequestsQuery, ListMyAccessRequestsQuery>();
         services.AddScoped<IListActiveLeasesQuery, ListActiveLeasesQuery>();
-        services.AddScoped<IListLeaseHistoryQuery, ListLeaseHistoryQuery>();
         services.AddScoped<IListAccessAuditTrailQuery, ListAccessAuditTrailQuery>();
         services.AddScoped<IListAccessAuditItemsQuery, ListAccessAuditItemsQuery>();
-        services.AddScoped<IListRuleBypassableCiphersQuery, ListRuleBypassableCiphersQuery>();
 
         services.AddScoped<ISubmitAccessRequestCommand, SubmitAccessRequestCommand>();
         services.AddScoped<IDecideAccessRequestCommand, DecideAccessRequestCommand>();
@@ -65,11 +73,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRevokeAccessLeaseCommand, RevokeAccessLeaseCommand>();
 
         services.AddScoped<IApproverCollectionAccessQuery, ApproverCollectionAccessQuery>();
-        services.AddScoped<ISingleActiveLeaseEvaluator, SingleActiveLeaseEvaluator>();
 
         // Side channels the commands emit through.
         services.AddScoped<IApproverInboxNotifier, ApproverInboxNotifier>();
         services.AddScoped<IRequesterNotifier, RequesterNotifier>();
+        services.TryAddScoped<IRuleMemberSyncNotifier, RuleMemberSyncNotifier>();
         services.AddScoped<IAccessAuditEventEmitter, AccessAuditEventEmitter>();
 
         services.TryAddScoped<IAccessMailNotifier, AccessMailNotifier>();
@@ -77,7 +85,52 @@ public static class ServiceCollectionExtensions
         services.TryAddScoped<IRequesterMailNotifier, RequesterMailNotifier>();
         services.TryAddScoped<ILeaseRevokedMailNotifier, LeaseRevokedMailNotifier>();
 
+        services.AddScoped<AccessConnectorHeartbeatEndpointFilter>();
+
+        services.AddPamRotationServices();
         services.AddPamOpenApiEndpointDataSource();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers credential rotation. The host registers the sweep jobs (<c>AddPamJobServices</c>) and the
+    /// repositories, and binds <c>PamRotationOptions</c>.
+    /// </summary>
+    private static IServiceCollection AddPamRotationServices(this IServiceCollection services)
+    {
+        // Stateless, so a singleton is safe.
+        services.AddSingleton<IRotationScheduleCalculator, RotationScheduleCalculator>();
+
+        services.AddScoped<IRegisterAccessConnectorCommand, RegisterAccessConnectorCommand>();
+        services.AddScoped<ISetAccessConnectorStatusCommand, SetAccessConnectorStatusCommand>();
+        services.AddScoped<IDeleteAccessConnectorCommand, DeleteAccessConnectorCommand>();
+        services.AddScoped<IAssignAccessConnectorToTargetCommand, AssignAccessConnectorToTargetCommand>();
+        services.AddScoped<IUnassignAccessConnectorFromTargetCommand, UnassignAccessConnectorFromTargetCommand>();
+        services.AddScoped<IRegisterTargetSystemCommand, RegisterTargetSystemCommand>();
+        services.AddScoped<ISetTargetSystemStatusCommand, SetTargetSystemStatusCommand>();
+        services.AddScoped<IUpdateTargetSystemCommand, UpdateTargetSystemCommand>();
+        services.AddScoped<IDeleteTargetSystemCommand, DeleteTargetSystemCommand>();
+        services.AddScoped<ICreateRotationConfigCommand, CreateRotationConfigCommand>();
+        services.AddScoped<IUpdateRotationConfigCommand, UpdateRotationConfigCommand>();
+        services.AddScoped<IPauseRotationCommand, PauseRotationCommand>();
+        services.AddScoped<IResumeRotationCommand, ResumeRotationCommand>();
+        services.AddScoped<IDeleteRotationConfigCommand, DeleteRotationConfigCommand>();
+        services.AddScoped<ITriggerRotationCommand, TriggerRotationCommand>();
+        services.AddScoped<IRecordManualRotationCommand, RecordManualRotationCommand>();
+
+        services.AddScoped<IOfferRotationCommand, OfferRotationCommand>();
+        services.AddScoped<IHandleAccessGrantEndedCommand, HandleAccessGrantEndedCommand>();
+        services.AddScoped<IClaimRotationJobCommand, ClaimRotationJobCommand>();
+        services.AddScoped<IReportRotationSucceededCommand, ReportRotationSucceededCommand>();
+        services.AddScoped<IReportRotationFailedCommand, ReportRotationFailedCommand>();
+        services.AddScoped<ISubmitCipherUpdateCommand, SubmitCipherUpdateCommand>();
+
+        services.AddScoped<IGetRotationConfigDetailsQuery, GetRotationConfigDetailsQuery>();
+        services.AddScoped<IListAccessConnectorsQuery, ListAccessConnectorsQuery>();
+        services.AddScoped<IGetAccessConnectorDetailsQuery, GetAccessConnectorDetailsQuery>();
+        services.AddScoped<IGetRotationCipherQuery, GetRotationCipherQuery>();
+        services.AddScoped<ICanEditRotationCiphersQuery, CanEditRotationCiphersQuery>();
 
         return services;
     }

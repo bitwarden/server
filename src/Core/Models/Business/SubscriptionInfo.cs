@@ -156,6 +156,7 @@ public class SubscriptionInfo
                 ? 14
                 : 30;
             ServiceAccountGrace = sub?.GetMigrationGraceServiceAccounts() ?? 0;
+            HasPrivilegedControlsSeats = sub?.HasPrivilegedControlsSeats() ?? false;
             ScheduleId = sub?.ScheduleId;
         }
 
@@ -181,11 +182,23 @@ public class SubscriptionInfo
         public int ServiceAccountGrace { get; set; }
 
         /// <summary>
+        /// Whether the subscription carries a Privileged Controls seat line. Internal only; not mapped to the
+        /// API response. An organization with Privileged Controls on and no line is on a sales-initiated trial.
+        /// </summary>
+        public bool HasPrivilegedControlsSeats { get; set; }
+
+        /// <summary>
         /// The Stripe subscription schedule id, or null when no schedule is attached. Internal only;
         /// not mapped to the API response. Used to gate billing lookups that are only meaningful for a
         /// scheduled subscription.
         /// </summary>
         public string? ScheduleId { get; set; }
+
+        /// <summary>
+        /// Whether self-serve changes to an organization's subscription are blocked by a hand-made schedule. Always
+        /// false for users. Internal only; the subscription response model maps it.
+        /// </summary>
+        public bool SubscriptionChangesBlocked { get; set; }
 
         public class BillingSubscriptionItem
         {

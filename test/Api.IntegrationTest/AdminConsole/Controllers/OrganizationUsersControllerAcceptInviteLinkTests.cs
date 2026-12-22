@@ -4,14 +4,19 @@ using Bit.Api.AdminConsole.Models.Response.Organizations;
 using Bit.Api.IntegrationTest.Auth.Helpers;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Auth.Entities;
+using Bit.Core.Auth.Enums;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
+using Bitwarden.Server.Sdk.Features;
+using NSubstitute;
 using Xunit;
 
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
@@ -30,6 +35,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
     public OrganizationUsersControllerAcceptInviteLinkTests(ApiApplicationFactory factory)
     {
         _factory = factory;
+        _factory.SubstituteService<IFeatureService>(featureService =>
+            featureService.IsEnabled(FeatureFlagKeys.PM39883_Pam_Billing_Support).Returns(true));
         _client = factory.CreateClient();
         _loginHelper = new LoginHelper(_factory, _client);
     }
@@ -155,6 +162,18 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
         Assert.Equal(resetPasswordKey, organizationUser.ResetPasswordKey);
     }
 
+    [Fact]
+    public async Task AcceptInviteLink_WithWrongCode_ReturnsNotFoundProblem()
+    {
+        var (_, joinerClient) = await RegisterAndLoginJoinerAsync();
+
+        var response = await joinerClient.PostAsJsonAsync(
+            "/organizations/users/invite-link/accept",
+            new AcceptOrganizationInviteLinkRequestModel { OrganizationId = _organization.Id, Code = Guid.NewGuid() });
+
+        await ValidationProblemAssertions.AssertNotFoundProblemAsync(response, "code", "invite_link_not_found");
+    }
+
     // A user without two-step login must not be able to accept an invite link into an organization that
     // enforces the Require Two-Factor Authentication policy, mirroring the normal invite accept flow.
     [Fact]
@@ -169,7 +188,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             "/organizations/users/invite-link/accept",
             new AcceptOrganizationInviteLinkRequestModel { OrganizationId = created.OrganizationId, Code = created.Code });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "two_factor_required_for_membership");
         await AssertNotMemberAsync(joinerEmail);
     }
 
@@ -188,7 +208,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             "/organizations/users/invite-link/accept",
             new AcceptOrganizationInviteLinkRequestModel { OrganizationId = created.OrganizationId, Code = created.Code });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "member_of_another_organization");
         await AssertNotMemberAsync(joinerEmail);
     }
 
@@ -207,7 +228,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             "/organizations/users/invite-link/accept",
             new AcceptOrganizationInviteLinkRequestModel { OrganizationId = created.OrganizationId, Code = created.Code });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "auto_confirm_policy_violation_target_org");
         await AssertNotMemberAsync(joinerEmail);
     }
 
@@ -237,7 +259,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "single_organization_policy");
         await AssertNotMemberAsync(joinerEmail);
     }
 
@@ -266,7 +289,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "auto_confirm_policy_violation_other_org");
         await AssertNotMemberAsync(joinerEmail);
     }
 
@@ -283,6 +307,44 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await AssertAcceptedMemberAsync(joinerEmail);
+    }
+
+    // The Automatic User Confirmation policy forbids emergency access for members, so accepting a pending
+    // email invitation through the link must remove the joiner's existing emergency access grants.
+    [Fact]
+    public async Task AcceptInviteLink_WithPendingOwnerInvitation_WhenAutoConfirmPolicyEnabled_RemovesEmergencyAccess()
+    {
+        await EnableAutoConfirmPolicyAsync();
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        var joiner = await GetUserAsync(joinerEmail);
+        await CreateTakeoverGrantAsync(joiner);
+        await CreatePendingEmailInvitationAsync(joinerEmail, OrganizationUserType.Owner);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var organizationUser = await AssertAcceptedMemberAsync(joinerEmail);
+        Assert.Equal(OrganizationUserType.Owner, organizationUser.Type);
+        await AssertNoEmergencyAccessGrantsAsync(joiner);
+    }
+
+    // Same rule for a joiner with no prior membership: the new accepted membership must not carry
+    // emergency access with it.
+    [Fact]
+    public async Task AcceptInviteLink_WithNewMembership_WhenAutoConfirmPolicyEnabled_RemovesEmergencyAccess()
+    {
+        await EnableAutoConfirmPolicyAsync();
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        var joiner = await GetUserAsync(joinerEmail);
+        await CreateTakeoverGrantAsync(joiner);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertAcceptedMemberAsync(joinerEmail);
+        await AssertNoEmergencyAccessGrantsAsync(joiner);
     }
 
     // Existing-invitation path: accepting a pending email invitation via the link links and accepts the user.
@@ -312,7 +374,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "two_factor_required_for_membership");
         await AssertStillInvitedAsync(joinerEmail);
     }
 
@@ -346,7 +409,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "member_of_another_organization");
         await AssertStillInvitedAsync(joinerEmail);
     }
 
@@ -363,7 +427,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "auto_confirm_policy_violation_target_org");
         await AssertStillInvitedAsync(joinerEmail);
     }
 
@@ -420,7 +485,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "two_factor_required_for_membership");
         await AssertStillStagedAsync(joinerEmail);
     }
 
@@ -436,6 +502,23 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await AssertAcceptedMemberAsync(joinerEmail);
+    }
+
+    // Staged path: a staged member given Privileged Controls joins without it when the organization is at its
+    // Privileged Controls seat limit.
+    [Fact]
+    public async Task AcceptInviteLink_WithStagedMembershipWithPrivilegedControls_AtPrivilegedControlsSeatLimit_JoinsWithoutPrivilegedControls()
+    {
+        await FillPrivilegedControlsSeatsAtLimitAsync();
+        var created = await CreateInviteLinkAsync();
+        var (joinerEmail, joinerClient) = await RegisterAndLoginJoinerAsync();
+        await CreateStagedMembershipAsync(joinerEmail, accessPam: true);
+
+        var response = await AcceptAsync(joinerClient, created);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var organizationUser = await AssertAcceptedMemberAsync(joinerEmail);
+        Assert.False(organizationUser.AccessPam);
     }
 
     // Staged path: a joiner with two-step login may accept the invite link into a 2FA org.
@@ -468,7 +551,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "member_of_another_organization");
         await AssertStillStagedAsync(joinerEmail);
     }
 
@@ -485,7 +569,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
         var response = await AcceptAsync(joinerClient, created);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ValidationProblemAssertions.AssertValidationProblemAsync(
+            response, HttpStatusCode.BadRequest, "organizationId", "auto_confirm_policy_violation_target_org");
         await AssertStillStagedAsync(joinerEmail);
     }
 
@@ -545,6 +630,49 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             Type = policyType,
             Enabled = true,
         });
+    }
+
+    private async Task EnableAutoConfirmPolicyAsync()
+    {
+        _organization.UseAutomaticUserConfirmation = true;
+        await EnablePolicyAsync(PolicyType.AutomaticUserConfirmation);
+    }
+
+    private async Task<User> GetUserAsync(string email)
+    {
+        var user = await _factory.GetService<IUserRepository>().GetByEmailAsync(email);
+        Assert.NotNull(user);
+        return user;
+    }
+
+    // Seeds a confirmed Takeover grant from the joiner to an outside contact, as if the joiner had set up
+    // emergency access before joining the organization.
+    private async Task CreateTakeoverGrantAsync(User grantor)
+    {
+        var granteeEmail = $"integration-test{Guid.NewGuid()}@example.com";
+        await _factory.LoginWithNewAccount(granteeEmail);
+        var grantee = await GetUserAsync(granteeEmail);
+
+        await _factory.GetService<IEmergencyAccessRepository>().CreateAsync(new EmergencyAccess
+        {
+            GrantorId = grantor.Id,
+            GranteeId = grantee.Id,
+            Email = granteeEmail,
+            Type = EmergencyAccessType.Takeover,
+            Status = EmergencyAccessStatusType.Confirmed,
+            WaitTimeDays = 1,
+            KeyEncrypted = "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=",
+        });
+
+        Assert.Single(await _factory.GetService<IEmergencyAccessRepository>()
+            .GetManyDetailsByGrantorIdAsync(grantor.Id));
+    }
+
+    private async Task AssertNoEmergencyAccessGrantsAsync(User grantor)
+    {
+        var grants = await _factory.GetService<IEmergencyAccessRepository>()
+            .GetManyDetailsByGrantorIdAsync(grantor.Id);
+        Assert.Empty(grants);
     }
 
     private async Task<OrganizationInviteLinkResponseModel> CreateInviteLinkAsync()
@@ -611,7 +739,8 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
 
     // Creates a pending email invitation (Invited, no linked UserId) so the accept resolves an existing
     // membership and takes the AcceptExistingInviteAsync path.
-    private async Task CreatePendingEmailInvitationAsync(string joinerEmail)
+    private async Task CreatePendingEmailInvitationAsync(string joinerEmail,
+        OrganizationUserType type = OrganizationUserType.User)
     {
         var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
         await organizationUserRepository.CreateAsync(new OrganizationUser
@@ -619,14 +748,14 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             OrganizationId = _organization.Id,
             UserId = null,
             Email = joinerEmail,
-            Type = OrganizationUserType.User,
+            Type = type,
             Status = OrganizationUserStatusType.Invited,
         });
     }
 
     // Creates a Staged membership (Email set, no linked UserId), mirroring SCIM/Directory-Connector
     // provisioning, so the accept resolves it as an existing membership.
-    private async Task CreateStagedMembershipAsync(string joinerEmail)
+    private async Task CreateStagedMembershipAsync(string joinerEmail, bool accessPam = false)
     {
         var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
         await organizationUserRepository.CreateAsync(new OrganizationUser
@@ -636,16 +765,32 @@ public class OrganizationUsersControllerAcceptInviteLinkTests : IClassFixture<Ap
             Email = joinerEmail,
             Type = OrganizationUserType.User,
             Status = OrganizationUserStatusType.Staged,
+            AccessPam = accessPam,
         });
+    }
+
+    // Gives the organization one Privileged Controls seat, already taken, with no room to autoscale.
+    private async Task FillPrivilegedControlsSeatsAtLimitAsync()
+    {
+        _organization.UsePam = true;
+        _organization.PamSeats = 1;
+        _organization.MaxAutoscalePamSeats = 1;
+        _organization.GatewaySubscriptionId = "sub_integration_test";
+        await _factory.GetService<IOrganizationRepository>().ReplaceAsync(_organization);
+
+        var (_, seatHolder) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(_factory, _organization.Id,
+            OrganizationUserType.User);
+        seatHolder.AccessPam = true;
+        await _factory.GetService<IOrganizationUserRepository>().ReplaceAsync(seatHolder);
     }
 
     private async Task SetJoinerTwoFactorEnabledAsync(string joinerEmail)
     {
         var userRepository = _factory.GetService<IUserRepository>();
-        await TwoFactorIntegrationTestHelpers.SetUserTwoFactorProvidersJsonAsync(
+        await TwoFactorTestHelpers.SetUserTwoFactorProvidersJsonAsync(
             userRepository,
             joinerEmail,
-            TwoFactorIntegrationTestHelpers.BuildAuthenticatorProvidersJson(TwoFactorIntegrationTestHelpers.AuthenticatorKey));
+            TwoFactorTestHelpers.BuildAuthenticatorProvidersJson(TwoFactorTestHelpers.AuthenticatorKey));
     }
 
     private async Task AssertNotMemberAsync(string joinerEmail)

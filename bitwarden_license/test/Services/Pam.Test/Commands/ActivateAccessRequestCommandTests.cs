@@ -81,8 +81,7 @@ public class ActivateAccessRequestCommandTests
         SetupApprovedRequest(sutProvider, request);
         request.ExtensionOfLeaseId = parentLeaseId;
         // With the parent revoked, the extension guard is the only thing refusing the mint.
-        sutProvider.GetDependency<ISingleActiveLeaseEvaluator>()
-            .AppliesAsync(request.RequesterId, request.CipherId).Returns(true);
+        SetupAllPathsResolve(sutProvider, request, singleActiveLease: true);
 
         await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
@@ -154,8 +153,20 @@ public class ActivateAccessRequestCommandTests
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
     }
 
+    private static async Task AssertRejectedAuditAsync(
+        SutProvider<ActivateAccessRequestCommand> sutProvider, AccessRequest request, string detail)
+    {
+        var emitter = sutProvider.GetDependency<IAccessAuditEventEmitter>();
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.LeaseActivated && e.Phase == AccessAuditEventPhase.Attempt
+            && e.AccessRequestId == request.Id));
+        await emitter.Received(1).EmitAsync(Arg.Is<AccessAuditEventData>(e =>
+            e.Kind == AccessAuditEventKind.LeaseActivationRejected && e.Phase == AccessAuditEventPhase.Outcome
+            && e.AccessRequestId == request.Id && e.AccessLeaseId == null && e.Detail == detail));
+    }
+
     [Theory, BitAutoData]
-    public async Task ActivateAsync_WindowNotStarted_ThrowsBadRequest(AccessRequest request)
+    public async Task ActivateAsync_WindowNotStarted_ThrowsBadRequestAndEmitsRejected(AccessRequest request)
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
@@ -165,10 +176,13 @@ public class ActivateAccessRequestCommandTests
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
         Assert.Contains("not started", ex.Message);
+        await AssertRejectedAuditAsync(sutProvider, request, "WindowNotStarted");
+        await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
+            .CreateFromApprovedRequestAsync(default!, default, default);
     }
 
     [Theory, BitAutoData]
-    public async Task ActivateAsync_WindowEnded_ThrowsBadRequest(AccessRequest request)
+    public async Task ActivateAsync_WindowEnded_ThrowsBadRequestAndEmitsRejected(AccessRequest request)
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
@@ -178,6 +192,9 @@ public class ActivateAccessRequestCommandTests
         var ex = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
         Assert.Contains("already ended", ex.Message);
+        await AssertRejectedAuditAsync(sutProvider, request, "WindowEnded");
+        await sutProvider.GetDependency<IAccessLeaseRepository>().DidNotReceiveWithAnyArgs()
+            .CreateFromApprovedRequestAsync(default!, default, default);
     }
 
     [Theory, BitAutoData]
@@ -253,8 +270,7 @@ public class ActivateAccessRequestCommandTests
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
-        sutProvider.GetDependency<ISingleActiveLeaseEvaluator>().AppliesAsync(request.RequesterId, request.CipherId)
-            .Returns(true);
+        SetupAllPathsResolve(sutProvider, request, singleActiveLease: true);
         sutProvider.GetDependency<IAccessLeaseRepository>()
             .CreateFromApprovedRequestAsync(Arg.Any<AccessLease>(), _now, true)
             .Returns(AccessLeaseMintOutcome.Minted);
@@ -271,8 +287,7 @@ public class ActivateAccessRequestCommandTests
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
-        sutProvider.GetDependency<ISingleActiveLeaseEvaluator>().AppliesAsync(request.RequesterId, request.CipherId)
-            .Returns(true);
+        SetupAllPathsResolve(sutProvider, request, singleActiveLease: true);
         sutProvider.GetDependency<IAccessLeaseRepository>()
             .CreateFromApprovedRequestAsync(Arg.Any<AccessLease>(), _now, true)
             .Returns(AccessLeaseMintOutcome.SingleActiveLeaseConflict);
@@ -287,13 +302,32 @@ public class ActivateAccessRequestCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task ActivateAsync_RequesterActiveLeaseConflict_ThrowsConflictAndEmitsRejected(AccessRequest request)
+    {
+        var sutProvider = Setup();
+        SetupApprovedRequest(sutProvider, request);
+        sutProvider.GetDependency<IAccessLeaseRepository>()
+            .CreateFromApprovedRequestAsync(Arg.Any<AccessLease>(), _now, Arg.Any<bool>())
+            .Returns(AccessLeaseMintOutcome.RequesterActiveLeaseConflict);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(
+            () => sutProvider.Sut.ActivateAsync(request.RequesterId, request.Id, _now));
+
+        Assert.Contains("already have active access", ex.Message);
+        await sutProvider.GetDependency<IAccessAuditEventEmitter>().Received(1).EmitAsync(
+            Arg.Is<AccessAuditEventData>(e => e.Kind == AccessAuditEventKind.LeaseActivationRejected
+                && e.Phase == AccessAuditEventPhase.Outcome && e.AccessRequestId == request.Id));
+        await sutProvider.GetDependency<IRequesterNotifier>().DidNotReceiveWithAnyArgs()
+            .NotifyRequesterAsync(default);
+    }
+
+    [Theory, BitAutoData]
     public async Task ActivateAsync_EscapePathExists_PassesEnforceFalse(AccessRequest request)
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
         // An escape path leaves the caller unconstrained.
-        sutProvider.GetDependency<ISingleActiveLeaseEvaluator>().AppliesAsync(request.RequesterId, request.CipherId)
-            .Returns(false);
+        SetupAllPathsResolve(sutProvider, request, singleActiveLease: false);
         sutProvider.GetDependency<IAccessLeaseRepository>()
             .CreateFromApprovedRequestAsync(Arg.Any<AccessLease>(), _now, false)
             .Returns(AccessLeaseMintOutcome.Minted);
@@ -329,8 +363,7 @@ public class ActivateAccessRequestCommandTests
     {
         var sutProvider = Setup();
         SetupApprovedRequest(sutProvider, request);
-        sutProvider.GetDependency<ISingleActiveLeaseEvaluator>().AppliesAsync(request.RequesterId, request.CipherId)
-            .Returns(true);
+        SetupAllPathsResolve(sutProvider, request, singleActiveLease: true);
         sutProvider.GetDependency<IAccessLeaseRepository>()
             .CreateFromApprovedRequestAsync(Arg.Any<AccessLease>(), _now, true)
             .Returns(AccessLeaseMintOutcome.SingleActiveLeaseConflict);
@@ -377,9 +410,6 @@ public class ActivateAccessRequestCommandTests
             .NotifyCollectionApproversAsync(default);
         await sutProvider.GetDependency<IRequesterNotifier>().DidNotReceiveWithAnyArgs()
             .NotifyRequesterAsync(default);
-        // Held to the rule that approved it, not whatever rule governs the cipher today.
-        await sutProvider.GetDependency<IGoverningRuleResolver>().DidNotReceiveWithAnyArgs()
-            .ResolveAsync(default, default, default!);
     }
 
     [Theory, BitAutoData]
@@ -526,6 +556,17 @@ public class ActivateAccessRequestCommandTests
         sutProvider.GetDependency<ICurrentContext>().IpAddress.Returns(_requesterIp);
         // Licensed by default; the licensing tests override it.
         sutProvider.GetDependency<ICurrentContext>().AccessPam(request.OrganizationId).Returns(true);
+    }
+
+    private static void SetupAllPathsResolve(
+        SutProvider<ActivateAccessRequestCommand> sutProvider, AccessRequest request, bool singleActiveLease)
+    {
+        sutProvider.GetDependency<IGoverningRuleResolver>()
+            .ResolveAsync(request.RequesterId, request.CipherId, Arg.Any<AccessSignals>())
+            .Returns(new GoverningRule(request.OrganizationId, request.CollectionId, false, [])
+            {
+                SingleActiveLease = singleActiveLease,
+            });
     }
 
     private static void SetupPinnedRule(

@@ -111,7 +111,8 @@ public class UpdateExistingPasswordDataTests
         };
         var data = BuildData(user, kdfOverride: mismatchedKdf);
 
-        Assert.Throws<ArgumentException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid KDF settings.", exception.Message);
     }
 
     [Fact]
@@ -120,7 +121,8 @@ public class UpdateExistingPasswordDataTests
         var user = BuildValidUpdateUser();
         var data = BuildData(user, saltOverride: "wrong-salt");
 
-        Assert.Throws<BadRequestException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid master password salt.", exception.Message);
     }
 
     [Theory]
@@ -155,7 +157,8 @@ public class UpdateExistingPasswordDataTests
             }
         };
 
-        Assert.Throws<BadRequestException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid master password salt.", exception.Message);
     }
 
     [Theory]
@@ -189,6 +192,7 @@ public class UpdateExistingPasswordDataTests
             }
         };
 
-        Assert.Throws<ArgumentException>(() => data.ValidateDataForUser(user));
+        var exception = Assert.Throws<UnprocessableEntityException>(() => data.ValidateDataForUser(user));
+        Assert.Equal("Invalid KDF settings.", exception.Message);
     }
 }

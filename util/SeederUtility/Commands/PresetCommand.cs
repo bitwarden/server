@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Bit.Seeder.Models;
 using Bit.Seeder.Recipes;
 using Bit.Seeder.Services;
 using Bit.SeederUtility.Configuration;
@@ -29,7 +30,8 @@ public class PresetCommand
                 {
                     throw new ArgumentException(
                         $"--stripe-billing is not supported for individual preset '{args.Name}'. " +
-                        "Only organization presets can be billed today; premium billing is a separate task.");
+                        "Only organization presets can be billed; for a billed premium user, run " +
+                        "'individual --subscription premium --stripe-billing'.");
                 }
 
                 await RunIndividualPresetAsync(args);
@@ -48,7 +50,7 @@ public class PresetCommand
 
     private static async Task RunOrganizationPresetAsync(PresetArgs args)
     {
-        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle });
+        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle, DisableDataProtection = args.NoDataProtection });
 
         await Console.Error.WriteLineAsync($"Seeding organization from preset '{args.Name}'...");
         var result = await ConsoleProgressReporter.RunWithProgressAsync(
@@ -61,6 +63,25 @@ public class PresetCommand
                 args.OwnerEmail,
                 stripeBilling: args.ToStripeBillingOptions()));
 
+        if (args.GetOutputFormat() == OutputFormat.Json)
+        {
+            ConsoleOutput.PrintCredentialsJson(result.Credentials);
+        }
+        else
+        {
+            PrintOrganizationSummary(result, args.StripeBilling);
+        }
+
+        ConsoleOutput.PrintMangleMap(deps);
+
+        if (result.SsoIdentifier is not null)
+        {
+            ConsoleOutput.PrintSsoWiring(result.OrganizationId, result.SsoIdentifier, result.OwnerEmail);
+        }
+    }
+
+    private static void PrintOrganizationSummary(OrganizationSeedResult result, bool stripeBillingRequested)
+    {
         ConsoleOutput.PrintRow("Organization", result.OrganizationId);
         if (result.OwnerEmail is not null)
         {
@@ -76,29 +97,36 @@ public class PresetCommand
         ConsoleOutput.PrintCountRow("Collections", result.CollectionsCount);
         ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
 
-        if (args.StripeBilling)
+        if (stripeBillingRequested)
         {
             ConsoleOutput.PrintRow("StripeCustomer", result.GatewayCustomerId);
             ConsoleOutput.PrintRow("StripeSubscription", result.GatewaySubscriptionId);
-        }
-
-        ConsoleOutput.PrintMangleMap(deps);
-
-        if (result.SsoIdentifier is not null)
-        {
-            ConsoleOutput.PrintSsoWiring(result.OrganizationId, result.SsoIdentifier, result.OwnerEmail);
         }
     }
 
     private static async Task RunIndividualPresetAsync(PresetArgs args)
     {
-        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle });
+        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle, DisableDataProtection = args.NoDataProtection });
 
         await Console.Error.WriteLineAsync($"Seeding individual user from preset '{args.Name}'...");
         var result = await ConsoleProgressReporter.RunWithProgressAsync(
             deps.ToDependencies(),
             d => new IndividualUserRecipe(d).SeedAsync(args.Name!, args.Password, args.KdfIterations));
 
+        if (args.GetOutputFormat() == OutputFormat.Json)
+        {
+            ConsoleOutput.PrintCredentialsJson(result.Credentials);
+        }
+        else
+        {
+            PrintUserSummary(result);
+        }
+
+        ConsoleOutput.PrintMangleMap(deps);
+    }
+
+    private static void PrintUserSummary(UserSeedResult result)
+    {
         ConsoleOutput.PrintRow("User", result.UserId);
         if (result.Email is not null)
         {
@@ -112,8 +140,6 @@ public class PresetCommand
         }
         ConsoleOutput.PrintCountRow("Folders", result.FoldersCount);
         ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
-
-        ConsoleOutput.PrintMangleMap(deps);
     }
 
     private static void PrintAvailablePresets(OutputFormat format = OutputFormat.Text)

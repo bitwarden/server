@@ -1,14 +1,37 @@
 ﻿using Bit.HttpExtensions;
 using Bit.Pam.Enums;
+using Bit.Pam.Models;
+using Bit.Services.Pam.Api.Models.Response;
 
 namespace Bit.Services.Pam.AccessConnector.Rotation.Api.Models.Response;
 
 /// <summary>A rotation config with its derived rotation state.</summary>
 public class PamRotationConfigResponseModel : ResponseModel
 {
-    public PamRotationConfigResponseModel(string obj = "pamRotationConfig")
+    public PamRotationConfigResponseModel(
+        PamRotationConfigDetails config, bool awaitingManualRotation, string obj = "pamRotationConfig")
         : base(obj)
     {
+        ArgumentNullException.ThrowIfNull(config);
+
+        Id = config.Id;
+        OrganizationId = config.OrganizationId;
+        CipherId = config.CipherId;
+        TargetSystemId = config.TargetSystemId;
+        TargetSystemName = config.TargetSystemName;
+        TargetSystemMethod = config.TargetSystemMethod;
+        SealedData = config.SealedData;
+        WrappedKey = config.WrappedKey;
+        ScheduleCron = config.ScheduleCron;
+        RotateOnAccessEnd = config.RotateOnAccessEnd;
+        NextRotationAt = config.NextRotationDate.AsUtc();
+        Enabled = config.Enabled;
+        LastRotationAt = config.LastRotationDate.AsUtc();
+        HasActiveJob = config.HasActiveJob;
+        LastJobFailed = config.LastJobFailed;
+        AwaitingManualRotation = awaitingManualRotation;
+        CreationDate = config.CreationDate.AsUtc();
+        RevisionDate = config.RevisionDate.AsUtc();
     }
 
     public Guid Id { get; set; }
@@ -26,6 +49,9 @@ public class PamRotationConfigResponseModel : ResponseModel
 
     /// <summary>The config's sealed blob.</summary>
     public string SealedData { get; set; } = null!;
+
+    /// <summary>The content key of the sealed blob, wrapped by the organization key.</summary>
+    public string? WrappedKey { get; set; }
 
     /// <summary>A Quartz 6-field cron expression evaluated in UTC. Null means no scheduled rotation.</summary>
     public string? ScheduleCron { get; set; }
@@ -50,6 +76,11 @@ public class PamRotationConfigResponseModel : ResponseModel
     /// <c>has_active_job</c>).
     /// </summary>
     public bool HasActiveJob { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the last job ended badly.
+    /// </summary>
+    public bool LastJobFailed { get; set; }
 
     /// <summary>
     /// An enabled manual-target config that has come due (spec <c>awaiting_manual_rotation</c>). An operator rotates

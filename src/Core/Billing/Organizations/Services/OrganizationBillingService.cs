@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.Entities;
+﻿using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Models.Sales;
@@ -6,6 +7,7 @@ using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Payment.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -28,8 +30,10 @@ public class OrganizationBillingService(
     IGlobalSettings globalSettings,
     IHasPaymentMethodQuery hasPaymentMethodQuery,
     ILogger<OrganizationBillingService> logger,
+    IOrganizationAbilityCacheService organizationAbilityCacheService,
     IOrganizationRepository organizationRepository,
     IPricingClient pricingClient,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
     IStripeAdapter stripeAdapter,
     ISubscriberService subscriberService,
     ISubscriptionDiscountService subscriptionDiscountService,
@@ -63,6 +67,7 @@ public class OrganizationBillingService(
             organization.Enabled = true;
             organization.ExpirationDate = subscription.GetCurrentPeriodEnd();
             await organizationRepository.ReplaceAsync(organization);
+            await organizationAbilityCacheService.UpsertOrganizationAbilityAsync(organization);
         }
     }
 
@@ -106,7 +111,15 @@ public class OrganizationBillingService(
     {
         ArgumentNullException.ThrowIfNull(organization);
 
-        var subscription = await subscriberService.GetSubscriptionOrThrow(organization);
+        var subscription = await subscriberService.GetSubscriptionOrThrow(
+            organization,
+            new SubscriptionGetOptions { Expand = ["schedule"] });
+
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
+        {
+            throw new BadRequestException(SubscriptionChangesBlockedErrors.Message);
+        }
+
         var subscriptionItems = subscription.Items.Data;
 
         var newPlan = await pricingClient.GetPlanOrThrow(newPlanType);

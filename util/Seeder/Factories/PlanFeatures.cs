@@ -63,6 +63,7 @@ public static class PlanFeatures
                 org.UseTotp = true;
                 org.Use2fa = true;
                 org.UsersGetPremium = true;
+                org.SelfHost = true;
                 break;
 
             default:
@@ -111,8 +112,14 @@ public static class PlanFeatures
         org.SyncSeats = overrides.SyncSeats ?? org.SyncSeats;
         org.UsePasswordManager = overrides.UsePasswordManager ?? org.UsePasswordManager;
         org.UsePam = overrides.UsePam ?? org.UsePam;
+        org.UsePhishingBlocker = overrides.UsePhishingBlocker ?? org.UsePhishingBlocker;
         // Off-path only: the EnableSecretsManager gate in OrganizationSeeder.Create runs after this and forces SM on when set, so pair this with EnableSecretsManager=false to disable SM.
         org.UseSecretsManager = overrides.UseSecretsManager ?? org.UseSecretsManager;
+
+        if (overrides.SecretsManager is { } secretsManager)
+        {
+            EnableSecretsManager(org, secretsManager.Seats, secretsManager.MachineAccountLimit);
+        }
     }
 
     /// <summary>
@@ -121,22 +128,78 @@ public static class PlanFeatures
     /// </summary>
     internal static void EnableSecretsManager(Organization org, int? smSeats, int? smServiceAccounts)
     {
-        var (baseSeats, baseServiceAccounts) = org.PlanType switch
-        {
-            PlanType.EnterpriseMonthly or PlanType.EnterpriseAnnually
-                or PlanType.TeamsAnnually => (org.Seats, 50),
-            PlanType.TeamsMonthly or PlanType.TeamsStarter => (org.Seats, 20),
-            // Free Secrets Manager tier: 2 seats, 3 service accounts (see FreePlan mock).
-            PlanType.Free => (2, 3),
-            _ => throw new ArgumentException(
-                $"PlanType '{org.PlanType}' does not support Secrets Manager. " +
-                "Supported: Free, TeamsMonthly, TeamsAnnually, TeamsStarter, EnterpriseMonthly, EnterpriseAnnually.")
-        };
+        var smBase = SecretsManagerBase(org.PlanType) ?? throw new ArgumentException(
+            $"PlanType '{org.PlanType}' does not support Secrets Manager. " +
+            "Supported: Free, TeamsMonthly, TeamsAnnually, TeamsStarter, EnterpriseMonthly, EnterpriseAnnually.");
 
         org.UseSecretsManager = true;
-        org.SmSeats = smSeats ?? baseSeats;
-        org.SmServiceAccounts = smServiceAccounts ?? baseServiceAccounts;
+        org.SmSeats = ResolveSmSeats(smSeats, smBase.FixedSeats, org.Seats);
+        org.SmServiceAccounts = smServiceAccounts ?? smBase.MachineAccounts;
     }
+
+    /// <summary>
+    /// Applies the Secrets Manager limits <c>UpdateSecretsManagerSubscriptionCommand</c> enforces.
+    /// </summary>
+    /// <param name="subject">Leads the error message.</param>
+    /// <param name="seats">The organization's Password Manager seats.</param>
+    /// <param name="occupiedSeats">Members who occupy a Secrets Manager seat: Invited, Accepted and Confirmed members, the owner included.</param>
+    /// <param name="smSeats">Requested Secrets Manager seats, or null for the plan's base.</param>
+    /// <param name="machineAccountLimit">Requested machine account limit, or null for the plan's base.</param>
+    /// <exception cref="InvalidOperationException">Thrown with the first problem the request has.</exception>
+    internal static void ValidateSecretsManagerSubscription(
+        string subject, PlanType planType, int seats, int occupiedSeats, int? smSeats, int? machineAccountLimit)
+    {
+        InvalidOperationException Rejected(string reason) =>
+            new($"{subject} can't turn on Secrets Manager. {reason}");
+
+        if (SecretsManagerBase(planType) is not { } smBase)
+        {
+            throw Rejected($"The {planType} plan has no Secrets Manager. Choose a Free, Teams or Enterprise plan.");
+        }
+
+        var effectiveSeats = ResolveSmSeats(smSeats, smBase.FixedSeats, seats);
+        var machineAccounts = machineAccountLimit ?? smBase.MachineAccounts;
+        if (smBase.FixedSeats is { } fixedSeats &&
+            (effectiveSeats != fixedSeats || machineAccounts != smBase.MachineAccounts))
+        {
+            throw Rejected(
+                $"The {planType} plan has fixed limits of {fixedSeats} Secrets Manager seats and {smBase.MachineAccounts} machine accounts.");
+        }
+
+        if (effectiveSeats > seats)
+        {
+            throw Rejected($"Secrets Manager seats ({effectiveSeats}) can't exceed the organization's {seats} seats.");
+        }
+
+        if (effectiveSeats < occupiedSeats)
+        {
+            throw Rejected(
+                $"Secrets Manager seats ({effectiveSeats}) are fewer than the {occupiedSeats} members who occupy one: " +
+                "Invited, Accepted and Confirmed members, the owner included.");
+        }
+
+        if (machineAccountLimit < smBase.MachineAccounts)
+        {
+            throw Rejected(
+                $"The machine account limit ({machineAccountLimit}) is below the {planType} plan's base of {smBase.MachineAccounts}.");
+        }
+    }
+
+    private static int? ResolveSmSeats(int? smSeats, int? fixedSeats, int? seats) => smSeats ?? fixedSeats ?? seats;
+
+    /// <summary>
+    /// A null <c>FixedSeats</c> means the base is the organization's own seats. A plan with <c>FixedSeats</c>
+    /// allows no other seat count or machine account limit than its base.
+    /// </summary>
+    private static (int? FixedSeats, int MachineAccounts)? SecretsManagerBase(PlanType planType) => planType switch
+    {
+        PlanType.EnterpriseMonthly or PlanType.EnterpriseAnnually
+            or PlanType.TeamsAnnually => (null, 50),
+        PlanType.TeamsMonthly or PlanType.TeamsStarter => (null, 20),
+        // Free Secrets Manager tier: 2 seats, 3 service accounts (see FreePlan mock).
+        PlanType.Free => (2, 3),
+        _ => null
+    };
 
     public static PlanType Parse(string? planTypeString)
     {

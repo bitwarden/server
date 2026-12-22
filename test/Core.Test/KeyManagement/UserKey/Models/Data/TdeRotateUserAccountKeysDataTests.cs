@@ -1,5 +1,5 @@
 ﻿using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
 using Bit.Test.Common.AutoFixture.Attributes;
@@ -45,13 +45,14 @@ public class TdeRotateUserAccountKeysDataTests
     [BitAutoData("encryptedKey", null, false)]
     [BitAutoData((string)null, "hashedPassword", false)]
     [BitAutoData((string)null, null, true)]
-    public void ValidateForUser_BadState_ThrowsBadRequestException(string? key, string? masterPassword, bool usesKeyConnector, User user)
+    public void ValidateForUser_BadState_ThrowsAccountKeyRotationException(string? key, string? masterPassword, bool usesKeyConnector, User user)
     {
         user.Key = key;
         user.MasterPassword = masterPassword;
         user.UsesKeyConnector = usesKeyConnector;
 
         var model = CreateValidModel();
-        Assert.Throws<BadRequestException>(() => model.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => model.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidUserStateForTdeRotation, exception.Reason);
     }
 }

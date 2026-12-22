@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Exceptions;
@@ -14,7 +15,8 @@ public class SendTrialInitiationEmailForRegistrationCommand(
     IUserRepository userRepository,
     GlobalSettings globalSettings,
     IMailService mailService,
-    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> tokenDataFactory)
+    IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable> tokenDataFactory,
+    IRegistrationEmailVerificationTokenableFactory tokenableFactory)
     : ISendTrialInitiationEmailForRegistrationCommand
 {
     public async Task<string?> Handle(
@@ -24,8 +26,7 @@ public class SendTrialInitiationEmailForRegistrationCommand(
         ProductTierType productTier,
         IEnumerable<ProductType> products,
         int trialLength,
-        bool paymentOptional = false,
-        int? pamSeatMinimum = null)
+        bool paymentOptional = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
 
@@ -37,7 +38,7 @@ public class SendTrialInitiationEmailForRegistrationCommand(
         }
 
         var userExists = await CheckUserExistsConstantTimeAsync(email);
-        var token = GenerateToken(email, name, receiveMarketingEmails);
+        var token = GenerateToken(email, name, receiveMarketingEmails, emailSent: globalSettings.EnableEmailVerification);
 
         if (!globalSettings.EnableEmailVerification)
         {
@@ -53,7 +54,7 @@ public class SendTrialInitiationEmailForRegistrationCommand(
 
         await PerformConstantTimeOperationsAsync();
 
-        await mailService.SendTrialInitiationSignupEmailAsync(userExists, email, token, productTier, requestedProducts, trialLength, paymentOptional, pamSeatMinimum);
+        await mailService.SendTrialInitiationSignupEmailAsync(userExists, email, token, productTier, requestedProducts, trialLength, paymentOptional);
 
         return null;
     }
@@ -86,9 +87,10 @@ public class SendTrialInitiationEmailForRegistrationCommand(
         await Task.Delay(130);
     }
 
-    private string GenerateToken(string email, string? name, bool receiveMarketingEmails)
+    private string GenerateToken(string email, string? name, bool receiveMarketingEmails, bool emailSent)
     {
-        var tokenable = new RegistrationEmailVerificationTokenable(email, name, receiveMarketingEmails);
+        var tokenable = tokenableFactory.CreateToken(
+            email, name, receiveMarketingEmails, emailSent, RegistrationSource.PaidPlanTrial);
         return tokenDataFactory.Protect(tokenable);
     }
 

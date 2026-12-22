@@ -8,6 +8,7 @@ using Bit.Core.Auth.IdentityServer;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Settings;
+using Bit.Core.Sso;
 using Bit.Core.Utilities;
 using Bit.Sso.Models;
 using Bit.Sso.Utilities;
@@ -28,11 +29,23 @@ namespace Bit.Core.Business.Sso;
 
 public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
 {
+    /// <summary>
+    /// Named HTTP client whose handler pipeline carries the backchannel requests of every
+    /// dynamically built OpenID Connect scheme. Registered by <c>AddSsoServices</c>.
+    /// </summary>
+    public const string OidcBackchannelHttpClientName = "SsoOidcBackchannel";
+
+    /// <summary>
+    /// A URI that names no signing algorithm. Sustainsys.Saml2 fails to sign with it.
+    /// </summary>
+    private const string UnsupportedSigningAlgorithm = "urn:bitwarden:sso:unsupported-signing-algorithm";
+
     private readonly IPostConfigureOptions<OpenIdConnectOptions> _oidcPostConfigureOptions;
     private readonly IExtendedOptionsMonitorCache<OpenIdConnectOptions> _extendedOidcOptionsMonitorCache;
     private readonly IPostConfigureOptions<Saml2Options> _saml2PostConfigureOptions;
     private readonly IExtendedOptionsMonitorCache<Saml2Options> _extendedSaml2OptionsMonitorCache;
     private readonly ISsoConfigRepository _ssoConfigRepository;
+    private readonly IHttpMessageHandlerFactory _httpMessageHandlerFactory;
     private readonly ILogger _logger;
     private readonly GlobalSettings _globalSettings;
     private readonly SamlEnvironment _samlEnvironment;
@@ -53,6 +66,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         IPostConfigureOptions<Saml2Options> saml2PostConfigureOptions,
         IOptionsMonitorCache<Saml2Options> saml2OptionsMonitorCache,
         ISsoConfigRepository ssoConfigRepository,
+        IHttpMessageHandlerFactory httpMessageHandlerFactory,
         ILogger<DynamicAuthenticationSchemeProvider> logger,
         GlobalSettings globalSettings,
         SamlEnvironment samlEnvironment,
@@ -76,6 +90,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
 
         _ssoConfigRepository = ssoConfigRepository;
+        _httpMessageHandlerFactory = httpMessageHandlerFactory
+            ?? throw new ArgumentNullException(nameof(httpMessageHandlerFactory));
         _logger = logger;
         _globalSettings = globalSettings;
         _schemeCacheLifetime = TimeSpan.FromSeconds(_globalSettings.Sso?.CacheLifetimeInSeconds ?? 30);
@@ -302,7 +318,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
             ClientSecret = config.ClientSecret,
             ResponseType = "code",
             ResponseMode = "form_post",
-            SignInScheme = AuthenticationSchemes.BitwardenExternalCookieAuthenticationScheme,
+            SignInScheme = AuthenticationSchemes.SsoExternalCookie,
             SignOutScheme = IdentityServerConstants.SignoutScheme,
             SaveTokens = false, // reduce overall request size
             TokenValidationParameters = new TokenValidationParameters
@@ -316,6 +332,12 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
             // Prevents URLs that go beyond 1024 characters which may break for some servers
             AuthenticationMethod = config.RedirectBehavior,
             GetClaimsFromUserInfoEndpoint = config.GetClaimsFromUserInfoEndpoint,
+            // Authority and MetadataAddress are organization-controlled, so every backchannel
+            // request below (discovery, JWKS, token, userinfo) targets a URL the organization
+            // chose. Assigning our own handler keeps those requests on the SSRF-protected
+            // pipeline instead of the unguarded one the framework would create by default. The
+            // framework still builds the HttpClient around it and applies its own defaults.
+            BackchannelHttpHandler = _httpMessageHandlerFactory.CreateHandler(OidcBackchannelHttpClientName),
         };
         oidcOptions.Scope
             .AddIfNotExists(OpenIdConnectScopes.OpenId)
@@ -378,11 +400,12 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
         if (!string.IsNullOrWhiteSpace(config.SpOutboundSigningAlgorithm))
         {
-            spOptions.OutboundSigningAlgorithm = config.SpOutboundSigningAlgorithm;
+            spOptions.OutboundSigningAlgorithm = GetOutboundSigningAlgorithm(
+                name, nameof(config.SpOutboundSigningAlgorithm), config.SpOutboundSigningAlgorithm);
         }
-        if (_samlEnvironment.SpSigningCertificate != null)
+        foreach (var entry in _samlEnvironment.ServiceCertificates)
         {
-            spOptions.ServiceCertificates.Add(_samlEnvironment.SpSigningCertificate);
+            spOptions.ServiceCertificates.Add(entry);
         }
 
         var idpEntityId = new Sustainsys.Saml2.Metadata.EntityId(config.IdpEntityId);
@@ -403,7 +426,8 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         }
         if (!string.IsNullOrWhiteSpace(config.IdpOutboundSigningAlgorithm))
         {
-            idp.OutboundSigningAlgorithm = config.IdpOutboundSigningAlgorithm;
+            idp.OutboundSigningAlgorithm = GetOutboundSigningAlgorithm(
+                name, nameof(config.IdpOutboundSigningAlgorithm), config.IdpOutboundSigningAlgorithm);
         }
         if (!string.IsNullOrWhiteSpace(config.IdpX509PublicCert))
         {
@@ -417,7 +441,7 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         var options = new Saml2Options
         {
             SPOptions = spOptions,
-            SignInScheme = AuthenticationSchemes.BitwardenExternalCookieAuthenticationScheme,
+            SignInScheme = AuthenticationSchemes.SsoExternalCookie,
             SignOutScheme = IdentityServerConstants.DefaultCookieAuthenticationScheme,
             CookieManager = new DistributedCacheCookieManager(),
         };
@@ -426,6 +450,26 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
         options.Notifications.MetadataCreated += OnMetadataCreated;
 
         return new DynamicAuthenticationScheme(name, name, typeof(Saml2Handler), options, SsoType.Saml2);
+    }
+
+    /// <summary>
+    /// Returns the configured outbound signing algorithm if it is a known algorithm URI, as
+    /// <see cref="SamlSigningAlgorithms"/> defines it, so a URI stored in another case signs with every binding.
+    /// Any other value is not passed to Sustainsys.Saml2: <see cref="UnsupportedSigningAlgorithm"/> takes its place, so signing
+    /// fails the same way as for an unsupported algorithm. No other algorithm is substituted, so an
+    /// unsupported value can never lower the signing algorithm.
+    /// </summary>
+    private string GetOutboundSigningAlgorithm(string schemeName, string settingName, string value)
+    {
+        if (SamlSigningAlgorithms.IsKnown(value))
+        {
+            return SamlSigningAlgorithms.GetCanonicalUri(value);
+        }
+
+        _logger.LogWarning(
+            "SSO configuration for scheme {SchemeName} has an unsupported {SettingName}. Signing with it will fail.",
+            schemeName, settingName);
+        return UnsupportedSigningAlgorithm;
     }
 
     private NameIdFormat GetNameIdFormat(Saml2NameIdFormat format)

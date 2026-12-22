@@ -56,13 +56,16 @@ internal sealed class CreateOrganizationStep : IStep
         OrganizationOverrides? overrides = null) =>
         new(null, name, domain, seats, planType, overrides);
 
+    internal static int ResolveSeats(int? seats, PlanType planType, string domain) =>
+        seats ?? PlanFeatures.GenerateRealisticSeatCount(planType, domain);
+
     public void Execute(SeederContext context)
     {
         string name, domain;
 
         if (_fixtureName is not null)
         {
-            var fixture = context.GetSeedReader().Read<SeedOrganization>($"organizations.{_fixtureName}");
+            var fixture = context.SeedReader.Read<SeedOrganization>($"organizations.{_fixtureName}");
             name = fixture.Name;
             domain = fixture.Domain;
         }
@@ -72,13 +75,13 @@ internal sealed class CreateOrganizationStep : IStep
             domain = _domain!;
         }
 
-        var nameOverride = context.GetOrgNameOverride();
+        var nameOverride = context.OrgNameOverride;
         if (!string.IsNullOrWhiteSpace(nameOverride))
         {
             name = nameOverride;
         }
 
-        var seats = _seats ?? PlanFeatures.GenerateRealisticSeatCount(_planType, domain);
+        var seats = ResolveSeats(_seats, _planType, domain);
         var orgKeys = RustSdkService.GenerateOrganizationKeys();
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed
@@ -91,7 +94,7 @@ internal sealed class CreateOrganizationStep : IStep
                 PrivateKey = orgKeys.PrivateKey,
                 Overrides = _overrides
             },
-            context.GetMangler());
+            context.Mangler);
 
         context.Organization = organization;
         context.OrgKeys = orgKeys;

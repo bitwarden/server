@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.AnnualUpgradeOffer.Commands;
 using Bit.Core.Billing.Organizations.PlanMigration.Entities;
 using Bit.Core.Billing.Organizations.PlanMigration.Models;
@@ -29,6 +30,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly ISubscriptionScheduleCreator _subscriptionScheduleCreator = Substitute.For<ISubscriptionScheduleCreator>();
     private readonly ILogger<RedeemAnnualUpgradeOfferCommand> _logger =
         Substitute.For<ILogger<RedeemAnnualUpgradeOfferCommand>>();
@@ -43,7 +45,8 @@ public class RedeemAnnualUpgradeOfferCommandTests
             _priceIncreaseScheduler,
             _pricingClient,
             _stripeAdapter,
-            _subscriptionScheduleCreator);
+            _subscriptionScheduleCreator,
+            _subscriptionChangesBlockedQuery);
     }
 
     private static Organization CreateOrganization(PlanType planType) => new()
@@ -82,6 +85,26 @@ public class RedeemAnnualUpgradeOfferCommandTests
             .Returns(schedule);
 
         return subscription;
+    }
+
+    [Fact]
+    public async Task Redeem_SubscriptionChangesBlocked_ReturnsBlockedMessage()
+    {
+        var organization = CreateOrganization(PlanType.TeamsMonthly);
+        var monthlyPlan = new TeamsPlan(false);
+        var annualPlan = new TeamsPlan(true);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsMonthly).Returns(monthlyPlan);
+        _pricingClient.GetPlanOrThrow(PlanType.TeamsAnnually).Returns(annualPlan);
+        var subscription = SetupRedeemableSubscription(organization,
+            [new SubscriptionItem { Price = new Price { Id = monthlyPlan.PasswordManager.StripeSeatPlanId }, Quantity = 10 }]);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var result = await _command.Run(organization);
+
+        Assert.True(result.IsT1);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
+        await _subscriptionScheduleCreator.DidNotReceiveWithAnyArgs().CreateWithPhasesAsync(default!, default!, default!, default);
     }
 
     [Fact]
@@ -127,7 +150,7 @@ public class RedeemAnnualUpgradeOfferCommandTests
     }
 
     [Fact]
-    public async Task Run_HappyPath_CreatesAnnualUpgradeScheduleWithOneYearPhase2()
+    public async Task Run_HappyPath_CreatesAnnualUpgradeScheduleStartingAtPeriodEnd()
     {
         var organization = CreateOrganization(PlanType.TeamsMonthly);
         var monthlyPlan = new TeamsPlan(false);
@@ -152,9 +175,9 @@ public class RedeemAnnualUpgradeOfferCommandTests
         await _subscriptionScheduleCreator.Received(1).CreateWithPhasesAsync(
             Arg.Is(subscription),
             Arg.Is<SubscriptionSchedulePhaseOptions>(phase2 =>
-                // Phase 2 starts at the subscription's current period end and runs exactly one annual term.
+                // Phase 2 starts at the subscription's current period end; the creator sets its end date.
                 phase2.StartDate == _phase1End &&
-                phase2.EndDate == _phase1End.AddYears(1) &&
+                phase2.EndDate == null &&
                 phase2.Items.Count == 1 &&
                 phase2.Items[0].Price == annualPlan.PasswordManager.StripeSeatPlanId &&
                 phase2.Items[0].Quantity == 10 &&
