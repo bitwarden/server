@@ -14,6 +14,7 @@ using EfOrganization = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Or
 using EfOrganizationApiKey = Bit.Infrastructure.EntityFramework.Models.OrganizationApiKey;
 using EfOrganizationDomain = Bit.Infrastructure.EntityFramework.Models.OrganizationDomain;
 using EfOrganizationUser = Bit.Infrastructure.EntityFramework.Models.OrganizationUser;
+using EfPlayItem = Bit.Infrastructure.EntityFramework.Models.PlayItem;
 using EfPolicy = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Policy;
 using EfSsoConfig = Bit.Infrastructure.EntityFramework.Auth.Models.SsoConfig;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
@@ -30,6 +31,8 @@ namespace Bit.Seeder.Pipeline;
 /// Cipher uses a seeder-internal <see cref="CipherBulkRow"/> projection — see <see cref="BulkInsertCiphers"/>.
 /// With data protection disabled, User uses <see cref="UserBulkRow"/> — see <see cref="BulkInsertUnprotectedUsers"/>.
 /// Each list is cleared after insert so the context is ready for the next pipeline run.
+/// With a play id, <c>PlayItem</c> rows follow the Organization and User inserts directly, so a later failure in
+/// the same commit still leaves those rows tracked.
 ///
 /// CollectionUser and CollectionGroup require an explicit table name in BulkCopyOptions because
 /// they lack .ToTable() mappings in DatabaseContext, so LinqToDB cannot resolve their table names
@@ -38,11 +41,22 @@ namespace Bit.Seeder.Pipeline;
 /// </remarks>
 /// <seealso cref="SeederContext"/>
 /// <seealso cref="RecipeExecutor"/>
-internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool disableDataProtection)
+internal sealed class BulkCommitter(
+    DatabaseContext db,
+    IMapper mapper,
+    bool disableDataProtection,
+    bool manglingEnabled,
+    string? playId)
 {
     internal void Commit(SeederContext context)
     {
+        EnsureUserEmailsUnique(context.Users);
+        var organizationPlayItems = CreatePlayItems(context.Organizations, Core.Entities.PlayItem.Create);
+        var userPlayItems = CreatePlayItems(context.Users, Core.Entities.PlayItem.Create);
+
         MapCopyAndClear<Core.AdminConsole.Entities.Organization, EfOrganization>(context.Organizations);
+
+        MapCopyAndClear<Core.Entities.PlayItem, EfPlayItem>(organizationPlayItems);
 
         MapCopyAndClear<Core.Entities.OrganizationDomain, EfOrganizationDomain>(context.OrganizationDomains);
 
@@ -60,6 +74,8 @@ internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool dis
         {
             MapCopyAndClear<Core.Entities.User, EfUser>(context.Users);
         }
+
+        MapCopyAndClear<Core.Entities.PlayItem, EfPlayItem>(userPlayItems);
 
         MapCopyAndClear<Core.Entities.OrganizationUser, EfOrganizationUser>(context.OrganizationUsers);
 
@@ -83,9 +99,48 @@ internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool dis
     }
 
     /// <summary>
+    /// Throws when mangling is disabled and any of <paramref name="users"/> has the email of an existing User.
+    /// </summary>
+    private void EnsureUserEmailsUnique(List<Core.Entities.User> users)
+    {
+        if (manglingEnabled || users.Count is 0)
+        {
+            return;
+        }
+
+        var emails = users.Select(u => u.Email).ToList();
+
+        if (db.Users.Any(u => emails.Contains(u.Email)))
+        {
+            throw new InvalidOperationException(
+                "A User with an email from this seed already exists in the database, so no rows were inserted. " +
+                "Without mangling, the same data can be seeded only once per database. To seed it again, turn on " +
+                "mangling: --mangle on the command line, or \"mangle\": true in the scene request.");
+        }
+    }
+
+    /// <summary>
+    /// Creates one PlayItem per entity, or none without a play id.
+    /// </summary>
+    private List<Core.Entities.PlayItem> CreatePlayItems<T>(
+        List<T> entities,
+        Func<T, string, Core.Entities.PlayItem> create)
+    {
+        if (playId is null)
+        {
+            return [];
+        }
+
+        var playItems = entities.Select(entity => create(entity, playId)).ToList();
+        playItems.ForEach(playItem => playItem.SetNewId());
+
+        return playItems;
+    }
+
+    /// <summary>
     /// Builds BulkCopy options without a timeout. SqlBulkCopy's 30-second default is too short for large
-    /// presets against a remote database. Zero means no limit, which is acceptable for a dev CLI the
-    /// operator can cancel.
+    /// presets against a remote database. Zero means no limit, which is acceptable for a dev tool: the
+    /// operator can cancel the CLI, and a stuck SeederApi seed ends when that process is stopped.
     /// </summary>
     private static BulkCopyOptions WithoutTimeout(string? tableName = null) => new() { TableName = tableName, BulkCopyTimeout = 0 };
 

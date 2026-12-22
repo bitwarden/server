@@ -6,7 +6,7 @@ using Bit.RustSDK;
 namespace Bit.Seeder.Models;
 
 /// <summary>
-/// The login credentials of one seeded user.
+/// The login credentials and decrypted user key of one seeded user.
 /// Property names are fixed, so every serializer configuration writes the same JSON.
 /// </summary>
 public record SeededUserCredentials
@@ -22,6 +22,12 @@ public record SeededUserCredentials
     /// </summary>
     [JsonPropertyName("masterPasswordHash")]
     public required string MasterPasswordHash { get; init; }
+
+    /// <summary>
+    /// The decrypted user key, base64 encoded. It decrypts the account's Vault Data.
+    /// </summary>
+    [JsonPropertyName("userKeyB64")]
+    public required string UserKeyB64 { get; init; }
 
     /// <summary>
     /// The PBKDF2-SHA256 iteration count the account was seeded with.
@@ -44,6 +50,7 @@ public record SeededUserCredentials
         {
             Email = user.Email,
             MasterPasswordHash = keys.MasterPasswordHash,
+            UserKeyB64 = keys.Key,
             KdfIterations = user.KdfIterations,
             Status = organizationUser.Status
         };
@@ -53,6 +60,7 @@ public record SeededUserCredentials
         {
             Email = user.Email,
             MasterPasswordHash = keys.MasterPasswordHash,
+            UserKeyB64 = keys.Key,
             KdfIterations = user.KdfIterations,
             Status = null
         };

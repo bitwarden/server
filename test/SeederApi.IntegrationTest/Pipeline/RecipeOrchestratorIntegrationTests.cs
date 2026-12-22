@@ -5,6 +5,7 @@ using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Vault.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
+using Bit.RustSDK;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
@@ -278,7 +279,8 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         {
             Name = "Credentials Org",
             Domain = "credentials.example",
-            Users = 3
+            Users = 3,
+            Collections = 1
         };
 
         var result = await orchestrator.ExecuteAsync(options);
@@ -291,6 +293,10 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         Assert.NotNull(organizationApi);
         Assert.Equal($"organization.{committedApiKey.OrganizationId}", organizationApi.ClientId);
         Assert.Equal(committedApiKey.ApiKey, organizationApi.ClientSecret);
+        Assert.NotNull(result.Credentials.OrganizationKeyB64);
+        Assert.Equal(
+            "Collection 1",
+            RustSdkService.DecryptString(_db.Collections.Single().Name, result.Credentials.OrganizationKeyB64));
     }
 
     [Fact]
@@ -303,6 +309,8 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         var credentials = Assert.Single(result.Credentials.Users);
         Assert.Equal(_db.Users.Single().Email, credentials.Email);
         Assert.Null(credentials.Status);
+        Assert.Equal(64, Convert.FromBase64String(credentials.UserKeyB64).Length);
+        Assert.Null(result.Credentials.OrganizationKeyB64);
     }
 
     [Fact]

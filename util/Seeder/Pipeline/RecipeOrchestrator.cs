@@ -250,7 +250,12 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         }
 
         await using var serviceProvider = services.BuildServiceProvider();
-        var committer = new BulkCommitter(deps.Db, deps.Mapper, deps.DisableDataProtection);
+        var committer = new BulkCommitter(
+            deps.Db,
+            deps.Mapper,
+            deps.DisableDataProtection,
+            deps.ManglerService.IsEnabled,
+            deps.PlayId);
         var executor = new RecipeExecutor(recipeName, serviceProvider, committer);
         return await executor.ExecuteAsync();
     }

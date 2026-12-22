@@ -31,6 +31,7 @@ Need to create test data?
 ├─ ONE cipher from a SeedVaultItem? → CipherSeed.FromSeedItem() + {Type}CipherSeeder.Create()
 ├─ MANY entities as cohesive operation? → Recipe or Pipeline
 ├─ Flexible preset-based seeding? → Pipeline (RecipeBuilder + Steps)
+├─ Existing preset over HTTP? → PresetScene (SeederApi)
 ├─ Complete test scenario with ID mangling? → Scene
 ├─ READ existing seeded data? → Query
 └─ Plaintext or encrypted cipher DTO? → Model (Factories/CipherEncryption.cs encrypts)
@@ -50,6 +51,8 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 - **RecipeExecutor**: Awaits steps sequentially, captures statistics, commits via BulkCommitter, then runs any post-commit steps
 - **RecipeOrchestrator**: Orchestrates recipe building and execution (from presets or options)
 - **SeederDependencies** (`Options/`): one record of the infrastructure services that `OrganizationRecipe`, `IndividualUserRecipe`, and the Orchestrator take instead of loose parameters. `ILicensingService` and the two Stripe billing services are factories: `LicensingService` throws on construction when the licensing certificate cannot be loaded, and only commands that opt into billing should build the billing DI graph. The CLI builds the record via `SeederServiceFactory.Create(...).ToDependencies()`. Add new optional services as `init` properties rather than growing the positional list.
+- **Play tracking**: BulkCopy bypasses the repository decorators that record `PlayItem` rows. When `SeederDependencies.PlayId` is set, `BulkCommitter` inserts them itself, right after the organization and the users, so a commit that fails later still leaves a play that can be deleted. `PresetScene` sets it; the CLI doesn't.
+- **Unmangled repeats**: with mangling off, `BulkCommitter` throws before its first insert when a seeded email already exists.
 
 **Keep both step interfaces; don't unify them into one async contract.** Collapsing to one `Task ExecuteAsync(SeederContext)` costs: rewrite every step class in `Steps/` plus the step test doubles in `test/SeederApi.IntegrationTest/`; force every `.Execute(context)` site in `test/SeederApi.IntegrationTest/Steps/` to `await`, their test methods to `async`; and `TreatWarningsAsErrors` is on repo-wide (`Directory.Build.props`), so CS1998 makes `async` without `await` a build error, which means every sync step needs `return Task.CompletedTask`. The split costs less: two-arm union in `OrderedStep`, `object`-typed `Inner`, one duplicated `RecipeBuilder` registration. `IScene` and `IQuery` differ: each has one `Task`-returning method and no sync twin.
 
@@ -65,7 +68,7 @@ See `Pipeline/` folder for implementation.
 
 ## Parallelism
 
-Steps execute sequentially (phase order preserved by RecipeExecutor). Async steps are awaited one at a time and MUST NOT be batched with `Task.WhenAll`, because each step reads state written by the ones before it. Within a step, `CreateUsersStep`, `GeneratePersonalCiphersStep` and `CreateDefaultCollectionsStep` use `Parallel.For` internally for CPU-bound Rust FFI work (key generation, encryption).
+Steps execute sequentially (phase order preserved by RecipeExecutor). Async steps are awaited one at a time and MUST NOT be batched with `Task.WhenAll`, because each step reads state written by the ones before it. Within a step, `CreateUsersStep`, `CreateRosterStep`, `GeneratePersonalCiphersStep` and `CreateDefaultCollectionsStep` use `Parallel.For` internally for CPU-bound Rust FFI work (key generation, encryption).
 
 **Thread-safety requirements:**
 
@@ -117,7 +120,7 @@ Design, knobs and calibration: `Seeds/docs/access-shape.md`.
 
 ## Regression Testing
 
-Changes to `Factories/`, `Steps/`, `Scenes/`, or `Recipes/` need a regression pass against a live local SQL Server database. `Seeds/docs/regression.md` maps each changed path to the preset that reaches it and the assertion that proves it, and lists the known non-regressions. The `live-testing-seeder-changes` skill drives the pass: the CLI, the SeederApi, SQL through `exploring-bitwarden-data`, and the web vault through the Playwright MCP.
+Changes to `Data/`, `Factories/`, `Pipeline/`, `Steps/`, `Scenes/`, or `Recipes/` need a regression pass against a live local SQL Server database. `Seeds/docs/regression.md` maps each changed path to the preset that reaches it and the assertion that proves it, and lists the known non-regressions. The `live-testing-seeder-changes` skill drives the pass: the CLI, the SeederApi, SQL through `exploring-bitwarden-data`, and the web vault through the Playwright MCP.
 
 ## Data/ File Organization
 

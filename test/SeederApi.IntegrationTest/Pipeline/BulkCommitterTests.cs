@@ -84,7 +84,12 @@ public sealed class BulkCommitterTests : IDisposable
             MasterPassword = _masterPassword,
         });
 
-        new BulkCommitter(_db, _provider.GetRequiredService<IMapper>(), disableDataProtection).Commit(context);
+        new BulkCommitter(
+            _db,
+            _provider.GetRequiredService<IMapper>(),
+            disableDataProtection,
+            manglingEnabled: true,
+            playId: null).Commit(context);
     }
 
     private string ReadRawKey() =>

@@ -101,7 +101,7 @@ For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
 
 ## Credentials as JSON
 
-`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, KDF iterations and organization status (null for an individual) of every seeded user, plus the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
+`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, decrypted user key (`userKeyB64`), KDF iterations and organization status (null for an individual) of every seeded user, plus the decrypted organization key (`organizationKeyB64`, null for an individual) and the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
 
 ## Stripe billing
 
