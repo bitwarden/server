@@ -237,31 +237,6 @@ public class GroupsController : Controller
         return new GroupResponseModel(group);
     }
 
-    private async Task<GroupResponseModel> PutVNextAsync(Guid orgId, Guid id, GroupRequestModel model)
-    {
-        var group = await _groupRepository.GetByIdAsync(id);
-        if (group == null || group.OrganizationId != orgId)
-        {
-            throw new NotFoundException();
-        }
-
-        var authorizationResult = await _groupsAuthorizationService.AuthorizeUpdateAsync(
-            orgId,
-            group,
-            model.Collections.Select(c => c.ToSelectionReadOnly()).ToList(),
-            model.Users?.ToList() ?? []);
-        if (authorizationResult.IsError)
-        {
-            throw authorizationResult.AsError.ToException();
-        }
-
-        var organization = await _organizationRepository.GetByIdAsync(orgId);
-
-        await _updateGroupCommand.UpdateGroupAsync(
-            model.ToGroup(group), organization, authorizationResult.AsSuccess, model.Users);
-        return new GroupResponseModel(group);
-    }
-
     [HttpDelete("{id}")]
     [Authorize<ManageGroupsRequirement>]
     public async Task Delete([FromRoute] Guid orgId, Guid id)
@@ -303,5 +278,30 @@ public class GroupsController : Controller
         }
 
         await _groupService.DeleteUserAsync(group, orgUserId);
+    }
+
+    private async Task<GroupResponseModel> PutVNextAsync(Guid orgId, Guid id, GroupRequestModel model)
+    {
+        var group = await _groupRepository.GetByIdAsync(id);
+        if (group == null || group.OrganizationId != orgId)
+        {
+            throw new NotFoundException();
+        }
+
+        var authorizationResult = await _groupsAuthorizationService.AuthorizeUpdateAsync(
+            orgId,
+            group,
+            model.Collections.Select(c => c.ToSelectionReadOnly()).ToList(),
+            model.Users?.ToList() ?? []);
+        if (authorizationResult.IsError)
+        {
+            throw authorizationResult.AsError.ToException();
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(orgId);
+
+        await _updateGroupCommand.UpdateGroupAsync(
+            model.ToGroup(group), organization, authorizationResult.AsSuccess, model.Users);
+        return new GroupResponseModel(group);
     }
 }

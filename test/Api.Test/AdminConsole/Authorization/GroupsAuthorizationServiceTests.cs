@@ -13,10 +13,6 @@ using Xunit;
 
 namespace Bit.Api.Test.AdminConsole.Authorization;
 
-/// <summary>
-/// Covers what the endpoint tests cannot reach, because the controller or its role attribute rejects the request first.
-/// GroupsControllerCollectionAccessTests in Api.IntegrationTest covers the rest.
-/// </summary>
 [SutProviderCustomize]
 public class GroupsAuthorizationServiceTests
 {

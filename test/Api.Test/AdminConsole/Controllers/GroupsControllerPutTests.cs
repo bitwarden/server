@@ -316,12 +316,12 @@ public class GroupsControllerPutTests
 
     [Theory]
     [BitAutoData]
-    public async Task Put_WithCollectionAuthorizationServices_SavesTheAuthorizedCollectionAccess(
+    public async Task Put_WithNewAuthorizationEnabled_SavesTheAuthorizedCollectionAccess(
         Organization organization, Group group, GroupRequestModel groupRequestModel,
         List<CollectionAccessSelection> authorizedAccess, SutProvider<GroupsController> sutProvider)
     {
         group.OrganizationId = organization.Id;
-        EnableCollectionAuthorizationServices(sutProvider);
+        EnableNewAuthorization(sutProvider);
         sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
         sutProvider.GetDependency<IGroupRepository>().GetByIdAsync(group.Id).Returns(group);
         var postedCollectionIds = groupRequestModel.Collections.Select(c => c.Id).ToList();
@@ -340,11 +340,11 @@ public class GroupsControllerPutTests
 
     [Theory]
     [BitAutoData]
-    public async Task Put_WithCollectionAuthorizationServices_NotAuthorized_Throws(Organization organization,
+    public async Task Put_WithNewAuthorizationEnabled_NotAuthorized_Throws(Organization organization,
         Group group, GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
     {
         group.OrganizationId = organization.Id;
-        EnableCollectionAuthorizationServices(sutProvider);
+        EnableNewAuthorization(sutProvider);
         sutProvider.GetDependency<IGroupRepository>().GetByIdAsync(group.Id).Returns(group);
         sutProvider.GetDependency<IGroupsAuthorizationService>()
             .AuthorizeUpdateAsync(organization.Id, group, Arg.Any<IReadOnlyCollection<CollectionAccessSelection>>(),
@@ -358,7 +358,7 @@ public class GroupsControllerPutTests
             .UpdateGroupAsync(default!, default!, default, default);
     }
 
-    private static void EnableCollectionAuthorizationServices(SutProvider<GroupsController> sutProvider) =>
+    private static void EnableNewAuthorization(SutProvider<GroupsController> sutProvider) =>
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
             .Returns(true);

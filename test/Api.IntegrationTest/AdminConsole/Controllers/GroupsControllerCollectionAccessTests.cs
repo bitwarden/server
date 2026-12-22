@@ -21,8 +21,8 @@ using Xunit;
 namespace Bit.Api.IntegrationTest.AdminConsole.Controllers;
 
 /// <summary>
-/// Collection access and membership authorization tests for creating and updating a group. Every case runs with
-/// <see cref="FeatureFlagKeys.CollectionAuthorizationServices"/> on and off. Where the two paths differ, a comment says why.
+/// Authorization tests for creating and updating groups, with
+/// <see cref="FeatureFlagKeys.CollectionAuthorizationServices"/> on and off.
 /// </summary>
 public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicationFactory>, IAsyncLifetime
 {
@@ -60,7 +60,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_WhenCallerManagesTheCollection_CreatesGroupWithAccess(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_WhenCallerManagesTheCollection_CreatesGroupWithAccess(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -75,7 +76,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_WithManageGroupsPermission_AndAdminAccessToAllCollections_CreatesGroupWithAccess(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_WithManageGroupsPermission_AndAdminAccessToAllCollections_CreatesGroupWithAccess(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Custom, new Permissions { ManageGroups = true });
@@ -90,7 +92,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_WhenCallerCannotManageACollection_ReturnsNotFoundAndCreatesNoGroup(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_WhenCallerCannotManageACollection_ReturnsNotFoundAndCreatesNoGroup(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -105,7 +108,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_WhenACollectionDoesNotExist_ReturnsNotFoundAndCreatesNoGroup(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_WhenACollectionDoesNotExist_ReturnsNotFoundAndCreatesNoGroup(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Owner);
@@ -119,7 +123,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_WithADefaultCollection_ReturnsNotFoundAndCreatesNoGroup(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_WithADefaultCollection_ReturnsNotFoundAndCreatesNoGroup(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Owner);
@@ -134,7 +139,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_AddingSelf_WithoutAdminAccessToAllCollections_CreatesGroup(bool collectionAuthorizationServicesEnabled)
+    public async Task Post_AddingSelf_WithoutAdminAccessToAllCollections_CreatesGroup(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -171,7 +177,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_ChangesManagedCollections_AndKeepsAccessTheCallerCannotChange(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_ChangesManagedCollections_AndKeepsAccessTheCallerCannotChange(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -182,7 +189,7 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
             new CollectionAccessSelection { Id = removed.Id, ReadOnly = true },
             new CollectionAccessSelection { Id = unmanaged.Id, HidePasswords = true });
 
-        // The client does not send the collection the caller cannot manage.
+        // Clients only send collections the caller can manage.
         var response = await PutAsync(email, collectionAuthorizationServicesEnabled, group, [added.Id]);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -195,7 +202,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_WithManageGroupsPermission_AndAdminAccessToAllCollections_UpdatesAccess(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_WithManageGroupsPermission_AndAdminAccessToAllCollections_UpdatesAccess(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Custom, new Permissions { ManageGroups = true });
@@ -211,7 +219,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_WhenCallerCannotManageAPostedCollection_ReturnsNotFound(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_WhenCallerCannotManageAPostedCollection_ReturnsNotFound(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -241,13 +250,14 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_WhenAPostedCollectionBelongsToAnotherOrganization_ReturnsNotFound(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_WhenAPostedCollectionBelongsToAnotherOrganization_ReturnsNotFound(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Owner);
         var group = await CreateGroupAsync();
         var (otherOrganization, _) = await SignUpOrganizationAsync();
-        // The caller manages the other collection, so only the organization check can reject it.
+        // The caller can manage this collection, but it is in another organization.
         var otherMember = await OrganizationTestHelpers.CreateUserAsync(
             _factory, otherOrganization.Id, email, OrganizationUserType.User);
         var otherCollection = await OrganizationTestHelpers.CreateCollectionAsync(
@@ -263,7 +273,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_WhenGroupBelongsToAnotherOrganization_ReturnsNotFound(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_WhenGroupBelongsToAnotherOrganization_ReturnsNotFound(
+        bool collectionAuthorizationServicesEnabled)
     {
         var (email, _) = await CreateMemberAsync(OrganizationUserType.Owner);
         var (otherOrganization, _) = await SignUpOrganizationAsync();
@@ -277,7 +288,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_AddingSelf_WithoutAdminAccessToAllCollections_ReturnsBadRequest(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_AddingSelf_WithoutAdminAccessToAllCollections_ReturnsBadRequest(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -291,7 +303,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_AddingSelf_AsProviderUserWhoIsAlsoAMember_ReturnsBadRequest(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_AddingSelf_AsProviderUserWhoIsAlsoAMember_ReturnsBadRequest(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(false);
         var email = await CreateProviderUserAsync(ProviderType.Msp);
@@ -307,7 +320,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Put_AddingSelf_WithAdminAccessToAllCollections_AddsMember(bool collectionAuthorizationServicesEnabled)
+    public async Task Put_AddingSelf_WithAdminAccessToAllCollections_AddsMember(
+        bool collectionAuthorizationServicesEnabled)
     {
         await SetAllowAdminAccessToAllCollectionItemsAsync(true);
         var (email, admin) = await CreateMemberAsync(OrganizationUserType.Admin);
@@ -414,7 +428,7 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
         return email;
     }
 
-    /// <summary>Creates a collection. It is orphaned unless a manager is given.</summary>
+    // Without a manager, the collection is orphaned.
     private Task<Collection> CreateCollectionAsync(Guid? managerId = null) =>
         OrganizationTestHelpers.CreateCollectionAsync(_factory, _organization.Id, $"collection-{Guid.NewGuid()}",
             users: managerId is null ? null : [new CollectionAccessSelection { Id = managerId.Value, Manage = true }]);
@@ -446,14 +460,16 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
     }
 
     private async Task<HttpResponseMessage> PostAsync(
-        string email, bool collectionAuthorizationServicesEnabled, IEnumerable<Guid> collectionIds, IEnumerable<Guid>? userIds = null)
+        string email, bool collectionAuthorizationServicesEnabled, IEnumerable<Guid> collectionIds,
+        IEnumerable<Guid>? userIds = null)
     {
         await ArrangeCallerAsync(email, collectionAuthorizationServicesEnabled);
         return await _client.PostAsJsonAsync($"organizations/{_organization.Id}/groups",
             BuildRequest(collectionIds, userIds));
     }
 
-    private async Task<HttpResponseMessage> PutAsync(string email, bool collectionAuthorizationServicesEnabled, Group group,
+    private async Task<HttpResponseMessage> PutAsync(
+        string email, bool collectionAuthorizationServicesEnabled, Group group,
         IEnumerable<Guid> collectionIds, IEnumerable<Guid>? userIds = null)
     {
         await ArrangeCallerAsync(email, collectionAuthorizationServicesEnabled);
@@ -463,7 +479,8 @@ public class GroupsControllerCollectionAccessTests : IClassFixture<ApiApplicatio
 
     private async Task ArrangeCallerAsync(string email, bool collectionAuthorizationServicesEnabled)
     {
-        _featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices).Returns(collectionAuthorizationServicesEnabled);
+        _featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
+            .Returns(collectionAuthorizationServicesEnabled);
         await _loginHelper.LoginAsync(email);
     }
 

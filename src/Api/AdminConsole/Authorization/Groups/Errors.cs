@@ -3,8 +3,7 @@
 namespace Bit.Api.AdminConsole.Authorization.Groups;
 
 /// <summary>
-/// The caller cannot save the group, or cannot change access to one of the posted collections. It is a not found error,
-/// so that the response does not reveal which resources exist.
+/// The caller cannot save the group or one of its collections. Returns a 404 so it does not reveal what exists.
 /// </summary>
 public record GroupSaveNotAuthorized : NotFoundError;
 

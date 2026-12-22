@@ -292,10 +292,10 @@ public class GroupsControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Post_WithCollectionAuthorizationServices_Authorized_Success(Organization organization,
+    public async Task Post_WithNewAuthorizationEnabled_Authorized_Success(Organization organization,
         GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
     {
-        EnableCollectionAuthorizationServices(sutProvider);
+        EnableNewAuthorization(sutProvider);
         sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
         var postedCollectionIds = groupRequestModel.Collections.Select(c => c.Id).ToList();
         sutProvider.GetDependency<IGroupsAuthorizationService>()
@@ -315,10 +315,10 @@ public class GroupsControllerTests
 
     [Theory]
     [BitAutoData]
-    public async Task Post_WithCollectionAuthorizationServices_NotAuthorized_Throws(Organization organization,
+    public async Task Post_WithNewAuthorizationEnabled_NotAuthorized_Throws(Organization organization,
         GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
     {
-        EnableCollectionAuthorizationServices(sutProvider);
+        EnableNewAuthorization(sutProvider);
         sutProvider.GetDependency<IGroupsAuthorizationService>()
             .AuthorizeCreateAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
             .Returns(new GroupSaveNotAuthorized());
@@ -329,7 +329,7 @@ public class GroupsControllerTests
             .CreateGroupAsync(default, default, default, default);
     }
 
-    private static void EnableCollectionAuthorizationServices(SutProvider<GroupsController> sutProvider) =>
+    private static void EnableNewAuthorization(SutProvider<GroupsController> sutProvider) =>
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
             .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
             .Returns(true);

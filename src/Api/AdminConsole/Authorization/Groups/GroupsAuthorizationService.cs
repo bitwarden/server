@@ -63,8 +63,7 @@ public class GroupsAuthorizationService(
     }
 
     /// <summary>
-    /// Returns true if the caller is adding themselves to the group in an organization that does not allow admins to
-    /// access all collections. Otherwise they could give themselves collection access through the group.
+    /// Callers cannot add themselves to a group unless admins can access all collections.
     /// </summary>
     private async Task<bool> IsAddingSelfWithoutPermissionAsync(Group group, IReadOnlyCollection<Guid> postedUserIds)
     {
@@ -75,7 +74,7 @@ public class GroupsAuthorizationService(
             return false;
         }
 
-        // Null if the caller is a provider user who is not also a member of the organization.
+        // Null for a provider user who is not a member of the organization.
         var callerOrganizationUser =
             await organizationUserRepository.GetByOrganizationAsync(group.OrganizationId, currentContext.UserId.Value);
         if (callerOrganizationUser is null || !postedUserIds.Contains(callerOrganizationUser.Id))
