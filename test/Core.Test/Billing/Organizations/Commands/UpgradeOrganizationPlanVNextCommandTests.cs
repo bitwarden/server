@@ -1,14 +1,16 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Models.Data;
-using Bit.Core.Services;
 using Bit.Core.Test.Billing.Mocks;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -22,11 +24,12 @@ namespace Bit.Core.Test.Billing.Organizations.Commands;
 public class UpgradeOrganizationPlanVNextCommandTests
 {
     private readonly IOrganizationBillingService _organizationBillingService = Substitute.For<IOrganizationBillingService>();
-    private readonly IOrganizationService _organizationService = Substitute.For<IOrganizationService>();
+    private readonly IReplaceOrganizationAndUpdateCacheCommand _replaceOrganizationAndUpdateCacheCommand = Substitute.For<IReplaceOrganizationAndUpdateCacheCommand>();
     private readonly IPricingClient _pricingClient = Substitute.For<IPricingClient>();
     private readonly IPriceIncreaseScheduler _priceIncreaseScheduler = Substitute.For<IPriceIncreaseScheduler>();
     private readonly IStripeAdapter _stripeAdapter = Substitute.For<IStripeAdapter>();
     private readonly IUpdateOrganizationSubscriptionCommand _updateOrganizationSubscriptionCommand = Substitute.For<IUpdateOrganizationSubscriptionCommand>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly UpgradeOrganizationPlanVNextCommand _command;
 
     public UpgradeOrganizationPlanVNextCommandTests()
@@ -34,11 +37,14 @@ public class UpgradeOrganizationPlanVNextCommandTests
         _command = new UpgradeOrganizationPlanVNextCommand(
             Substitute.For<ILogger<UpgradeOrganizationPlanVNextCommand>>(),
             _organizationBillingService,
-            _organizationService,
+            _replaceOrganizationAndUpdateCacheCommand,
             _pricingClient,
             _priceIncreaseScheduler,
             _stripeAdapter,
-            _updateOrganizationSubscriptionCommand);
+            _updateOrganizationSubscriptionCommand,
+            _subscriptionChangesBlockedQuery);
+
+        SetupGetSubscription(new Subscription { Id = "sub_test123" });
     }
 
     [Fact]
@@ -101,7 +107,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
 
         Assert.True(result.IsT0);
         await _organizationBillingService.Received(1).Finalize(Arg.Any<OrganizationSale>());
-        await _organizationService.Received(1).ReplaceAndUpdateCacheAsync(organization, null);
+        await _replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(organization, null);
         Assert.Equal(targetPlan.Name, organization.Plan);
         Assert.Equal(targetPlan.Type, organization.PlanType);
         Assert.Equal(targetPlan.PasswordManager.BaseStorageGb, organization.MaxStorageGb);
@@ -191,7 +197,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
             Arg.Is<OrganizationSubscriptionChangeSet>(cs =>
                 cs.Changes.Count >= 1 &&
                 cs.ChargeImmediately));
-        await _organizationService.Received(1).ReplaceAndUpdateCacheAsync(organization, null);
+        await _replaceOrganizationAndUpdateCacheCommand.Received(1).RunAsync(organization, null);
         Assert.Equal(targetPlan.Name, organization.Plan);
         Assert.Equal(targetPlan.Type, organization.PlanType);
     }
@@ -420,7 +426,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
 
         // Result is mapped through — BadRequest becomes T1
         Assert.True(result.IsT1);
-        await _organizationService.DidNotReceive().ReplaceAndUpdateCacheAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
+        await _replaceOrganizationAndUpdateCacheCommand.DidNotReceive().RunAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
     }
 
     [Fact]
@@ -438,10 +444,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         var result = await _command.Run(organization, targetPlan, null);
 
         Assert.True(result.IsT0);
-        await _priceIncreaseScheduler.Received(1).Release(
-            organization.GatewayCustomerId!,
-            organization.GatewaySubscriptionId!,
-            organization.Id);
+        await _priceIncreaseScheduler.Received(1).ReleaseSchedule(null, organization.Id);
     }
 
     // PM-37510 (T11): a voluntary paid upgrade forfeits SM service-account grace by clearing the
@@ -501,10 +504,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         var result = await _command.Run(organization, targetPlan, null);
 
         Assert.True(result.IsT0);
-        await _priceIncreaseScheduler.Received(1).Release(
-            organization.GatewayCustomerId!,
-            organization.GatewaySubscriptionId!,
-            organization.Id);
+        await _priceIncreaseScheduler.Received(1).ReleaseSchedule(null, organization.Id);
     }
 
     [Fact]
@@ -523,7 +523,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
 
         Assert.True(result.IsT0);
         await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs()
-            .Release(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>());
+            .ReleaseSchedule(default, default);
     }
 
     [Fact]
@@ -540,10 +540,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         var result = await _command.Run(organization, targetPlan, null);
 
         Assert.True(result.IsT0);
-        await _priceIncreaseScheduler.Received(1).Release(
-            organization.GatewayCustomerId!,
-            organization.GatewaySubscriptionId!,
-            organization.Id);
+        await _priceIncreaseScheduler.Received(1).ReleaseSchedule(null, organization.Id);
     }
 
     [Fact]
@@ -556,7 +553,7 @@ public class UpgradeOrganizationPlanVNextCommandTests
         _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(currentPlan);
 
         _priceIncreaseScheduler
-            .Release(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>())
+            .ReleaseSchedule(Arg.Any<SubscriptionSchedule?>(), Arg.Any<Guid?>())
             .ThrowsAsync(new InvalidOperationException("release failed"));
 
         var result = await _command.Run(organization, targetPlan, null);
@@ -565,9 +562,109 @@ public class UpgradeOrganizationPlanVNextCommandTests
         Assert.True(result.IsT3);
         await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs()
             .Run(Arg.Any<Organization>(), Arg.Any<OrganizationSubscriptionChangeSet>());
-        await _organizationService.DidNotReceive()
-            .ReplaceAndUpdateCacheAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
+        await _replaceOrganizationAndUpdateCacheCommand.DidNotReceive()
+            .RunAsync(Arg.Any<Organization>(), Arg.Any<EventType?>());
     }
+
+    [Fact]
+    public async Task Run_ForeignSchedule_RefusesAndDoesNotRelease()
+    {
+        var organization = CreateOrganization(PlanType.TeamsAnnually);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually));
+        var subscription = CreateSubscriptionWithSchedule(new SubscriptionSchedule
+        {
+            Id = "sub_sched_foreign",
+            Status = SubscriptionScheduleStatus.Active
+        });
+        SetupGetSubscription(subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
+
+        Assert.True(result.IsT1);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
+        await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs().Run(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Run_OwnActiveSchedule_ReleasesItWithOrganizationId()
+    {
+        var organization = CreateOrganization(PlanType.TeamsAnnually2020);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually2020));
+        var schedule = new SubscriptionSchedule
+        {
+            Id = "sub_sched_own",
+            Status = SubscriptionScheduleStatus.Active,
+            Metadata = new Dictionary<string, string> { [MetadataKeys.ManagingSystem] = ManagingSystems.BusinessPriceIncrease }
+        };
+        var subscription = CreateSubscriptionWithSchedule(schedule);
+        SetupGetSubscription(subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
+        SetupSubscriptionCommandSuccess();
+
+        var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
+
+        Assert.True(result.IsT0);
+        await _priceIncreaseScheduler.Received(1).ReleaseSchedule(schedule, organization.Id);
+    }
+
+    [Fact]
+    public async Task Run_NoSchedule_CallsReleaseScheduleWithNull()
+    {
+        var organization = CreateOrganization(PlanType.TeamsAnnually);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually));
+        SetupSubscriptionCommandSuccess();
+
+        var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
+
+        Assert.True(result.IsT0);
+        await _priceIncreaseScheduler.Received(1).ReleaseSchedule(null, organization.Id);
+    }
+
+    [Fact]
+    public async Task Run_PaidUpgrade_FetchesSubscriptionWithScheduleExpanded()
+    {
+        var organization = CreateOrganization(PlanType.TeamsAnnually);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually));
+        SetupSubscriptionCommandSuccess();
+
+        await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
+
+        await _stripeAdapter.Received(1).GetSubscriptionAsync(
+            organization.GatewaySubscriptionId!,
+            Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")));
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().ListSubscriptionSchedulesAsync(default!);
+    }
+
+    [Fact]
+    public async Task Run_PaidUpgrade_SubscriptionMissing_ReturnsBadRequest()
+    {
+        var organization = CreateOrganization(PlanType.TeamsAnnually);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(MockPlans.Get(PlanType.TeamsAnnually));
+        _stripeAdapter
+            .GetSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionGetOptions>())
+            .ThrowsAsync(new StripeException { StripeError = new StripeError { Code = ErrorCodes.ResourceMissing } });
+
+        var result = await _command.Run(organization, MockPlans.Get(PlanType.EnterpriseAnnually), null);
+
+        Assert.True(result.IsT1);
+        Assert.Equal("We couldn't find your subscription.", result.AsT1.Response);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ReleaseSchedule(default, default);
+        await _updateOrganizationSubscriptionCommand.DidNotReceiveWithAnyArgs().Run(default!, default!, default);
+    }
+
+    private void SetupGetSubscription(Subscription subscription) =>
+        _stripeAdapter
+            .GetSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionGetOptions>())
+            .Returns(subscription);
+
+    private static Subscription CreateSubscriptionWithSchedule(SubscriptionSchedule schedule) => new()
+    {
+        Id = "sub_test123",
+        ScheduleId = schedule.Id,
+        Schedule = schedule
+    };
 
     private void SetupSubscriptionCommandSuccess()
     {

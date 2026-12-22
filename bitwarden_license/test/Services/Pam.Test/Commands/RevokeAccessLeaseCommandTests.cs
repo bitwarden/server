@@ -3,6 +3,7 @@ using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
 using Bit.Pam.Repositories;
+using Bit.Services.Pam.AccessConnector.Commands.Interfaces;
 using Bit.Services.Pam.OrganizationFeatures.Commands;
 using Bit.Services.Pam.Services;
 using Bit.Test.Common.AutoFixture;
@@ -140,6 +141,53 @@ public class RevokeAccessLeaseCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task RevokeAsync_Active_RunsTheAccessEndRotationHandler(Guid userId, AccessLease lease)
+    {
+        var sutProvider = Setup();
+        lease.Action = AccessLeaseAction.None;
+        lease.NotAfter = _now.AddHours(1);
+        SetupManageableLease(sutProvider, userId, lease);
+
+        await sutProvider.Sut.RevokeAsync(userId, lease.Id, null);
+
+        await sutProvider.GetDependency<IHandleAccessGrantEndedCommand>().Received(1).HandleAsync(lease.CipherId);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RevokeAsync_AccessEndRotationHandlerThrows_StillCompletesTheRevoke(Guid userId, AccessLease lease)
+    {
+        var sutProvider = Setup();
+        lease.Action = AccessLeaseAction.None;
+        lease.NotAfter = _now.AddHours(1);
+        SetupManageableLease(sutProvider, userId, lease);
+        sutProvider.GetDependency<IHandleAccessGrantEndedCommand>().HandleAsync(lease.CipherId)
+            .ThrowsAsync(new InvalidOperationException());
+
+        await sutProvider.Sut.RevokeAsync(userId, lease.Id, null);
+
+        // The lease has already ended, so the notifications still go out.
+        await sutProvider.GetDependency<IApproverInboxNotifier>().Received(1)
+            .NotifyCollectionApproversAsync(lease.CollectionId);
+        await sutProvider.GetDependency<IRequesterNotifier>().Received(1)
+            .NotifyRequesterAsync(lease.RequesterId);
+        await sutProvider.GetDependency<ILeaseRevokedMailNotifier>().Received(1)
+            .NotifyLeaseEndedAsync(lease, AccessLeaseAction.Revoked);
+    }
+
+    [Theory, BitAutoData]
+    public async Task RevokeAsync_NotActive_DoesNotRunTheAccessEndRotationHandler(Guid userId, AccessLease lease)
+    {
+        var sutProvider = Setup();
+        lease.Action = AccessLeaseAction.Revoked;
+        SetupManageableLease(sutProvider, userId, lease);
+
+        await Assert.ThrowsAsync<ConflictException>(() => sutProvider.Sut.RevokeAsync(userId, lease.Id, null));
+
+        await sutProvider.GetDependency<IHandleAccessGrantEndedCommand>().DidNotReceiveWithAnyArgs()
+            .HandleAsync(default);
+    }
+
+    [Theory, BitAutoData]
     public async Task RevokeAsync_WindowAlreadyClosed_ThrowsConflictWithoutEndingTheLease(
         Guid userId, AccessLease lease)
     {
@@ -169,11 +217,11 @@ public class RevokeAccessLeaseCommandTests
         await Assert.ThrowsAsync<ConflictException>(() => sutProvider.Sut.RevokeAsync(userId, lease.Id, null));
     }
 
-    // Ending by the holder and revocation by an operator are both LeaseRevoked.
+    // Ending by the holder is LeaseEndedByRequestor; revocation by an approver is LeaseRevoked.
     [Theory]
     [BitAutoData(true)]
     [BitAutoData(false)]
-    public async Task RevokeAsync_Active_EmitsRevokedAttemptThenOutcome(
+    public async Task RevokeAsync_Active_EmitsKindForWhoEndedItAttemptThenOutcome(
         bool isHolder, Guid operatorId, AccessLease lease)
     {
         var sutProvider = Setup();
@@ -190,7 +238,9 @@ public class RevokeAccessLeaseCommandTests
             outcome => Assert.Equal(AccessAuditEventPhase.Outcome, outcome.Phase));
         Assert.All(emitted, e =>
         {
-            Assert.Equal(AccessAuditEventKind.LeaseRevoked, e.Kind);
+            Assert.Equal(
+                isHolder ? AccessAuditEventKind.LeaseEndedByRequestor : AccessAuditEventKind.LeaseRevoked,
+                e.Kind);
             Assert.Equal(userId, e.ActorId);
             Assert.Equal(lease.Id, e.AccessLeaseId);
             Assert.Equal("policy change", e.Detail);

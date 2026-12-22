@@ -1,4 +1,5 @@
 ﻿using System.Data.Common;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
@@ -9,6 +10,7 @@ using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Xunit;
 
@@ -83,6 +85,10 @@ public class InitPendingOrganizationCommandTests
         await sutProvider.GetDependency<IOrganizationRepository>()
             .DidNotReceive()
             .InitializeOrganizationAsync(Arg.Any<Organization>(), Arg.Any<Func<DbConnection, DbTransaction, Task>>());
+
+        await sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .DidNotReceive()
+            .UpsertOrganizationAbilityAsync(Arg.Any<Organization>());
     }
 
     [Theory, BitAutoData]
@@ -92,7 +98,14 @@ public class InitPendingOrganizationCommandTests
         InitPendingOrganizationRequest request,
         SutProvider<InitPendingOrganizationCommand> sutProvider)
     {
+        var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        sutProvider.SetDependency<TimeProvider>(new FakeTimeProvider(now), "timeProvider");
+        sutProvider.Create();
         var requestWithCollection = request with { CollectionName = "My Collection" };
+        orgUser.Status = OrganizationUserStatusType.Invited;
+        orgUser.Email = requestWithCollection.User.Email;
+        orgUser.UserId = null;
+        orgUser.Key = null;
         SetupSuccessfulValidation(org, orgUser, requestWithCollection, sutProvider);
 
         var result = await sutProvider.Sut.InitPendingOrganizationAsync(requestWithCollection);
@@ -109,6 +122,10 @@ public class InitPendingOrganizationCommandTests
                     o.PrivateKey == requestWithCollection.OrganizationKeys.WrappedPrivateKey),
                 Arg.Any<Func<DbConnection, DbTransaction, Task>>());
 
+        await sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .Received(1)
+            .UpsertOrganizationAbilityAsync(Arg.Is<Organization>(o => o.Id == org.Id && o.Enabled));
+
         sutProvider.GetDependency<IOrganizationUserRepository>()
             .Received(1)
             .BuildConfirmOwnerAction(
@@ -116,7 +133,8 @@ public class InitPendingOrganizationCommandTests
                     ou.Status == OrganizationUserStatusType.Confirmed &&
                     ou.UserId == requestWithCollection.User.Id &&
                     ou.Key == requestWithCollection.EncryptedOrganizationSymmetricKey &&
-                    ou.Email == null));
+                    ou.Email == null &&
+                    ou.RevisionDate == now.UtcDateTime));
 
         await sutProvider.GetDependency<ICollectionRepository>().Received(1)
             .CreateAsync(

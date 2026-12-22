@@ -1,15 +1,17 @@
 ﻿using Bit.Core;
+using Bit.Core.Auth.IdentityServer;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Context;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.SecretsManager.Repositories.Noop;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
+using Bit.SharedWeb.Certificates;
 using Bit.SharedWeb.Utilities;
+using Bit.Sso.Certificates;
 using Bit.Sso.Utilities;
-using Bit.Sso.Utilities.Saml2;
+using Bit.Subscriptions.Organization;
 using Duende.IdentityServer.Services;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Stripe;
 
 namespace Bit.Sso;
@@ -32,6 +34,7 @@ public class Startup
 
         // Settings
         var globalSettings = services.AddGlobalSettingsServices(Configuration, Environment);
+        services.AddGlobalSettingsBridge();
 
         // Stripe Billing
         StripeConfiguration.ApiKey = globalSettings.Stripe.ApiKey;
@@ -46,9 +49,6 @@ public class Startup
 
         // Context
         services.AddScoped<ICurrentContext, CurrentContext>();
-
-        // Metrics
-        services.TryAddSingleton<Saml2AssertionMetrics>();
 
         // Caching
         services.AddMemoryCache();
@@ -73,11 +73,16 @@ public class Startup
         // Authentication
         services.AddDistributedIdentityServices();
         services.AddAuthentication()
-            .AddCookie(AuthenticationSchemes.BitwardenExternalCookieAuthenticationScheme);
-        services.AddSsoServices(globalSettings);
+            .AddCookie(AuthenticationSchemes.SsoExternalCookie);
+        var identityCertificates = new IdentityCertificateSlots(globalSettings);
+        var encryptionCertificates =
+            Saml2ServiceCertificates.GetEncryptionCertificates(Environment, globalSettings, identityCertificates);
+        var signingCertificates = SharedWeb.Utilities.ServiceCollectionExtensions.GetSsoSigningCertificates(
+            Environment, globalSettings, identityCertificates);
+        services.AddSsoServices(globalSettings, signingCertificates, encryptionCertificates);
 
         // IdentityServer
-        services.AddSsoIdentityServerServices(Environment, globalSettings);
+        services.AddSsoIdentityServerServices(Environment, globalSettings, signingCertificates);
 
         // Identity
         services.AddCustomIdentityServices(globalSettings);
@@ -86,7 +91,8 @@ public class Startup
         services.AddBaseServices(globalSettings);
         services.AddDefaultServices(globalSettings);
         services.AddCoreLocalizationServices();
-        services.AddBillingOperations();
+        services.AddBillingOperations(Configuration);
+        services.AddPrivilegedControlsSeatAutoscaling();
 
         // TODO: Remove when OrganizationUser methods are moved out of OrganizationService, this noop dependency should
         // TODO: no longer be required - see PM-1880
@@ -98,7 +104,8 @@ public class Startup
         IWebHostEnvironment environment,
         IHostApplicationLifetime appLifetime,
         GlobalSettings globalSettings,
-        ILogger<Startup> logger)
+        ILogger<Startup> logger,
+        IEnumerable<CertificateSourceReport> certificateSourceReports)
     {
         // Add general security headers
         app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -162,6 +169,8 @@ public class Startup
         });
 
         // Log startup
+        SharedWeb.Utilities.ServiceCollectionExtensions.LogCertificateSources(logger, certificateSourceReports,
+            globalSettings);
         logger.LogInformation(Constants.BypassFiltersEventId, "{Project} started.", globalSettings.ProjectName);
     }
 }

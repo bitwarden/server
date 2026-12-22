@@ -98,57 +98,100 @@ public abstract class CipherMiniResponseModel : ResponseModel
             return;
         }
 
-        CipherData cipherData;
-        switch (cipher.Type)
+        try
         {
-            case CipherType.Login:
-                var loginData = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data);
-                cipherData = loginData;
-                Login = new CipherLoginModel(loginData);
-                break;
-            case CipherType.SecureNote:
-                var secureNoteData = JsonSerializer.Deserialize<CipherSecureNoteData>(cipher.Data);
-                cipherData = secureNoteData;
-                SecureNote = new CipherSecureNoteModel(secureNoteData);
-                break;
-            case CipherType.Card:
-                var cardData = JsonSerializer.Deserialize<CipherCardData>(cipher.Data);
-                cipherData = cardData;
-                Card = new CipherCardModel(cardData);
-                break;
-            case CipherType.Identity:
-                var identityData = JsonSerializer.Deserialize<CipherIdentityData>(cipher.Data);
-                cipherData = identityData;
-                Identity = new CipherIdentityModel(identityData);
-                break;
-            case CipherType.SSHKey:
-                var sshKeyData = JsonSerializer.Deserialize<CipherSSHKeyData>(cipher.Data);
-                cipherData = sshKeyData;
-                SSHKey = new CipherSSHKeyModel(sshKeyData);
-                break;
-            case CipherType.BankAccount:
-                var bankAccountData = JsonSerializer.Deserialize<CipherBankAccountData>(cipher.Data);
-                cipherData = bankAccountData;
-                BankAccount = new CipherBankAccountModel(bankAccountData);
-                break;
-            case CipherType.DriversLicense:
-                var driversLicenseData = JsonSerializer.Deserialize<CipherDriversLicenseData>(cipher.Data);
-                cipherData = driversLicenseData;
-                DriversLicense = new CipherDriversLicenseModel(driversLicenseData);
-                break;
-            case CipherType.Passport:
-                var passportData = JsonSerializer.Deserialize<CipherPassportData>(cipher.Data);
-                cipherData = passportData;
-                Passport = new CipherPassportModel(passportData);
-                break;
-            default:
-                throw new ArgumentException("Unsupported " + nameof(Type) + ".");
-        }
+            CipherData cipherData;
+            switch (cipher.Type)
+            {
+                case CipherType.Login:
+                    var loginData = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data);
+                    if (loginData == null)
+                    {
+                        return;
+                    }
+                    cipherData = loginData;
+                    Login = new CipherLoginModel(loginData);
+                    break;
+                case CipherType.SecureNote:
+                    var secureNoteData = JsonSerializer.Deserialize<CipherSecureNoteData>(cipher.Data);
+                    if (secureNoteData == null)
+                    {
+                        return;
+                    }
+                    cipherData = secureNoteData;
+                    SecureNote = new CipherSecureNoteModel(secureNoteData);
+                    break;
+                case CipherType.Card:
+                    var cardData = JsonSerializer.Deserialize<CipherCardData>(cipher.Data);
+                    if (cardData == null)
+                    {
+                        return;
+                    }
+                    cipherData = cardData;
+                    Card = new CipherCardModel(cardData);
+                    break;
+                case CipherType.Identity:
+                    var identityData = JsonSerializer.Deserialize<CipherIdentityData>(cipher.Data);
+                    if (identityData == null)
+                    {
+                        return;
+                    }
+                    cipherData = identityData;
+                    Identity = new CipherIdentityModel(identityData);
+                    break;
+                case CipherType.SSHKey:
+                    var sshKeyData = JsonSerializer.Deserialize<CipherSSHKeyData>(cipher.Data);
+                    if (sshKeyData == null)
+                    {
+                        return;
+                    }
+                    cipherData = sshKeyData;
+                    SSHKey = new CipherSSHKeyModel(sshKeyData);
+                    break;
+                case CipherType.BankAccount:
+                    var bankAccountData = JsonSerializer.Deserialize<CipherBankAccountData>(cipher.Data);
+                    if (bankAccountData == null)
+                    {
+                        return;
+                    }
+                    cipherData = bankAccountData;
+                    BankAccount = new CipherBankAccountModel(bankAccountData);
+                    break;
+                case CipherType.DriversLicense:
+                    var driversLicenseData = JsonSerializer.Deserialize<CipherDriversLicenseData>(cipher.Data);
+                    if (driversLicenseData == null)
+                    {
+                        return;
+                    }
+                    cipherData = driversLicenseData;
+                    DriversLicense = new CipherDriversLicenseModel(driversLicenseData);
+                    break;
+                case CipherType.Passport:
+                    var passportData = JsonSerializer.Deserialize<CipherPassportData>(cipher.Data);
+                    if (passportData == null)
+                    {
+                        return;
+                    }
+                    cipherData = passportData;
+                    Passport = new CipherPassportModel(passportData);
+                    break;
+                default:
+                    throw new ArgumentException("Unsupported " + nameof(Type) + ".");
+            }
 
-        Name = cipherData.Name;
-        Notes = cipherData.Notes;
-        Fields = cipherData.Fields?.Select(f => new CipherFieldModel(f));
-        PasswordHistory = cipherData.PasswordHistory?.Select(ph => new CipherPasswordHistoryModel(ph));
+            Name = cipherData.Name;
+            Notes = cipherData.Notes;
+            // Corrupt (null) elements are dropped rather than surfaced, so one bad entry doesn't
+            // take down the whole response.
+            Fields = cipherData.Fields?.Where(f => f != null).Select(f => new CipherFieldModel(f)).ToList();
+            PasswordHistory = cipherData.PasswordHistory?.Where(ph => ph != null)
+                .Select(ph => new CipherPasswordHistoryModel(ph)).ToList();
+        }
+        catch (JsonException)
+        {
+            // One cipher with an unparseable Data blob must not deny vault access to every org member.
+            // Return a partial item (null typed fields) rather than propagating a 500.
+        }
     }
 
     public Guid Id { get; set; }
@@ -363,7 +406,27 @@ public abstract class CipherDetailsResponseModel : CipherResponseModel
             ? new FullCipherDetailsResponseModel(access, cipher, user, organizationAbility, globalSettings, obj)
             : new PartialCipherDetailsResponseModel(cipher, user, organizationAbility, obj);
 
-    public IEnumerable<Guid> CollectionIds { get; set; }
+    /// <summary>Legacy term. Omitted from the payload when <see cref="SharedFolderIds"/> is in use.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IEnumerable<Guid>? CollectionIds { get; set; }
+
+    /// <summary>Shared-folder term for <see cref="CollectionIds"/>. Only populated by <see cref="UseSharedFolderTerms"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IEnumerable<Guid>? SharedFolderIds { get; set; }
+
+    /// <summary>Moves the collection ids to <see cref="SharedFolderIds"/> so the payload uses shared-folder terms.</summary>
+    public void UseSharedFolderTerms()
+    {
+        SharedFolderIds ??= CollectionIds;
+        CollectionIds = null;
+    }
+
+    /// <summary>Reverses <see cref="UseSharedFolderTerms"/> for legacy (collections) endpoints.</summary>
+    public void UseCollectionTerms()
+    {
+        CollectionIds ??= SharedFolderIds;
+        SharedFolderIds = null;
+    }
 }
 
 /// <summary>The reduced-data counterpart of <see cref="CipherDetailsResponseModel"/>.</summary>
@@ -477,7 +540,27 @@ public abstract class CipherMiniDetailsResponseModel : CipherMiniResponseModel
         string obj = "cipherMiniDetails") =>
         From(access, cipher, globalSettings, cipher.OrganizationUseTotp, obj);
 
-    public IEnumerable<Guid> CollectionIds { get; set; }
+    /// <summary>Legacy term. Omitted from the payload when <see cref="SharedFolderIds"/> is in use.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IEnumerable<Guid>? CollectionIds { get; set; }
+
+    /// <summary>Shared-folder term for <see cref="CollectionIds"/>. Only populated by <see cref="UseSharedFolderTerms"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IEnumerable<Guid>? SharedFolderIds { get; set; }
+
+    /// <summary>Moves the collection ids to <see cref="SharedFolderIds"/> so the payload uses shared-folder terms.</summary>
+    public void UseSharedFolderTerms()
+    {
+        SharedFolderIds ??= CollectionIds;
+        CollectionIds = null;
+    }
+
+    /// <summary>Reverses <see cref="UseSharedFolderTerms"/> for legacy (collections) endpoints.</summary>
+    public void UseCollectionTerms()
+    {
+        CollectionIds ??= SharedFolderIds;
+        SharedFolderIds = null;
+    }
 }
 
 /// <summary>The reduced-data counterpart of <see cref="CipherMiniDetailsResponseModel"/>.</summary>

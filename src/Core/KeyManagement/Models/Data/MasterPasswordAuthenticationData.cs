@@ -18,7 +18,7 @@ public class MasterPasswordAuthenticationData
     {
         if (user.GetMasterPasswordSalt() != Salt)
         {
-            throw new BadRequestException("Invalid master password salt.");
+            throw new UnprocessableEntityException("Invalid master password salt.");
         }
     }
 

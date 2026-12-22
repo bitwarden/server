@@ -11,6 +11,7 @@ using Bit.Core.AdminConsole.Models.Data.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -351,6 +352,35 @@ public class SyncControllerTests
     }
 
     [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task Get_ReversePremiumTrialUser_ProfileReturnsTrialEndDateOnlyWhenFlagEnabled(
+        bool flagEnabled, User user, SutProvider<SyncController> sutProvider)
+    {
+        user.EquivalentDomains = null;
+        user.ExcludedGlobalEquivalentDomains = null;
+        user.Premium = false;
+        user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial;
+        user.ReversePremiumTrialEndDate = new DateTime(2027, 1, 31, 8, 30, 0, DateTimeKind.Utc);
+
+        sutProvider.GetDependency<IUserAccountKeysQuery>().Run(user).Returns(new UserAccountKeysData
+        {
+            PublicKeyEncryptionKeyPairData = user.GetPublicKeyEncryptionKeyPair(),
+            SignatureKeyPairData = null,
+        });
+        var userService = sutProvider.GetDependency<IUserService>();
+        userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).ReturnsForAnyArgs(user);
+        userService.HasPremiumFromOrganization(user).Returns(false);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial).Returns(flagEnabled);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.Equal(flagEnabled ? user.ReversePremiumTrialEndDate : null, result.Profile.PremiumTrialEndDate);
+        Assert.False(result.Profile.Premium);
+    }
+
+    [Theory]
     [BitAutoData]
     public async Task Get_HaveNoMasterPassword_UserDecryptionMasterPasswordUnlockIsNull(
         User user, SutProvider<SyncController> sutProvider)
@@ -477,6 +507,8 @@ public class SyncControllerTests
     {
         var (gated, visible) = SetupLeasingSync(user, sutProvider);
         sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
 
         var result = await sutProvider.Sut.Get();
 
@@ -484,6 +516,76 @@ public class SyncControllerTests
         Assert.Null(gatedResponse.Data);
         Assert.NotNull(gatedResponse.PartialData);
         Assert.NotNull(Assert.Single(result.Ciphers, c => c.Id == visible.Id).Data);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Get_GatedCiphers_FilteredForWebVaultBelowMinimumVersion(
+        User user, SutProvider<SyncController> sutProvider)
+    {
+        var (gated, visible) = SetupLeasingSync(user, sutProvider);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeBrowser);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion.Returns(new Version("2026.11.0"));
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.DoesNotContain(result.Ciphers, c => c.Id == gated.Id);
+        Assert.Contains(result.Ciphers, c => c.Id == visible.Id);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Get_GatedCiphers_DeliveredPartialToBrowserExtensionsWhileFlagOn(
+        User user, SutProvider<SyncController> sutProvider)
+    {
+        var (gated, visible) = SetupLeasingSync(user, sutProvider);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeExtension);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers).Returns(true);
+
+        var result = await sutProvider.Sut.Get();
+
+        var gatedResponse = Assert.Single(result.Ciphers, c => c.Id == gated.Id);
+        Assert.Null(gatedResponse.Data);
+        Assert.NotNull(gatedResponse.PartialData);
+        Assert.NotNull(Assert.Single(result.Ciphers, c => c.Id == visible.Id).Data);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Get_GatedCiphers_FilteredForBrowserExtensionsWhileFlagOff(
+        User user, SutProvider<SyncController> sutProvider)
+    {
+        var (gated, visible) = SetupLeasingSync(user, sutProvider);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeExtension);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion
+            .Returns(new Version(Constants.PamPartialCipherMinimumVersion));
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers).Returns(false);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.DoesNotContain(result.Ciphers, c => c.Id == gated.Id);
+        Assert.Contains(result.Ciphers, c => c.Id == visible.Id);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Get_GatedCiphers_FilteredForBrowserExtensionsBelowMinimumVersion(
+        User user, SutProvider<SyncController> sutProvider)
+    {
+        var (gated, visible) = SetupLeasingSync(user, sutProvider);
+        sutProvider.GetDependency<ICurrentContext>().DeviceType.Returns(DeviceType.ChromeExtension);
+        sutProvider.GetDependency<ICurrentContext>().ClientVersion.Returns(new Version("2026.11.0"));
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers).Returns(true);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.DoesNotContain(result.Ciphers, c => c.Id == gated.Id);
+        Assert.Contains(result.Ciphers, c => c.Id == visible.Id);
     }
 
     [Theory]
@@ -1087,5 +1189,34 @@ public class SyncControllerTests
 
         Assert.DoesNotContain(result.Ciphers, c => c.Type == CipherType.Passport);
         Assert.Contains(result.Ciphers, c => c.Type == CipherType.Login);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Get_ItemTypeSends_FilteredWhenFlagDisabled(
+        User user, SutProvider<SyncController> sutProvider)
+    {
+        user.EquivalentDomains = null;
+        user.ExcludedGlobalEquivalentDomains = null;
+
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).ReturnsForAnyArgs(user);
+
+        var userAccountKeysQuery = sutProvider.GetDependency<IUserAccountKeysQuery>();
+        userAccountKeysQuery.Run(user).Returns(new UserAccountKeysData
+        {
+            PublicKeyEncryptionKeyPairData = user.GetPublicKeyEncryptionKeyPair(),
+            SignatureKeyPairData = null,
+        });
+
+        sutProvider.GetDependency<ISendRepository>()
+            .GetManyByUserIdAsync(user.Id).Returns([new Send { Type = Core.Tools.Enums.SendType.Item }]);
+
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.TemporaryItemSharing).Returns(false);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.DoesNotContain(result.Sends, s => s.Type == Core.Tools.Enums.SendType.Item);
     }
 }

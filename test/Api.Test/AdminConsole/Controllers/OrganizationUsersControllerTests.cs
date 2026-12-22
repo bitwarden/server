@@ -3,12 +3,16 @@ using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Authorization.Collections;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
+using Bit.Api.AdminConsole.Models.Response.Organizations;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.AccountRecovery;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
@@ -21,6 +25,7 @@ using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data;
@@ -29,15 +34,17 @@ using Bit.Core.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
+using Bit.HttpExtensions;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
 using OneOf.Types;
 using Xunit;
-using V1_RestoreUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RestoreUser.v1;
+using V2_BulkEnablePamCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam.v2;
 using V2_UpdateUserCommand = Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUser.v2;
 
 namespace Bit.Api.Test.AdminConsole.Controllers;
@@ -46,101 +53,134 @@ namespace Bit.Api.Test.AdminConsole.Controllers;
 [SutProviderCustomize]
 public class OrganizationUsersControllerTests
 {
+    private const string _resetPasswordKeyContainedKeyId = "0123456789abcdef0123456789abcdef";
+    private const string _otherKeyId = "fedcba9876543210fedcba9876543210";
+
     [Theory]
     [BitAutoData]
-    public async Task BulkEnablePam_GrantsAccessToMembersWithoutIt(Guid orgId,
-        OrganizationUserBulkRequestModel model, Organization organization, List<OrganizationUser> orgUsers,
-        SutProvider<OrganizationUsersController> sutProvider)
+    public async Task BulkEnablePam_WhenCommandSucceeds_ReturnsNoContent(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
     {
-        organization.UsePam = true;
-        foreach (var orgUser in orgUsers)
-        {
-            orgUser.OrganizationId = orgId;
-            orgUser.AccessPam = false;
-        }
+        sutProvider.GetDependency<IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(organization, model.Ids)
+            .Returns(new CommandResult(new None()));
 
-        sutProvider.GetDependency<IOrganizationUserRepository>().GetManyAsync(model.Ids).Returns(orgUsers);
-        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(orgId).Returns(organization);
+        var result = await sutProvider.Sut.BulkEnablePamAsync(organization, model);
 
-        await sutProvider.Sut.BulkEnablePamAsync(orgId, model);
+        Assert.IsType<NoContent>(result);
+    }
 
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePam_WhenCommandFails_ReturnsBadRequest(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        sutProvider.GetDependency<IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(organization, model.Ids)
+            .Returns(new CommandResult(new V2_UpdateUserCommand.PamNotEnabled()));
+
+        var result = await sutProvider.Sut.BulkEnablePamAsync(organization, model);
+
+        var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, badRequest.Value!.Message);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task BulkEnablePamVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(Organization organization,
+        OrganizationUser organizationUser, Guid missingId, SutProvider<OrganizationUsersController> sutProvider)
+    {
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
+            .BulkEnablePamAsync(Arg.Any<V2_BulkEnablePamCommand.BulkEnablePamRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
+
+        await sutProvider.Sut.BulkEnablePamVNextAsync(organization, model);
+
+        await sutProvider.GetDependency<V2_BulkEnablePamCommand.IBulkEnablePamCommand>()
             .Received(1)
-            .ReplaceManyAsync(Arg.Is<IEnumerable<OrganizationUser>>(users => users.All(u => u.AccessPam)));
+            .BulkEnablePamAsync(Arg.Is<V2_BulkEnablePamCommand.BulkEnablePamRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
     }
 
     [Theory]
     [BitAutoData]
-    public async Task BulkEnablePam_SkipsMembersOfOtherOrganizationsAndThoseWithAccess(Guid orgId,
-        OrganizationUserBulkRequestModel model, Organization organization, OrganizationUser targetUser,
-        OrganizationUser alreadyEnabledUser, OrganizationUser otherOrgUser,
+    public async Task BulkEnableSecretsManagerVNext_PassesEachDistinctRequestedIdWithItsMemberOrNull(
+        Organization organization, OrganizationUser organizationUser, Guid missingId,
         SutProvider<OrganizationUsersController> sutProvider)
     {
-        organization.UsePam = true;
-        targetUser.OrganizationId = alreadyEnabledUser.OrganizationId = orgId;
-        targetUser.AccessPam = false;
-        alreadyEnabledUser.AccessPam = true;
-        otherOrgUser.AccessPam = false;
+        var model = new OrganizationUserBulkRequestModel { Ids = [organizationUser.Id, missingId, organizationUser.Id] };
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAsync(model.Ids)
+            .Returns([organizationUser]);
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(new List<BulkCommandResult>()));
 
-        sutProvider.GetDependency<IOrganizationUserRepository>().GetManyAsync(model.Ids)
-            .Returns([targetUser, alreadyEnabledUser, otherOrgUser]);
-        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(orgId).Returns(organization);
+        await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
 
-        await sutProvider.Sut.BulkEnablePamAsync(orgId, model);
-
-        Assert.False(otherOrgUser.AccessPam);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
+        await sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
             .Received(1)
-            .ReplaceManyAsync(Arg.Is<IEnumerable<OrganizationUser>>(users =>
-                users.Count() == 1 && users.Single().Id == targetUser.Id && users.Single().AccessPam));
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization
+                && request.OrganizationUsers.Count == 2
+                && request.OrganizationUsers[organizationUser.Id] == organizationUser
+                && request.OrganizationUsers[missingId] == null));
     }
 
     [Theory]
     [BitAutoData]
-    public async Task BulkEnablePam_WhenOrganizationDoesNotUsePam_Throws(Guid orgId,
-        OrganizationUserBulkRequestModel model, Organization organization, List<OrganizationUser> orgUsers,
+    public async Task BulkEnableSecretsManagerVNext_ReturnsARowPerMemberWithItsErrorMessageOrEmpty(
+        Organization organization, OrganizationUserBulkRequestModel model, Guid grantedId, Guid refusedId,
         SutProvider<OrganizationUsersController> sutProvider)
     {
-        organization.UsePam = false;
-        foreach (var orgUser in orgUsers)
-        {
-            orgUser.OrganizationId = orgId;
-            orgUser.AccessPam = false;
-        }
+        List<BulkCommandResult> rows =
+        [
+            new BulkCommandResult(grantedId, new None()),
+            new BulkCommandResult(refusedId, new AlreadyHasSecretsManagerAccess())
+        ];
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Is<BulkEnableSecretsManagerRequest>(request =>
+                request.Organization == organization))
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(rows));
 
-        sutProvider.GetDependency<IOrganizationUserRepository>().GetManyAsync(model.Ids).Returns(orgUsers);
-        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(orgId).Returns(organization);
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
 
-        var exception = await Assert.ThrowsAsync<BadRequestException>(
-            () => sutProvider.Sut.BulkEnablePamAsync(orgId, model));
-
-        Assert.Equal(new V2_UpdateUserCommand.PamNotEnabled().Message, exception.Message);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceManyAsync(default);
+        var ok = Assert.IsType<Ok<Bit.Api.Models.Response.ListResponseModel<OrganizationUserBulkResponseModel>>>(result);
+        Assert.Collection(ok.Value!.Data,
+            row =>
+            {
+                Assert.Equal(grantedId, row.Id);
+                Assert.Equal(string.Empty, row.Error);
+            },
+            row =>
+            {
+                Assert.Equal(refusedId, row.Id);
+                Assert.Equal(new AlreadyHasSecretsManagerAccess().Message, row.Error);
+            });
     }
 
     [Theory]
     [BitAutoData]
-    public async Task BulkEnablePam_WhenNoMembersNeedAccess_Throws(Guid orgId,
-        OrganizationUserBulkRequestModel model, List<OrganizationUser> orgUsers,
-        SutProvider<OrganizationUsersController> sutProvider)
+    public async Task BulkEnableSecretsManagerVNext_WhenCommandFails_ReturnsBadRequest(Organization organization,
+        OrganizationUserBulkRequestModel model, SutProvider<OrganizationUsersController> sutProvider)
     {
-        foreach (var orgUser in orgUsers)
-        {
-            orgUser.OrganizationId = orgId;
-            orgUser.AccessPam = true;
-        }
+        sutProvider.GetDependency<IBulkEnableSecretsManagerCommand>()
+            .BulkEnableSecretsManagerAsync(Arg.Any<BulkEnableSecretsManagerRequest>())
+            .Returns(new CommandResult<ICollection<BulkCommandResult>>(
+                new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost()));
 
-        sutProvider.GetDependency<IOrganizationUserRepository>().GetManyAsync(model.Ids).Returns(orgUsers);
+        var result = await sutProvider.Sut.BulkEnableSecretsManagerVNextAsync(organization, model);
 
-        var exception = await Assert.ThrowsAsync<BadRequestException>(
-            () => sutProvider.Sut.BulkEnablePamAsync(orgId, model));
-
-        Assert.Equal(new V1_RestoreUserCommand.UsersInvalid().Message, exception.Message);
-        await sutProvider.GetDependency<IOrganizationUserRepository>()
-            .DidNotReceiveWithAnyArgs()
-            .ReplaceManyAsync(default);
+        var badRequest = Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        Assert.Equal(new V2_UpdateUserCommand.CannotAutoscaleSecretsManagerSeatsOnSelfHost().Message,
+            badRequest.Value!.Message);
     }
 
     [Theory]
@@ -190,6 +230,7 @@ public class OrganizationUsersControllerTests
     public async Task PutResetPasswordEnrollment_PasswordValidationPasses_Continues(Guid orgId, Guid userId, OrganizationUserResetPasswordEnrollmentRequestModel model,
         User user, OrganizationUser orgUser, SutProvider<OrganizationUsersController> sutProvider)
     {
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
         sutProvider.GetDependency<IUserService>().VerifySecretAsync(user, model.MasterPasswordHash).Returns(true);
         sutProvider.GetDependency<ISsoConfigRepository>().GetByOrganizationIdAsync(default).ReturnsForAnyArgs((SsoConfig)null);
@@ -199,6 +240,7 @@ public class OrganizationUsersControllerTests
             orgId,
             userId,
             model.ResetPasswordKey,
+            KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId),
             user.Id
         );
     }
@@ -263,7 +305,7 @@ public class OrganizationUsersControllerTests
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, sutProvider.GetDependency<IUserService>());
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
-            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default);
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -274,6 +316,7 @@ public class OrganizationUsersControllerTests
     {
         // Arrange
         organizationUser.OrganizationId = orgId;
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
 
         var userService = sutProvider.GetDependency<IUserService>();
         userService.GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
@@ -297,9 +340,47 @@ public class OrganizationUsersControllerTests
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(1)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey,
+                KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId), user.Id);
 
         await userService.Received(1).GetUserByPrincipalAsync(default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Accept_WhenAutoEnrollEnabledAndContainedKeyIdIsStale_ThrowsUserKeyNotCurrentBeforeAccepting(Guid orgId,
+        Guid orgUserId, OrganizationUserAcceptRequestModel model, User user, OrganizationUser organizationUser,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = orgId;
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        // A rotation on another device replaced the user key that the client wrapped
+        user.SetUserKeyId(KeyId.FromHexEncodedString(_otherKeyId));
+
+        var userService = sutProvider.GetDependency<IUserService>();
+        userService.GetUserByPrincipalAsync(default).ReturnsForAnyArgs(user);
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+
+        var policyRequirement = new ResetPasswordPolicyRequirement([
+            new PolicyDetails
+            {
+                OrganizationId = orgId,
+                PolicyData = CoreHelpers.ClassToJsonData(new ResetPasswordDataModel { AutoEnrollEnabled = true })
+            }
+        ]);
+        sutProvider.GetDependency<IPolicyRequirementQuery>().GetAsync<ResetPasswordPolicyRequirement>(user.Id)
+            .Returns(policyRequirement);
+
+        // Act
+        await Assert.ThrowsAsync<ResetPasswordKeyUserKeyNotCurrentException>(() =>
+            sutProvider.Sut.Accept(orgId, orgUserId, model));
+
+        // Assert - the invite is not accepted
+        await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
+            .AcceptOrgUserByEmailTokenAsync(default, default!, default!, default!);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -333,8 +414,8 @@ public class OrganizationUsersControllerTests
         await userService.Received(1).GetUserByPrincipalAsync(default);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(1)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
-        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(0)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
     }
 
     [Theory]
@@ -590,6 +671,134 @@ public class OrganizationUsersControllerTests
 
     [Theory]
     [BitAutoData]
+    public async Task GetResetPasswordDetails_WithV2UpgradeToken_ReturnsV2UpgradeToken(
+        Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
+        string wrappedUserKey1, string wrappedUserKey2,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = org.Id;
+        organizationUser.UserId = user.Id;
+        organizationUser.V2UpgradeToken = new V2UpgradeTokenData
+        {
+            WrappedUserKey1 = wrappedUserKey1,
+            WrappedUserKey2 = wrappedUserKey2
+        }.ToJson();
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id).Returns(user);
+        MockCanRecoverAccount(sutProvider, organizationUser, true);
+
+        // Act
+        var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
+
+        // Assert
+        Assert.NotNull(response.V2UpgradeToken);
+        Assert.Equal(wrappedUserKey1, response.V2UpgradeToken.WrappedUserKey1);
+        Assert.Equal(wrappedUserKey2, response.V2UpgradeToken.WrappedUserKey2);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task GetResetPasswordDetails_FlagEnabled_ReturnsMembershipOfOtherOrganizations(
+        bool isMemberOfOtherOrganization,
+        Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = org.Id;
+        organizationUser.UserId = user.Id;
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id).Returns(user);
+        MockCanRecoverAccount(sutProvider, organizationUser, true);
+        EnableMultiOrgCheck(sutProvider);
+
+        MockMemberships(sutProvider, isMemberOfOtherOrganization
+            ? [organizationUser, OtherMembership(user.Id, Guid.NewGuid(), OrganizationUserType.User)]
+            : [organizationUser]);
+
+        // Act
+        var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
+
+        // Assert
+        Assert.Equal(isMemberOfOtherOrganization, response.IsMemberOfOtherOrganizations);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetResetPasswordDetails_FlagDisabled_DoesNotReturnMembershipOfOtherOrganizations(
+        Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        organizationUser.OrganizationId = org.Id;
+        organizationUser.UserId = user.Id;
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUserId).Returns(organizationUser);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id).Returns(user);
+        MockCanRecoverAccount(sutProvider, organizationUser, true);
+
+        // Act
+        var response = await sutProvider.Sut.GetResetPasswordDetails(orgUserId, org);
+
+        // Assert
+        Assert.False(response.IsMemberOfOtherOrganizations);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByManyUsersAsync(default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetAccountRecoveryDetails_FlagDisabled_DoesNotReturnMembershipOfOtherOrganizations(
+        Guid organizationId,
+        OrganizationUserBulkRequestModel bulkRequestModel,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        MockRecoverableMembers(sutProvider, organizationId, bulkRequestModel);
+
+        // Act
+        var response = await sutProvider.Sut.GetAccountRecoveryDetails(organizationId, bulkRequestModel);
+
+        // Assert
+        Assert.NotEmpty(response.Data);
+        Assert.All(response.Data, r => Assert.False(r.IsMemberOfOtherOrganizations));
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByManyUsersAsync(default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetAccountRecoveryDetails_FlagEnabled_ReturnsMembershipOfOtherOrganizationsPerMember(
+        Guid organizationId,
+        OrganizationUserBulkRequestModel bulkRequestModel,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        bulkRequestModel.Ids = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+        var members = MockRecoverableMembers(sutProvider, organizationId, bulkRequestModel);
+        EnableMultiOrgCheck(sutProvider);
+
+        var (noOtherOrganizations, memberElsewhere, ownerElsewhere) = (members[0], members[1], members[2]);
+        MockMemberships(sutProvider, [
+            .. members,
+            OtherMembership(memberElsewhere.UserId!.Value, Guid.NewGuid(), OrganizationUserType.User),
+            OtherMembership(ownerElsewhere.UserId!.Value, Guid.NewGuid(), OrganizationUserType.Owner),
+        ]);
+
+        // Act
+        var response = await sutProvider.Sut.GetAccountRecoveryDetails(organizationId, bulkRequestModel);
+
+        // Assert
+        var isMemberByOrganizationUser = response.Data.ToDictionary(r => r.OrganizationUserId, r => r.IsMemberOfOtherOrganizations);
+        Assert.False(isMemberByOrganizationUser[noOtherOrganizations.Id]);
+        Assert.True(isMemberByOrganizationUser[memberElsewhere.Id]);
+        Assert.True(isMemberByOrganizationUser[ownerElsewhere.Id]);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1)
+            .GetManyByManyUsersAsync(Arg.Any<IEnumerable<Guid>>());
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task GetResetPasswordDetails_WhenCallerCannotRecoverTargetUser_ThrowsNotFound(
         Guid orgId, Guid orgUserId, OrganizationUser organizationUser, User user, Organization org,
         SutProvider<OrganizationUsersController> sutProvider)
@@ -619,6 +828,42 @@ public class OrganizationUsersControllerTests
                 organizationUser,
                 Arg.Is<IEnumerable<IAuthorizationRequirement>>(x => x.SingleOrDefault() is RecoverAccountAuthorizationRequirement))
             .Returns(authorized ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+    }
+
+    private static void EnableMultiOrgCheck(SutProvider<OrganizationUsersController> sutProvider) =>
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.AccountRecoveryMultiOrgCheck).Returns(true);
+
+    private static OrganizationUser OtherMembership(Guid userId, Guid organizationId, OrganizationUserType type) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            UserId = userId,
+            Type = type,
+            Status = OrganizationUserStatusType.Confirmed,
+        };
+
+    private static void MockMemberships(SutProvider<OrganizationUsersController> sutProvider,
+        params OrganizationUser[] memberships) =>
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyByManyUsersAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(memberships);
+
+    private static List<OrganizationUser> MockRecoverableMembers(
+        SutProvider<OrganizationUsersController> sutProvider, Guid organizationId,
+        OrganizationUserBulkRequestModel bulkRequestModel)
+    {
+        var members = MockAccountRecoveryCandidates(sutProvider, organizationId, bulkRequestModel);
+        foreach (var member in members)
+        {
+            MockCanRecoverAccount(sutProvider, member, true);
+        }
+
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetManyAccountRecoveryDetailsByOrganizationUserAsync(organizationId, Arg.Any<IEnumerable<Guid>>())
+            .Returns(members.Select(m => new OrganizationUserResetPasswordDetails { OrganizationUserId = m.Id }).ToList());
+
+        return members;
     }
 
     private static List<OrganizationUser> MockAccountRecoveryCandidates(
@@ -712,8 +957,8 @@ public class OrganizationUsersControllerTests
         // Assert
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().Received(0)
             .AcceptOrgUserByEmailTokenAsync(orgUserId, user, model.Token, userService);
-        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().Received(0)
-            .UpdateUserResetPasswordEnrollmentAsync(orgId, user.Id, model.ResetPasswordKey, user.Id);
+        await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
 
         await userService.Received(1).GetUserByPrincipalAsync(default);
 
@@ -909,13 +1154,14 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
 
         sutProvider.GetDependency<IConfirmOrganizationInviteLinkCommand>()
             .ConfirmAsync(Arg.Any<ConfirmOrganizationInviteLinkRequest>())
-            .Returns(new CommandResult(new None()));
+            .Returns(new None());
 
         // Act
         var result = await sutProvider.Sut.ConfirmInviteLink(model);
@@ -929,13 +1175,142 @@ public class OrganizationUsersControllerTests
                 r.User == user &&
                 r.OrgUserKey == model.OrgUserKey &&
                 r.ResetPasswordKey == model.ResetPasswordKey &&
+                Equals(r.ResetPasswordKeyContainedKeyId, KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId)) &&
                 r.DefaultUserCollectionName == model.DefaultUserCollectionName));
     }
 
     [Theory, BitAutoData]
-    public async Task ConfirmInviteLink_WhenCommandReturnsError_ReturnsBadRequest(
+    public async Task ConfirmInviteLink_WhenCommandReturnsError_ReturnsValidationProblem(
         User user,
         ConfirmOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IConfirmOrganizationInviteLinkCommand>()
+            .ConfirmAsync(Arg.Any<ConfirmOrganizationInviteLinkRequest>())
+            .Returns(new EmailDomainNotAllowedError("Acme"));
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmInviteLink(model);
+
+        // Assert
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ConfirmInviteLink_WhenInviteLinkNotFound_Returns404ValidationProblem(
+        User user,
+        ConfirmOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IConfirmOrganizationInviteLinkCommand>()
+            .ConfirmAsync(Arg.Any<ConfirmOrganizationInviteLinkRequest>())
+            .Returns(new InviteLinkNotFoundError());
+
+        // Act
+        var result = await sutProvider.Sut.ConfirmInviteLink(model);
+
+        // Assert
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptInviteLink_WithValidInput_ReturnsOk(
+        User user,
+        OrganizationUser organizationUser,
+        AcceptOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .AcceptAsync(Arg.Any<AcceptOrganizationInviteLinkRequest>())
+            .Returns(organizationUser);
+
+        // Act
+        var result = await sutProvider.Sut.AcceptInviteLink(model);
+
+        // Assert
+        Assert.IsType<Ok>(result);
+        await sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .Received(1)
+            .AcceptAsync(Arg.Is<AcceptOrganizationInviteLinkRequest>(r =>
+                r.OrganizationId == model.OrganizationId &&
+                r.Code == model.Code &&
+                r.User == user &&
+                r.ResetPasswordKey == model.ResetPasswordKey &&
+                Equals(r.ResetPasswordKeyContainedKeyId, KeyId.FromHexEncodedString(_resetPasswordKeyContainedKeyId))));
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptInviteLink_WhenCommandReturnsError_ReturnsValidationProblem(
+        User user,
+        AcceptOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .AcceptAsync(Arg.Any<AcceptOrganizationInviteLinkRequest>())
+            .Returns(new EmailDomainNotAllowedError("Acme"));
+
+        // Act
+        var result = await sutProvider.Sut.AcceptInviteLink(model);
+
+        // Assert
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptInviteLink_WhenInviteLinkNotFound_Returns404ValidationProblem(
+        User user,
+        AcceptOrganizationInviteLinkRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IAcceptOrganizationInviteLinkCommand>()
+            .AcceptAsync(Arg.Any<AcceptOrganizationInviteLinkRequest>())
+            .Returns(new InviteLinkNotFoundError());
+
+        // Act
+        var result = await sutProvider.Sut.AcceptInviteLink(model);
+
+        // Assert
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetInvite_WhenQueryReturnsError_ReturnsValidationProblem(
+        User user,
+        GetOrganizationInviteRequestModel model,
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
@@ -943,15 +1318,39 @@ public class OrganizationUsersControllerTests
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns(user);
 
-        sutProvider.GetDependency<IConfirmOrganizationInviteLinkCommand>()
-            .ConfirmAsync(Arg.Any<ConfirmOrganizationInviteLinkRequest>())
-            .Returns(new CommandResult(new EmailDomainNotAllowed(string.Empty)));
+        sutProvider.GetDependency<IGetOrganizationInviteQuery>()
+            .GetInviteAsync(Arg.Any<GetOrganizationInviteRequest>())
+            .Returns(new EmailDomainNotAllowedError("Acme"));
 
         // Act
-        var result = await sutProvider.Sut.ConfirmInviteLink(model);
+        var result = await sutProvider.Sut.GetInvite(model);
 
         // Assert
-        Assert.IsType<BadRequest<ErrorResponseModel>>(result);
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetInvite_WhenInviteLinkNotFound_Returns404ValidationProblem(
+        User user,
+        GetOrganizationInviteRequestModel model,
+        SutProvider<OrganizationUsersController> sutProvider)
+    {
+        // Arrange
+        sutProvider.GetDependency<IUserService>()
+            .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
+            .Returns(user);
+
+        sutProvider.GetDependency<IGetOrganizationInviteQuery>()
+            .GetInviteAsync(Arg.Any<GetOrganizationInviteRequest>())
+            .Returns(new InviteLinkNotFoundError());
+
+        // Act
+        var result = await sutProvider.Sut.GetInvite(model);
+
+        // Assert
+        var problem = Assert.IsType<BitwardenValidationProblemResult>(result);
+        Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
     }
 
     [Theory, BitAutoData]
@@ -960,6 +1359,7 @@ public class OrganizationUsersControllerTests
         SutProvider<OrganizationUsersController> sutProvider)
     {
         // Arrange
+        model.ResetPasswordKeyContainedKeyId = _resetPasswordKeyContainedKeyId;
         sutProvider.GetDependency<IUserService>()
             .GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>())
             .Returns((User?)null);

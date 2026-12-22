@@ -1,4 +1,6 @@
 ﻿using Bit.Core.Billing.Pricing;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
+using Bit.Core.Billing.Settings;
 using Bit.Core.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -24,7 +26,7 @@ public class ServiceCollectionExtensionsTests
             PricingApiKey = ApiKey
         });
         services.AddLogging();
-        services.AddPricingClient();
+        services.AddPricingClient(new BillingCapabilitySettings());
 
         using var provider = services.BuildServiceProvider();
 
@@ -45,7 +47,7 @@ public class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddSingleton(new GlobalSettings { PricingUri = "https://test.com/" });
         services.AddLogging();
-        services.AddPricingClient();
+        services.AddPricingClient(new BillingCapabilitySettings());
 
         using var provider = services.BuildServiceProvider();
 
@@ -56,5 +58,38 @@ public class ServiceCollectionExtensionsTests
 
         // Assert
         Assert.False(httpClient.DefaultRequestHeaders.Contains(PricingApiKeyHeader));
+    }
+
+    [Fact]
+    public void AddPricingClient_NoPaymentProcessor_ResolvesStaticPricingClient()
+    {
+        using var provider = BuildProvider(new BillingCapabilitySettings { HasPaymentProcessor = false });
+
+        Assert.IsType<StaticPricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    [Fact]
+    public void AddPricingClient_HasPaymentProcessor_ResolvesHttpPricingClient()
+    {
+        using var provider = BuildProvider(new BillingCapabilitySettings { HasPaymentProcessor = true });
+
+        Assert.IsType<PricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    [Fact]
+    public void AddPricingClient_DefaultCapability_ResolvesHttpPricingClient()
+    {
+        using var provider = BuildProvider(new BillingCapabilitySettings());
+
+        Assert.IsType<PricingClient>(provider.GetRequiredService<IPricingClient>());
+    }
+
+    private static ServiceProvider BuildProvider(BillingCapabilitySettings capability)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new GlobalSettings { PricingUri = "https://test.com/" });
+        services.AddLogging();
+        services.AddPricingClient(capability);
+        return services.BuildServiceProvider();
     }
 }

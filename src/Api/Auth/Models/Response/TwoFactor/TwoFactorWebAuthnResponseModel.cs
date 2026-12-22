@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Models.Api;
+using Bit.Core.Settings;
 
 namespace Bit.Api.Auth.Models.Response.TwoFactor;
 
@@ -9,10 +10,11 @@ namespace Bit.Api.Auth.Models.Response.TwoFactor;
 /// </summary>
 public class TwoFactorWebAuthnResponseModel : ResponseModel
 {
-    public TwoFactorWebAuthnResponseModel(User user, string userVerificationToken)
+    public TwoFactorWebAuthnResponseModel(User user, string userVerificationToken,
+        GlobalSettings.WebAuthnSettings webAuthnSettings)
         : base("twoFactorWebAuthn")
     {
-        WebAuthn = new TwoFactorWebAuthnDetails(user);
+        WebAuthn = new TwoFactorWebAuthnDetails(user, webAuthnSettings);
         UserVerificationToken = userVerificationToken;
     }
 

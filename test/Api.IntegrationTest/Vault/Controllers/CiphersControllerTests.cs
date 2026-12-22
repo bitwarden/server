@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Api.Vault.Models.Request;
@@ -10,7 +11,6 @@ using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
-using Bit.Core.Services;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
@@ -20,12 +20,16 @@ namespace Bit.Api.IntegrationTest.Vault.Controllers;
 
 public class CiphersControllerTests : IClassFixture<ApiApplicationFactory>, IAsyncLifetime
 {
+    private const string ValidEncString =
+        "2.AAECAwQFBgcICQoLDA0ODw==|aGVsbG8=|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
     private const string _mockEncryptedString =
         "2.3Uk+WNBIoU5xzmVFNcoWzz==|1MsPIYuRfdOHfu/0uY6H2Q==|/98sp4wb6pHP1VTZ9JcNCYgQjEUMFPlqJgCwRk1YXKg=";
 
     private readonly HttpClient _client;
     private readonly ApiApplicationFactory _factory;
     private readonly LoginHelper _loginHelper;
+    private readonly IUserRepository _userRepository;
+    private readonly ICipherRepository _cipherRepository;
 
     private string _ownerEmail = null!;
     private Organization _organization = null!;
@@ -34,14 +38,16 @@ public class CiphersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
     {
         _factory = factory;
         _factory.SubstituteService<IPushNotificationService>(_ => { });
-        _factory.SubstituteService<IFeatureService>(_ => { });
+        _factory.SubstituteService<Bitwarden.Server.Sdk.Features.IFeatureService>(_ => { });
         _client = factory.CreateClient();
         _loginHelper = new LoginHelper(_factory, _client);
+        _userRepository = _factory.GetService<IUserRepository>();
+        _cipherRepository = _factory.GetService<ICipherRepository>();
     }
 
     public async Task InitializeAsync()
     {
-        _ownerEmail = $"integration-test{Guid.NewGuid()}@example.com";
+        _ownerEmail = $"integration-test{Guid.NewGuid()}@bitwarden.com";
         await _factory.LoginWithNewAccount(_ownerEmail);
 
         (_organization, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
@@ -57,12 +63,66 @@ public class CiphersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
 
         // Turn on the Organization Data Ownership ("use my items") policy.
         await OrganizationTestHelpers.EnableOrganizationDataOwnershipPolicyAsync(_factory, _organization.Id);
+
+        await _loginHelper.LoginAsync(_ownerEmail);
     }
 
     public Task DisposeAsync()
     {
         _client.Dispose();
         return Task.CompletedTask;
+    }
+
+    private async Task<Cipher> CreateCorruptLoginCipherAsync()
+    {
+        var user = await _userRepository.GetByEmailAsync(_ownerEmail);
+        Assert.NotNull(user);
+
+        return await _cipherRepository.CreateAsync(new Cipher
+        {
+            Type = CipherType.Login,
+            UserId = user.Id,
+            // Not valid JSON, and not a blob-encrypted ("format_version") payload either, so it
+            // exercises the same JsonException path as the Fido2 credential check.
+            Data = "not valid json{",
+        });
+    }
+
+    [Fact]
+    public async Task Get_CipherHasCorruptData_ReturnsGracefullyWithoutCrashing()
+    {
+        var cipher = await CreateCorruptLoginCipherAsync();
+
+        var response = await _client.GetAsync($"/ciphers/{cipher.Id}");
+        response.EnsureSuccessStatusCode();
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+
+        Assert.Equal(cipher.Data, root.GetProperty("data").GetString());
+        // The typed field could not be parsed from the corrupt Data, so it is left null rather
+        // than causing the request to fail.
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("login").ValueKind);
+    }
+
+    [Fact]
+    public async Task Put_CipherHasCorruptData_OverwritesSuccessfully()
+    {
+        var cipher = await CreateCorruptLoginCipherAsync();
+
+        var model = new CipherRequestModel
+        {
+            Type = CipherType.Login,
+            Name = ValidEncString,
+            Data = "{}",
+        };
+
+        var response = await _client.PutAsJsonAsync($"/ciphers/{cipher.Id}", model);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var updatedCipher = await _cipherRepository.GetByIdAsync(cipher.Id);
+        Assert.NotNull(updatedCipher);
+        Assert.Equal("{}", updatedCipher.Data);
     }
 
     public static IEnumerable<object[]> EditorRoles =>
@@ -379,6 +439,125 @@ public class CiphersControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
         var collectionIds = await collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipherId);
         Assert.Contains(defaultCollectionId, collectionIds);
         Assert.Contains(sharedCollectionId, collectionIds);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PostAdmin_CannotCreateCipherInAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var collectionCipherRepository = _factory.GetService<ICollectionCipherRepository>();
+
+        var (editorEmail, _, defaultCollectionId, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+        var orgCipherCountBefore = (await _cipherRepository.GetManyByOrganizationIdAsync(_organization.Id)).Count;
+
+        // Act: the editor creates an organization cipher directly in another member's default ("My Items") collection.
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PostAsJsonAsync("ciphers/admin", new CipherCreateRequestModel
+        {
+            CollectionIds = [defaultCollectionId],
+            Cipher = new CipherRequestModel
+            {
+                Type = CipherType.Login,
+                OrganizationId = _organization.Id.ToString(),
+                Name = _mockEncryptedString,
+                Data = "{}"
+            }
+        });
+
+        // Assert: the request is rejected and nothing is created.
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var orgCipherCountAfter = (await _cipherRepository.GetManyByOrganizationIdAsync(_organization.Id)).Count;
+        Assert.Equal(orgCipherCountBefore, orgCipherCountAfter);
+
+        var defaultCollectionCiphers = (await collectionCipherRepository.GetManyByOrganizationIdAsync(_organization.Id))
+            .Where(cc => cc.CollectionId == defaultCollectionId);
+        Assert.Single(defaultCollectionCiphers);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PostAdmin_CanCreateCipherInTheirOwnDefaultCollection(OrganizationUserType editorType)
+    {
+        var collectionRepository = _factory.GetService<ICollectionRepository>();
+        var collectionCipherRepository = _factory.GetService<ICollectionCipherRepository>();
+
+        // Custom members need the EditAnyCollection permission; Owners/Admins rely on the org setting.
+        var permissions = editorType == OrganizationUserType.Custom
+            ? new Permissions { EditAnyCollection = true }
+            : null;
+
+        var (editorEmail, editor) = await OrganizationTestHelpers.CreateNewUserWithAccountAsync(
+            _factory, _organization.Id, editorType, permissions);
+
+        var defaultCollection = new Collection
+        {
+            OrganizationId = _organization.Id,
+            Name = "My Items",
+            Type = CollectionType.DefaultUserCollection
+        };
+        await collectionRepository.CreateAsync(defaultCollection, null, [new CollectionAccessSelection
+            { Id = editor.Id, ReadOnly = false, HidePasswords = false, Manage = true }
+        ]);
+
+        // Act: the editor creates an organization cipher in their own default ("My Items") collection.
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PostAsJsonAsync("ciphers/admin", new CipherCreateRequestModel
+        {
+            CollectionIds = [defaultCollection.Id],
+            Cipher = new CipherRequestModel
+            {
+                Type = CipherType.Login,
+                OrganizationId = _organization.Id.ToString(),
+                Name = _mockEncryptedString,
+                Data = "{}"
+            }
+        });
+
+        // Assert: the cipher is created in the editor's own default collection.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var cipherId = document.RootElement.GetProperty("id").GetGuid();
+        var collectionIds = await collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipherId);
+        Assert.Contains(defaultCollection.Id, collectionIds);
+    }
+
+    [Theory]
+    [MemberData(nameof(EditorRoles))]
+    public async Task PostBulkCollections_CannotAddCipherToAnotherUsersDefaultCollection(OrganizationUserType editorType)
+    {
+        var collectionCipherRepository = _factory.GetService<ICollectionCipherRepository>();
+
+        var (editorEmail, _, defaultCollectionId, _) = await ArrangeCipherInDefaultCollectionAsync(editorType);
+
+        // An unassigned organization cipher, so no other collection rule applies to it.
+        var cipher = new Cipher
+        {
+            Type = CipherType.Login,
+            OrganizationId = _organization.Id,
+            Data = "{}"
+        };
+        await _cipherRepository.CreateAsync(cipher, Array.Empty<Guid>());
+
+        // Act: the editor adds the cipher to another member's default ("My Items") collection.
+        await _loginHelper.LoginAsync(editorEmail);
+
+        var response = await _client.PostAsJsonAsync("ciphers/bulk-collections", new CipherBulkUpdateCollectionsRequestModel
+        {
+            OrganizationId = _organization.Id,
+            CipherIds = [cipher.Id],
+            CollectionIds = [defaultCollectionId],
+            RemoveCollections = false
+        });
+
+        // Assert: the request is rejected the same way an unauthorized one is, and the cipher is not linked.
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        var collectionIds = await collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id);
+        Assert.DoesNotContain(defaultCollectionId, collectionIds);
     }
 
     /// <summary>

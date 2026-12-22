@@ -16,6 +16,7 @@ public static class ExceptionHandlingEndpointExtensions
         new(StatusCodes.Status402PaymentRequired, typeof(ErrorResponseModel), ["application/json"]),
         new(StatusCodes.Status404NotFound, typeof(ErrorResponseModel), ["application/json"]),
         new(StatusCodes.Status409Conflict, typeof(ErrorResponseModel), ["application/json"]),
+        new(StatusCodes.Status422UnprocessableEntity, typeof(ErrorResponseModel), ["application/json"]),
         new(StatusCodes.Status500InternalServerError, typeof(ErrorResponseModel), ["application/json"]),
     ];
 
@@ -36,7 +37,7 @@ public static class ExceptionHandlingEndpointExtensions
     ///   </description></item>
     ///   <item><description>
     ///     Exception message, stack trace, and inner-exception message in <c>Development</c> are attached only
-    ///     to the unhandled 500 response, never to a modelled 400/401/402/404/409.
+    ///     to the unhandled 500 response, never to a modelled 400/401/402/404/409/422.
     ///   </description></item>
     ///   <item><description>
     ///     <see cref="AggregateException"/> is not handled and falls through to the default 500 branch.

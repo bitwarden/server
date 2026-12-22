@@ -51,6 +51,9 @@ public class OrganizationArgs : IArgumentModel
     [Option("mangle", Description = "Enable mangling for test isolation")]
     public bool Mangle { get; set; } = false;
 
+    [Option("no-data-protection", Description = "Write User.Key and User.MasterPassword without the server's data protection, so a server with different data-protection keys can read them. DEV/QA only")]
+    public bool NoDataProtection { get; set; }
+
     [Option("password", Description = "Password for all seeded accounts (default: asdfasdfasdf)")]
     public string? Password { get; set; }
 
@@ -78,6 +81,18 @@ public class OrganizationArgs : IArgumentModel
     [Option("limit-collection-deletion", Description = "Restrict collection deletion to admins/owners")]
     public bool? LimitCollectionDeletion { get; set; }
 
+    [Option("use-pam", Description = "Enable Privileged Access Management for the organization. Seeded members are created with PAM access.")]
+    public bool? UsePam { get; set; }
+
+    [Option("use-sm", Description = "Enable Secrets Manager. Every seeded member gets Secrets Manager access. Not valid on families-annually.")]
+    public bool UseSecretsManager { get; set; }
+
+    [Option("sm-seats", Description = "Secrets Manager seats (default: the organization's seats, or 2 on free). Requires --use-sm.")]
+    public int? SmSeats { get; set; }
+
+    [Option("sm-machine-account-limit", Description = "Secrets Manager machine account limit (default: the plan's base: 50 on enterprise and teams-annually, 20 on teams-monthly and teams-starter, 3 on free). Requires --use-sm.")]
+    public int? SmMachineAccountLimit { get; set; }
+
     [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and subscription for the organization. Requires a sk_test_ key and pricingUri; not valid with --plan-type free.")]
     public bool StripeBilling { get; set; }
 
@@ -86,6 +101,12 @@ public class OrganizationArgs : IArgumentModel
 
     [Option("trial-days", Description = "Trial length in days, 1-30 (default: 30). Requires --stripe-billing; not valid with --skip-trial.")]
     public int? TrialDays { get; set; }
+
+    [Option("stripe-card", Description = "Stripe test card: visa (default), mastercard, amex, fails-on-charge, or requires-authentication. Requires --stripe-billing.")]
+    public string? StripeCard { get; set; }
+
+    [Option("stripe-address", Description = "Billing address: us (default), us-alaska, de, de-vat, or ph. Requires --stripe-billing.")]
+    public string? StripeAddress { get; set; }
 
     public void Validate()
     {
@@ -116,12 +137,18 @@ public class OrganizationArgs : IArgumentModel
 
         var planType = PlanFeatures.Parse(PlanType);
 
-        StripeBillingArgs.Validate(StripeBilling, SkipTrial, TrialDays);
+        StripeBillingArgs.Validate(StripeBilling, SkipTrial, TrialDays, StripeCard, StripeAddress);
 
         if (StripeBilling && planType == CorePlanType.Free)
         {
             throw new ArgumentException(
                 "The Free plan has no Stripe subscription. Choose a paid --plan-type or drop --stripe-billing.");
+        }
+
+        if (!UseSecretsManager && (SmSeats.HasValue || SmMachineAccountLimit.HasValue))
+        {
+            throw new ArgumentException(
+                "--sm-seats and --sm-machine-account-limit only apply to Secrets Manager. Add --use-sm or drop them.");
         }
 
         if (KdfIterations < 5_000)
@@ -152,7 +179,7 @@ public class OrganizationArgs : IArgumentModel
         OwnerEmail = OwnerEmail,
         PlanType = PlanFeatures.Parse(PlanType),
         KdfIterations = KdfIterations,
-        StripeBilling = StripeBillingArgs.ToOptions(StripeBilling, SkipTrial, TrialDays),
+        StripeBilling = StripeBillingArgs.ToOptions(StripeBilling, SkipTrial, TrialDays, StripeCard, StripeAddress),
         Overrides = new()
         {
             UseAutomaticUserConfirmation = UseAutomaticUserConfirmation,
@@ -160,6 +187,10 @@ public class OrganizationArgs : IArgumentModel
             LimitItemDeletion = LimitItemDeletion,
             LimitCollectionCreation = LimitCollectionCreation,
             LimitCollectionDeletion = LimitCollectionDeletion,
+            UsePam = UsePam,
+            SecretsManager = UseSecretsManager
+                ? new SecretsManagerOptions { Seats = SmSeats, MachineAccountLimit = SmMachineAccountLimit }
+                : null,
         },
     };
 

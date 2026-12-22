@@ -37,6 +37,7 @@ public class StripePaymentService : IStripePaymentService
     private readonly IStripeAdapter _stripeAdapter;
     private readonly IGlobalSettings _globalSettings;
     private readonly IPricingClient _pricingClient;
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery;
 
     public StripePaymentService(
         ITransactionRepository transactionRepository,
@@ -44,7 +45,8 @@ public class StripePaymentService : IStripePaymentService
         IStripeAdapter stripeAdapter,
         Braintree.IBraintreeGateway braintreeGateway,
         IGlobalSettings globalSettings,
-        IPricingClient pricingClient)
+        IPricingClient pricingClient,
+        ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery)
     {
         _transactionRepository = transactionRepository;
         _logger = logger;
@@ -52,6 +54,7 @@ public class StripePaymentService : IStripePaymentService
         _btGateway = braintreeGateway;
         _globalSettings = globalSettings;
         _pricingClient = pricingClient;
+        _subscriptionChangesBlockedQuery = subscriptionChangesBlockedQuery;
     }
 
     // TODO: Remove with FF: pm-32581-use-update-organization-subscription-command -> Updated SetUpSponsorshipCommand
@@ -559,14 +562,18 @@ public class StripePaymentService : IStripePaymentService
             // would put it at 5, over Stripe's 4-level expand cap (the 2025-09-30.clover
             // change wrapped Coupon under Discount.Source). AppliesTo is filled in by
             // EnsureDiscountCouponAppliesToAsync's per-coupon refetch below.
-            new SubscriptionGetOptions { Expand = ["customer.discount.source.coupon", "discounts.source.coupon.applies_to", "test_clock"] });
+            new SubscriptionGetOptions { Expand = ["customer.discount.source.coupon", "discounts.source.coupon.applies_to", "test_clock", "schedule"] });
 
         if (subscription == null)
         {
             return subscriptionInfo;
         }
 
-        subscriptionInfo.Subscription = new SubscriptionInfo.BillingSubscription(subscription);
+        subscriptionInfo.Subscription = new SubscriptionInfo.BillingSubscription(subscription)
+        {
+            SubscriptionChangesBlocked = subscriber is Organization organization &&
+                                         await _subscriptionChangesBlockedQuery.Run(organization, subscription)
+        };
 
         // Discount selection priority:
         // 1. Customer-level discount (applies to all subscriptions for the customer)

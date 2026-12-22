@@ -13,13 +13,17 @@ public static class AccessAuditEventKindNames
     public const string RequestCancelled = "requestCancelled";
     public const string RequestExpiredUnanswered = "requestExpiredUnanswered";
     public const string RequestExpiredUnactivated = "requestExpiredUnactivated";
+    public const string RequestSubmissionRejected = "requestSubmissionRejected";
     public const string LeaseActivated = "leaseActivated";
     public const string LeaseActivationRejected = "leaseActivationRejected";
     public const string LeaseExtended = "leaseExtended";
     public const string LeaseRevoked = "leaseRevoked";
     public const string LeaseExpired = "leaseExpired";
+    public const string LeaseEndedByRequestor = "leaseEndedByRequestor";
     public const string CredentialAccessed = "credentialAccessed";
     public const string CredentialAccessDenied = "credentialAccessDenied";
+    public const string CredentialUngated = "credentialUngated";
+    public const string VaultExported = "vaultExported";
     public const string RuleCreated = "ruleCreated";
     public const string RuleUpdated = "ruleUpdated";
     public const string RuleDeleted = "ruleDeleted";
@@ -43,6 +47,7 @@ public static class AccessAuditEventKindNames
     public const string RotationReportRejected = "rotationReportRejected";
     public const string ManualRotationDue = "manualRotationDue";
     public const string ManualRotationRecorded = "manualRotationRecorded";
+    public const string RotationConfigUpdated = "rotationConfigUpdated";
     public const string AccessConnectorRegistered = "accessConnectorRegistered";
     public const string AccessConnectorRevoked = "accessConnectorRevoked";
     public const string AccessConnectorDisabled = "accessConnectorDisabled";
@@ -56,6 +61,7 @@ public static class AccessAuditEventKindNames
     public const string TargetSystemRenamed = "targetSystemRenamed";
     public const string TargetSystemPolicyUpdated = "targetSystemPolicyUpdated";
     public const string TargetSystemDeleted = "targetSystemDeleted";
+    public const string TargetSystemUpdated = "targetSystemUpdated";
 
     public static string From(AccessAuditEventKind kind) => kind switch
     {
@@ -65,13 +71,17 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.RequestCancelled => RequestCancelled,
         AccessAuditEventKind.RequestExpiredUnanswered => RequestExpiredUnanswered,
         AccessAuditEventKind.RequestExpiredUnactivated => RequestExpiredUnactivated,
+        AccessAuditEventKind.RequestSubmissionRejected => RequestSubmissionRejected,
         AccessAuditEventKind.LeaseActivated => LeaseActivated,
         AccessAuditEventKind.LeaseActivationRejected => LeaseActivationRejected,
         AccessAuditEventKind.LeaseExtended => LeaseExtended,
         AccessAuditEventKind.LeaseRevoked => LeaseRevoked,
         AccessAuditEventKind.LeaseExpired => LeaseExpired,
+        AccessAuditEventKind.LeaseEndedByRequestor => LeaseEndedByRequestor,
         AccessAuditEventKind.CredentialAccessed => CredentialAccessed,
         AccessAuditEventKind.CredentialAccessDenied => CredentialAccessDenied,
+        AccessAuditEventKind.CredentialUngated => CredentialUngated,
+        AccessAuditEventKind.VaultExported => VaultExported,
         AccessAuditEventKind.RuleCreated => RuleCreated,
         AccessAuditEventKind.RuleUpdated => RuleUpdated,
         AccessAuditEventKind.RuleDeleted => RuleDeleted,
@@ -95,6 +105,7 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.RotationReportRejected => RotationReportRejected,
         AccessAuditEventKind.ManualRotationDue => ManualRotationDue,
         AccessAuditEventKind.ManualRotationRecorded => ManualRotationRecorded,
+        AccessAuditEventKind.RotationConfigUpdated => RotationConfigUpdated,
         AccessAuditEventKind.AccessConnectorRegistered => AccessConnectorRegistered,
         AccessAuditEventKind.AccessConnectorRevoked => AccessConnectorRevoked,
         AccessAuditEventKind.AccessConnectorDisabled => AccessConnectorDisabled,
@@ -108,6 +119,7 @@ public static class AccessAuditEventKindNames
         AccessAuditEventKind.TargetSystemRenamed => TargetSystemRenamed,
         AccessAuditEventKind.TargetSystemPolicyUpdated => TargetSystemPolicyUpdated,
         AccessAuditEventKind.TargetSystemDeleted => TargetSystemDeleted,
+        AccessAuditEventKind.TargetSystemUpdated => TargetSystemUpdated,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -118,8 +130,23 @@ public static class AccessAuditEventKindNames
         Enum.GetValues<AccessAuditEventKind>().ToDictionary(From, kind => kind, StringComparer.Ordinal);
 
     /// <summary>
-    /// Reads a wire name back into its kind. False for an unknown name.
+    /// Names that older web bundles still post in the kind filter. Parse-only; drop once no such bundle can be open.
+    /// </summary>
+    private static readonly Dictionary<string, AccessAuditEventKind> _preRenameFleetNames = new(StringComparer.Ordinal)
+    {
+        ["daemonRegistered"] = AccessAuditEventKind.AccessConnectorRegistered,
+        ["daemonRevoked"] = AccessAuditEventKind.AccessConnectorRevoked,
+        ["daemonDisabled"] = AccessAuditEventKind.AccessConnectorDisabled,
+        ["daemonEnabled"] = AccessAuditEventKind.AccessConnectorEnabled,
+        ["daemonDeleted"] = AccessAuditEventKind.AccessConnectorDeleted,
+        ["daemonAssignedToTarget"] = AccessAuditEventKind.AccessConnectorAssignedToTarget,
+        ["daemonUnassignedFromTarget"] = AccessAuditEventKind.AccessConnectorUnassignedFromTarget,
+    };
+
+    /// <summary>
+    /// Reads a wire name, or a name in <see cref="_preRenameFleetNames"/>, back into its kind. False for an unknown
+    /// name.
     /// </summary>
     public static bool TryParse(string name, out AccessAuditEventKind kind) =>
-        _byName.TryGetValue(name, out kind);
+        _byName.TryGetValue(name, out kind) || _preRenameFleetNames.TryGetValue(name, out kind);
 }

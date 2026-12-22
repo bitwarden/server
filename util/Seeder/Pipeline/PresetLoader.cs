@@ -1,4 +1,7 @@
-﻿using Bit.Core.Auth.Enums;
+﻿using System.Text.Json;
+using Bit.Core.AdminConsole.Enums;
+using Bit.Core.Auth.Enums;
+using Bit.Core.Enums;
 using Bit.Core.Vault.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
@@ -23,7 +26,7 @@ internal static class PresetLoader
     /// <param name="services">The service collection to register steps in</param>
     /// <param name="stripeBilling">
     /// When set, adds real Stripe test-environment billing. Organization presets only — individual presets
-    /// ignore it, and the CLI rejects the combination before reaching here (premium billing is a later task).
+    /// ignore it, and the CLI rejects the combination before reaching here.
     /// </param>
     /// <exception cref="InvalidOperationException">Thrown when preset lacks organization configuration</exception>
     internal static void RegisterRecipe(
@@ -33,7 +36,7 @@ internal static class PresetLoader
         StripeBillingOptions? stripeBilling = null)
     {
         var preset = reader.Read<SeedPreset>($"presets.{presetName}");
-        PresetValidator.Validate(preset, presetName);
+        PresetValidator.Validate(preset, presetName, reader);
 
         if (preset.IsIndividual)
         {
@@ -97,7 +100,7 @@ internal static class PresetLoader
     /// Builds a recipe from preset configuration, resolving fixtures and generation counts.
     /// </summary>
     /// <remarks>
-    /// Resolution order: Org → OrgApiKey → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → PersonalCiphers
+    /// Resolution order: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → DefaultCollections → PersonalCiphers
     /// </remarks>
     private static void BuildRecipe(
         string presetName,
@@ -114,7 +117,8 @@ internal static class PresetLoader
 
         if (org.Fixture is not null)
         {
-            builder.UseOrganization(org.Fixture, org.PlanType, org.Seats, ToOverrides(org));
+            builder.UseOrganization(
+                org.Fixture, org.PlanType, org.Seats, ToOverrides(org));
 
             // If using a fixture and domain not explicitly provided, read it from the fixture
             if (domain is null)
@@ -126,11 +130,18 @@ internal static class PresetLoader
         else if (org.Name is not null && org.Domain is not null)
         {
             var planType = PlanFeatures.Parse(org.PlanType);
-            builder.CreateOrganization(org.Name, org.Domain, org.Seats, planType, ToOverrides(org));
+            builder.CreateOrganization(
+                org.Name, org.Domain, org.Seats, planType, ToOverrides(org));
             domain = org.Domain;
         }
 
         builder.AddOrganizationApiKey();
+
+        var policies = ParsePolicies(preset.Policies);
+        if (policies.Count > 0)
+        {
+            builder.AddPolicies(policies);
+        }
 
         if (org.ClaimedDomains is { Count: > 0 })
         {
@@ -144,7 +155,8 @@ internal static class PresetLoader
                     ?? throw new InvalidOperationException(
                         $"Preset '{presetName}' has an 'sso' block without an 'identifier'."),
                 preset.Sso.Provider,
-                ParseMemberDecryptionType(preset.Sso.EncryptionType));
+                ParseMemberDecryptionType(preset.Sso.EncryptionType),
+                preset.Sso.KeyConnectorUrl);
         }
 
         if (preset.Roster?.Fixture is not null)
@@ -164,6 +176,7 @@ internal static class PresetLoader
             preset.Ciphers?.Count > 0 ||
             preset.PersonalCiphers?.CountPerUser > 0 ||
             preset.Folders == true ||
+            preset.DefaultCollections is not null ||
             density?.FolderDistribution is not null ||
             density?.PersonalCipherDistribution is not null))
         {
@@ -172,17 +185,39 @@ internal static class PresetLoader
 
         if (preset.Users is not null)
         {
-            builder.AddUsers(preset.Users.Count, preset.Users.RealisticStatusMix);
+            builder.AddUsers(
+                preset.Users.Count,
+                preset.Users.RealisticStatusMix,
+                ParseStatusMix(preset.Users.StatusMix),
+                preset.Users.AdminCount);
         }
+
+        var shape = preset.AccessShape;
+        var shapeSeed = shape?.Seed ?? 1;
 
         if (preset.Groups is not null)
         {
-            builder.AddGroups(preset.Groups.Count, density);
+            if (shape?.Groups is not null)
+            {
+                builder.AddShapedGroups(preset.Groups.Count, shape, shapeSeed);
+            }
+            else
+            {
+                builder.AddGroups(preset.Groups.Count, density);
+            }
         }
 
         if (preset.Collections is not null)
         {
-            builder.AddCollections(preset.Collections.Count, density);
+            if (shape is not null)
+            {
+                builder.AddShapedCollections(preset.Collections.Count, shape,
+                    density?.PermissionDistribution ?? PermissionDistributions.Enterprise, shapeSeed);
+            }
+            else
+            {
+                builder.AddCollections(preset.Collections.Count, density);
+            }
         }
 
         if (preset.Folders == true || density?.FolderDistribution is not null)
@@ -217,6 +252,18 @@ internal static class PresetLoader
             builder.CreateCipherFavorites(preset.FavoriteAssignments);
         }
 
+        if (preset.DefaultCollections is not null)
+        {
+            builder.AddDefaultCollections(
+                preset.DefaultCollections,
+                DateTime.UtcNow.Date.AddDays(-(preset.DefaultCollections.PolicyEnabledDaysAgo ?? 14)),
+                seed: shape is not null ? shapeSeed + 2 : 1,
+                density?.CipherTypeDistribution,
+                density?.PersonalCipherDistribution,
+                preset.PersonalCiphers?.CountPerUser ?? 0,
+                ParseEnum(preset.DefaultCollections.Sizing, DefaultCollectionSizing.Sampled));
+        }
+
         if (preset.PersonalCiphers is not null && preset.PersonalCiphers.CountPerUser > 0)
         {
             builder.AddPersonalCiphers(preset.PersonalCiphers.CountPerUser, density: density, repromptEveryNthCipher: preset.PersonalCiphers.RepromptEveryNthCipher);
@@ -228,7 +275,7 @@ internal static class PresetLoader
 
         if (stripeBilling is not null)
         {
-            builder.WithStripeBilling(stripeBilling);
+            builder.WithStripeOrganizationBilling(stripeBilling);
         }
 
         builder.Validate();
@@ -241,7 +288,65 @@ internal static class PresetLoader
         LimitItemDeletion = org.LimitItemDeletion,
         LimitCollectionCreation = org.LimitCollectionCreation,
         LimitCollectionDeletion = org.LimitCollectionDeletion,
+        UsePam = org.UsePam,
+        SecretsManager = ToSecretsManagerOptions(org.SecretsManager),
     };
+
+    private static SecretsManagerOptions? ToSecretsManagerOptions(SeedPresetSecretsManager? block) =>
+        block is null
+            ? null
+            : new SecretsManagerOptions { Seats = block.Seats, MachineAccountLimit = block.MachineAccountLimit };
+
+    /// <summary>
+    /// Normalizes the preset's status weights into a distribution. <see cref="PresetValidator"/> has already
+    /// rejected negative weights and a mix with no positive weight.
+    /// </summary>
+    internal static Distribution<OrganizationUserStatusType>? ParseStatusMix(SeedPresetStatusMix? mix)
+    {
+        if (mix is null)
+        {
+            return null;
+        }
+
+        var total = mix.Confirmed + mix.Invited + mix.Accepted + mix.Revoked;
+
+        return new Distribution<OrganizationUserStatusType>(
+            (OrganizationUserStatusType.Confirmed, mix.Confirmed / total),
+            (OrganizationUserStatusType.Invited, mix.Invited / total),
+            (OrganizationUserStatusType.Accepted, mix.Accepted / total),
+            (OrganizationUserStatusType.Revoked, mix.Revoked / total));
+    }
+
+    /// <summary>
+    /// Converts the preset's policy names to rows. <see cref="PresetValidator"/> has already rejected unknown
+    /// names, repeats and enable/disable overlaps.
+    /// </summary>
+    /// <remarks>
+    /// Data is re-serialized compact, as the server writes it. Keys stay camelCase because the server reads
+    /// policy data with a camelCase, case-sensitive policy.
+    /// </remarks>
+    private static List<(PolicyType Type, bool Enabled, string? Data)> ParsePolicies(SeedPresetPolicies? policies)
+    {
+        if (policies is null)
+        {
+            return [];
+        }
+
+        var data = new Dictionary<PolicyType, string>();
+        foreach (var (name, json) in policies.Data ?? [])
+        {
+            data[ParseEnum<PolicyType>(name, default)] = JsonSerializer.Serialize(json);
+        }
+
+        return (policies.Enable ?? []).Select(name => (name, enabled: true))
+            .Concat((policies.Disable ?? []).Select(name => (name, enabled: false)))
+            .Select(p =>
+            {
+                var type = ParseEnum<PolicyType>(p.name, default);
+                return (type, p.enabled, data.GetValueOrDefault(type));
+            })
+            .ToList();
+    }
 
     private static MemberDecryptionType ParseMemberDecryptionType(string? encryptionType) =>
         encryptionType?.ToLowerInvariant() switch
@@ -329,8 +434,9 @@ internal static class PresetLoader
                 "loginonly" => CipherTypeDistributions.LoginOnly,
                 "documentationheavy" => CipherTypeDistributions.DocumentationHeavy,
                 "developerfocused" => CipherTypeDistributions.DeveloperFocused,
+                "alltypes" => CipherTypeDistributions.AllTypes,
                 _ => throw new InvalidOperationException(
-                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused."),
+                    $"Unknown cipher type preset '{cipherTypes.Preset}'. Valid values: realistic, loginOnly, documentationHeavy, developerFocused, allTypes."),
             };
         }
 
@@ -339,9 +445,16 @@ internal static class PresetLoader
         var card = cipherTypes.Card ?? 0;
         var identity = cipherTypes.Identity ?? 0;
         var sshKey = cipherTypes.SshKey ?? 0;
+        var bankAccount = cipherTypes.BankAccount ?? 0;
+        var driversLicense = cipherTypes.DriversLicense ?? 0;
+        var passport = cipherTypes.Passport ?? 0;
 
+        // Orphaned ciphers come from the highest indices, so the newer types follow Login to stay in collections
         return new Distribution<CipherType>(
             (CipherType.Login, login),
+            (CipherType.BankAccount, bankAccount),
+            (CipherType.DriversLicense, driversLicense),
+            (CipherType.Passport, passport),
             (CipherType.SecureNote, secureNote),
             (CipherType.Card, card),
             (CipherType.Identity, identity),
@@ -360,8 +473,9 @@ internal static class PresetLoader
             "realistic" => PersonalCipherDistributions.Realistic,
             "lightusage" => PersonalCipherDistributions.LightUsage,
             "heavyusage" => PersonalCipherDistributions.HeavyUsage,
+            "pendingmigration" => PersonalCipherDistributions.PendingMigration,
             _ => throw new InvalidOperationException(
-                $"Unknown personal cipher distribution '{shape}'. Valid values: realistic, lightUsage, heavyUsage."),
+                $"Unknown personal cipher distribution '{shape}'. Valid values: realistic, lightUsage, heavyUsage, pendingMigration."),
         };
     }
 

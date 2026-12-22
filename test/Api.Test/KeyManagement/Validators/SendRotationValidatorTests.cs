@@ -3,7 +3,7 @@ using Bit.Api.KeyManagement.Validators;
 using Bit.Api.Tools.Models;
 using Bit.Api.Tools.Models.Request;
 using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Models.Data;
@@ -92,8 +92,9 @@ public class SendRotationValidatorTests
         sendRepository.GetManyByUserIdAsync(user.Id).Returns(userSends);
 
         // Act, Assert
-        await Assert.ThrowsAsync<BadRequestException>(async () =>
+        var exception = await Assert.ThrowsAsync<AccountKeyRotationException>(async () =>
             await sut.ValidateAsync(user, sends));
+        Assert.Equal(AccountKeyRotationFailureReason.MissingSend, exception.Reason);
     }
 
     private IEnumerable<SendWithIdRequestModel> CreateInputSendRequests()

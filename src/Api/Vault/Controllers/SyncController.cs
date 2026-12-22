@@ -112,7 +112,11 @@ public class SyncController : Controller
 
         var folders = await _folderRepository.GetManyByUserIdAsync(user.Id);
         var allCiphers = await _cipherRepository.GetManyByUserIdAsync(user.Id, withOrganizations: hasEnabledOrgs);
-        var sends = await _sendRepository.GetManyByUserIdAsync(user.Id);
+        var sends = (await _sendRepository.GetManyByUserIdAsync(user.Id)).AsEnumerable();
+        if (!_featureService.IsEnabled(FeatureFlagKeys.TemporaryItemSharing))
+        {
+            sends = sends.Where(s => s.Type != Core.Tools.Enums.SendType.Item);
+        }
 
         IEnumerable<CollectionDetails> collections = null;
         IDictionary<Guid, IGrouping<Guid, CollectionCipher>> collectionCiphersGroupDict = null;
@@ -152,7 +156,8 @@ public class SyncController : Controller
         var response = new SyncResponseModel(_globalSettings, user, userAccountKeys, userTwoFactorEnabled, userHasPremiumFromOrganization, organizationAbilities,
             organizationIdsClaimingActiveUser, organizationUserDetails, providerUserDetails, providerUserOrganizationDetails,
             folders, collections, ciphers, collectionCiphersGroupDict, excludeDomains, policies, sends, webAuthnCredentials,
-            policiesNew, organizationUserDetailsNew, fullCipherAccess);
+            policiesNew, organizationUserDetailsNew, fullCipherAccess,
+            reversePremiumTrialEnabled: _featureService.IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial));
         return response;
     }
 
@@ -204,7 +209,10 @@ public class SyncController : Controller
             unsupportedTypes.Add(Core.Vault.Enums.CipherType.Passport);
         }
 
-        var supportsPartial = PartialCipherSupport.IsSupportedBy(_currentContext.DeviceType);
+        var supportsPartial = PartialCipherSupport.IsSupportedBy(
+            _currentContext.DeviceType,
+            _currentContext.ClientVersion,
+            _featureService.IsEnabled(FeatureFlagKeys.PamBrowserPartialCiphers));
         if (unsupportedTypes.Count == 0 && supportsPartial)
         {
             return ciphers;

@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Organizations.PlanMigration.Entities;
@@ -8,6 +9,7 @@ using Bit.Core.Billing.Organizations.PlanMigration.Enums;
 using Bit.Core.Billing.Organizations.PlanMigration.Repositories;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Test.Billing.Mocks;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -29,6 +31,7 @@ public class UpdateOrganizationSubscriptionCommandTests
         Substitute.For<IOrganizationPlanMigrationCohortRepository>();
     private readonly ILogger<UpdateOrganizationSubscriptionCommand> _logger =
         Substitute.For<ILogger<UpdateOrganizationSubscriptionCommand>>();
+    private readonly ISubscriptionChangesBlockedQuery _subscriptionChangesBlockedQuery = Substitute.For<ISubscriptionChangesBlockedQuery>();
     private readonly UpdateOrganizationSubscriptionCommand _command;
 
     public UpdateOrganizationSubscriptionCommandTests()
@@ -42,7 +45,51 @@ public class UpdateOrganizationSubscriptionCommandTests
             _assignmentRepository,
             _cohortRepository,
             _pricingClient,
-            _stripeAdapter);
+            _stripeAdapter,
+            _subscriptionChangesBlockedQuery);
+    }
+
+    [Fact]
+    public async Task Run_Blocked_ReturnsBadRequestWithErrorMessage_AndDoesNotUpdate()
+    {
+        var organization = CreateOrganization();
+        var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
+        SetupGetSubscription(organization, subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(true);
+
+        var changeSet = new OrganizationSubscriptionChangeSet
+        {
+            Changes = [new UpdateItemQuantity("price_seats", 10)]
+        };
+
+        var result = await _command.Run(organization, changeSet);
+
+        Assert.True(result.IsT1);
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, result.AsT1.Response);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionAsync(default!, default!);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionScheduleAsync(default!, default!);
+    }
+
+    [Fact]
+    public async Task Run_NotBlocked_UpdatesAsToday()
+    {
+        var organization = CreateOrganization();
+        var subscription = CreateSubscription(items: [("price_seats", "si_1", 5)]);
+        SetupGetSubscription(organization, subscription);
+        SetupUpdateSubscription(subscription);
+        _subscriptionChangesBlockedQuery.Run(Arg.Any<Organization>(), subscription).Returns(false);
+
+        var changeSet = new OrganizationSubscriptionChangeSet
+        {
+            Changes = [new UpdateItemQuantity("price_seats", 10)]
+        };
+
+        var result = await _command.Run(organization, changeSet);
+
+        Assert.True(result.Success);
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync(subscription.Id,
+            Arg.Is<SubscriptionUpdateOptions>(o =>
+                o.Items.Any(i => i.Price == "price_seats" && i.Quantity == 10)));
     }
 
     [Fact]
@@ -1203,6 +1250,56 @@ public class UpdateOrganizationSubscriptionCommandTests
             Arg.Is<SubscriptionScheduleUpdateOptions>(opts =>
                 opts.Phases[0].Items.All(i => i.Price != sourceSeat) &&
                 opts.Phases[1].Items.All(i => i.Price != targetSeat)));
+    }
+
+    [Fact]
+    public async Task Run_BusinessMigration_RemovePrivilegedControlsItem_RemovesItFromBothPhasesAndKeepsOtherItems()
+    {
+        const string privilegedControlsSeat = "privileged-controls-enterprise-seat-annually";
+
+        var organization = CreateOrganization();
+        var source = MockPlans.Get(PlanType.EnterpriseAnnually2020);
+        var target = MockPlans.Get(PlanType.EnterpriseAnnually);
+
+        SetupMigration(organization,
+            MigrationPathId.Enterprise2020AnnualToCurrent,
+            PlanType.EnterpriseAnnually2020, source,
+            PlanType.EnterpriseAnnually, target);
+
+        var sourceSeat = source.PasswordManager.StripeSeatPlanId;
+        var targetSeat = target.PasswordManager.StripeSeatPlanId;
+
+        var subscription = CreateSubscription(
+            items: [(sourceSeat, "si_1", 10), (privilegedControlsSeat, "si_2", 12)]);
+        SetupGetSubscription(organization, subscription);
+
+        var schedule = CreateMockSchedule(
+            subscription.Id,
+            [(sourceSeat, 10), (privilegedControlsSeat, 12)],
+            [(targetSeat, 10), (privilegedControlsSeat, 12)],
+            phaseMetadata: new Dictionary<string, string> { [MetadataKeys.MigrationCohortId] = "cohort-1" });
+        subscription.ScheduleId = schedule.Id;
+        subscription.Schedule = schedule;
+
+        var changeSet = new OrganizationSubscriptionChangeSet
+        {
+            Changes = [new RemoveItem(privilegedControlsSeat)],
+            ChargeImmediately = true
+        };
+
+        var result = await _command.Run(organization, changeSet);
+
+        Assert.True(result.Success);
+        await _stripeAdapter.Received(1).UpdateSubscriptionScheduleAsync(
+            schedule.Id,
+            Arg.Is<SubscriptionScheduleUpdateOptions>(opts =>
+                opts.ProrationBehavior == ProrationBehavior.AlwaysInvoice &&
+                opts.Phases[0].Items.Count == 1 &&
+                opts.Phases[0].Items[0].Price == sourceSeat &&
+                opts.Phases[1].Items.Count == 1 &&
+                opts.Phases[1].Items[0].Price == targetSeat));
+        await _stripeAdapter.DidNotReceive().UpdateSubscriptionAsync(
+            Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
     }
 
     [Fact]

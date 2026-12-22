@@ -93,11 +93,9 @@ public class IconHttpResponseTests
         var handler = new MockedHttpMessageHandler();
         handler.Fallback
             .WithStatusCode(HttpStatusCode.OK)
-            .WithContent("image/png", new byte[]
-            {
-                137, 80, 78, 71, 13, 10, 26, 10,
-                0, 0, 0, 0, 73, 69, 78, 68, 0, 0, 0, 0,
-            });
+            .WithContent("image/png", Convert.FromBase64String(
+                // 1x1 PNG; icons are decoded and re-encoded, so the body must be a real image.
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="));
 
         substitute.CreateClient("Icons").Returns(handler.ToHttpClient());
         return substitute;

@@ -1,5 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Repositories;
+using Bit.Core.Utilities;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
 
@@ -8,12 +10,9 @@ namespace Bit.Seeder.Scenes;
 public struct OrganizationDomainSceneResult
 {
     public Guid OrganizationDomainId { get; init; }
+    public string DomainName { get; init; }
 }
 
-/// <summary>
-/// Adds a verified claimed domain to an existing organization. The domain is stamped as verified
-/// without a DNS TXT check, so seeded members whose email falls under it count as claimed.
-/// </summary>
 public class OrganizationDomainScene(
     IOrganizationRepository organizationRepository,
     IOrganizationDomainRepository organizationDomainRepository,
@@ -24,24 +23,47 @@ public class OrganizationDomainScene(
         [Required]
         public required Guid OrganizationId { get; set; }
         [Required]
+        [DomainNameValidator]
+        [MaxLength(255)]
         public required string DomainName { get; set; }
     }
 
     public async Task<SceneResult<OrganizationDomainSceneResult>> SeedAsync(Request request)
     {
-        var organization = await organizationRepository.GetByIdAsync(request.OrganizationId);
-        if (organization == null)
+        if (!new DomainNameValidatorAttribute().IsValid(request.DomainName) || request.DomainName.Length > 255)
         {
-            throw new InvalidOperationException($"Organization {request.OrganizationId} not found.");
+            throw new ArgumentException($"'{request.DomainName}' is not a valid domain name.");
         }
 
-        var domain = OrganizationDomainSeeder.Create(request.OrganizationId, request.DomainName);
+        var organization = await organizationRepository.GetOrganizationOrThrowAsync(request.OrganizationId);
+        if (!organization.UseOrganizationDomains)
+        {
+            throw new InvalidOperationException(
+                $"Organization {request.OrganizationId} does not have UseOrganizationDomains enabled; its members cannot be claimed.");
+        }
+
+        var domainName = request.DomainName.ToLowerInvariant();
+
+        var claimedDomains = await organizationDomainRepository.GetClaimedDomainsByDomainNameAsync(domainName);
+        if (claimedDomains.Count > 0)
+        {
+            throw new InvalidOperationException($"Domain {domainName} is already verified by an organization.");
+        }
+
+        if (await organizationDomainRepository.GetDomainByOrgIdAndDomainNameAsync(request.OrganizationId, domainName) is not null)
+        {
+            throw new InvalidOperationException(
+                $"Organization {request.OrganizationId} already has the domain {domainName}.");
+        }
+
+        var domain = OrganizationDomainSeeder.Create(request.OrganizationId, domainName);
         await organizationDomainRepository.CreateAsync(domain);
 
         return new SceneResult<OrganizationDomainSceneResult>(
             result: new OrganizationDomainSceneResult
             {
-                OrganizationDomainId = domain.Id
+                OrganizationDomainId = domain.Id,
+                DomainName = domain.DomainName
             },
             mangleMap: manglerService.GetMangleMap());
     }

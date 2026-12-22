@@ -1,5 +1,5 @@
 ﻿using Bit.Core.Entities;
-using Bit.Core.Exceptions;
+using Bit.Core.KeyManagement.Exceptions;
 using Bit.Core.KeyManagement.UserKey.Models.Data;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Xunit;
@@ -29,7 +29,7 @@ public class KeyConnectorRotateUserAccountKeysDataTests
     [BitAutoData("encrypted-key", "hashedPassword", false)]
     [BitAutoData("encrypted-key", "hashedPassword", true)]
     [BitAutoData("encrypted-key", null, false)]
-    public void ValidateForUser_InvalidUserState_ThrowsBadRequestException(
+    public void ValidateForUser_InvalidUserState_ThrowsAccountKeyRotationException(
         string? key, string? masterPassword, bool usesKeyConnector,
         KeyConnectorRotateUserAccountKeysData data, User user)
     {
@@ -37,6 +37,7 @@ public class KeyConnectorRotateUserAccountKeysDataTests
         user.MasterPassword = masterPassword;
         user.UsesKeyConnector = usesKeyConnector;
 
-        Assert.Throws<BadRequestException>(() => data.ValidateForUser(user));
+        var exception = Assert.Throws<AccountKeyRotationException>(() => data.ValidateForUser(user));
+        Assert.Equal(AccountKeyRotationFailureReason.InvalidUserStateForKeyConnectorRotation, exception.Reason);
     }
 }

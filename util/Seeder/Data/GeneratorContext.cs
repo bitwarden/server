@@ -10,23 +10,15 @@ namespace Bit.Seeder.Data;
 /// Centralized context for all data generators in a seeding operation.
 /// Lazy-initializes generators on first access to avoid creating unused instances.
 /// </summary>
-/// <remarks>
-/// Adding a new generator:
-///   1. Add private nullable field
-///   2. Add public property with lazy initialization
-///   3. Use in Recipe via _ctx.NewGenerator.Method()
-/// </remarks>
 internal sealed class GeneratorContext
 {
-    private readonly int _seed;
-
     private readonly GeographicRegion _region;
 
     private readonly OrganizationVaultOptions _options;
 
     private GeneratorContext(int seed, GeographicRegion region, OrganizationVaultOptions options)
     {
-        _seed = seed;
+        Seed = seed;
         _region = region;
         _options = options;
     }
@@ -34,7 +26,7 @@ internal sealed class GeneratorContext
     /// <summary>
     /// Creates a GeneratorContext from vault options, deriving seed from domain if not specified.
     /// </summary>
-    public static GeneratorContext FromOptions(OrganizationVaultOptions options)
+    internal static GeneratorContext FromOptions(OrganizationVaultOptions options)
     {
         var seed = options.Seed ?? DeriveStableSeed(options.Domain);
         var region = options.Region ?? GeographicRegion.Global;
@@ -54,34 +46,36 @@ internal sealed class GeneratorContext
     /// <summary>
     /// The seed used for deterministic generation. Exposed for distribution calculations.
     /// </summary>
-    public int Seed => _seed;
+    internal int Seed { get; }
 
-    /// <summary>
-    /// Total cipher count from options. Used for distribution calculations.
-    /// </summary>
-    public int CipherCount => _options.Ciphers;
-
-    private CipherUsernameGenerator? _username;
-
-    public CipherUsernameGenerator Username => _username ??= new(
-        _seed,
+    internal CipherUsernameGenerator Username => field ??= new CipherUsernameGenerator(
+        Seed,
         _options.UsernameDistribution,
         _region,
         _options.UsernamePattern);
 
-    private FolderNameGenerator? _folder;
+    internal FolderNameGenerator Folder => field ??= new FolderNameGenerator(Seed);
 
-    public FolderNameGenerator Folder => _folder ??= new(_seed);
+    internal CardDataGenerator Card => field ??= new CardDataGenerator(Seed, _region);
 
-    private CardDataGenerator? _card;
+    internal IdentityDataGenerator Identity => field ??= new IdentityDataGenerator(Seed, _region);
 
-    public CardDataGenerator Card => _card ??= new(_seed, _region);
+    internal SecureNoteDataGenerator SecureNote => field ??= new SecureNoteDataGenerator(Seed);
 
-    private IdentityDataGenerator? _identity;
+    internal UniquePasswordGenerator UniquePassword => field ??= new UniquePasswordGenerator(Seed);
 
-    public IdentityDataGenerator Identity => _identity ??= new(_seed, _region);
+    internal LoginNotesGenerator LoginNotes => field ??= new LoginNotesGenerator(Seed);
 
-    private SecureNoteDataGenerator? _secureNote;
+    internal CustomFieldGenerator CustomField => field ??= new CustomFieldGenerator(Seed);
 
-    public SecureNoteDataGenerator SecureNote => _secureNote ??= new(_seed);
+    internal TotpSecretGenerator TotpSecret => field ??= new TotpSecretGenerator(Seed);
+
+    internal BankAccountDataGenerator BankAccount => field ??= new BankAccountDataGenerator(Seed, _region);
+
+    internal DriversLicenseDataGenerator DriversLicense => field ??= new DriversLicenseDataGenerator(Seed, _region);
+
+    internal PassportDataGenerator Passport => field ??= new PassportDataGenerator(Seed, _region);
+
+    internal void InitializeGenerators() =>
+        _ = (Username, Card, Identity, SecureNote, UniquePassword, LoginNotes, CustomField, TotpSecret, Folder, BankAccount, DriversLicense, Passport);
 }

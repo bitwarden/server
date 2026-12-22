@@ -20,7 +20,7 @@ public class MasterPasswordUnlockData
     {
         if (user.GetMasterPasswordSalt() != Salt)
         {
-            throw new BadRequestException("Invalid master password salt.");
+            throw new UnprocessableEntityException("Invalid master password salt.");
         }
     }
 
@@ -42,7 +42,7 @@ public class MasterPasswordUnlockData
         if (!currentUserKeyId.Equals(this.ContainedKeyId))
         {
             // If a key id is sent, and there is one on the user table, they must match.
-            throw new BadRequestException("Invalid user key sent in in master-password unlock data.");
+            throw new UnprocessableEntityException("Invalid user key sent in master-password unlock data.");
         }
     }
 
@@ -56,7 +56,7 @@ public class MasterPasswordUnlockData
 
         if (ContainedKeyId is null || newUserKeyId is null || !ContainedKeyId.Equals(newUserKeyId))
         {
-            throw new BadRequestException("Invalid user key sent in in master-password unlock data.");
+            throw new BadRequestException("Invalid user key sent in master-password unlock data.");
         }
     }
 

@@ -4,6 +4,7 @@ using Bit.Infrastructure.IntegrationTest.AdminConsole;
 using Bit.Infrastructure.IntegrationTest.Comparers;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
+using Bit.Pam.Models;
 using Bit.Pam.Repositories;
 using Xunit;
 
@@ -25,7 +26,6 @@ public class AccessRequestRepositoryTests
 
         var pending = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requester.Id, AccessRequestAction.None, now));
-        // A resolved request on the same collection must NOT appear in the pending inbox.
         await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requester.Id, AccessRequestAction.Denied, now));
 
@@ -55,7 +55,7 @@ public class AccessRequestRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
-    public async Task GetManyInboxHistoryByCollectionIdsAsync_RespectsStatusAndWindow(
+    public async Task GetHistoryPageAsync_ReturnsOnlyEndedRequestsInTheWindow(
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
@@ -64,24 +64,291 @@ public class AccessRequestRepositoryTests
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
 
-        var resolved = await accessRequestRepository.CreateAsync(BuildRequest(
+        var denied = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied, now));
+        // Approved and still inside its window, open, and ended before the window: none of them is history.
+        await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Approved, now));
-        // Pending requests are excluded from history.
         await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.None, now));
-        // A resolved request older than the window is excluded.
         await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied, now.AddDays(-120)));
 
-        var history = await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-90), now);
+        var page = await ReadHistoryAsync(accessRequestRepository, [collection.Id], now);
 
-        var row = Assert.Single(history);
-        Assert.Equal(resolved.Id, row.Id);
+        Assert.Equal(denied.Id, Assert.Single(page.Requests).Id);
+        Assert.Equal(1, page.Total);
     }
 
     [DatabaseTheory, DatabaseData]
-    public async Task GetManyInboxHistoryByCollectionIdsAsync_SurfacesProducedLeaseStatus(
+    public async Task GetHistoryPageAsync_PagesByCreationNewestFirstWithoutGapsOrRepeats(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository)
+    {
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        // Ended in the reverse order of creation, so the end can't stand in for it; two are created at the same instant.
+        var createdMinutesAgo = new[] { 9, 2, 2, 5, 1 };
+        var created = new List<Guid>();
+        foreach (var minutesAgo in createdMinutesAgo)
+        {
+            var request = BuildRequest(organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied,
+                now.AddMinutes(-60 - minutesAgo));
+            request.ActionDate = now.AddMinutes(-10 + minutesAgo);
+            created.Add((await accessRequestRepository.CreateAsync(request)).Id);
+        }
+
+        var walked = new List<AccessRequestDetails>();
+        for (var skip = 0; skip < createdMinutesAgo.Length; skip += 2)
+        {
+            var page = await ReadHistoryAsync(accessRequestRepository, [collection.Id], now, skip: skip, take: 2);
+            Assert.Equal(createdMinutesAgo.Length, page.Total);
+            walked.AddRange(page.Requests);
+        }
+
+        Assert.Equal(created.Order(), walked.Select(r => r.Id).Order());
+        Assert.Equal(walked.Count, walked.Select(r => r.Id).Distinct().Count());
+        Assert.True(walked.Zip(walked.Skip(1)).All(pair => pair.First.CreationDate >= pair.Second.CreationDate));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetHistoryPageAsync_DerivesHowEachRequestEnded(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var denied = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied, now));
+        var canceled = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Cancelled, now));
+        // BuildRequest's window closes two hours after creation.
+        var unanswered = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.None, now.AddHours(-3)));
+        var unstarted = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Approved, now.AddHours(-3)));
+        var (ranOut, _) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-3));
+        var (revoked, revokedLease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        await accessLeaseRepository.RevokeAsync(revokedLease, AccessLeaseAction.Revoked,
+            BuildHumanDecision(revoked.Id, Guid.NewGuid(), AccessDecisionVerdict.Deny, "revoked", now), now);
+        var (ended, endedLease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        await accessLeaseRepository.RevokeAsync(endedLease, AccessLeaseAction.Cancelled,
+            BuildHumanDecision(ended.Id, ended.RequesterId, AccessDecisionVerdict.Deny, "done", now), now);
+        // Still running: not history.
+        await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+
+        async Task<Guid[]> IdsWith(AccessRequestHistoryStatus status) =>
+            (await ReadHistoryAsync(accessRequestRepository, [collection.Id], now, statuses: [status]))
+            .Requests.Select(r => r.Id).ToArray();
+
+        Assert.Equal([denied.Id], await IdsWith(AccessRequestHistoryStatus.Denied));
+        Assert.Equal([canceled.Id], await IdsWith(AccessRequestHistoryStatus.Canceled));
+        Assert.Equal(new[] { unanswered.Id, unstarted.Id }.Order(), (await IdsWith(AccessRequestHistoryStatus.Expired)).Order());
+        Assert.Equal([revoked.Id], await IdsWith(AccessRequestHistoryStatus.Revoked));
+        Assert.Equal(new[] { ranOut.Id, ended.Id }.Order(), (await IdsWith(AccessRequestHistoryStatus.SessionEnded)).Order());
+        Assert.Equal(7, (await ReadHistoryAsync(accessRequestRepository, [collection.Id], now)).Total);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetHistoryPageAsync_LeavesOutALeaseExtendedPastItsRequestsWindowUntilItEnds(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        // Window [now-3h, now-1h], activated, extended to an hour from now.
+        async Task<(AccessRequest Request, AccessLease Lease)> ExtendedAsync()
+        {
+            var (request, lease) = await CreateActivatedRequestAsync(
+                accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-2));
+            var extendedAt = now.AddMinutes(-90);
+            var extension = BuildRequest(
+                organization.Id, collection.Id, request.RequesterId, AccessRequestAction.Approved, extendedAt);
+            extension.Id = CombGuid.Generate();
+            extension.ExtensionOfLeaseId = lease.Id;
+            extension.CipherId = request.CipherId;
+            extension.NotBefore = lease.NotAfter;
+            extension.NotAfter = lease.NotAfter.AddHours(2);
+            extension.ActionDate = extendedAt;
+            Assert.Equal(AccessLeaseExtendOutcome.Extended, await accessRequestRepository.CreateApprovedExtensionAsync(
+                extension,
+                new AccessDecision
+                {
+                    Id = CombGuid.Generate(),
+                    AccessRequestId = extension.Id,
+                    DeciderKind = AccessDeciderKind.Automatic,
+                    Verdict = AccessDecisionVerdict.Approve,
+                    CreationDate = extendedAt,
+                },
+                extendedAt,
+                denialComment: null));
+            return (request, (await accessLeaseRepository.GetByIdAsync(lease.Id))!);
+        }
+
+        await ExtendedAsync();
+        var (revoked, revokedLease) = await ExtendedAsync();
+        await accessLeaseRepository.RevokeAsync(revokedLease, AccessLeaseAction.Revoked,
+            BuildHumanDecision(revoked.Id, Guid.NewGuid(), AccessDecisionVerdict.Deny, "revoked", now), now);
+
+        var page = await ReadHistoryAsync(accessRequestRepository, [collection.Id], now);
+
+        Assert.Equal(revoked.Id, Assert.Single(page.Requests).Id);
+        Assert.Equal(1, page.Total);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetHistoryPageAsync_KeepsOnlyADeniedExtension(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        // The client folds every extension but a denied one into its lease's row, so the page must agree.
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+        var (_, lease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+
+        async Task<AccessRequest> ExtensionAsync(AccessRequestAction action, DateTime creationDate)
+        {
+            var extension = BuildRequest(organization.Id, collection.Id, Guid.NewGuid(), action, creationDate);
+            extension.ExtensionOfLeaseId = lease.Id;
+            return await accessRequestRepository.CreateAsync(extension);
+        }
+
+        var denied = await ExtensionAsync(AccessRequestAction.Denied, now);
+        await ExtensionAsync(AccessRequestAction.Cancelled, now);
+        // Unanswered, and its window closed an hour ago.
+        await ExtensionAsync(AccessRequestAction.None, now.AddHours(-3));
+
+        var page = await ReadHistoryAsync(accessRequestRepository, [collection.Id], now);
+
+        Assert.Equal(denied.Id, Assert.Single(page.Requests).Id);
+        Assert.Equal(1, page.Total);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetHistoryPageAsync_ReadsTheCallersOwnRequestsAndFiltersAndFacets(
+        IUserRepository userRepository,
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository)
+    {
+        var caller = await userRepository.CreateTestUserAsync("caller");
+        var other = await userRepository.CreateTestUserAsync("other");
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var managed = await collectionRepository.CreateTestCollectionAsync(organization);
+        var unmanaged = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var othersOnManaged = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, managed.Id, other.Id, AccessRequestAction.Denied, now));
+        var ownOnUnmanaged = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, unmanaged.Id, caller.Id, AccessRequestAction.Cancelled, now));
+        // Someone else's request on a collection the caller does not manage.
+        await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, unmanaged.Id, other.Id, AccessRequestAction.Denied, now));
+
+        var all = await ReadHistoryAsync(accessRequestRepository, [managed.Id], now, userId: caller.Id);
+        Assert.Equal(new[] { othersOnManaged.Id, ownOnUnmanaged.Id }.Order(), all.Requests.Select(r => r.Id).Order());
+        Assert.Equal(new[] { managed.Id, unmanaged.Id }.Order(), all.CollectionIds.Order());
+        Assert.Equal(new[] { caller.Email, other.Email }.Order(), all.Requesters.Select(r => r.Email).Order());
+
+        // A filter narrows the rows and the total, never the facets.
+        var byRequester = await ReadHistoryAsync(
+            accessRequestRepository, [managed.Id], now, userId: caller.Id, requesterIds: [other.Id]);
+        Assert.Equal(othersOnManaged.Id, Assert.Single(byRequester.Requests).Id);
+        Assert.Equal(1, byRequester.Total);
+        Assert.Equal(2, byRequester.Requesters.Count);
+        var byCollection = await ReadHistoryAsync(
+            accessRequestRepository, [managed.Id], now, userId: caller.Id, collectionIds: [unmanaged.Id]);
+        Assert.Equal(ownOnUnmanaged.Id, Assert.Single(byCollection.Requests).Id);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetManyInboxApprovedByCollectionIdsAsync_ReturnsApprovalsThatCanStillGiveAccess(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        // Not started, window open: in.
+        var unstarted = await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Approved, now));
+        // Not started, window closed; denied; pending: out.
+        await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Approved, now.AddHours(-3)));
+        await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied, now));
+        await accessRequestRepository.CreateAsync(BuildRequest(
+            organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.None, now));
+        // Running inside its request's window: in.
+        var (running, _) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+
+        // Window [now-3h, now-1h], activated at now-2h, extended to an hour from now: the request and its extension
+        // are in, although the request's own window has closed.
+        var (extended, lease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-2));
+        var extendedAt = now.AddMinutes(-90);
+        var extension = BuildRequest(
+            organization.Id, collection.Id, extended.RequesterId, AccessRequestAction.Approved, extendedAt);
+        extension.Id = CombGuid.Generate();
+        extension.ExtensionOfLeaseId = lease.Id;
+        extension.CipherId = extended.CipherId;
+        extension.NotBefore = lease.NotAfter;
+        extension.NotAfter = lease.NotAfter.AddHours(2);
+        extension.ActionDate = extendedAt;
+        Assert.Equal(AccessLeaseExtendOutcome.Extended, await accessRequestRepository.CreateApprovedExtensionAsync(
+            extension,
+            new AccessDecision
+            {
+                Id = CombGuid.Generate(),
+                AccessRequestId = extension.Id,
+                DeciderKind = AccessDeciderKind.Automatic,
+                Verdict = AccessDecisionVerdict.Approve,
+                CreationDate = extendedAt,
+            },
+            extendedAt,
+            denialComment: null));
+
+        // Ran to its end: out.
+        await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-3));
+
+        var approved = await accessRequestRepository.GetManyInboxApprovedByCollectionIdsAsync([collection.Id], now);
+
+        Assert.Equal(
+            new[] { unstarted.Id, running.Id, extended.Id, extension.Id }.Order(),
+            approved.Select(r => r.Id).Order());
+        var extendedRow = approved.Single(r => r.Id == extended.Id);
+        Assert.Equal(lease.Id, extendedRow.ProducedLeaseId);
+        Assert.Equal(AccessLeaseStatus.Active, extendedRow.ProducedLeaseStatus);
+        Assert.Empty(await accessRequestRepository.GetManyInboxApprovedByCollectionIdsAsync([Guid.NewGuid()], now));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task ProducedLeaseStatus_ActiveOnTheApprovedRead_RevokedInTheHistory(
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -112,14 +379,14 @@ public class AccessRequestRepositoryTests
         Assert.Equal(AccessLeaseMintOutcome.Minted,
             await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
 
-        // While the lease is active the inbox sees its Active status, so the client offers Revoke.
-        var active = Assert.Single(await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-1), now));
+        // The client offers Revoke while the produced lease reads Active.
+        var active = Assert.Single(await accessRequestRepository.GetManyInboxApprovedByCollectionIdsAsync(
+            [collection.Id], now));
         Assert.Equal(lease.Id, active.ProducedLeaseId);
         Assert.Equal(AccessLeaseStatus.Active, active.ProducedLeaseStatus);
 
-        // After the lease ends the inbox sees the Revoked status (the window is unchanged), so the client can keep
-        // the row out of the Active group and stop offering a Revoke that the server would now reject.
+        // Once revoked the window is unchanged, so the status is what stops the client offering a Revoke the server
+        // would reject.
         var auditDecision = new AccessDecision
         {
             Id = CombGuid.Generate(),
@@ -131,8 +398,8 @@ public class AccessRequestRepositoryTests
         };
         await accessLeaseRepository.RevokeAsync(lease, AccessLeaseAction.Revoked, auditDecision, now);
 
-        var revoked = Assert.Single(await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-1), now));
+        var revoked = Assert.Single(
+            (await ReadHistoryAsync(accessRequestRepository, [collection.Id], now)).Requests);
         Assert.Equal(lease.Id, revoked.ProducedLeaseId);
         Assert.Equal(AccessLeaseStatus.Revoked, revoked.ProducedLeaseStatus);
     }
@@ -153,7 +420,6 @@ public class AccessRequestRepositoryTests
         var (request, lease) = await CreateActivatedRequestAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-3));
 
-        // The premise: the stored row is untouched -- no sweeper ran, and no early end was recorded.
         var stored = await accessLeaseRepository.GetByIdAsync(lease.Id);
         Assert.Equal(AccessLeaseAction.None, stored!.Action);
         Assert.Null(stored.RevokedDate);
@@ -166,8 +432,7 @@ public class AccessRequestRepositoryTests
             request.RequesterId, now.AddDays(-1), now));
         Assert.Equal(AccessLeaseStatus.Expired, mine.ProducedLeaseStatus);
 
-        var history = Assert.Single(await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-1), now));
+        var history = Assert.Single((await ReadHistoryAsync(accessRequestRepository, [collection.Id], now)).Requests);
         Assert.Equal(AccessLeaseStatus.Expired, history.ProducedLeaseStatus);
 
         // Read inside the window, the same row is Active; this is a projection, not a write.
@@ -182,8 +447,7 @@ public class AccessRequestRepositoryTests
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository)
     {
-        // An extension pushes the lease's NotAfter out but leaves the request row's window behind; the
-        // projection must read the lease's NotAfter, not the request's.
+        // An extension moves the lease's NotAfter but not the request's, so the projection must read the lease's.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -192,7 +456,7 @@ public class AccessRequestRepositoryTests
         var (request, lease) = await CreateActivatedRequestAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now.AddHours(-2));
 
-        // Extended while still live, by two hours -- the lease now ends an hour from now.
+        // Extended by two hours while still live, so the lease now ends an hour from now.
         var extendedAt = now.AddMinutes(-90);
         var extension = BuildRequest(
             organization.Id, collection.Id, request.RequesterId, AccessRequestAction.Approved, extendedAt);
@@ -215,14 +479,11 @@ public class AccessRequestRepositoryTests
             extendedAt,
             denialComment: null));
 
-        // The original request's window closed an hour ago...
         Assert.True(request.NotAfter < now);
-        // ...but the lease it produced now runs an hour into the future.
         var extended = await accessLeaseRepository.GetByIdAsync(lease.Id);
         Assert.True(extended!.NotAfter > now);
 
-        // So the original request must still report a live lease, and carry the lease's own end rather
-        // than its own lapsed window -- what the client counts down from (PAM-151).
+        // The client counts down from the lease's own end, not the request's lapsed window.
         var details = await accessRequestRepository.GetDetailsByIdAsync(request.Id, now);
         Assert.Equal(lease.Id, details!.ProducedLeaseId);
         Assert.Equal(AccessLeaseStatus.Active, details.ProducedLeaseStatus);
@@ -271,34 +532,27 @@ public class AccessRequestRepositoryTests
         Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
         Assert.NotNull(persisted.ActionDate);
 
-        // The human decision surfaces as a single element of the inbox projection's decision log.
-        var history = await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-1), now);
-        var row = Assert.Single(history);
+        // Approved and not started, so the approved read holds it, not the history.
+        var row = Assert.Single(await accessRequestRepository.GetManyInboxApprovedByCollectionIdsAsync(
+            [collection.Id], now));
         var recorded = Assert.Single(row.Decisions);
         Assert.Equal(AccessDeciderKind.Human, recorded.DeciderKind);
         Assert.Equal(approverId, recorded.ApproverId!.Value);
         Assert.Equal("approved for audit", recorded.Comment);
-        // Verdict and decision timestamp come straight from the AccessDecision row, so the contract exposes what each
-        // approver decided and when.
         Assert.Equal(AccessDecisionVerdict.Approve, recorded.Verdict);
-        // Timestamps round-trip within a couple of milliseconds rather than exactly: Dapper binds DateTime as
-        // DbType.DateTime (3.33 ms) on the MSSQL path, and the EF providers store microseconds.
+        // Dapper binds DateTime as DbType.DateTime (3.33 ms) on MSSQL and the EF providers store microseconds.
         Assert.Equal(now, recorded.DecidedAt, LaxDateTimeComparer.Default);
-        // The approver id here belongs to no User row, so the identity join yields null name/email and the client
-        // falls back to the id. Identity resolution against a real User is covered by the My Requests read test.
+        // The approver id matches no User row, so the identity join yields nulls and the client falls back to the id.
         Assert.Null(recorded.Name);
         Assert.Null(recorded.Email);
 
-        // Approval records the verdict only: no lease exists until the requester activates the approved request,
-        // so the requester does not yet hold access and the inbox row carries no produced lease.
+        // Approval records only the verdict; no lease exists until the requester activates the request.
         Assert.Null(row.ProducedLeaseId);
         Assert.Null(row.ProducedLeaseStatus);
         Assert.Null(await accessLeaseRepository.GetByAccessRequestIdAsync(request.Id));
         Assert.Null(await accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(
             request.RequesterId, request.CipherId, now));
 
-        // The approved request is now the requester's startable approval for this cipher.
         var approved = await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
             request.RequesterId, request.CipherId, now);
         Assert.NotNull(approved);
@@ -343,7 +597,6 @@ public class AccessRequestRepositoryTests
         var persisted = await accessRequestRepository.GetByIdAsync(request.Id);
         Assert.Equal(AccessRequestAction.Denied, persisted!.Action);
 
-        // A denial grants nothing: no active lease exists for the requester.
         var active = await accessLeaseRepository.GetActiveByRequesterIdCipherIdAsync(request.RequesterId, request.CipherId, now);
         Assert.Null(active);
     }
@@ -360,7 +613,6 @@ public class AccessRequestRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        // Approved with an open window: the startable approval the query must return.
         var openWindow = BuildRequest(organization.Id, collection.Id, requesterId, AccessRequestAction.Approved, now);
         openWindow.NotBefore = now.AddHours(-1);
         openWindow.NotAfter = now.AddHours(1);
@@ -371,13 +623,13 @@ public class AccessRequestRepositoryTests
         Assert.NotNull(found);
         Assert.Equal(startable.Id, found!.Id);
 
-        // Approved with a future window is included — the client shows the upcoming window.
+        // A future window is included, since the client shows the upcoming window.
         var future = await accessRequestRepository.CreateAsync(
             BuildRequest(organization.Id, collection.Id, requesterId, AccessRequestAction.Approved, now));
         Assert.NotNull(await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
             requesterId, future.CipherId, now));
 
-        // Approved with a lapsed window is excluded — it can never be activated.
+        // A lapsed window is excluded, since it can never be activated.
         var lapsed = BuildRequest(organization.Id, collection.Id, requesterId, AccessRequestAction.Approved, now);
         lapsed.NotBefore = now.AddHours(-2);
         lapsed.NotAfter = now.AddHours(-1);
@@ -385,7 +637,6 @@ public class AccessRequestRepositoryTests
         Assert.Null(await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
             requesterId, lapsed.CipherId, now));
 
-        // Pending and denied requests are not approvals.
         var pending = await accessRequestRepository.CreateAsync(
             BuildRequest(organization.Id, collection.Id, requesterId, AccessRequestAction.None, now));
         Assert.Null(await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
@@ -395,11 +646,10 @@ public class AccessRequestRepositoryTests
         Assert.Null(await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
             requesterId, denied.CipherId, now));
 
-        // Another user's approval for the same cipher is not the caller's.
         Assert.Null(await accessRequestRepository.GetActiveApprovedByRequesterIdCipherIdAsync(
             Guid.NewGuid(), startable.CipherId, now));
 
-        // Once the approval produces a lease it is activated, not approved, and leaves this read.
+        // Once the approval produces a lease it counts as activated and leaves this read.
         var lease = new AccessLease
         {
             Id = CombGuid.Generate(),
@@ -434,7 +684,6 @@ public class AccessRequestRepositoryTests
             organization.Id, collection.Id, requesterId, AccessRequestAction.None, now));
         var denied = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.Denied, now.AddMinutes(-1)));
-        // A different user's request on the same collection must not appear.
         await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.None, now));
 
@@ -453,8 +702,7 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The requester's list now takes the same 90-day retention window as the approver history, but only over
-        // rows that are actually history.
+        // The requester's list takes the approver history's 90-day window, but only over rows that are history.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -466,7 +714,7 @@ public class AccessRequestRepositoryTests
         var longAgoDenied = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.Denied, now.AddDays(-120)));
 
-        // An open, still-answerable request is live regardless of age; windowing it away would drop it, not age it out.
+        // An open request is live whatever its age; windowing it away would drop it, not age it out.
         var longOpenStillAnswerable = BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.None, now.AddDays(-120));
         longOpenStillAnswerable.NotBefore = now.AddHours(-1);
@@ -484,7 +732,7 @@ public class AccessRequestRepositoryTests
         stillActivatable.NotAfter = now.AddHours(1);
         stillActivatable = await accessRequestRepository.CreateAsync(stillActivatable);
 
-        // An approved request that was never activated and whose window has since closed is history like any other.
+        // An approval whose window closed before it was activated is history like any other.
         var lapsedApproved = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.Approved, now.AddDays(-120)));
 
@@ -497,7 +745,6 @@ public class AccessRequestRepositoryTests
         Assert.DoesNotContain(windowed, r => r.Id == longLapsedUnanswered.Id);
         Assert.DoesNotContain(windowed, r => r.Id == lapsedApproved.Id);
 
-        // A null window means no window: every row comes back.
         var unwindowed = await accessRequestRepository.GetManyByRequesterIdAsync(requesterId, null, now);
 
         Assert.Equal(6, unwindowed.Count);
@@ -510,9 +757,8 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The requester's own list names who decided the request. The collection/cipher/requester joins stay
-        // omitted (those names come from the caller's vault), but the approver identity must resolve from the
-        // human decision's User so the client shows a name instead of a raw id.
+        // The requester's own list omits the vault-derived name joins but resolves the approver from User, so the
+        // client shows a name instead of a raw id.
         var approver = await userRepository.CreateTestUserAsync("approver");
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
@@ -548,14 +794,13 @@ public class AccessRequestRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
-    public async Task GetManyInboxHistoryByCollectionIdsAsync_MultipleHumanDecisions_ProjectsFullHistoryOldestFirst(
+    public async Task GetHistoryPageAsync_MultipleHumanDecisions_ProjectsFullHistoryOldestFirst(
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // AccessDecision is 1-to-many with AccessRequest, so the approvers array carries every human decision oldest
-        // first: an approval followed by a managing approver retracting the unactivated approval surfaces both, rather
-        // than collapsing to a single resolver.
+        // A request has many decisions, so an approval and a later retraction both surface rather than collapsing to a
+        // single resolver.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -574,7 +819,6 @@ public class AccessRequestRepositoryTests
             CreationDate = now,
         });
 
-        // First decision: approve.
         await accessRequestRepository.ResolveWithDecisionAsync(
             request,
             new AccessDecision
@@ -590,7 +834,6 @@ public class AccessRequestRepositoryTests
             AccessRequestAction.Approved,
             now);
 
-        // Second decision: a managing approver retracts the still-unactivated approval (records a Deny).
         await accessRequestRepository.CancelWithDecisionAsync(
             request,
             new AccessDecision
@@ -605,9 +848,7 @@ public class AccessRequestRepositoryTests
             },
             now.AddMinutes(1));
 
-        var history = await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-1), now);
-        var row = Assert.Single(history);
+        var row = Assert.Single((await ReadHistoryAsync(accessRequestRepository, [collection.Id], now)).Requests);
         Assert.Equal(2, row.Decisions.Count);
         Assert.Equal(AccessDeciderKind.Human, row.Decisions[0].DeciderKind);
         Assert.Equal(firstApproverId, row.Decisions[0].ApproverId!.Value);
@@ -650,9 +891,7 @@ public class AccessRequestRepositoryTests
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
 
-        // A request that has left the cancellable set entirely (denied) is never clobbered into Cancelled by a
-        // stray/raced cancel. An Approved request is still cancellable until it is activated, so it is not the
-        // example to use here.
+        // Denied rather than Approved, since an approved request stays cancellable until it is activated.
         var denied = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, Guid.NewGuid(), AccessRequestAction.Denied, now));
 
@@ -668,8 +907,7 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The cancellable set is broader than Pending: the requester may also withdraw an approval they have not yet
-        // activated, so no lease is ever minted from it.
+        // The requester may also withdraw an approval not yet activated, so no lease is ever minted from it.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -685,14 +923,83 @@ public class AccessRequestRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
+    public async Task CancelAsync_ExtensionRequest_LeavesItUntouched(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        // An applied extension already moved its parent lease's end; only revoking that lease shortens access.
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var extension = await CreateAppliedExtensionAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
+
+        Assert.False(await accessRequestRepository.CancelAsync(extension.Id, now.AddMinutes(5)));
+
+        var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
+        Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CancelWithDecisionAsync_ExtensionRequest_LeavesItUntouched(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository)
+    {
+        // A manager's retraction is refused the same way as the requester's withdrawal.
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var collection = await collectionRepository.CreateTestCollectionAsync(organization);
+        var now = DateTime.UtcNow;
+
+        var extension = await CreateAppliedExtensionAsync(
+            accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, now);
+        var leaseBefore = await accessLeaseRepository.GetByIdAsync(extension.ExtensionOfLeaseId!.Value);
+
+        var retractedAt = now.AddMinutes(5);
+        Assert.False(await accessRequestRepository.CancelWithDecisionAsync(
+            extension,
+            new AccessDecision
+            {
+                Id = CombGuid.Generate(),
+                AccessRequestId = extension.Id,
+                DeciderKind = AccessDeciderKind.Human,
+                ApproverId = Guid.NewGuid(),
+                Verdict = AccessDecisionVerdict.Deny,
+                Comment = "no longer needed",
+                CreationDate = retractedAt,
+            },
+            retractedAt));
+
+        var persisted = await accessRequestRepository.GetByIdAsync(extension.Id);
+        Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
+        var leaseAfter = await accessLeaseRepository.GetByIdAsync(leaseBefore!.Id);
+        Assert.Equal(AccessLeaseAction.None, leaseAfter!.Action);
+        Assert.Equal(leaseBefore.NotAfter, leaseAfter.NotAfter);
+
+        // The refused retraction records no decision; only the automatic approval stays on the log.
+        var details = await accessRequestRepository.GetDetailsByIdAsync(extension.Id, retractedAt);
+        var decision = Assert.Single(details!.Decisions);
+        Assert.Equal(AccessDeciderKind.Automatic, decision.DeciderKind);
+        Assert.Equal(AccessDecisionVerdict.Approve, decision.Verdict);
+    }
+
+    [DatabaseTheory, DatabaseData]
     public async Task CancelAsync_ActivatedRequest_LeavesItUntouched(
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository)
     {
-        // Once a request has produced a lease the access it granted is governed by that lease, which must be revoked
-        // instead. Cancelling the request would strand an active lease behind a resolved-as-cancelled request.
+        // An activated request's access is governed by its lease, which is revoked instead; cancelling the request
+        // would strand a live lease.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -704,7 +1011,6 @@ public class AccessRequestRepositoryTests
 
         var persisted = await accessRequestRepository.GetByIdAsync(approved.Id);
         Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
-        // The lease is untouched and still grants access.
         var persistedLease = await accessLeaseRepository.GetByIdAsync(lease.Id);
         Assert.Equal(AccessLeaseAction.None, persistedLease!.Action);
     }
@@ -731,10 +1037,7 @@ public class AccessRequestRepositoryTests
         var pendingRow = Assert.Single(pendingRows);
         Assert.Equal(open.Id, pendingRow.Id);
 
-        var history = await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [collection.Id], now.AddDays(-90), now);
-
-        var historyRow = Assert.Single(history);
+        var historyRow = Assert.Single((await ReadHistoryAsync(accessRequestRepository, [collection.Id], now)).Requests);
         Assert.Equal(lapsed.Id, historyRow.Id);
         Assert.Equal(AccessRequestStatus.Expired, historyRow.Status);
         Assert.Null(historyRow.ActionDate); // nobody acted; the end time is NotAfter, not a resolution
@@ -785,7 +1088,7 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The same @Now guard: a lapsed approved-unactivated row is derived Expired, not restamped Denied.
+        // The same @Now guard keeps a lapsed, unactivated approval Expired rather than restamping it Denied.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -810,9 +1113,8 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // Two approvers racing on the same pending request: the first wins, and the loser's verdict is never appended.
-        // Recording it anyway would leave the decision log contradicting the request's status — a Deny filed against a
-        // request that reads as Approved, with no way to tell which one took effect.
+        // Two approvers race on one pending request. The loser's verdict is not appended, or the decision log would
+        // contradict the request's status.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -826,7 +1128,6 @@ public class AccessRequestRepositoryTests
             request, BuildHumanDecision(request.Id, winnerId, AccessDecisionVerdict.Approve, "approved", now),
             AccessRequestAction.Approved, now));
 
-        // The losing approver's write finds the request already resolved.
         Assert.False(await accessRequestRepository.ResolveWithDecisionAsync(
             request, BuildHumanDecision(request.Id, loserId, AccessDecisionVerdict.Deny, "denied", now.AddMinutes(1)),
             AccessRequestAction.Denied, now.AddMinutes(1)));
@@ -905,8 +1206,7 @@ public class AccessRequestRepositoryTests
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository)
     {
-        // Retraction stops at activation (revoke the lease instead), and because the transition did not happen the
-        // approver's Deny is not recorded either — a no-op must not orphan a decision against a live approval.
+        // Retraction stops at activation, and the refused call must not orphan a Deny against a live approval.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -924,7 +1224,6 @@ public class AccessRequestRepositoryTests
         Assert.Equal(AccessRequestAction.Approved, persisted!.Action);
         Assert.Equal(AccessLeaseAction.None, (await accessLeaseRepository.GetByIdAsync(lease.Id))!.Action);
 
-        // No decision was orphaned against the request the call refused to retract.
         var details = await accessRequestRepository.GetDetailsByIdAsync(approved.Id, now);
         Assert.Empty(details!.Decisions);
     }
@@ -935,8 +1234,8 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The read gates "you already have a request in flight for this cipher", so it must see only the caller's own
-        // unresolved request for that exact cipher.
+        // The read gates "you already have a request in flight for this cipher", so it sees only the caller's own
+        // unresolved request for that cipher.
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
@@ -945,15 +1244,12 @@ public class AccessRequestRepositoryTests
         var pending = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.None, now));
 
-        // Another cipher has no request in flight.
         Assert.Null(await accessRequestRepository.GetActivePendingByRequesterIdCipherIdAsync(
             requesterId, Guid.NewGuid(), now));
 
-        // Another user's pending request for the same cipher is not the caller's.
         Assert.Null(await accessRequestRepository.GetActivePendingByRequesterIdCipherIdAsync(
             Guid.NewGuid(), pending.CipherId, now));
 
-        // Once resolved, the request is no longer in flight.
         var resolved = await accessRequestRepository.CreateAsync(BuildRequest(
             organization.Id, collection.Id, requesterId, AccessRequestAction.Denied, now));
         Assert.Null(await accessRequestRepository.GetActivePendingByRequesterIdCipherIdAsync(
@@ -964,12 +1260,32 @@ public class AccessRequestRepositoryTests
     public async Task GetManyInboxByCollectionIdsAsync_NoCollectionIds_ReturnsEmpty(
         IAccessRequestRepository accessRequestRepository)
     {
-        // An approver who manages no collections has an empty inbox, rather than a query issued with an empty
-        // table-valued parameter (Dapper) or an empty Contains (EF).
+        // The inbox reads short-circuit on an empty set instead of querying with an empty TVP (Dapper) or Contains
+        // (EF); the history still reads the caller's own requests.
         Assert.Empty(await accessRequestRepository.GetManyInboxPendingByCollectionIdsAsync([], DateTime.UtcNow));
-        Assert.Empty(await accessRequestRepository.GetManyInboxHistoryByCollectionIdsAsync(
-            [], DateTime.UtcNow.AddDays(-90), DateTime.UtcNow));
+        Assert.Empty(await accessRequestRepository.GetManyInboxApprovedByCollectionIdsAsync([], DateTime.UtcNow));
+        var history = await ReadHistoryAsync(accessRequestRepository, [], DateTime.UtcNow);
+        Assert.Empty(history.Requests);
+        Assert.Equal(0, history.Total);
     }
+
+    private static Task<AccessRequestHistoryPage> ReadHistoryAsync(
+        IAccessRequestRepository accessRequestRepository, IReadOnlyCollection<Guid> manageableCollectionIds,
+        DateTime now, Guid? userId = null, int skip = 0, int take = 100,
+        IReadOnlyCollection<AccessRequestHistoryStatus>? statuses = null,
+        IReadOnlyCollection<Guid>? collectionIds = null, IReadOnlyCollection<Guid>? requesterIds = null)
+        => accessRequestRepository.GetHistoryPageAsync(new AccessRequestHistoryFilter
+        {
+            ManageableCollectionIds = manageableCollectionIds,
+            UserId = userId ?? Guid.NewGuid(),
+            Since = now.AddDays(-90),
+            Now = now,
+            Skip = skip,
+            Take = take,
+            Statuses = statuses ?? [],
+            CollectionIds = collectionIds ?? [],
+            RequesterIds = requesterIds ?? [],
+        });
 
     private static AccessDecision BuildHumanDecision(
         Guid accessRequestId, Guid approverId, AccessDecisionVerdict verdict, string comment, DateTime now)
@@ -984,7 +1300,6 @@ public class AccessRequestRepositoryTests
             CreationDate = now,
         };
 
-    // Creates an approved request with an open window and activates it, so the request has produced a live lease.
     private static async Task<(AccessRequest Request, AccessLease Lease)> CreateActivatedRequestAsync(
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository,
@@ -1014,6 +1329,42 @@ public class AccessRequestRepositoryTests
         return (request, lease);
     }
 
+    /// <summary>
+    /// An activated request plus an applied extension on its lease. The extension is Approved, inside its window, and
+    /// produced no lease of its own, so only its <see cref="AccessRequest.ExtensionOfLeaseId"/> keeps it from reading
+    /// as retractable.
+    /// </summary>
+    private static async Task<AccessRequest> CreateAppliedExtensionAsync(
+        IAccessRequestRepository accessRequestRepository,
+        IAccessLeaseRepository accessLeaseRepository,
+        Guid organizationId, Guid collectionId, DateTime now)
+    {
+        var (original, lease) = await CreateActivatedRequestAsync(
+            accessRequestRepository, accessLeaseRepository, organizationId, collectionId, now);
+
+        var extension = BuildRequest(
+            organizationId, collectionId, original.RequesterId, AccessRequestAction.Approved, now);
+        extension.Id = CombGuid.Generate();
+        extension.ExtensionOfLeaseId = lease.Id;
+        extension.CipherId = original.CipherId;
+        extension.NotBefore = lease.NotAfter;
+        extension.NotAfter = lease.NotAfter.AddHours(2);
+        Assert.Equal(AccessLeaseExtendOutcome.Extended, await accessRequestRepository.CreateApprovedExtensionAsync(
+            extension,
+            new AccessDecision
+            {
+                Id = CombGuid.Generate(),
+                AccessRequestId = extension.Id,
+                DeciderKind = AccessDeciderKind.Automatic,
+                Verdict = AccessDecisionVerdict.Approve,
+                CreationDate = now,
+            },
+            now,
+            denialComment: null));
+
+        return extension;
+    }
+
     [DatabaseTheory, DatabaseData]
     public async Task GetDetailsByIdAsync_ReturnsDenormalizedFieldsAndDecisionLog(
         IUserRepository userRepository,
@@ -1021,9 +1372,8 @@ public class AccessRequestRepositoryTests
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository)
     {
-        // The dedicated request page reads one request by id with the same denormalized projection the inbox reads use
-        // (requester identity) plus the full decision log — unlike the caller-scoped "mine" read which omits the
-        // requester display-name join.
+        // The request page's read carries the requester identity, which the caller-scoped "mine" read omits, and the
+        // full decision log.
         var requester = await userRepository.CreateTestUserAsync("requester");
         var approver = await userRepository.CreateTestUserAsync("approver");
         var organization = await organizationRepository.CreateTestOrganizationAsync();
@@ -1053,10 +1403,8 @@ public class AccessRequestRepositoryTests
         Assert.NotNull(details);
         Assert.Equal(request.Id, details!.Id);
         Assert.Equal(AccessRequestStatus.Approved, details.Status);
-        // The denormalized requester identity is populated (unlike the caller-scoped "mine" read).
         Assert.Equal(requester.Name, details.RequesterName);
         Assert.Equal(requester.Email, details.RequesterEmail);
-        // The full decision log projects with the human approver's resolved identity.
         var decision = Assert.Single(details.Decisions);
         Assert.Equal(AccessDeciderKind.Human, decision.DeciderKind);
         Assert.Equal(approver.Id, decision.ApproverId!.Value);

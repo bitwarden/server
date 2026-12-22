@@ -17,6 +17,8 @@ namespace Bit.Seeder.Steps;
 /// <c>UserId</c> set and <c>OrganizationId</c> null. Personal ciphers are not assigned
 /// to collections. When a <see cref="DensityProfile.PersonalCipherDistribution"/> is set,
 /// each user's count varies according to the distribution instead of using a flat count.
+/// Cipher types come from <c>typeDist</c>, then <see cref="DensityProfile.CipherTypeDistribution"/>,
+/// then <see cref="CipherTypeDistributions.Realistic"/>.
 /// </remarks>
 internal sealed class GeneratePersonalCiphersStep(
     int countPerUser,
@@ -33,35 +35,27 @@ internal sealed class GeneratePersonalCiphersStep(
         }
 
         var generator = context.RequireGenerator();
-        var progress = context.GetProgress();
+        var progress = context.Progress;
 
         var userDigests = context.Registry.UserDigests;
-        var typeDistribution = typeDist ?? CipherTypeDistributions.Realistic;
+        var typeDistribution = typeDist ?? density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = pwDist ?? PasswordDistributions.Realistic;
         var companies = Companies.All;
         var personalDist = density?.PersonalCipherDistribution;
         var userFolderIds = context.Registry.UserFolderIds;
 
         // Force lazy generator init before parallel loop (prevents ??= data race)
-        _ = (generator.Username, generator.Card, generator.Identity, generator.SecureNote);
+        generator.InitializeGenerators();
 
         // Pre-compute per-user counts and globalIndex offsets
-        var userCounts = new int[userDigests.Count];
+        var userCounts = ComputeUserCounts(personalDist, countPerUser, userDigests.Count);
         var offsets = new int[userDigests.Count];
         var runningOffset = 0;
 
         for (var u = 0; u < userDigests.Count; u++)
         {
-            var userCount = countPerUser;
-            if (personalDist is not null)
-            {
-                var range = personalDist.Select(u, userDigests.Count);
-                userCount = range.Min + (u % Math.Max(range.Max - range.Min + 1, 1));
-            }
-
-            userCounts[u] = userCount;
             offsets[u] = runningOffset;
-            runningOffset += userCount;
+            runningOffset += userCounts[u];
         }
 
         // Guarantee the Owner (always userDigests[0]) has at least one personal cipher to archive
@@ -95,6 +89,8 @@ internal sealed class GeneratePersonalCiphersStep(
         // per-user loop.
         var selection = ArchiveDeleteDistribution.Select(expectedTotal, archivedTarget, bothTarget, deletedOnlyTarget);
 
+        var loginCount = CipherComposer.CountLogins(typeDistribution, expectedTotal);
+
         var userCiphers = new Cipher[userDigests.Count][];
 
         progress?.Report(new PhaseStarted(SeederPhases.CreatingPersonalCiphers, expectedTotal));
@@ -119,7 +115,7 @@ internal sealed class GeneratePersonalCiphersStep(
                     var reprompt = repromptEveryNthCipher > 0 && globalIndex % repromptEveryNthCipher == 0
                         ? CipherRepromptType.Password
                         : CipherRepromptType.None;
-                    var cipher = CipherComposer.Compose(globalIndex, cipherType, userDigest.SymmetricKey, companies, generator, passwordDistribution, userId: userDigest.UserId, reprompt: reprompt);
+                    var cipher = CipherComposer.Compose(globalIndex, loginCount, cipherType, userDigest.SymmetricKey, companies, generator, passwordDistribution, userId: userDigest.UserId, reprompt: reprompt);
 
                     CipherComposer.AssignFolder(cipher, userDigest.UserId, i, userFolderIds);
 
@@ -164,5 +160,28 @@ internal sealed class GeneratePersonalCiphersStep(
         context.Registry.CipherIds.AddRange(cipherIds);
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingPersonalCiphers));
+    }
+
+    /// <summary>
+    /// Computes each user's personal cipher count: the flat <paramref name="countPerUser"/>, or with a
+    /// distribution, the user's bucket minimum plus <c>u</c> modulo the bucket width.
+    /// </summary>
+    internal static int[] ComputeUserCounts(Distribution<(int Min, int Max)>? distribution, int countPerUser, int userCount)
+    {
+        var userCounts = new int[userCount];
+
+        for (var u = 0; u < userCount; u++)
+        {
+            var count = countPerUser;
+            if (distribution is not null)
+            {
+                var range = distribution.Select(u, userCount);
+                count = range.Min + (u % Math.Max(range.Max - range.Min + 1, 1));
+            }
+
+            userCounts[u] = count;
+        }
+
+        return userCounts;
     }
 }

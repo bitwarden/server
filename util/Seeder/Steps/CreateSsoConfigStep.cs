@@ -17,7 +17,8 @@ namespace Bit.Seeder.Steps;
 internal sealed class CreateSsoConfigStep(
     string identifier,
     string? provider,
-    MemberDecryptionType memberDecryptionType) : IAsyncStep
+    MemberDecryptionType memberDecryptionType,
+    string? keyConnectorUrl = null) : IAsyncStep
 {
     private static readonly XNamespace _ds = "http://www.w3.org/2000/09/xmldsig#";
 
@@ -36,7 +37,7 @@ internal sealed class CreateSsoConfigStep(
 
         // The Admin Console sets Organization.Identifier when SSO is saved; replicate that so the
         // identifier typed at login (domain_hint) resolves to this org. Mangle it so --mangle runs stay unique.
-        organization.Identifier = context.GetMangler().Mangle(identifier);
+        organization.Identifier = context.Mangler.Mangle(identifier);
         context.SsoIdentifier = organization.Identifier;
 
         // Fetched after the two mutations above, matching where the inline call used to sit in the
@@ -48,7 +49,8 @@ internal sealed class CreateSsoConfigStep(
             LocalSamlIdp.EntityId,
             LocalSamlIdp.SingleSignOnServiceUrl,
             signingCertificate,
-            memberDecryptionType);
+            memberDecryptionType,
+            keyConnectorUrl);
 
         context.SsoConfigs.Add(ssoConfig);
     }

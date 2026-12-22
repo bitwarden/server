@@ -4,9 +4,13 @@ using System.Text.Json.Nodes;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
+using Bit.Core.Vault.Entities;
+using Bit.Core.Vault.Enums;
+using Bit.Core.Vault.Repositories;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
 using Bit.Pam.Repositories;
@@ -15,9 +19,7 @@ using Xunit;
 
 namespace Bit.Services.Pam.IntegrationTest;
 
-/// <summary>
-/// The access-audit trail over the real request pipeline, round-tripping through SQLite.
-/// </summary>
+/// <summary>The access-audit trail over the real request pipeline, round-tripping through SQLite.</summary>
 public class AuditTrailTests(ApiApplicationFactory factory)
     : AccessRuleIntegrationTestBase(factory, "pam-audit-trail")
 {
@@ -68,11 +70,9 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(owner.Email, row["requesterEmail"]!.GetValue<string>());
         Assert.False(row["automated"]!.GetValue<bool>());
         Assert.False(row["incomplete"]!.GetValue<bool>());
-        // Serialized as UTC.
         Assert.EndsWith("Z", row["occurredAt"]!.GetValue<string>());
     }
 
-    // An action with no recorded outcome reads as its attempt, flagged incomplete.
     [Fact]
     public async Task Audit_APairAndAnOrphanAttempt_CollapseToOneRowEach()
     {
@@ -103,7 +103,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.False(rows[1]!["incomplete"]!.GetValue<bool>());
     }
 
-    // Rule create, rename, and delete each appear in the trail.
     [Fact]
     public async Task Audit_RuleCreateUpdateDelete_AreRecordedWithTheRuleName()
     {
@@ -154,6 +153,30 @@ public class AuditTrailTests(ApiApplicationFactory factory)
     }
 
     [Fact]
+    public async Task Audit_AnEventRecordedInARequest_CarriesTheRequestsIpAddressAndDeviceType()
+    {
+        using var create = new HttpRequestMessage(HttpMethod.Post, $"organizations/{Organization.Id}/access-rules")
+        {
+            Content = JsonContent.Create(new
+            {
+                name = "Production database",
+                enabled = true,
+                conditions = JsonNode.Parse("""[{"kind":"human_approval","approverCount":1}]"""),
+                collections = Array.Empty<Guid>(),
+            }),
+        };
+        create.Headers.Add("X-Connecting-IP", "203.0.113.7");
+        create.Headers.Add("Device-Type", ((int)DeviceType.ChromeBrowser).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        (await Client.SendAsync(create)).EnsureSuccessStatusCode();
+
+        var row = Assert.Single((await GetJsonAsync(AuditUrl))["data"]!.AsArray())!;
+
+        Assert.Equal("ruleCreated", row["kind"]!.GetValue<string>());
+        Assert.Equal("203.0.113.7", row["ipAddress"]!.GetValue<string>());
+        Assert.Equal((int)DeviceType.ChromeBrowser, row["deviceType"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Audit_AnOrganizationTheCallerIsNotIn_ReturnsForbidden()
     {
         var response = await Client.GetAsync($"organizations/{Guid.NewGuid()}/audit");
@@ -195,7 +218,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // The kill switch stops writes and withdraws the trail.
     [Fact]
     public async Task Audit_WithSqlAuditLoggingDisabled_WritesNothingAndWithdrawsTheTrail()
     {
@@ -226,7 +248,64 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(HttpStatusCode.NotFound, trail.StatusCode);
     }
 
-    // Filters apply server-side.
+    [Fact]
+    public async Task Submit_RefusedByIpAllowlist_RecordsSubmissionRejected()
+    {
+        // Rules gate only in an organization with Privileged Controls; the claim is read at login.
+        Organization.UsePam = true;
+        await Factory.GetService<IOrganizationRepository>().UpsertAsync(Organization);
+        await Factory.GetService<IOrganizationAbilityCacheService>()
+            .UpsertOrganizationAbilityAsync(Organization, CancellationToken.None);
+
+        var ownerId = (await Factory.GetService<IUserRepository>().GetByEmailAsync(OwnerEmail))!.Id;
+        var organizationUserRepository = Factory.GetService<IOrganizationUserRepository>();
+        var ownerMembership = await organizationUserRepository.GetByOrganizationAsync(Organization.Id, ownerId);
+        // The submit's license gate needs the requester to hold a PAM seat.
+        ownerMembership!.AccessPam = true;
+        await organizationUserRepository.ReplaceAsync(ownerMembership);
+        // The submit reads the cipher as the requester, so the owner needs direct access to the collection.
+        var gated = await OrganizationTestHelpers.CreateCollectionAsync(Factory, Organization.Id, "Gated",
+            users: [new CollectionAccessSelection { Id = ownerMembership.Id, ReadOnly = false, HidePasswords = false, Manage = true }]);
+        var cipher = new Cipher { Type = CipherType.Login, OrganizationId = Organization.Id, Data = "{}" };
+        await Factory.GetService<ICipherRepository>().CreateAsync(cipher, [gated.Id]);
+
+        await LoginHelper.LoginAsync(OwnerEmail);
+        // No human_approval condition, so the rule approves automatically and its allowlist decides.
+        var rule = await Client.PostAsJsonAsync(AccessRulesUrl, new
+        {
+            name = "Office network only",
+            enabled = true,
+            conditions = JsonNode.Parse("""[{"kind":"ip_allowlist","cidrs":["10.0.0.0/8"]}]"""),
+            collections = new[] { gated.Id },
+        });
+        rule.EnsureSuccessStatusCode();
+
+        // The test client's address is never in 10.0.0.0/8, and an unknown address fails closed.
+        var submit = await Client.PostAsJsonAsync($"leases/ciphers/{cipher.Id}", new { durationSeconds = 3600 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, submit.StatusCode);
+
+        var stored = await Factory.GetService<IAccessAuditEventRepository>()
+            .GetPageByOrganizationIdAsync(Organization.Id, new AccessAuditTrailFilter
+            {
+                Since = DateTime.UtcNow.AddDays(-1),
+                Until = DateTime.UtcNow.AddMinutes(1),
+                PageSize = 50,
+            });
+        var rejected = Assert.Single(stored, e => e.Kind == AccessAuditEventKind.RequestSubmissionRejected);
+        Assert.Equal(AccessAuditEventPhase.Outcome, rejected.Phase);
+        Assert.Equal("NotWithinIpRange", rejected.Detail);
+        Assert.Equal(cipher.Id, rejected.CipherId);
+        Assert.Null(rejected.AccessRequestId);
+        Assert.Null(rejected.ActorId);
+        Assert.Null(rejected.AccessRuleId);
+        Assert.DoesNotContain(stored, e => e.Kind == AccessAuditEventKind.RequestSubmitted);
+
+        var requests = await Factory.GetService<IAccessRequestRepository>()
+            .GetManyByRequesterIdAsync(ownerId, null, DateTime.UtcNow);
+        Assert.Empty(requests);
+    }
+
     [Fact]
     public async Task Audit_WithAKindFilter_ReturnsOnlyTheMatchingRows()
     {
@@ -280,7 +359,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Empty(outOfRange);
     }
 
-    // A full page carries a continuation token; the last page doesn't.
     [Fact]
     public async Task Audit_MoreThanOnePage_CarriesAContinuationTokenAndPagesThroughExactlyOnce()
     {
@@ -295,7 +373,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
             {
                 Kind = AccessAuditEventKind.CredentialAccessed,
                 Phase = AccessAuditEventPhase.Outcome,
-                // Same instant for all.
+                // Same instant for all, so the page boundary falls inside a tie.
                 OccurredDate = occurredAt,
                 OrganizationId = Organization.Id,
                 AccessRequestId = requestId,
@@ -338,7 +416,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.True(body["continuationToken"] == null || body["continuationToken"]!.GetValue<string?>() == null);
     }
 
-    // Unknown kinds and foreign tokens are rejected.
     [Theory]
     [InlineData("?kind=notAKind")]
     [InlineData("?continuationToken=forged")]
@@ -349,7 +426,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // A range wider than the retention window is rejected.
     [Fact]
     public async Task Audit_WithARangeWiderThanRetention_Returns400()
     {
@@ -359,7 +435,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    // The distinct subjects for the Item filter.
     [Fact]
     public async Task AuditItems_NamesEverySubjectTheTrailCarries_OncePerSubject()
     {
@@ -402,7 +477,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal("Production database", rule["ruleName"]!.GetValue<string>());
     }
 
-    // Items are limited to the requested range.
     [Fact]
     public async Task AuditItems_FollowsTheRange()
     {
@@ -434,7 +508,6 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         Assert.Equal(recentCipherId, Assert.Single(narrowed)!["cipherId"]!.GetValue<Guid>());
     }
 
-    // Cipher and rule filters union.
     [Fact]
     public async Task Audit_WithAnItemFilter_UnionsCiphersWithRules()
     {

@@ -1,4 +1,6 @@
-﻿using Bit.Core.Entities;
+﻿using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Premium.Services;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.RustSDK;
@@ -17,6 +19,13 @@ internal static class UserSeeder
         IPasswordHasher<User> passwordHasher,
         IManglerService manglerService)
     {
+        var hasPasswordOrHint = seed.Password is not null || seed.MasterPasswordHint is not null;
+        if (seed.UsesSsoAuth && hasPasswordOrHint)
+        {
+            throw new InvalidOperationException(
+                "UsesSsoAuth accounts have no master password, so Password and MasterPasswordHint must not be set.");
+        }
+
         // When keys are provided, caller owns email/key consistency - don't mangle
         var keys = seed.Keys;
         var mangledEmail = keys == null ? manglerService.Mangle(seed.Email) : seed.Email;
@@ -33,7 +42,7 @@ internal static class UserSeeder
             MasterPassword = null,
             MasterPasswordHint = seed.MasterPasswordHint,
             SecurityStamp = Guid.NewGuid().ToString(),
-            Key = keys.EncryptedUserKey,
+            Key = seed.UsesSsoAuth ? null : keys.EncryptedUserKey,
             PublicKey = keys.PublicKey,
             PrivateKey = keys.PrivateKey,
             Premium = seed.Premium,
@@ -66,8 +75,55 @@ internal static class UserSeeder
             user.SetTwoFactorProviders(seed.TwoFactorProviders);
         }
 
-        user.MasterPassword = passwordHasher.HashPassword(user, keys.MasterPasswordHash);
+        if (!seed.UsesSsoAuth)
+        {
+            user.MasterPassword = passwordHasher.HashPassword(user, keys.MasterPasswordHash);
+        }
 
         return (user, keys);
     }
+
+    /// <summary>
+    /// Sets the user's reverse Premium trial group and end date, and moves the creation date to match. Explicit values
+    /// win over the ones <paramref name="trialDaysLeft"/> derives, and values left unset keep what the user has.
+    /// </summary>
+    internal static void SetReversePremiumTrial(
+        User user,
+        DateTime now,
+        int? accountAgeDays,
+        int? trialDaysLeft,
+        DateTime? endDate,
+        ReversePremiumTrialGroup? group)
+    {
+        var resolvedEndDate = endDate is { } explicitEnd ? ToUtc(explicitEnd) : (DateTime?)null;
+
+        if (trialDaysLeft is { } daysLeft)
+        {
+            resolvedEndDate ??= now.AddDays(daysLeft);
+            group ??= ReversePremiumTrialGroup.Trial;
+            user.CreationDate = resolvedEndDate.Value.AddDays(-ReversePremiumTrialEnrollment.TrialLengthDays);
+        }
+
+        if (accountAgeDays > 0)
+        {
+            user.CreationDate = now.AddDays(-accountAgeDays.Value);
+        }
+
+        user.ReversePremiumTrialGroup = group ?? user.ReversePremiumTrialGroup;
+        user.ReversePremiumTrialEndDate = resolvedEndDate ??
+            (user.ReversePremiumTrialGroup == ReversePremiumTrialGroup.Trial ? user.ReversePremiumTrialEndDate : null);
+    }
+
+    /// <summary>
+    /// Returns the user to never evaluated by clearing the reverse Premium trial group and end date.
+    /// </summary>
+    internal static void ClearReversePremiumTrial(User user)
+    {
+        user.ReversePremiumTrialGroup = null;
+        user.ReversePremiumTrialEndDate = null;
+    }
+
+    // JSON binding turns a value with a numeric offset into local time, and the columns store the clock value only.
+    private static DateTime ToUtc(DateTime value) =>
+        value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
 }

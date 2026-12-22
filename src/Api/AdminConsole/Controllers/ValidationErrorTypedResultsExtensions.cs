@@ -8,7 +8,9 @@ public static class ValidationErrorTypedResultsExtensions
     extension(TypedResults)
     {
         /// <summary>
-        /// Produces a 400 Bad Request RFC 7807 problem response keyed by
+        /// Produces an RFC 7807 problem response (404 Not Found if the error is an
+        /// <see cref="INotFoundError"/>, 422 Unprocessable Content if it is an
+        /// <see cref="IUnprocessableEntityError"/>, otherwise 400 Bad Request) keyed by
         /// <see cref="IValidationError.PropertyName"/>, with the error's
         /// <see cref="IValidationError.Type"/> as the i18n code and
         /// <see cref="IValidationError.Message"/> as the human-readable detail.
@@ -24,6 +26,12 @@ public static class ValidationErrorTypedResultsExtensions
                         validationError.PropertyName,
                         [new BitwardenTypedResultsExtensions.ErrorCode(validationError.Type, validationError.Message)]
                     }
+                },
+                statusCode: validationError switch
+                {
+                    INotFoundError => StatusCodes.Status404NotFound,
+                    IUnprocessableEntityError => StatusCodes.Status422UnprocessableEntity,
+                    _ => StatusCodes.Status400BadRequest
                 });
         }
     }
