@@ -36,7 +36,7 @@ internal static class PresetLoader
         StripeBillingOptions? stripeBilling = null)
     {
         var preset = reader.Read<SeedPreset>($"presets.{presetName}");
-        PresetValidator.Validate(preset, presetName);
+        PresetValidator.Validate(preset, presetName, reader);
 
         if (preset.IsIndividual)
         {
@@ -117,7 +117,8 @@ internal static class PresetLoader
 
         if (org.Fixture is not null)
         {
-            builder.UseOrganization(org.Fixture, org.PlanType, org.Seats, ToOverrides(org));
+            builder.UseOrganization(
+                org.Fixture, org.PlanType, org.Seats, ToOverrides(org));
 
             // If using a fixture and domain not explicitly provided, read it from the fixture
             if (domain is null)
@@ -129,7 +130,8 @@ internal static class PresetLoader
         else if (org.Name is not null && org.Domain is not null)
         {
             var planType = PlanFeatures.Parse(org.PlanType);
-            builder.CreateOrganization(org.Name, org.Domain, org.Seats, planType, ToOverrides(org));
+            builder.CreateOrganization(
+                org.Name, org.Domain, org.Seats, planType, ToOverrides(org));
             domain = org.Domain;
         }
 
@@ -287,13 +289,19 @@ internal static class PresetLoader
         LimitCollectionCreation = org.LimitCollectionCreation,
         LimitCollectionDeletion = org.LimitCollectionDeletion,
         UsePam = org.UsePam,
+        SecretsManager = ToSecretsManagerOptions(org.SecretsManager),
     };
+
+    private static SecretsManagerOptions? ToSecretsManagerOptions(SeedPresetSecretsManager? block) =>
+        block is null
+            ? null
+            : new SecretsManagerOptions { Seats = block.Seats, MachineAccountLimit = block.MachineAccountLimit };
 
     /// <summary>
     /// Normalizes the preset's status weights into a distribution. <see cref="PresetValidator"/> has already
     /// rejected negative weights and a mix with no positive weight.
     /// </summary>
-    private static Distribution<OrganizationUserStatusType>? ParseStatusMix(SeedPresetStatusMix? mix)
+    internal static Distribution<OrganizationUserStatusType>? ParseStatusMix(SeedPresetStatusMix? mix)
     {
         if (mix is null)
         {
