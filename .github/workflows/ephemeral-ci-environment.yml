@@ -236,19 +236,43 @@ jobs:
             sleep 2
           done
 
-      - name: Seed account
+      - name: Seed preset
         run: |
-          trap 'echo "Seed account,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
-          email=ephemeral@example.com
-          # The response holds the account's decrypted keys, so it is never printed.
-          # The CLI raises PBKDF2 accounts below 600,000 iterations at login, so the account starts there.
-          response=$(jq -n --arg email "$email" \
-            '{template: "SingleUserScene", arguments: {email: $email, password: env.ACCOUNT_PASSWORD, emailVerified: true, kdfIterations: 600000}}' \
+          trap 'echo "Seed preset,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          # The response holds the decrypted keys of every seeded account, so it is never printed.
+          # The CLI raises PBKDF2 accounts below 600,000 iterations at login, so the accounts start there.
+          response=$(jq -n \
+            '{template: "PresetScene", arguments: {presetName: "qa.enterprise-basic", password: env.ACCOUNT_PASSWORD, kdfIterations: 600000}}' \
             | curl -sS --fail --max-time 60 -X POST "http://localhost:$_SEEDERAPI_PORT/seed" \
               -K <(printf 'user = "ephemeral:%s"\n' "$SEEDERAPI_PASSWORD") \
               -H "Content-Type: application/json" --data-binary @-)
-          account_email=$(jq -er --arg email "$email" '.mangleMap[$email] // $email' <<< "$response")
-          echo "ACCOUNT_EMAIL=$account_email" >> "$GITHUB_ENV"
+          email=$(jq -er '.result.ownerEmail' <<< "$response")
+          echo "PRESET_EMAIL=$email" >> "$GITHUB_ENV"
+
+      - name: Seed user and organization
+        run: |
+          trap 'echo "Seed user and organization,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          # Both responses hold decrypted keys, so they are never printed.
+          seed() {
+            curl -sS --fail --max-time 60 -X POST "http://localhost:$_SEEDERAPI_PORT/seed" \
+              -K <(printf 'user = "ephemeral:%s"\n' "$SEEDERAPI_PASSWORD") \
+              -H "Content-Type: application/json" --data-binary @-
+          }
+
+          email=ephemeral@example.com
+          user=$(jq -n --arg email "$email" \
+            '{template: "SingleUserScene", arguments: {email: $email, password: env.ACCOUNT_PASSWORD, emailVerified: true, kdfIterations: 600000}}' \
+            | seed)
+          user_id=$(jq -er '.result.userId' <<< "$user")
+
+          # Plan type 20 is EnterpriseAnnually. The scene accepts only the number.
+          organization=$(jq -n --arg owner "$user_id" \
+            '{template: "SingleOrganizationScene", arguments: {ownerUserId: $owner, planType: 20, name: "Ephemeral", domain: "ephemeral.example", seats: 5}}' \
+            | seed)
+          jq -e '.result.organizationId' <<< "$organization" > /dev/null
+
+          email=$(jq -er --arg email "$email" '.mangleMap[$email] // $email' <<< "$user")
+          echo "SCENE_EMAIL=$email" >> "$GITHUB_ENV"
 
       - name: Install Bitwarden CLI
         working-directory: perf/load
@@ -262,19 +286,28 @@ jobs:
             "@bitwarden/cli@$_CLI_VERSION"
           echo "$RUNNER_TEMP/bitwarden-cli/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Log in
+      - name: Log in to both accounts
         run: |
-          trap 'echo "Log in,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
-          export BITWARDENCLI_APPDATA_DIR="$RUNNER_TEMP/bitwarden-cli-data"
+          trap 'echo "Log in to both accounts,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/lite.crt"
-          bw config server "https://localhost:$_SERVER_PORT"
-          # A successful login prints the session key.
-          bw login "$ACCOUNT_EMAIL" --passwordenv ACCOUNT_PASSWORD --nointeraction > /dev/null
-          if ! bw status | jq -e --arg email "$ACCOUNT_EMAIL" \
-            '.userEmail == $email and .status != "unauthenticated"' > /dev/null; then
-            echo "::error::The Bitwarden CLI did not report the seeded account as logged in."
-            exit 1
-          fi
+
+          # The body is a subshell, so each account gets its own CLI data folder and session key.
+          log_in() (
+            export BITWARDENCLI_APPDATA_DIR="$RUNNER_TEMP/bitwarden-cli-$1"
+            bw config server "https://localhost:$_SERVER_PORT"
+            BW_SESSION=$(bw login "$2" --passwordenv ACCOUNT_PASSWORD --nointeraction --raw)
+            export BW_SESSION
+            if ! bw status | jq -e --arg email "$2" '.userEmail == $email and .status == "unlocked"' > /dev/null; then
+              echo "::error::The Bitwarden CLI did not report the $1 account as logged in."
+              exit 1
+            fi
+            if ! bw list organizations | jq -e 'length == 1' > /dev/null; then
+              echo "::error::The $1 account does not have exactly one organization."
+              exit 1
+            fi
+          )
+          log_in preset "$PRESET_EMAIL"
+          log_in scene "$SCENE_EMAIL"
 
       - name: Record data protection key count
         if: always()
