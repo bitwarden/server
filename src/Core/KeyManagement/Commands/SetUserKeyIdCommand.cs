@@ -23,6 +23,6 @@ public class SetUserKeyIdCommand : ISetUserKeyIdCommand
             throw new BadRequestException("User key id is already set.");
         }
 
-        await _userRepository.UpdateUserDataAsync([_userRepository.SetUserKeyId(user.Id, userKeyId)]);
+        await _userRepository.ExecuteInTransactionAsync([_userRepository.SetUserKeyId(user.Id, userKeyId)]);
     }
 }

@@ -14,22 +14,6 @@ namespace Bit.Seeder.Pipeline;
 /// </summary>
 internal static class PresetValidator
 {
-    /// <summary>
-    /// Policies whose server event handlers declare <c>RequiredPolicies => [PolicyType.SingleOrg]</c>:
-    /// RequireSso, ResetPassword, MaximumVaultTimeout, UriMatchDefault, AutomaticUserConfirmation,
-    /// OrganizationUserNotification and FillAssist PolicyEventHandler.
-    /// </summary>
-    private static readonly HashSet<PolicyType> _requiresSingleOrg =
-    [
-        PolicyType.RequireSso,
-        PolicyType.ResetPassword,
-        PolicyType.MaximumVaultTimeout,
-        PolicyType.UriMatchDefaults,
-        PolicyType.AutomaticUserConfirmation,
-        PolicyType.OrganizationUserNotification,
-        PolicyType.FillAssist,
-    ];
-
     internal static void Validate(Models.SeedPreset preset, string presetName, ISeedReader reader)
     {
         var hasOrg = preset.Organization is not null;
@@ -536,8 +520,8 @@ internal static class PresetValidator
                 "which is in neither 'policies.enable' nor 'policies.disable'.");
         }
 
-        var missingSingleOrg = enabled.Intersect(_requiresSingleOrg).ToList();
-        if (missingSingleOrg.Count > 0 && !enabled.Contains(PolicyType.SingleOrg))
+        var missingSingleOrg = PolicyRules.FindMissingSingleOrg(enabled);
+        if (missingSingleOrg.Count > 0)
         {
             throw new InvalidOperationException(
                 $"Preset '{presetName}' enables {string.Join(", ", missingSingleOrg)} without singleOrg. " +
@@ -565,21 +549,15 @@ internal static class PresetValidator
     private static List<PolicyType> ParsePolicyTypes(IEnumerable<string>? names, string presetName) =>
         (names ?? []).Select(name => ParsePolicyType(name, presetName)).ToList();
 
-    /// <summary>
-    /// Matches the name case-insensitively against <see cref="PolicyType"/> member names only, so a numeric
-    /// string such as "5" is rejected rather than parsed as a raw value.
-    /// </summary>
     private static PolicyType ParsePolicyType(string name, string presetName)
     {
-        var validNames = Enum.GetNames<PolicyType>();
-        var match = validNames.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-        if (match is null)
+        if (!PolicyRules.TryParseName(name, out var type))
         {
             throw new InvalidOperationException(
-                $"Preset '{presetName}' has unknown policy '{name}'. Valid values: {string.Join(", ", validNames)}.");
+                $"Preset '{presetName}' has unknown policy '{name}'. Valid values: {string.Join(", ", PolicyRules.ValidNames)}.");
         }
 
-        return Enum.Parse<PolicyType>(match);
+        return type;
     }
 
     private static void ValidateIndividualFields(Models.SeedPreset preset, string presetName)

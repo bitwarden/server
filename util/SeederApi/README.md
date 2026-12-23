@@ -316,6 +316,46 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
+<summary>Setting an Organization Policy</summary>
+
+`OrganizationPolicyScene` turns one policy of an existing organization on or off. It does not check `UsePolicies`, so you
+can seed policies on an organization whose plan no longer has them. If you want your policy to take effect, make sure
+you've seeded an enterprise organization with `UsePolicies` on.
+
+| Argument         | Required | Notes                                                                                        |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `organizationId` | Yes      | The organization, for example `organizationId` from `SingleOrganizationScene`.               |
+| `type`           | Yes      | The **numeric value** of the `PolicyType`. In the example below, `3` is `SingleOrg`.         |
+| `enabled`        | Yes      | `true` turns the policy on, `false` turns it off.                                            |
+| `policySettings` | No       | The policy's additional settings (if any), with camelCase keys. For example: `{ "autoEnrollEnabled": true }`.     |
+
+If the organization already has the policy, the scene replaces it. Leaving out `policySettings` clears the additional
+settings.
+
+A policy that needs Single Organization is rejected until `SingleOrg` is on, and `SingleOrg` can't be turned off while
+such a policy is on.
+
+> [!NOTE]
+> The scene writes the policy row only. Apart from the Single Organization dependency, it does not apply the server's
+> policy rules or side effects, so the caller sets up any other state the policy needs.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "OrganizationPolicyScene",
+    "arguments": {
+      "organizationId": "42bcf05d-7ad0-4e27-8b53-b3b700acc664",
+      "type": 3,
+      "enabled": true
+    }
+  }'
+```
+
+</details>
+
+<details>
 <summary>Seeding a User with Billing Gateway Identity</summary>
 
 `SingleUserScene` seeds a standalone user. Beyond `email` and `password`, the request accepts:

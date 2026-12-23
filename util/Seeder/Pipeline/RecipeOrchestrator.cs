@@ -143,6 +143,11 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
             options.Name, options.Domain, seats, options.PlanType, options.Overrides);
         builder.AddOrganizationApiKey();
 
+        if (options.Policies.Count > 0)
+        {
+            builder.AddPolicies(options.Policies);
+        }
+
         if (options.ClaimedDomains.Count > 0)
         {
             builder.WithOrganizationDomain(options.ClaimedDomains);

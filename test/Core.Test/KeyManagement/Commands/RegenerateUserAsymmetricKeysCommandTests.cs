@@ -50,11 +50,13 @@ public class RegenerateUserAsymmetricKeysCommandTests
         await sutProvider.Sut.RegenerateKeysAsync(userAsymmetricKeys,
             usersOrganizationAccounts, designatedEmergencyAccess);
 
-        await sutProvider.GetDependency<IUserAsymmetricKeysRepository>()
+        var userAsymmetricKeysRepository = sutProvider.GetDependency<IUserAsymmetricKeysRepository>();
+        userAsymmetricKeysRepository.Received(1).RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        var regenerateKeys = userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        await userAsymmetricKeysRepository
             .Received(1)
-            .RegenerateUserAsymmetricKeysAsync(
-                Arg.Is(userAsymmetricKeys),
-                Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions => !actions.Any()));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.First() == regenerateKeys && !actions.Skip(1).Any()));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncSettings && n.TargetId == userAsymmetricKeys.UserId));
@@ -106,9 +108,8 @@ public class RegenerateUserAsymmetricKeysCommandTests
             usersOrganizationAccounts, designatedEmergencyAccess));
 
         await sutProvider.GetDependency<IUserAsymmetricKeysRepository>()
-            .ReceivedWithAnyArgs(0)
-            .RegenerateUserAsymmetricKeysAsync(Arg.Any<UserAsymmetricKeys>(),
-                Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+            .DidNotReceiveWithAnyArgs()
+            .ExecuteInTransactionAsync(default!);
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(0)
             .PushAsync(Arg.Any<PushNotification<UserPushNotification>>());
@@ -149,11 +150,13 @@ public class RegenerateUserAsymmetricKeysCommandTests
         sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .DeleteManyByIds(Arg.Any<IEnumerable<Guid>>());
-        await sutProvider.GetDependency<IUserAsymmetricKeysRepository>()
+        var userAsymmetricKeysRepository = sutProvider.GetDependency<IUserAsymmetricKeysRepository>();
+        userAsymmetricKeysRepository.Received(1).RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        var regenerateKeys = userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        await userAsymmetricKeysRepository
             .Received(1)
-            .RegenerateUserAsymmetricKeysAsync(
-                Arg.Is(userAsymmetricKeys),
-                Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions => actions.Count() == designatedEmergencyAccess.Count));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.First() == regenerateKeys && actions.Skip(1).Count() == designatedEmergencyAccess.Count));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncSettings && n.TargetId == userAsymmetricKeys.UserId));
@@ -230,11 +233,13 @@ public class RegenerateUserAsymmetricKeysCommandTests
         sutProvider.GetDependency<IOrganizationUserRepository>()
             .DidNotReceiveWithAnyArgs()
             .DeleteManyByIds(Arg.Any<IEnumerable<Guid>>());
-        await sutProvider.GetDependency<IUserAsymmetricKeysRepository>()
+        var userAsymmetricKeysRepository = sutProvider.GetDependency<IUserAsymmetricKeysRepository>();
+        userAsymmetricKeysRepository.Received(1).RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        var regenerateKeys = userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        await userAsymmetricKeysRepository
             .Received(1)
-            .RegenerateUserAsymmetricKeysAsync(
-                Arg.Is(userAsymmetricKeys),
-                Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions => actions.Count() == usersOrganizationAccounts.Count));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.First() == regenerateKeys && actions.Skip(1).Count() == usersOrganizationAccounts.Count));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncSettings && n.TargetId == userAsymmetricKeys.UserId));
@@ -268,11 +273,13 @@ public class RegenerateUserAsymmetricKeysCommandTests
             .DeleteManyByIds(Arg.Is<IEnumerable<Guid>>(ids =>
                 ids.OrderBy(id => id).SequenceEqual(
                     usersOrganizationAccounts.Select(ou => ou.Id).OrderBy(id => id))));
-        await sutProvider.GetDependency<IUserAsymmetricKeysRepository>()
+        var userAsymmetricKeysRepository = sutProvider.GetDependency<IUserAsymmetricKeysRepository>();
+        userAsymmetricKeysRepository.Received(1).RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        var regenerateKeys = userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys);
+        await userAsymmetricKeysRepository
             .Received(1)
-            .RegenerateUserAsymmetricKeysAsync(
-                Arg.Is(userAsymmetricKeys),
-                Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions => actions.Count() == 1));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.First() == regenerateKeys && actions.Skip(1).Count() == 1));
         await sutProvider.GetDependency<IPushNotificationService>()
             .Received(1)
             .PushAsync(Arg.Is<PushNotification<UserPushNotification>>(n => n.Type == PushType.SyncSettings && n.TargetId == userAsymmetricKeys.UserId));
