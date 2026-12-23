@@ -168,8 +168,9 @@ public class OrganizationStripeBillingServiceTests
     [Fact]
     public void BuildSignup_SmSeatsNull_ExcludesSecretsManager()
     {
-        // Seeded Teams/Enterprise orgs carry UseSecretsManager = true with SmSeats NULL. Inventing a
-        // quantity from NULL would bill for seats nobody asked for, so SM stays out of the subscription.
+        // Teams/Enterprise orgs seeded without the Secrets Manager opt-in carry UseSecretsManager = true with
+        // SmSeats NULL. Inventing a quantity from NULL would bill for seats nobody asked for, so SM stays out
+        // of the subscription.
         var organization = Org(seats: 10);
         organization.UseSecretsManager = true;
         organization.SmSeats = null;
