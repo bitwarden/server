@@ -1,6 +1,6 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
-using Bit.Core.Utilities;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Pipeline;
 
 namespace Bit.Seeder.Steps;
@@ -20,21 +20,7 @@ internal sealed class CreatePoliciesStep(IReadOnlyList<(PolicyType Type, bool En
 
         foreach (var (type, enabled, data) in policies)
         {
-            context.Policies.Add(new Policy
-            {
-                Id = CombGuid.Generate(),
-                OrganizationId = orgId,
-                Type = type,
-                Enabled = enabled,
-                Data = data ?? DefaultData(type),
-            });
+            context.Policies.Add(PolicySeeder.Create(orgId, type, enabled, data));
         }
     }
-
-    // Clients only run the personal-item transfer when enableIndividualItemsTransfer is true.
-    private static string? DefaultData(PolicyType type) => type switch
-    {
-        PolicyType.OrganizationDataOwnership => """{"enableIndividualItemsTransfer":true}""",
-        _ => null,
-    };
 }

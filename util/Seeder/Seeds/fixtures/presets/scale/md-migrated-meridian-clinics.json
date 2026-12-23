@@ -16,7 +16,10 @@
       "revoked": 36
     }
   },
-  "policies": { "enable": ["singleOrg", "organizationDataOwnership"] },
+  "policies": {
+    "enable": ["singleOrg", "organizationDataOwnership"],
+    "data": { "organizationDataOwnership": { "enableIndividualItemsTransfer": true } }
+  },
   "groups": { "count": 40 },
   "collections": { "count": 800 },
   "density": {

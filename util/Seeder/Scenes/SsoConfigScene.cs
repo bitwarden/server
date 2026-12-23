@@ -21,7 +21,7 @@ public abstract class SsoConfigScene<TRequest>(
     where TRequest : SsoConfigScene<TRequest>.SsoConfigRequest
 {
     private static readonly PolicyType[] _trustedDeviceEncryptionPolicyTypes =
-        [PolicyType.SingleOrg, PolicyType.ResetPassword, PolicyType.RequireSso];
+        [PolicyType.ResetPassword, PolicyType.RequireSso];
 
     public abstract class SsoConfigRequest
     {
@@ -41,7 +41,7 @@ public abstract class SsoConfigScene<TRequest>(
 
         var ssoConfig = await BuildSsoConfigAsync(organization.Id, request);
 
-        var policyTypes = PolicyTypesFor(request);
+        var policyTypes = PolicyRules.WithSingleOrg(PolicyTypesFor(request));
 
         var existingPolicies = new List<(PolicyType Type, Policy? Existing)>();
         foreach (var type in policyTypes)
@@ -78,8 +78,7 @@ public abstract class SsoConfigScene<TRequest>(
             return _trustedDeviceEncryptionPolicyTypes;
         }
 
-        // SingleOrg must be enabled before RequireSso
-        return request.RequireSsoLoginPolicy ? [PolicyType.SingleOrg, PolicyType.RequireSso] : [];
+        return request.RequireSsoLoginPolicy ? [PolicyType.RequireSso] : [];
     }
 
     private async Task UpsertEnabledPolicyAsync(Guid organizationId, PolicyType type, Policy? existing)

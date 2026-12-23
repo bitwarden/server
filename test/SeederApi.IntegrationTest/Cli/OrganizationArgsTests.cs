@@ -1,6 +1,11 @@
-﻿using Bit.Seeder.Data.Enums;
+﻿using System.Text.Json.Nodes;
+using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
+using Bit.Core.Utilities;
+using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.SeederUtility.Commands;
+using CommandDotNet;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Cli;
@@ -237,6 +242,80 @@ public class OrganizationArgsTests
         Assert.Null(BaseArgs().ToOptions().Overrides?.UsePam);
     }
 
+    [Fact]
+    public void ToOptions_Policies_MapsNamesAndData()
+    {
+        var args = ArgsWithPolicies("resetPassword={\"autoEnrollEnabled\": true}", "singleOrg");
+
+        args.Validate();
+
+        var policies = args.ToOptions().Policies;
+        Assert.Equal([PolicyType.ResetPassword, PolicyType.SingleOrg], policies.Select(p => p.Type));
+        Assert.All(policies, p => Assert.True(p.Enabled));
+        Assert.True(CoreHelpers.LoadClassFromJsonData<ResetPasswordDataModel>(policies[0].Data).AutoEnrollEnabled);
+        Assert.Null(policies[1].Data);
+    }
+
+    [Fact]
+    public void ToOptions_PolicyDataWithEqualsAndCommasFromCommandLine_StaysWhole()
+    {
+        var exitCode = new AppRunner<CapturingCommand>().Run(
+            "-n", "Org", "-d", "demo.example", "-u", "1",
+            "--policy", "masterPassword={\"minLength\":14,\"note\":\"a=b,c\"}",
+            "--policy", "singleOrg");
+
+        Assert.Equal(0, exitCode);
+        var policies = CapturingCommand.Args!.ToOptions().Policies;
+        Assert.Equal([PolicyType.MasterPassword, PolicyType.SingleOrg], policies.Select(p => p.Type));
+        var data = JsonNode.Parse(policies[0].Data!)!;
+        Assert.Equal(14, (int)data["minLength"]!);
+        Assert.Equal("a=b,c", (string)data["note"]!);
+    }
+
+    [Fact]
+    public void ToOptions_NoPolicies_IsEmpty() => Assert.Empty(BaseArgs().ToOptions().Policies);
+
+    [Theory]
+    [InlineData("require2fa", "require2fa")]
+    [InlineData("3", "'3'")]
+    [InlineData("masterPassword=", "MasterPassword")]
+    [InlineData("masterPassword={oops", "MasterPassword")]
+    [InlineData("masterPassword=[1]", "MasterPassword")]
+    [InlineData("masterPassword=null", "MasterPassword")]
+    [InlineData("masterPassword={\"minLength\":5}", "MasterPassword")]
+    [InlineData("requireSso", "SingleOrg")]
+    public void Validate_InvalidPolicy_Throws(string policy, string expected)
+    {
+        var ex = Assert.Throws<ArgumentException>(ArgsWithPolicies(policy).Validate);
+
+        Assert.Contains("--policy", ex.Message);
+        Assert.Contains(expected, ex.Message);
+    }
+
+    [Fact]
+    public void Validate_RepeatedPolicy_Throws()
+    {
+        var ex = Assert.Throws<ArgumentException>(ArgsWithPolicies("singleOrg", "SingleOrg").Validate);
+
+        Assert.Contains("more than once", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_PolicyOnPlanWithoutPolicies_Passes()
+    {
+        var args = ArgsWithPolicies("singleOrg");
+        args.PlanType = "teams-annually";
+
+        args.Validate();
+    }
+
+    private static OrganizationArgs ArgsWithPolicies(params string[] policies)
+    {
+        var args = BaseArgs();
+        args.Policies = [.. policies];
+        return args;
+    }
+
     [Theory]
     [InlineData(10, null)]
     [InlineData(null, 60)]
@@ -248,6 +327,17 @@ public class OrganizationArgsTests
 
         var ex = Assert.Throws<ArgumentException>(args.Validate);
         Assert.Contains("--use-sm", ex.Message);
+    }
+
+    /// <summary>
+    /// Keeps the arguments CommandDotNet parsed, without seeding.
+    /// </summary>
+    private class CapturingCommand
+    {
+        public static OrganizationArgs? Args { get; private set; }
+
+        [DefaultCommand]
+        public void Execute(OrganizationArgs args) => Args = args;
     }
 
     private static OrganizationArgs BaseArgs() => new()
