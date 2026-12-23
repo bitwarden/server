@@ -271,16 +271,17 @@ curl -X POST http://localhost:5000/seed \
 <summary>Setting an Organization Policy</summary>
 
 `OrganizationPolicyScene` turns one policy of an existing organization on or off. It does not check `UsePolicies`, so you
-can seed policies on an organization whose plan no longer has them.
+can seed policies on an organization whose plan no longer has them. If you want your policy to take effect, make sure
+you've seeded an enterprise organization with `UsePolicies` on.
 
 | Argument         | Required | Notes                                                                                        |
 | ---------------- | -------- | -------------------------------------------------------------------------------------------- |
 | `organizationId` | Yes      | The organization, for example `organizationId` from `SingleOrganizationScene`.               |
 | `type`           | Yes      | The **numeric value** of the `PolicyType`. In the example below, `3` is `SingleOrg`.         |
 | `enabled`        | Yes      | `true` turns the policy on, `false` turns it off.                                            |
-| `data`           | No       | The policy's settings, with camelCase keys, for example `{ "autoEnrollEnabled": true }`.     |
+| `data`           | No       | The policy's additional settings (if any), with camelCase keys. For example: `{ "autoEnrollEnabled": true }`.     |
 
-If the organization already has the policy, the scene replaces it. Leaving out `data` resets the settings.
+If the organization already has the policy, the scene replaces it. Leaving out `data` clears the additional settings.
 
 A policy that needs Single Organization is rejected until `SingleOrg` is on, and `SingleOrg` can't be turned off while
 such a policy is on.

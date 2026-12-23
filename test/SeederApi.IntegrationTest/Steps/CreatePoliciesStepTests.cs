@@ -8,8 +8,6 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 
 public class CreatePoliciesStepTests
 {
-    private const string _transferEnabledData = """{"enableIndividualItemsTransfer":true}""";
-
     [Fact]
     public void Execute_PolicyEnterpriseList_AddsOneEnabledRowPerTypeForTheOrganization()
     {
@@ -37,20 +35,20 @@ public class CreatePoliciesStepTests
     }
 
     [Fact]
-    public void Execute_OrganizationDataOwnershipWithoutData_WritesTransferEnabledData()
+    public void Execute_WithoutData_LeavesDataNull()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
 
         new CreatePoliciesStep([(PolicyType.OrganizationDataOwnership, true, null)]).Execute(context);
 
-        Assert.Equal(_transferEnabledData, Assert.Single(context.Policies).Data);
+        Assert.Null(Assert.Single(context.Policies).Data);
     }
 
     [Fact]
-    public void Execute_ExplicitData_OverridesDefault()
+    public void Execute_WithData_WritesIt()
     {
-        const string data = """{"enableIndividualItemsTransfer":false}""";
+        const string data = """{"enableIndividualItemsTransfer":true}""";
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
 

@@ -28,7 +28,7 @@ public class OrganizationPolicyScene(
         [Required]
         public required bool Enabled { get; set; }
         /// <summary>
-        /// The policy's settings, with camelCase keys. Unset resets them to the default.
+        /// The policy's settings, with camelCase keys. Unset clears them.
         /// </summary>
         public Dictionary<string, object>? Data { get; set; }
     }
@@ -51,7 +51,7 @@ public class OrganizationPolicyScene(
         else
         {
             existing.Enabled = request.Enabled;
-            existing.Data = data ?? PolicySeeder.DefaultData(request.Type);
+            existing.Data = data;
             await policyRepository.ReplaceAsync(existing);
         }
 
