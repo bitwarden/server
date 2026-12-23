@@ -59,6 +59,7 @@ public class CiphersController : Controller
     private readonly IUnarchiveCiphersCommand _unarchiveCiphersCommand;
     private readonly ICipherLeaseGate _cipherLeaseGate;
     private readonly ILeasingBypassAudit _leasingBypassAudit;
+    private readonly ICipherSyncPushService _cipherSyncPushService;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IAuthorizationService _authorizationService;
 
@@ -78,6 +79,7 @@ public class CiphersController : Controller
         IUnarchiveCiphersCommand unarchiveCiphersCommand,
         ICipherLeaseGate cipherLeaseGate,
         ILeasingBypassAudit leasingBypassAudit,
+        ICipherSyncPushService cipherSyncPushService,
         IAuthorizationService authorizationService,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
@@ -96,6 +98,7 @@ public class CiphersController : Controller
         _unarchiveCiphersCommand = unarchiveCiphersCommand;
         _cipherLeaseGate = cipherLeaseGate;
         _leasingBypassAudit = leasingBypassAudit;
+        _cipherSyncPushService = cipherSyncPushService;
         _authorizationService = authorizationService;
         _featureService = featureService;
     }
@@ -920,6 +923,7 @@ public class CiphersController : Controller
         await _cipherRepository.UpdatePartialAsync(id, user.Id, folderId, model.Favorite);
 
         var updatedCipher = await GetByIdAsync(id, user.Id);
+        await _cipherSyncPushService.PushSyncCipherUserFieldsAsync(user.Id, [updatedCipher], true);
         return await BuildWriteReturnResponseAsync(updatedCipher, user);
     }
 
