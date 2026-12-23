@@ -70,6 +70,22 @@ curl -X POST http://localhost:5000/seed \
 The `result` contains the data returned by the scene, and `mangleMap` contains ID mappings if ID mangling is enabled.
 Use the `X-Play-Id` header value to later destroy the seeded data.
 
+### Preset Seed Times
+
+`POST /seed` responds after the whole preset is in the database, so set the client timeout for the preset you seed. These times are from a 14-core development machine with a local SQL Server:
+
+| Presets                               | Time per request |
+| ------------------------------------- | ---------------- |
+| `qa.enterprise-basic`                 | 0.4 s            |
+| `qa.dunder-mifflin-enterprise-full`   | 0.6 s            |
+| `scale.md-balanced-sterling-cooper`   | 3 s              |
+| Slowest `scale.xl` preset measured    | 42 s             |
+
+- Two `scale.xl` seeds at once took up to 55 s each. The SeederApi doesn't limit concurrent seeds, and each one uses every core while it generates keys and encrypts.
+- The first request to a new process takes one to two seconds longer.
+- The SeederApi spends its first 5 to 6 seconds generating the SSH keys that seeded ciphers use. A `scale` seed sent during that time waits for the keys it needs: `scale.md-balanced-sterling-cooper` took 9 s.
+- Every preset measured finished within 100 seconds, the default timeout of .NET's `HttpClient`. Allow more for a remote database or a busy machine. A client that times out doesn't stop the seed.
+
 ### Querying Data
 
 Send a POST request to `/query` to execute read-only queries:
@@ -213,6 +229,8 @@ you can track entities created through:
 - **Regular API operations** - Users signing up, creating organizations, inviting members, etc.
 - **Integration tests** - Any HTTP requests to the Bitwarden API during test execution
 
+`PresetScene` tracks the organization and every user of the preset it seeds, including Invited and Staged members. Deleting the play removes their database rows, but the preset's attachment blobs stay in attachment storage.
+
 Without the `X-Play-Id` header, entities will not be tracked and cannot be cleaned up using the delete endpoints.
 
 ## Security Considerations
@@ -221,7 +239,37 @@ Without the `X-Play-Id` header, entities will not be tracked and cannot be clean
 > The SeederApi is intended for **development and testing environments only**. Never deploy this API to production
 > environments.
 
+The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, and the organization API key. Send the request over a Secure Channel, and don't log the response body.
+
 ## Scene Reference
+
+<details>
+<summary>Seeding a Preset</summary>
+
+`PresetScene` seeds one of the [presets](../Seeder/Seeds/docs/presets.md) that the CLI's `preset` command seeds. The request accepts:
+
+- `presetName` (required): the preset's name, for example `qa.enterprise-basic`.
+- `password`: the master password of every seeded user. Defaults to `asdfasdfasdf`.
+- `mangle`: defaults to true, which makes the seeded emails unique, so the preset can be seeded again. With false, a preset can be seeded once per database. A repeat returns HTTP 400 and inserts no rows, but a preset with attachments has already uploaded its blobs by then.
+- `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to the preset's own value, or 5,000 when it has none.
+
+```bash
+curl -X POST http://localhost:5000/seed \
+  -H "Content-Type: application/json" \
+  -H "X-Play-Id: test-run-123" \
+  -d '{
+    "template": "PresetScene",
+    "arguments": {
+      "presetName": "qa.enterprise-basic"
+    }
+  }'
+```
+
+The result contains `ownerEmail`, `ciphersCount` and `credentials`. An organization preset also returns `organizationId`, `usersCount`, `groupsCount` and `collectionsCount`; an individual preset returns `userId` and `foldersCount`. `credentials` is the document described in [Credentials as JSON](../SeederUtility/README.md#credentials-as-json).
+
+The scene has no equivalent of the CLI's Stripe billing options, `--no-data-protection`, `--org-name` or `--owner-email`.
+
+</details>
 
 <details>
 <summary>Seeding a Parameterized Organization</summary>

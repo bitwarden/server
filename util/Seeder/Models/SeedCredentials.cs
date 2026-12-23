@@ -12,6 +12,12 @@ public record SeedCredentials
     [JsonPropertyName("organizationApi")]
     public required OrganizationApiCredentials? OrganizationApi { get; init; }
 
+    /// <summary>
+    /// The decrypted organization key, base64 encoded, or null when the run has no organization.
+    /// </summary>
+    [JsonPropertyName("organizationKeyB64")]
+    public required string? OrganizationKeyB64 { get; init; }
+
     [JsonPropertyName("users")]
     public required IReadOnlyList<SeededUserCredentials> Users { get; init; }
 
@@ -21,10 +27,12 @@ public record SeedCredentials
     internal static SeedCredentials From(
         Organization? organization,
         OrganizationApiKey? apiKey,
+        string? organizationKeyB64,
         IEnumerable<SeededUserCredentials> users) =>
         new()
         {
             OrganizationApi = OrganizationApiCredentials.From(organization, apiKey),
+            OrganizationKeyB64 = organizationKeyB64,
             Users = [.. users]
         };
 }
