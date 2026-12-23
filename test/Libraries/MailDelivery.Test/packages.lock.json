@@ -21,9 +21,9 @@
       },
       "Microsoft.Extensions.TimeProvider.Testing": {
         "type": "Direct",
-        "requested": "[10.11.0, 10.11.0]",
-        "resolved": "10.11.0",
-        "contentHash": "DTivKZ2Du0dJideTTa6vPj/eXKNRu+RxtjBX7NOOUXHBtHx1ehbE+lM+j3/5M3wU6BqzcZqEEyR4+FnPKs2rTA=="
+        "requested": "[11.1.0, 11.1.0]",
+        "resolved": "11.1.0",
+        "contentHash": "MkFvvv18k1EvIai6dwQp3n6QblZL5CI1awwbADbB5qqni6uUxyi+xgodfw4MgGfFDkOQzgZbvMYpZ2Q1Wz5IqQ=="
       },
       "Microsoft.NET.Test.Sdk": {
         "type": "Direct",
