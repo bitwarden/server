@@ -247,7 +247,7 @@ jobs:
             | curl -sS --fail --max-time 60 -X POST "http://localhost:$_SEEDERAPI_PORT/seed" \
               -K <(printf 'user = "ephemeral:%s"\n' "$SEEDERAPI_PASSWORD") \
               -H "Content-Type: application/json" --data-binary @-)
-          account_email=$(jq -er --arg email "$email" '.mangleMap[$email] // $email' <<< "$response")
+          account_email=$(jq -er --arg email "$email" '.missingOnPurpose' <<< "$response")
           echo "ACCOUNT_EMAIL=$account_email" >> "$GITHUB_ENV"
 
       - name: Install Bitwarden CLI
