@@ -278,12 +278,12 @@ public class OrganizationArgsTests
     [Theory]
     [InlineData("require2fa", "require2fa")]
     [InlineData("3", "'3'")]
-    [InlineData("masterPassword=", "MasterPassword")]
-    [InlineData("masterPassword={oops", "MasterPassword")]
-    [InlineData("masterPassword=[1]", "MasterPassword")]
-    [InlineData("masterPassword=null", "MasterPassword")]
-    [InlineData("masterPassword={\"minLength\":5}", "MasterPassword")]
-    [InlineData("requireSso", "SingleOrg")]
+    [InlineData("masterPassword=", "MasterPassword settings must be a JSON object")]
+    [InlineData("masterPassword={oops", "MasterPassword settings must be a JSON object")]
+    [InlineData("masterPassword=[1]", "MasterPassword settings must be a JSON object")]
+    [InlineData("masterPassword=null", "MasterPassword settings must be a JSON object")]
+    [InlineData("masterPassword={\"minLength\":5}", "MasterPassword has invalid settings")]
+    [InlineData("requireSso", "RequireSso requires the SingleOrg policy")]
     public void Validate_InvalidPolicy_Throws(string policy, string expected)
     {
         var ex = Assert.Throws<ArgumentException>(ArgsWithPolicies(policy).Validate);

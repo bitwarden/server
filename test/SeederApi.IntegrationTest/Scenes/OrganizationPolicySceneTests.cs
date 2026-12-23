@@ -58,7 +58,7 @@ public class OrganizationPolicySceneTests(InPlaySeederApiApplicationFactory fact
     }
 
     private async Task SetAsync(
-        Guid organizationId, PolicyType type, bool enabled, Dictionary<string, object>? data = null)
+        Guid organizationId, PolicyType type, bool enabled, Dictionary<string, object>? policySettings = null)
     {
         var response = await factory.PostSceneRequestAsync(_playId, nameof(OrganizationPolicyScene),
             new OrganizationPolicyScene.Request
@@ -66,7 +66,7 @@ public class OrganizationPolicySceneTests(InPlaySeederApiApplicationFactory fact
                 OrganizationId = organizationId,
                 Type = type,
                 Enabled = enabled,
-                Data = data
+                PolicySettings = policySettings
             });
         await Assert.SuccessResponseAsync(response);
     }

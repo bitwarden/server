@@ -27,10 +27,7 @@ public class OrganizationPolicyScene(
         public required PolicyType Type { get; set; }
         [Required]
         public required bool Enabled { get; set; }
-        /// <summary>
-        /// The policy's settings, with camelCase keys. Unset clears them.
-        /// </summary>
-        public Dictionary<string, object>? Data { get; set; }
+        public Dictionary<string, object>? PolicySettings { get; set; }
     }
 
     public async Task<SceneResult> SeedAsync(Request request)
@@ -40,7 +37,7 @@ public class OrganizationPolicyScene(
         var policies = await policyRepository.GetManyByOrganizationIdAsync(organization.Id);
         PolicyRules.EnsureCanSet(request.Type, request.Enabled, policies.ToList());
 
-        var data = PolicyDataValidator.ValidateAndSerialize(request.Data, request.Type);
+        var data = PolicyDataValidator.ValidateAndSerialize(request.PolicySettings, request.Type);
 
         var existing = policies.SingleOrDefault(p => p.Type == request.Type);
         if (existing is null)
