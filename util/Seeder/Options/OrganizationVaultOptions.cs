@@ -27,7 +27,7 @@ public class OrganizationVaultOptions
     public IReadOnlyList<string> ClaimedDomains { get; init; } = [];
 
     /// <summary>
-    /// Policies to seed for the organization. Null data uses the policy's default.
+    /// Policies to seed for the organization. Null data leaves the policy's settings unset.
     /// </summary>
     public IReadOnlyList<(PolicyType Type, bool Enabled, string? Data)> Policies { get; init; } = [];
 

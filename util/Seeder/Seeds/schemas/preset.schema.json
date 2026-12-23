@@ -256,7 +256,7 @@
         "data": {
           "type": "object",
           "additionalProperties": true,
-          "description": "Policy Data JSON keyed by PolicyType name; overrides the built-in default."
+          "description": "Policy Data JSON keyed by PolicyType name. A policy not listed here is stored without settings."
         }
       }
     },

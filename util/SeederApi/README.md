@@ -279,9 +279,10 @@ you've seeded an enterprise organization with `UsePolicies` on.
 | `organizationId` | Yes      | The organization, for example `organizationId` from `SingleOrganizationScene`.               |
 | `type`           | Yes      | The **numeric value** of the `PolicyType`. In the example below, `3` is `SingleOrg`.         |
 | `enabled`        | Yes      | `true` turns the policy on, `false` turns it off.                                            |
-| `data`           | No       | The policy's additional settings (if any), with camelCase keys. For example: `{ "autoEnrollEnabled": true }`.     |
+| `policySettings` | No       | The policy's additional settings (if any), with camelCase keys. For example: `{ "autoEnrollEnabled": true }`.     |
 
-If the organization already has the policy, the scene replaces it. Leaving out `data` clears the additional settings.
+If the organization already has the policy, the scene replaces it. Leaving out `policySettings` clears the additional
+settings.
 
 A policy that needs Single Organization is rejected until `SingleOrg` is on, and `SingleOrg` can't be turned off while
 such a policy is on.
