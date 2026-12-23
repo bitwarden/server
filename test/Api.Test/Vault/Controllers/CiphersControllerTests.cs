@@ -4112,4 +4112,219 @@ public class CiphersControllerTests
         await sutProvider.GetDependency<ICipherLeaseGate>()
             .DidNotReceiveWithAnyArgs().EnsureCanMutateManyAsync(default, default!);
     }
+
+    [Theory]
+    [BitAutoData(OrganizationUserType.Owner)]
+    [BitAutoData(OrganizationUserType.Admin)]
+    [BitAutoData(OrganizationUserType.Custom)]
+    public async Task PutAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        OrganizationUserType userType, CurrentContextOrganization organization, Guid userId,
+        CipherOrganizationDetails cipher, SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, userType, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutAdmin(cipher.Id,
+            new CipherRequestModel { Type = CipherType.Login, Name = "name", Data = "{}" }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .SaveAsync(default!, default, default, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostPutAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostPutAdmin(cipher.Id,
+            new CipherRequestModel { Type = CipherType.Login, Name = "name", Data = "{}" }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .SaveAsync(default!, default, default, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutDeleteAdmin_CipherPersonalToAnotherMember_ThrowsSameNotFoundAsMissingCipher(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        var exception = await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutDeleteAdmin(cipher.Id));
+        var missingCipherException = await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutDeleteAdmin(Guid.NewGuid()));
+
+        Assert.Equal(missingCipherException.Message, exception.Message);
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs().SoftDeleteAsync(default!, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutRestoreAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutRestoreAdmin(cipher.Id));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs().RestoreAsync(default!, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.DeleteAdmin(cipher.Id));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs().DeleteAsync(default!, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutDeleteManyAdmin_RequestIncludesCipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher, Cipher otherCipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher, otherCipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutDeleteManyAdmin(new CipherBulkDeleteRequestModel
+        {
+            Ids = [otherCipher.Id.ToString(), cipher.Id.ToString()],
+            OrganizationId = organization.Id.ToString()
+        }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .SoftDeleteManyAsync(default!, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PutRestoreManyAdmin_RequestIncludesCipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher, Cipher otherCipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher, otherCipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PutRestoreManyAdmin(new CipherBulkRestoreRequestModel
+        {
+            Ids = [otherCipher.Id.ToString(), cipher.Id.ToString()],
+            OrganizationId = organization.Id
+        }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .RestoreManyAsync(default!, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteManyAdmin_RequestIncludesCipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher, Cipher otherCipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher, otherCipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.DeleteManyAdmin(new CipherBulkDeleteRequestModel
+        {
+            Ids = [otherCipher.Id.ToString(), cipher.Id.ToString()],
+            OrganizationId = organization.Id.ToString()
+        }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .DeleteManyAsync(default!, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostAttachment_AdminRequest_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostAttachment(cipher.Id,
+            new AttachmentRequestModel { AdminRequest = true, FileName = "file", Key = "key", FileSize = 1 }));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .CreateAttachmentForDelayedUploadAsync(default!, default!, default!, default, default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostAttachmentAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "multipart/form-data; boundary=boundary";
+        sutProvider.Sut.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.PostAttachmentAdmin(cipher.Id.ToString()));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .CreateAttachmentAsync(default!, default!, default!, default!, default, default, default, default);
+    }
+
+    [Theory]
+    [BitAutoData(OrganizationUserType.Owner)]
+    [BitAutoData(OrganizationUserType.Admin)]
+    [BitAutoData(OrganizationUserType.Custom)]
+    public async Task GetAttachmentDataAdmin_CipherPersonalToAnotherMember_ThrowsNotFoundAndDoesNotIssueUrl(
+        OrganizationUserType userType, CurrentContextOrganization organization, Guid userId,
+        CipherOrganizationDetails cipher, string attachmentId, SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, userType, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.GetAttachmentDataAdmin(cipher.Id, attachmentId));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .GetAttachmentDownloadDataAsync(default!, default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task DeleteAttachmentAdmin_CipherPersonalToAnotherMember_ThrowsNotFound(
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails cipher, string attachmentId,
+        SutProvider<CiphersController> sutProvider)
+    {
+        ArrangeAdminCallerWithPersonalCipher(sutProvider, OrganizationUserType.Custom, organization, userId, cipher);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.DeleteAttachmentAdmin(cipher.Id, attachmentId));
+
+        await sutProvider.GetDependency<ICipherService>().DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default!, default!, default, default);
+    }
+
+    /// <summary>
+    /// Arranges a caller who can edit every organization cipher, and makes <paramref name="personalCipher"/>
+    /// personal to another member (it lives only in that member's default "My Items" collection).
+    /// </summary>
+    private static void ArrangeAdminCallerWithPersonalCipher(
+        SutProvider<CiphersController> sutProvider, OrganizationUserType userType,
+        CurrentContextOrganization organization, Guid userId, CipherOrganizationDetails personalCipher,
+        params Cipher[] otherCiphers)
+    {
+        organization.Type = userType;
+        organization.Permissions.EditAnyCollection = userType == OrganizationUserType.Custom;
+        personalCipher.OrganizationId = organization.Id;
+        personalCipher.UserId = null;
+        personalCipher.Type = CipherType.Login;
+        personalCipher.Data = "{}";
+        foreach (var cipher in otherCiphers)
+        {
+            cipher.OrganizationId = organization.Id;
+            cipher.UserId = null;
+        }
+
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<IUserService>().GetUserByPrincipalAsync(default).ReturnsForAnyArgs(new User { Id = userId });
+        sutProvider.GetDependency<ICurrentContext>().GetOrganization(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>().GetOrganizationAbilityAsync(organization.Id)
+            .Returns(new OrganizationAbility { Id = organization.Id, AllowAdminAccessToAllCollectionItems = true });
+        sutProvider.GetDependency<ICipherRepository>().GetOrganizationDetailsByIdAsync(personalCipher.Id)
+            .Returns(personalCipher);
+        sutProvider.GetDependency<ICipherRepository>().GetManyByOrganizationIdAsync(organization.Id)
+            .Returns(otherCiphers.Append(personalCipher).ToList());
+        sutProvider.GetDependency<IDefaultUserCollectionOwnershipQuery>()
+            .AnyCipherIsPersonalToAnotherMemberAsync(userId, Arg.Is<IEnumerable<Guid>>(ids => ids.Contains(personalCipher.Id)))
+            .Returns(true);
+    }
 }

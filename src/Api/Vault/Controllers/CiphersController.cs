@@ -62,6 +62,7 @@ public class CiphersController : Controller
     private readonly ICipherSyncPushService _cipherSyncPushService;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
     private readonly IAuthorizationService _authorizationService;
+    private readonly IDefaultUserCollectionOwnershipQuery _defaultUserCollectionOwnershipQuery;
 
     public CiphersController(
         ICipherRepository cipherRepository,
@@ -81,7 +82,8 @@ public class CiphersController : Controller
         ILeasingBypassAudit leasingBypassAudit,
         ICipherSyncPushService cipherSyncPushService,
         IAuthorizationService authorizationService,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        IDefaultUserCollectionOwnershipQuery defaultUserCollectionOwnershipQuery)
     {
         _cipherRepository = cipherRepository;
         _collectionCipherRepository = collectionCipherRepository;
@@ -101,6 +103,7 @@ public class CiphersController : Controller
         _cipherSyncPushService = cipherSyncPushService;
         _authorizationService = authorizationService;
         _featureService = featureService;
+        _defaultUserCollectionOwnershipQuery = defaultUserCollectionOwnershipQuery;
     }
 
     /// <summary>
@@ -581,8 +584,20 @@ public class CiphersController : Controller
             return false;
         }
 
+        if (await AnyCipherIsPersonalToAnotherMemberAsync(cipherIds))
+        {
+            return false;
+        }
+
         // We know we're an "admin", now check the ciphers explicitly (in case admins are restricted)
         return await CanEditCiphersAsync(organizationId, cipherIds);
+    }
+
+    // A cipher that lives only in another member's default ("My Items") collection is out of reach of "/admin" routes.
+    private async Task<bool> AnyCipherIsPersonalToAnotherMemberAsync(IEnumerable<Guid> cipherIds)
+    {
+        var userId = _userService.GetProperUserId(User)!.Value;
+        return await _defaultUserCollectionOwnershipQuery.AnyCipherIsPersonalToAnotherMemberAsync(userId, cipherIds);
     }
 
     /// <summary>
@@ -616,6 +631,11 @@ public class CiphersController : Controller
         // If we're not an "admin" we don't need to check the ciphers
         if (org is not ({ Type: OrganizationUserType.Owner or OrganizationUserType.Admin } or
             { Permissions.EditAnyCollection: true }))
+        {
+            return false;
+        }
+
+        if (await AnyCipherIsPersonalToAnotherMemberAsync(cipherIds))
         {
             return false;
         }
