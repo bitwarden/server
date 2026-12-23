@@ -151,7 +151,7 @@ public class SsoJitProvisionFinishPasswordRequestModelTests
             },
             SignatureKeyPair = new SignatureKeyPairRequestModel
             {
-                SignatureAlgorithm = "ed25519",
+                SignatureAlgorithm = "mldsa44",
                 WrappedSigningKey = "wrappedSigningKey",
                 VerifyingKey = "verifyingKey"
             },

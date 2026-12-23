@@ -259,7 +259,7 @@ public class SetKeyConnectorKeyCommandTests
         // Set up valid V2 encryption data
         if (data.AccountKeys.SignatureKeyPair != null)
         {
-            data.AccountKeys.SignatureKeyPair.SignatureAlgorithm = "ed25519";
+            data.AccountKeys.SignatureKeyPair.SignatureAlgorithm = "mldsa44";
         }
 
         return new KeyConnectorKeysData

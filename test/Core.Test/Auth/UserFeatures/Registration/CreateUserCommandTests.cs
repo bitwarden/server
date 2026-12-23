@@ -200,7 +200,7 @@ public class CreateUserCommandTests
         {
             PublicKeyEncryptionKeyPairData =
                 new PublicKeyEncryptionKeyPairData("wrapped-private-key", "public-key", "signed-public-key"),
-            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.Ed25519, "wrapped-signing-key",
+            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.MlDsa44, "wrapped-signing-key",
                 "verifying-key"),
             SecurityStateData = new SecurityStateData { SecurityState = "security-state", SecurityVersion = 2 },
         },

@@ -1171,6 +1171,32 @@ public class UserRepositoryTests
     }
 
     [DatabaseTheory, DatabaseData]
+    public async Task SetUserKeyId_UserHasKeyId_OverwritesKeyIdAndRevisionDate(IUserRepository userRepository)
+    {
+        // Arrange
+        var revisionDate = DateTime.UtcNow.AddDays(-1);
+        var user = await userRepository.CreateAsync(new User
+        {
+            Name = "Test User",
+            Email = $"test+{Guid.NewGuid()}@example.com",
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            UserKeyId = "00000000000000000000000000000000",
+            RevisionDate = revisionDate,
+        });
+        var newUserKeyId = KeyId.FromHexEncodedString("0123456789abcdef0123456789abcdef")!;
+
+        // Act
+        await userRepository.ExecuteInTransactionAsync([userRepository.SetUserKeyId(user.Id, newUserKeyId)]);
+
+        // Assert
+        var updatedUser = await userRepository.GetByIdAsync(user.Id);
+        Assert.NotNull(updatedUser);
+        Assert.Equal("0123456789abcdef0123456789abcdef", updatedUser.UserKeyId);
+        Assert.True(updatedUser.RevisionDate > revisionDate);
+    }
+
+    [DatabaseTheory, DatabaseData]
     public async Task ExecuteInTransactionAsync_CreateUserAndSignatureKeyPair_CreatesBoth(
         IUserRepository userRepository, IUserSignatureKeyPairRepository userSignatureKeyPairRepository)
     {
@@ -1199,7 +1225,7 @@ public class UserRepositoryTests
 
         var storedSignatureKeyPair = await userSignatureKeyPairRepository.GetByUserIdAsync(user.Id);
         Assert.NotNull(storedSignatureKeyPair);
-        Assert.Equal(SignatureAlgorithm.Ed25519, storedSignatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, storedSignatureKeyPair.SignatureAlgorithm);
         Assert.Equal("wrapped-signing-key", storedSignatureKeyPair.WrappedSigningKey);
         Assert.Equal("verifying-key", storedSignatureKeyPair.VerifyingKey);
 
@@ -1365,7 +1391,7 @@ public class UserRepositoryTests
             "public-key",
             "signed-public-key"),
         SignatureKeyPairData = new SignatureKeyPairData(
-            SignatureAlgorithm.Ed25519,
+            SignatureAlgorithm.MlDsa44,
             "wrapped-signing-key",
             "verifying-key"),
         SecurityStateData = new SecurityStateData

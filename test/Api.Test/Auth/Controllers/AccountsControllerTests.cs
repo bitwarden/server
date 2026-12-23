@@ -1233,7 +1233,7 @@ public class AccountsControllerTests : IDisposable
             SignatureKeyPair = new SignatureKeyPairRequestModel
             {
                 VerifyingKey = "verifying-key",
-                SignatureAlgorithm = "ed25519",
+                SignatureAlgorithm = "mldsa44",
                 WrappedSigningKey = "wrapped-signing-key"
             },
             SecurityState = new SecurityStateModel
@@ -1289,7 +1289,7 @@ public class AccountsControllerTests : IDisposable
             SignatureKeyPair = new SignatureKeyPairRequestModel
             {
                 VerifyingKey = "verifying-key",
-                SignatureAlgorithm = "ed25519",
+                SignatureAlgorithm = "mldsa44",
                 WrappedSigningKey = "wrapped-signing-key"
             },
             SecurityState = new SecurityStateModel

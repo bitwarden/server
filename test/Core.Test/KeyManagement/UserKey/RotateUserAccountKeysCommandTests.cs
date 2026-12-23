@@ -1577,7 +1577,7 @@ public class RotateUserAccountKeysCommandTests
         user.PublicKey = "public";
         user.SignedPublicKey = "signed-public";
         user.SetUserKeyId(KeyId.FromHexEncodedString(_mockOldKeyId));
-        userSignatureKeyPairRepository.GetByUserIdAsync(user.Id).Returns(new SignatureKeyPairData(SignatureAlgorithm.Ed25519, _mockEncryptedType7String, "verifying-key"));
+        userSignatureKeyPairRepository.GetByUserIdAsync(user.Id).Returns(new SignatureKeyPairData(SignatureAlgorithm.MlDsa44, _mockEncryptedType7String, "verifying-key"));
     }
 
     private static void SetV1ModelUser(BaseRotateUserAccountKeysData model)
@@ -1591,7 +1591,7 @@ public class RotateUserAccountKeysCommandTests
     private static void SetV2ModelUser(BaseRotateUserAccountKeysData model)
     {
         model.AccountKeys.PublicKeyEncryptionKeyPairData = new PublicKeyEncryptionKeyPairData(_mockEncryptedType7String, "public", "signed-public");
-        model.AccountKeys.SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.Ed25519, _mockEncryptedType7String, "verifying-key");
+        model.AccountKeys.SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.MlDsa44, _mockEncryptedType7String, "verifying-key");
         model.AccountKeys.SecurityStateData = new SecurityStateData
         {
             SecurityState = "abc",
