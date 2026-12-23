@@ -25,7 +25,7 @@ jobs:
   environment:
     name: Seed and log in
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 3
     steps:
       - name: Check out Node and pnpm versions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -247,8 +247,9 @@ jobs:
             | curl -sS --fail --max-time 60 -X POST "http://localhost:$_SEEDERAPI_PORT/seed" \
               -K <(printf 'user = "ephemeral:%s"\n' "$SEEDERAPI_PASSWORD") \
               -H "Content-Type: application/json" --data-binary @-)
-          account_email=$(jq -er --arg email "$email" '.missingOnPurpose' <<< "$response")
+          account_email=$(jq -er --arg email "$email" '.mangleMap[$email] // $email' <<< "$response")
           echo "ACCOUNT_EMAIL=$account_email" >> "$GITHUB_ENV"
+          sleep 600
 
       - name: Install Bitwarden CLI
         working-directory: perf/load
