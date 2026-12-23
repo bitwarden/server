@@ -1,0 +1,335 @@
+name: Ephemeral CI environment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/ephemeral-ci-environment.yml"
+
+permissions:
+  contents: read
+
+env:
+  _DATABASE_IMAGE: mcr.microsoft.com/mssql/server:2025-latest
+  _LITE_IMAGE: ghcr.io/bitwarden/lite:dev
+  _SEEDERAPI_IMAGE: ghcr.io/bitwarden/seederapi
+  _SERVER_PORT: 8443
+  _SEEDERAPI_PORT: 5000
+  _CLI_VERSION: 2026.11.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  environment:
+    name: Seed and log in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out Node and pnpm versions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            perf/load/.nvmrc
+            perf/load/package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: perf/load/.nvmrc
+
+      - name: Set up pnpm via Corepack
+        working-directory: perf/load
+        run: |
+          COREPACK_VERSION=$(jq -er '.devDependencies.corepack' package.json)
+          mkdir -p "$RUNNER_TEMP/corepack-bin"
+          npm exec --yes --package=corepack@"$COREPACK_VERSION" -- corepack enable --install-directory "$RUNNER_TEMP/corepack-bin"
+          echo "$RUNNER_TEMP/corepack-bin" >> "$GITHUB_PATH"
+
+      - name: Generate run values
+        run: |
+          # The fixed characters supply the upper case, lower case and digit that satisfy SQL Server's password policy.
+          database_password="Bw$(openssl rand -hex 12)9z"
+          seederapi_password=$(openssl rand -hex 24)
+          account_password=$(openssl rand -hex 16)
+          for secret in "$database_password" "$seederapi_password" "$account_password"; do
+            echo "::add-mask::$secret"
+          done
+
+          hex=$(openssl rand -hex 16)
+          {
+            echo "DATABASE_PASSWORD=$database_password"
+            echo "SEEDERAPI_PASSWORD=$seederapi_password"
+            echo "ACCOUNT_PASSWORD=$account_password"
+            echo "INSTALLATION_ID=${hex:0:8}-${hex:8:4}-${hex:12:4}-${hex:16:4}-${hex:20:12}"
+          } >> "$GITHUB_ENV"
+
+      - name: Pull Lite and SQL Server images
+        run: |
+          trap 'echo "Pull Lite and SQL Server images,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          docker pull --quiet "$_LITE_IMAGE"
+          docker pull --quiet "$_DATABASE_IMAGE"
+
+      - name: Start database
+        run: |
+          trap 'echo "Start database,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          docker network create ephemeral
+          docker volume create ephemeral
+          MSSQL_SA_PASSWORD="$DATABASE_PASSWORD" docker run --detach --name ephemeral-db \
+            --network ephemeral --network-alias db \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_SA_PASSWORD \
+            "$_DATABASE_IMAGE"
+
+          until SQLCMDPASSWORD="$DATABASE_PASSWORD" docker exec -e SQLCMDPASSWORD ephemeral-db \
+            /opt/mssql-tools18/bin/sqlcmd -S localhost -U SA -C -Q "SELECT 1" &> /dev/null; do
+            if (( SECONDS >= 180 )); then
+              echo "::error::SQL Server did not accept a login within 3 minutes."
+              exit 1
+            fi
+            sleep 2
+          done
+
+      # On an empty volume the admin and API services each create a data protection key, so the run supplies one.
+      - name: Write data protection key
+        run: |
+          hex=$(openssl rand -hex 16)
+          key_id="${hex:0:8}-${hex:8:4}-${hex:12:4}-${hex:16:4}-${hex:20:12}"
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          expires=$(date -u -d "+90 days" +%Y-%m-%dT%H:%M:%SZ)
+          docker run --rm --interactive --network none --volume ephemeral:/etc/bitwarden --entrypoint sh "$_LITE_IMAGE" \
+            -c "umask 077 && cat > /etc/bitwarden/data-protection/key-$key_id.xml" <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <key id="$key_id" version="1">
+            <creationDate>$now</creationDate>
+            <activationDate>$now</activationDate>
+            <expirationDate>$expires</expirationDate>
+            <descriptor deserializerType="Microsoft.AspNetCore.DataProtection.AuthenticatedEncryption.ConfigurationModel.AuthenticatedEncryptorDescriptorDeserializer, Microsoft.AspNetCore.DataProtection, Version=10.0.0.0, Culture=neutral, PublicKeyToken=adb9793829ddae60">
+              <descriptor>
+                <encryption algorithm="AES_256_CBC" />
+                <validation algorithm="HMACSHA256" />
+                <masterKey p4:requiresEncryption="true" xmlns:p4="http://schemas.asp.net/2015/03/dataProtection">
+                  <value>$(openssl rand -base64 64 | tr -d '\n')</value>
+                </masterKey>
+              </descriptor>
+            </descriptor>
+          </key>
+          XML
+
+      - name: Start server and migrate
+        run: |
+          trap 'echo "Start server and migrate,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          BW_DB_PASSWORD="$DATABASE_PASSWORD" docker run --detach --name ephemeral-lite \
+            --network ephemeral \
+            --publish "127.0.0.1:$_SERVER_PORT:8443" \
+            --volume ephemeral:/etc/bitwarden \
+            -e BW_DOMAIN=localhost \
+            -e BW_ENABLE_SSL=true \
+            -e BW_DB_PROVIDER=sqlserver \
+            -e BW_DB_SERVER=db \
+            -e BW_DB_PORT=1433 \
+            -e BW_DB_DATABASE=vault \
+            -e BW_DB_USERNAME=SA \
+            -e BW_DB_PASSWORD \
+            -e BW_INSTALLATION_ID="$INSTALLATION_ID" \
+            -e BACKUP_DB=0 \
+            -e Logging__Console__LogLevel__Bit=Information \
+            -e Logging__Console__FormatterName=simple \
+            -e Logging__Console__FormatterOptions__SingleLine=true \
+            -e Logging__Console__FormatterOptions__TimestampFormat="yyyy-MM-ddTHH:mm:sszzz " \
+            "$_LITE_IMAGE"
+
+          first_failing_check() {
+            if ! grep -q "Migration successful\." <<< "$admin_log"; then
+              echo "the database migration"
+              return
+            fi
+            # The CLI refuses plain HTTP, so Lite serves HTTPS with a certificate it creates and signs itself.
+            docker cp --quiet ephemeral-lite:/etc/bitwarden/ssl.crt "$RUNNER_TEMP/lite.crt"
+            for path in /admin/alive /api/config /identity/alive; do
+              status=$(curl -s --cacert "$RUNNER_TEMP/lite.crt" --max-time 5 -o /dev/null -w '%{http_code}' "https://localhost:$_SERVER_PORT$path" || true)
+              if [[ "$status" != 200 ]]; then
+                echo "$path"
+                return
+              fi
+            done
+          }
+
+          # The admin service ignores a failed migration and starts anyway, so only its log shows the result.
+          # The logging variables above add the migrator's lines and timestamps to that log.
+          while true; do
+            admin_log=$(docker exec ephemeral-lite cat /var/log/bitwarden/admin.log 2> /dev/null || true)
+            if grep -q "Migration failed\." <<< "$admin_log"; then
+              echo "::error::The database migration failed."
+              exit 1
+            fi
+            failing_check=$(first_failing_check)
+            if [[ -z "$failing_check" ]]; then
+              break
+            fi
+            if (( SECONDS >= 600 )); then
+              echo "::error::The server was not ready within 10 minutes. The check that did not pass is $failing_check."
+              exit 1
+            fi
+            sleep 2
+          done
+
+          logged_at() {
+            date -d "$(grep "$1" <<< "$admin_log" | tail -n 1 | cut -d ' ' -f 1)" +%s
+          }
+          migration_seconds=$(( $(logged_at "Migration successful\.") - $(logged_at "Migrating database\.") ))
+          echo "Database migration,$migration_seconds,0" >> "$RUNNER_TEMP/phases.csv"
+
+      - name: Read server version and commit
+        run: |
+          config=$(curl -sS --fail --cacert "$RUNNER_TEMP/lite.crt" "https://localhost:$_SERVER_PORT/api/config")
+          version=$(jq -er '.version' <<< "$config")
+          commit=$(jq -er '.gitHash' <<< "$config")
+          if [[ ! "$commit" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::The server did not report a valid commit hash."
+            exit 1
+          fi
+          {
+            echo "SERVER_VERSION=$version"
+            echo "SERVER_COMMIT=$commit"
+            echo "SEEDERAPI_TAG=dev-${commit:0:7}"
+          } >> "$GITHUB_ENV"
+
+      - name: Pull SeederApi image
+        run: |
+          trap 'echo "Pull SeederApi image,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          if ! docker pull --quiet "$_SEEDERAPI_IMAGE:$SEEDERAPI_TAG"; then
+            echo "::error::Could not pull the SeederApi image $SEEDERAPI_TAG for server commit $SERVER_COMMIT."
+            exit 1
+          fi
+
+      - name: Start SeederApi
+        run: |
+          trap 'echo "Start SeederApi,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          # The SeederApi takes ownership of the shared volume, so it runs with the uid and gid that Lite uses.
+          seederSettings__accounts__0__password="$SEEDERAPI_PASSWORD" \
+          globalSettings__sqlServer__connectionString="Server=db,1433;Database=vault;User Id=SA;Password=$DATABASE_PASSWORD;Encrypt=True;TrustServerCertificate=True" \
+            docker run --detach --name ephemeral-seederapi \
+            --network ephemeral \
+            --publish "127.0.0.1:$_SEEDERAPI_PORT:5000" \
+            --volume ephemeral:/etc/bitwarden \
+            -e ASPNETCORE_ENVIRONMENT=QA \
+            -e LOCAL_UID=911 \
+            -e LOCAL_GID=911 \
+            -e seederSettings__accounts__0__username=ephemeral \
+            -e seederSettings__accounts__0__password \
+            -e globalSettings__selfHosted=true \
+            -e globalSettings__installation__id="$INSTALLATION_ID" \
+            -e globalSettings__dataProtection__directory=/etc/bitwarden/data-protection \
+            -e globalSettings__databaseProvider=sqlserver \
+            -e globalSettings__sqlServer__connectionString \
+            "$_SEEDERAPI_IMAGE:$SEEDERAPI_TAG"
+
+          until curl -s --fail --max-time 5 -o /dev/null "http://localhost:$_SEEDERAPI_PORT/alive"; do
+            if (( SECONDS >= 120 )); then
+              echo "::error::The SeederApi did not answer /alive within 2 minutes."
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Seed account
+        run: |
+          trap 'echo "Seed account,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          email=ephemeral@example.com
+          # The response holds the account's decrypted keys, so it is never printed.
+          # The CLI raises PBKDF2 accounts below 600,000 iterations at login, so the account starts there.
+          response=$(jq -n --arg email "$email" \
+            '{template: "SingleUserScene", arguments: {email: $email, password: env.ACCOUNT_PASSWORD, emailVerified: true, kdfIterations: 600000}}' \
+            | curl -sS --fail --max-time 60 -X POST "http://localhost:$_SEEDERAPI_PORT/seed" \
+              -K <(printf 'user = "ephemeral:%s"\n' "$SEEDERAPI_PASSWORD") \
+              -H "Content-Type: application/json" --data-binary @-)
+          account_email=$(jq -er --arg email "$email" '.mangleMap[$email] // $email' <<< "$response")
+          echo "ACCOUNT_EMAIL=$account_email" >> "$GITHUB_ENV"
+
+      - name: Install Bitwarden CLI
+        working-directory: perf/load
+        run: |
+          trap 'echo "Install Bitwarden CLI,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          mkdir -p "$RUNNER_TEMP/bitwarden-cli"
+          # pnpm reads pnpm-workspace.yaml from the --dir folder, so the release-age rule in perf/load is repeated here.
+          pnpm --dir "$RUNNER_TEMP/bitwarden-cli" add --ignore-scripts \
+            --config.minimumReleaseAge=20160 \
+            --config.minimumReleaseAgeExclude="@bitwarden/cli@$_CLI_VERSION" \
+            "@bitwarden/cli@$_CLI_VERSION"
+          echo "$RUNNER_TEMP/bitwarden-cli/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Log in
+        run: |
+          trap 'echo "Log in,$SECONDS,$?" >> "$RUNNER_TEMP/phases.csv"' EXIT
+          export BITWARDENCLI_APPDATA_DIR="$RUNNER_TEMP/bitwarden-cli-data"
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/lite.crt"
+          bw config server "https://localhost:$_SERVER_PORT"
+          # A successful login prints the session key.
+          bw login "$ACCOUNT_EMAIL" --passwordenv ACCOUNT_PASSWORD --nointeraction > /dev/null
+          if ! bw status | jq -e --arg email "$ACCOUNT_EMAIL" \
+            '.userEmail == $email and .status != "unauthenticated"' > /dev/null; then
+            echo "::error::The Bitwarden CLI did not report the seeded account as logged in."
+            exit 1
+          fi
+
+      - name: Record data protection key count
+        if: always()
+        run: |
+          if key_files=$(docker exec ephemeral-lite find /etc/bitwarden/data-protection -name 'key-*.xml' | wc -l); then
+            echo "KEY_FILE_COUNT=$key_files" >> "$GITHUB_ENV"
+          fi
+
+      - name: Collect container logs
+        if: failure() || cancelled()
+        run: |
+          logs="$RUNNER_TEMP/container-logs"
+          mkdir -p "$logs"
+          for container in ephemeral-db ephemeral-lite ephemeral-seederapi; do
+            docker logs "$container" &> "$logs/$container.log" || true
+          done
+          # Copy only the log folders. The rest of /etc/bitwarden holds key files, and anyone can download the artifact.
+          docker cp ephemeral-lite:/etc/bitwarden/logs "$logs/etc-bitwarden-logs" || true
+          docker cp ephemeral-lite:/var/log/bitwarden "$logs/var-log-bitwarden" || true
+
+      - name: Upload container logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-logs
+          path: ${{ runner.temp }}/container-logs
+
+      - name: Discard environment
+        if: always()
+        run: |
+          docker rm --force --volumes ephemeral-seederapi ephemeral-lite ephemeral-db
+          docker volume rm --force ephemeral
+          docker network rm --force ephemeral
+
+      - name: Write job summary
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/phases.csv"
+          {
+            echo "## Phases"
+            echo
+            echo "| Phase | Seconds | Result |"
+            echo "| --- | ---: | --- |"
+            while IFS=, read -r phase seconds exit_status; do
+              if [[ "$exit_status" == 0 ]]; then result=Passed; else result="Failed with exit status $exit_status"; fi
+              echo "| $phase | $seconds | $result |"
+            done < "$RUNNER_TEMP/phases.csv"
+            echo
+            echo "## Versions"
+            echo
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Server version | ${SERVER_VERSION:-Not found} |"
+            echo "| Server commit | ${SERVER_COMMIT:-Not found} |"
+            echo "| SeederApi image tag | ${SEEDERAPI_TAG:-Not found} |"
+            echo "| CLI version | $_CLI_VERSION |"
+            echo "| Data protection key files | ${KEY_FILE_COUNT:-Not found} |"
+          } >> "$GITHUB_STEP_SUMMARY"
