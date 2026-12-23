@@ -705,8 +705,8 @@ public class RotateUserAccountKeysCommandTests
         // Assert - failure surfaced and side effects skipped
         Assert.False(result.Succeeded);
         Assert.Contains(result.Errors, e => e.Code == "SomeError");
-        await sutProvider.GetDependency<IUserRepository>().DidNotReceive()
-            .UpdateUserKeyAndEncryptedDataV2Async(Arg.Any<User>(), Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
+            .ExecuteInTransactionAsync(default!);
         await sutProvider.GetDependency<IPushNotificationService>().DidNotReceive()
             .PushAsync(Arg.Any<PushNotification<LogOutPushNotification>>());
     }
@@ -817,8 +817,7 @@ public class RotateUserAccountKeysCommandTests
         await sutProvider.Sut.MasterPasswordRotateUserAccountKeysAsync(user, model);
 
         Assert.Equal(model.MasterPasswordUnlockData.MasterKeyWrappedUserKey, user.Key);
-        await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await AssertUserKeysV2WrittenInTransactionAsync(sutProvider, user);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
             .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
@@ -1135,8 +1134,7 @@ public class RotateUserAccountKeysCommandTests
 
         Assert.Null(user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
-        await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await AssertUserKeysV2WrittenInTransactionAsync(sutProvider, user);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
             .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
@@ -1156,8 +1154,7 @@ public class RotateUserAccountKeysCommandTests
 
         Assert.Null(user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
-        await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await AssertUserKeysV2WrittenInTransactionAsync(sutProvider, user);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
             .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
@@ -1278,8 +1275,7 @@ public class RotateUserAccountKeysCommandTests
 
         Assert.Equal(model.KeyConnectorKeyWrappedUserKey, user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
-        await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await AssertUserKeysV2WrittenInTransactionAsync(sutProvider, user);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
             .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
@@ -1299,8 +1295,7 @@ public class RotateUserAccountKeysCommandTests
 
         Assert.Equal(model.KeyConnectorKeyWrappedUserKey, user.Key);
         Assert.NotEqual(originalSecurityStamp, user.SecurityStamp);
-        await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserKeyAndEncryptedDataV2Async(user, Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+        await AssertUserKeysV2WrittenInTransactionAsync(sutProvider, user);
         await sutProvider.GetDependency<IPushNotificationService>().Received(1)
             .PushAsync(Arg.Is<PushNotification<LogOutPushNotification>>(n => n.Type == PushType.LogOut && n.TargetId == user.Id));
     }
@@ -1527,7 +1522,7 @@ public class RotateUserAccountKeysCommandTests
     {
         Assert.Equal(_mockOldKeyId, user.UserKeyId);
         await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
-            .UpdateUserKeyAndEncryptedDataV2Async(Arg.Any<User>(), Arg.Any<IEnumerable<DatabaseTransactionAction>>());
+            .ExecuteInTransactionAsync(default!);
         await sutProvider.GetDependency<IPushNotificationService>().DidNotReceiveWithAnyArgs()
             .PushAsync(Arg.Any<PushNotification<LogOutPushNotification>>());
     }
@@ -1686,5 +1681,19 @@ public class RotateUserAccountKeysCommandTests
             OrganizationId = Guid.NewGuid(),
             ResetPasswordKey = null,
         };
+    }
+
+    /// <summary>
+    /// Asserts that the rotation writes the user row in its transaction.
+    /// </summary>
+    private static async Task AssertUserKeysV2WrittenInTransactionAsync(
+        SutProvider<RotateUserAccountKeysCommand> sutProvider, User user)
+    {
+        var userRepository = sutProvider.GetDependency<IUserRepository>();
+        userRepository.Received(1).UpdateUserKeysV2(user);
+        var updateUserKeys = userRepository.UpdateUserKeysV2(user);
+        await userRepository.Received(1)
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.Contains(updateUserKeys)));
     }
 }

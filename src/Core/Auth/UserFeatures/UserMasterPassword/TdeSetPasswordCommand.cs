@@ -58,7 +58,7 @@ public class TdeSetPasswordCommand : ITdeSetPasswordCommand
                 MasterPasswordHint = masterPasswordDataModel.MasterPasswordHint,
             });
 
-        await _userRepository.UpdateUserDataAsync([setMasterPasswordTask]);
+        await _userRepository.ExecuteInTransactionAsync([setMasterPasswordTask]);
 
         await _eventService.LogUserEventAsync(user.Id, EventType.User_ChangedPassword);
     }

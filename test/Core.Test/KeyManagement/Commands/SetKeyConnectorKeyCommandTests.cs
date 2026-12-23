@@ -39,12 +39,15 @@ public class SetKeyConnectorKeyCommandTests
         SetupOrganizationUser(sutProvider, user, org, orgUser);
 
         var userRepository = sutProvider.GetDependency<IUserRepository>();
-        var mockUpdateUserData = Substitute.For<UpdateUserData>();
+        var mockUpdateUserData = Substitute.For<DatabaseTransactionAction>();
         userRepository.SetKeyConnectorUserKey(user.Id, data.KeyConnectorKeyWrappedUserKey!)
             .Returns(mockUpdateUserData);
-        var mockSetUserKeyId = Substitute.For<UpdateUserData>();
+        var mockSetUserKeyId = Substitute.For<DatabaseTransactionAction>();
         userRepository.SetUserKeyId(user.Id, data.ContainedKeyId!)
             .Returns(mockSetUserKeyId);
+        var mockSetAccountKeys = Substitute.For<DatabaseTransactionAction>();
+        userRepository.SetV2AccountCryptographicState(user.Id, Arg.Any<UserAccountKeysData>())
+            .Returns(mockSetAccountKeys);
 
         // Act
         await sutProvider.Sut.SetKeyConnectorKeyForUserAsync(user, data);
@@ -54,9 +57,9 @@ public class SetKeyConnectorKeyCommandTests
             .Received(1)
             .SetKeyConnectorUserKey(user.Id, data.KeyConnectorKeyWrappedUserKey);
 
-        await userRepository
+        userRepository
             .Received(1)
-            .SetV2AccountCryptographicStateAsync(
+            .SetV2AccountCryptographicState(
                 user.Id,
                 Arg.Is<UserAccountKeysData>(data =>
                     data.PublicKeyEncryptionKeyPairData.PublicKey == expectedAccountKeysData.PublicKeyEncryptionKeyPairData.PublicKey &&
@@ -66,11 +69,12 @@ public class SetKeyConnectorKeyCommandTests
                     data.SignatureKeyPairData.WrappedSigningKey == expectedAccountKeysData.SignatureKeyPairData.WrappedSigningKey &&
                     data.SignatureKeyPairData.VerifyingKey == expectedAccountKeysData.SignatureKeyPairData.VerifyingKey &&
                     data.SecurityStateData!.SecurityState == expectedAccountKeysData.SecurityStateData!.SecurityState &&
-                    data.SecurityStateData.SecurityVersion == expectedAccountKeysData.SecurityStateData.SecurityVersion),
-                Arg.Is<IEnumerable<UpdateUserData>>(actions =>
-                    actions.Count() == 2 &&
-                    actions.First() == mockUpdateUserData &&
-                    actions.Last() == mockSetUserKeyId));
+                    data.SecurityStateData.SecurityVersion == expectedAccountKeysData.SecurityStateData.SecurityVersion));
+
+        await userRepository
+            .Received(1)
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { mockSetAccountKeys, mockUpdateUserData, mockSetUserKeyId })));
 
         await sutProvider.GetDependency<IEventService>()
             .Received(1)
@@ -125,9 +129,8 @@ public class SetKeyConnectorKeyCommandTests
 
         // Assert
         await sutProvider.GetDependency<IUserRepository>()
-            .Received(1)
-            .SetV2AccountCryptographicStateAsync(user.Id, Arg.Any<UserAccountKeysData>(),
-                Arg.Any<IEnumerable<UpdateUserData>>());
+            .ReceivedWithAnyArgs(1)
+            .ExecuteInTransactionAsync(default!);
 
         await sutProvider.GetDependency<IEventService>()
             .Received(1)
@@ -157,9 +160,12 @@ public class SetKeyConnectorKeyCommandTests
         SetupOrganizationUser(sutProvider, user, org, orgUser);
 
         var userRepository = sutProvider.GetDependency<IUserRepository>();
-        var mockUpdateUserData = Substitute.For<UpdateUserData>();
+        var mockUpdateUserData = Substitute.For<DatabaseTransactionAction>();
         userRepository.SetKeyConnectorUserKey(user.Id, data.KeyConnectorKeyWrappedUserKey!)
             .Returns(mockUpdateUserData);
+        var mockSetAccountKeys = Substitute.For<DatabaseTransactionAction>();
+        userRepository.SetV2AccountCryptographicState(user.Id, Arg.Any<UserAccountKeysData>())
+            .Returns(mockSetAccountKeys);
 
         // Act
         await sutProvider.Sut.SetKeyConnectorKeyForUserAsync(user, data);
@@ -171,11 +177,8 @@ public class SetKeyConnectorKeyCommandTests
 
         await userRepository
             .Received(1)
-            .SetV2AccountCryptographicStateAsync(
-                user.Id,
-                Arg.Any<UserAccountKeysData>(),
-                Arg.Is<IEnumerable<UpdateUserData>>(actions =>
-                    actions.Count() == 1 && actions.First() == mockUpdateUserData));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { mockSetAccountKeys, mockUpdateUserData })));
     }
 
     [Theory, BitAutoData]
@@ -296,8 +299,8 @@ public class SetKeyConnectorKeyCommandTests
         var userRepository = sutProvider.GetDependency<IUserRepository>();
         userRepository.DidNotReceiveWithAnyArgs().SetKeyConnectorUserKey(default, default!);
         userRepository.DidNotReceiveWithAnyArgs().SetUserKeyId(default, default!);
-        await userRepository.DidNotReceiveWithAnyArgs()
-            .SetV2AccountCryptographicStateAsync(default, default!, default!);
+        userRepository.DidNotReceiveWithAnyArgs().SetV2AccountCryptographicState(default, default!);
+        await userRepository.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!);
 
         await sutProvider.GetDependency<IEventService>()
             .DidNotReceiveWithAnyArgs()

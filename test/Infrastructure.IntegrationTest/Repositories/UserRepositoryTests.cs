@@ -1,4 +1,6 @@
-﻿using Bit.Core;
+﻿using System.Data.Common;
+using System.Globalization;
+using Bit.Core;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword;
 using Bit.Core.Billing.Enums;
@@ -7,10 +9,15 @@ using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Enums;
 using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.KeyManagement.Models.Data;
+using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Infrastructure.IntegrationTest.AdminConsole;
+using Dapper;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.SqlClient;
+using MySqlConnector;
+using Npgsql;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Repositories;
@@ -753,7 +760,7 @@ public class UserRepositoryTests
 
         var setKeyConnectorUserKeyDelegate = userRepository.SetKeyConnectorUserKey(user.Id, keyConnectorWrappedKey);
 
-        await RunUpdateUserDataAsync(setKeyConnectorUserKeyDelegate, database, serviceProvider);
+        await DatabaseTransactionActionTestHelper.ExecuteAsync(database, setKeyConnectorUserKeyDelegate, serviceProvider);
 
         var updatedUser = await userRepository.GetByIdAsync(user.Id);
 
@@ -944,7 +951,7 @@ public class UserRepositoryTests
         // Act
         var result = userRepository.SetMasterPassword(user.Id, masterPasswordUnlockData, "newMasterPasswordHash", "hint");
         Assert.NotNull(result);
-        await RunUpdateUserDataAsync(result, database, serviceProvider);
+        await DatabaseTransactionActionTestHelper.ExecuteAsync(database, result, serviceProvider);
 
         var updatedUser = await userRepository.GetByIdAsync(user.Id);
         Assert.NotNull(updatedUser);
@@ -953,7 +960,7 @@ public class UserRepositoryTests
     }
 
     [Theory, DatabaseData]
-    public async Task UpdateUserKeyAndEncryptedDataV2Async_UpdatesAllUserFields(IUserRepository userRepository)
+    public async Task UpdateUserKeysV2_UpdatesAllUserFields(IUserRepository userRepository)
     {
         // Arrange
         var user = await userRepository.CreateTestUserAsync();
@@ -978,7 +985,7 @@ public class UserRepositoryTests
         user.V2UpgradeToken = null;
 
         // Act
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user, []);
+        await userRepository.ExecuteInTransactionAsync([userRepository.UpdateUserKeysV2(user)]);
 
         // Assert
         var updatedUser = await userRepository.GetByIdAsync(user.Id);
@@ -1001,7 +1008,7 @@ public class UserRepositoryTests
     }
 
     [Theory, DatabaseData]
-    public async Task UpdateUserKeyAndEncryptedDataV2Async_InvokesUpdateDataActions(IUserRepository userRepository)
+    public async Task UpdateUserKeysV2_InvokesUpdateDataActions(IUserRepository userRepository)
     {
         // Arrange
         var user = await userRepository.CreateTestUserAsync();
@@ -1015,7 +1022,7 @@ public class UserRepositoryTests
         };
 
         // Act
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user, [action]);
+        await userRepository.ExecuteInTransactionAsync([userRepository.UpdateUserKeysV2(user), action]);
 
         // Assert
         Assert.True(actionWasInvoked);
@@ -1119,7 +1126,7 @@ public class UserRepositoryTests
     }
 
     [Theory, DatabaseData]
-    public async Task SetV2AccountCryptographicStateAsync_RunsDelegatesInTheCallerTransaction(
+    public async Task SetV2AccountCryptographicState_RunsDelegatesInTheCallerTransaction(
         IUserRepository userRepository)
     {
         // Arrange
@@ -1148,8 +1155,10 @@ public class UserRepositoryTests
         };
 
         // Act
-        await userRepository.SetV2AccountCryptographicStateAsync(user.Id, BuildV2AccountKeysData(),
-            [userRepository.SetMasterPassword(user.Id, masterPasswordUnlockData, "newHash", "hint")]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.SetV2AccountCryptographicState(user.Id, BuildV2AccountKeysData()),
+            userRepository.SetMasterPassword(user.Id, masterPasswordUnlockData, "newHash", "hint"),
+        ]);
 
         // Assert
         // Both halves of the transaction committed: the account keys and the delegate's write.
@@ -1159,6 +1168,118 @@ public class UserRepositoryTests
         Assert.Equal("newHash", updatedUser.MasterPassword);
         Assert.Equal("hint", updatedUser.MasterPasswordHint);
         Assert.Equal("wrapped-user-key", updatedUser.Key);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task ExecuteInTransactionAsync_CreateUserAndSignatureKeyPair_CreatesBoth(
+        IUserRepository userRepository, IUserSignatureKeyPairRepository userSignatureKeyPairRepository)
+    {
+        // Arrange
+        var user = BuildNewV2User();
+        var signatureKeyPair = BuildV2AccountKeysData().SignatureKeyPairData!;
+
+        // Act
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.CreateUser(user),
+            userSignatureKeyPairRepository.SetUserSignatureKeyPair(user.Id, signatureKeyPair),
+        ]);
+
+        // Assert
+        var storedUser = await userRepository.GetByIdAsync(user.Id);
+        Assert.NotNull(storedUser);
+        Assert.Equal(user.Email, storedUser.Email);
+        Assert.Equal("server-side-hash", storedUser.MasterPassword);
+        Assert.Equal("wrapped-user-key", storedUser.Key);
+        Assert.Equal(user.Email, storedUser.MasterPasswordSalt);
+        Assert.Equal("public-key", storedUser.PublicKey);
+        Assert.Equal("wrapped-private-key", storedUser.PrivateKey);
+        Assert.Equal("signed-public-key", storedUser.SignedPublicKey);
+        Assert.Equal("security-state", storedUser.SecurityState);
+        Assert.Equal(2, storedUser.SecurityVersion);
+
+        var storedSignatureKeyPair = await userSignatureKeyPairRepository.GetByUserIdAsync(user.Id);
+        Assert.NotNull(storedSignatureKeyPair);
+        Assert.Equal(SignatureAlgorithm.Ed25519, storedSignatureKeyPair.SignatureAlgorithm);
+        Assert.Equal("wrapped-signing-key", storedSignatureKeyPair.WrappedSigningKey);
+        Assert.Equal("verifying-key", storedSignatureKeyPair.VerifyingKey);
+
+        // The action writes protected copies and leaves the caller's user in plaintext.
+        Assert.Equal("server-side-hash", user.MasterPassword);
+        Assert.Equal("wrapped-user-key", user.Key);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CreateUser_StoresMasterPasswordAndKeyProtected(Database database, IUserRepository userRepository)
+    {
+        Assert.SkipWhen(database.Type != SupportedDatabaseProviders.SqlServer || database.UseEf,
+            "Covers the Dapper repository, which protects the fields itself.");
+
+        // Arrange
+        var user = BuildNewV2User();
+
+        // Act
+        await userRepository.ExecuteInTransactionAsync([userRepository.CreateUser(user)]);
+
+        // Assert
+        await using var connection = new SqlConnection(database.ConnectionString);
+        var stored = await connection.QuerySingleAsync<(string MasterPassword, string Key)>(
+            "SELECT [MasterPassword], [Key] FROM [dbo].[User] WHERE [Id] = @Id", new { user.Id });
+        Assert.StartsWith(Constants.DatabaseFieldProtectedPrefix, stored.MasterPassword);
+        Assert.StartsWith(Constants.DatabaseFieldProtectedPrefix, stored.Key);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task ExecuteInTransactionAsync_ActionAfterCreateUserThrows_CreatesNoUserAndThrowsTheActionException(
+        IUserRepository userRepository)
+    {
+        // Arrange
+        var user = BuildNewV2User();
+        DatabaseTransactionAction failingAction = (_, _) => throw new InvalidOperationException("action failed");
+
+        // Act
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            userRepository.ExecuteInTransactionAsync([userRepository.CreateUser(user), failingAction]));
+
+        // Assert
+        Assert.Equal("action failed", exception.Message);
+        Assert.Null(await userRepository.GetByIdAsync(user.Id));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task ExecuteInTransactionAsync_ConnectionBreaksAfterCreateUser_CreatesNoUser(
+        Database database, IUserRepository userRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite,
+            "SQLite runs in process and has no session to kill.");
+
+        // Arrange
+        var user = BuildNewV2User();
+
+        // Act
+        // The exception type depends on the database driver, so only the outcome is asserted.
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            userRepository.ExecuteInTransactionAsync([userRepository.CreateUser(user), BreakConnection(database)]));
+
+        // Assert
+        Assert.Null(await userRepository.GetByIdAsync(user.Id));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task ExecuteInTransactionAsync_ConnectionBreaksAfterCreateUser_ThrowsTheActionException(
+        Database database, IUserRepository userRepository)
+    {
+        Assert.SkipWhen(database.Type != SupportedDatabaseProviders.SqlServer,
+            "Covers SqlClient, which completes the transaction when the connection breaks.");
+
+        // Arrange
+        var user = BuildNewV2User();
+
+        // Act
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            userRepository.ExecuteInTransactionAsync([userRepository.CreateUser(user), BreakConnection(database)]));
+
+        // Assert
+        Assert.Equal(_connectionBrokeMessage, exception.Message);
     }
 
     // A value that starts with the database field protection sentinel ("P|") but cannot be
@@ -1203,6 +1324,40 @@ public class UserRepositoryTests
         Assert.Equal("wrapped-user-key", readBack.Key);
     }
 
+    private const string _connectionBrokeMessage = "action failed after the connection broke";
+
+    /// <summary>
+    /// An action that kills its own database session and then fails with a known exception.
+    /// </summary>
+    private static DatabaseTransactionAction BreakConnection(Database database) =>
+        async (connection, transaction) =>
+        {
+            await KillSessionAsync(database, connection, transaction);
+            throw new InvalidOperationException(_connectionBrokeMessage);
+        };
+
+    private static User BuildNewV2User()
+    {
+        var email = $"test+{Guid.NewGuid()}@example.com";
+        var user = new User
+        {
+            Name = "Test User",
+            Email = email,
+            ApiKey = "TEST",
+            SecurityStamp = "stamp",
+            MasterPassword = "server-side-hash",
+            Key = "wrapped-user-key",
+            MasterPasswordSalt = email,
+            PublicKey = "public-key",
+            PrivateKey = "wrapped-private-key",
+            SignedPublicKey = "signed-public-key",
+            SecurityState = "security-state",
+            SecurityVersion = 2,
+        };
+        user.SetNewId();
+        return user;
+    }
+
     private static UserAccountKeysData BuildV2AccountKeysData() => new()
     {
         PublicKeyEncryptionKeyPairData = new PublicKeyEncryptionKeyPairData(
@@ -1221,12 +1376,40 @@ public class UserRepositoryTests
     };
 
     /// <summary>
-    /// <see cref="UpdateUserData"/> declares its connection and transaction as optional, so it needs a cast to bind
-    /// to <see cref="DatabaseTransactionAction"/>.
+    /// Kills the database session of <paramref name="connection"/> from a second connection, which breaks the
+    /// connection as a network failure or a database failover does. Returns when the database has ended the session.
     /// </summary>
-    private static Task RunUpdateUserDataAsync(UpdateUserData task, Database database,
-        IServiceProvider serviceProvider)
-        => DatabaseTransactionActionTestHelper.ExecuteAsync(database,
-            new DatabaseTransactionAction((connection, transaction) => task(connection, transaction)),
-            serviceProvider);
+    private static async Task KillSessionAsync(Database database, DbConnection connection, DbTransaction transaction)
+    {
+        var (sessionIdQuery, killStatement, sessionCountQuery, killConnection) = database.Type switch
+        {
+            SupportedDatabaseProviders.SqlServer => ("SELECT @@SPID", "KILL {0}",
+                "SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE session_id = {0}",
+                (DbConnection)new SqlConnection(database.ConnectionString)),
+            SupportedDatabaseProviders.Postgres => ("SELECT pg_backend_pid()", "SELECT pg_terminate_backend({0})",
+                "SELECT COUNT(*) FROM pg_stat_activity WHERE pid = {0}",
+                new NpgsqlConnection(database.ConnectionString)),
+            SupportedDatabaseProviders.MySql => ("SELECT CONNECTION_ID()", "KILL {0}",
+                "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID = {0}",
+                new MySqlConnection(database.ConnectionString)),
+            _ => throw new NotSupportedException($"{database.Type} has no session to kill."),
+        };
+
+        var sessionId = await connection.ExecuteScalarAsync<long>(sessionIdQuery, transaction: transaction);
+        await using (killConnection)
+        {
+            await killConnection.ExecuteAsync(Format(killStatement, sessionId));
+
+            // The kill statement can return before the database has ended the session.
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (await killConnection.ExecuteScalarAsync<long>(Format(sessionCountQuery, sessionId)) > 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"Session {sessionId} is still alive after the kill.");
+                await Task.Delay(50);
+            }
+        }
+    }
+
+    private static string Format(string statement, long sessionId) =>
+        string.Format(CultureInfo.InvariantCulture, statement, sessionId);
 }
