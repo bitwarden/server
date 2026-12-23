@@ -1,5 +1,9 @@
 ﻿namespace Bit.Core.AdminConsole.Enums;
 
+/// <remarks>
+/// The Seeder accepts these member names in its presets and its <c>--policy</c> option. If you rename one, update
+/// the names used under <c>util/Seeder</c> and <c>util/SeederUtility</c>.
+/// </remarks>
 public enum PolicyType : byte
 {
     TwoFactorAuthentication = 0,
