@@ -23,9 +23,6 @@ namespace Bit.Identity.IntegrationTest.Registration;
 /// </summary>
 public class RegisterFinishMasterPasswordSaltTests
 {
-    private const string _type7EncryptedString = "7.AOs41Hd8OQiCPXjyJKCiDA==";
-    private const string _type7WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
-
     /// <summary>
     /// An email salt that keeps the case that the user typed is rejected, and no account is created. Clients derive
     /// the master key from the lowercased email, so they could not reproduce this salt.
@@ -239,29 +236,6 @@ public class RegisterFinishMasterPasswordSaltTests
             AccountKeys = v2AccountKeys ? BuildV2AccountKeys() : null,
         };
     }
-
-    private static AccountKeysRequestModel BuildV2AccountKeys() => new()
-    {
-        AccountPublicKey = TestEncryptionConstants.PublicKey,
-        UserKeyEncryptedAccountPrivateKey = _type7EncryptedString,
-        PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
-        {
-            PublicKey = TestEncryptionConstants.PublicKey,
-            WrappedPrivateKey = _type7EncryptedString,
-            SignedPublicKey = "signed-public-key",
-        },
-        SignatureKeyPair = new SignatureKeyPairRequestModel
-        {
-            SignatureAlgorithm = "ed25519",
-            WrappedSigningKey = _type7WrappedSigningKey,
-            VerifyingKey = TestEncryptionConstants.V2VerifyingKey,
-        },
-        SecurityState = new SecurityStateModel
-        {
-            SecurityState = "v2",
-            SecurityVersion = 2,
-        },
-    };
 
     private static void SetPlaceholderToken(RegisterFinishRequestModel request, RegisterFinishTokenType tokenType)
     {

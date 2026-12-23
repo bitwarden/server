@@ -1861,8 +1861,10 @@ public class OrganizationUserRepositoryTests
         organizationUser.V2UpgradeToken = _v2UpgradeToken;
 
         // Act
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
-            [organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(user),
+            organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser]),
+        ]);
 
         // Assert
         var updated = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
@@ -1885,14 +1887,18 @@ public class OrganizationUserRepositoryTests
         // A previous upgrade rotation left a token behind
         organizationUser.ResetPasswordKey = _resetPasswordKey;
         organizationUser.V2UpgradeToken = _v2UpgradeToken;
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
-            [organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(user),
+            organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser]),
+        ]);
 
         organizationUser.V2UpgradeToken = null;
 
         // Act
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
-            [organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(user),
+            organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser]),
+        ]);
 
         // Assert
         var updated = await organizationUserRepository.GetByIdAsync(organizationUser.Id);
@@ -1916,13 +1922,17 @@ public class OrganizationUserRepositoryTests
 
         otherOrganizationUser.ResetPasswordKey = _resetPasswordKey;
         otherOrganizationUser.V2UpgradeToken = _v2UpgradeToken;
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(otherUser,
-            [organizationUserRepository.UpdateForKeyRotation(otherUser.Id, [otherOrganizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(otherUser),
+            organizationUserRepository.UpdateForKeyRotation(otherUser.Id, [otherOrganizationUser]),
+        ]);
 
         // Act - the rotating user submits another member's membership, carrying their own token
         otherOrganizationUser.V2UpgradeToken = _otherV2UpgradeToken;
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
-            [organizationUserRepository.UpdateForKeyRotation(user.Id, [otherOrganizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(user),
+            organizationUserRepository.UpdateForKeyRotation(user.Id, [otherOrganizationUser]),
+        ]);
 
         // Assert - the UserId filter keeps the caller from writing onto a membership they do not own
         var updated = await organizationUserRepository.GetByIdAsync(otherOrganizationUser.Id);
@@ -1947,8 +1957,10 @@ public class OrganizationUserRepositoryTests
         organizationUser.ResetPasswordKeyContainedKeyId = _newResetPasswordKeyContainedKeyId;
 
         // Act
-        await userRepository.UpdateUserKeyAndEncryptedDataV2Async(user,
-            [organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser])]);
+        await userRepository.ExecuteInTransactionAsync([
+            userRepository.UpdateUserKeysV2(user),
+            organizationUserRepository.UpdateForKeyRotation(user.Id, [organizationUser]),
+        ]);
 
         // Assert
         var updated = await organizationUserRepository.GetByIdAsync(organizationUser.Id);

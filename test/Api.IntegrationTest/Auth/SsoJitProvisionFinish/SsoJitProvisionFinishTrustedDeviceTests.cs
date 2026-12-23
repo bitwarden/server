@@ -10,6 +10,8 @@ using Bit.Core.Auth.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.KeyManagement.Enums;
+using Bit.Core.KeyManagement.Repositories;
 using Bit.Core.Repositories;
 using Bit.IntegrationTestCommon.Factories;
 using Xunit;
@@ -23,6 +25,7 @@ public class SsoJitProvisionFinishTrustedDeviceTests
     private const string _accountRecoveryKey = "4.YWJjZA==";
     private const string _wrappedPrivateKey = "7.AOs41Hd8OQiCPXjyJKCiDA==";
     private const string _wrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
+    private const string _userKeyId = "0123456789abcdef0123456789abcdef";
     private const string _deviceEncryptedUserKey = "4.ZGV2aWNlLXVzZXIta2V5";
     private const string _deviceEncryptedPublicKey = "7.ZGV2aWNlLXB1YmxpYy1rZXk=";
     private const string _deviceEncryptedPrivateKey =
@@ -89,7 +92,16 @@ public class SsoJitProvisionFinishTrustedDeviceTests
         Assert.Equal("publicKey", updatedUser.PublicKey);
         Assert.Equal(_wrappedPrivateKey, updatedUser.PrivateKey);
         Assert.Equal("signedPublicKey", updatedUser.SignedPublicKey);
+        Assert.Equal("v2", updatedUser.SecurityState);
         Assert.Equal(2, updatedUser.SecurityVersion);
+        Assert.Equal(_userKeyId, updatedUser.UserKeyId);
+
+        var signatureKeyPair = await _factory.GetService<IUserSignatureKeyPairRepository>()
+            .GetByUserIdAsync(user.Id);
+        Assert.NotNull(signatureKeyPair);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(_wrappedSigningKey, signatureKeyPair.WrappedSigningKey);
+        Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
 
         await AssertDeviceTrustedAsync(device.Id);
 
@@ -229,6 +241,7 @@ public class SsoJitProvisionFinishTrustedDeviceTests
             {
                 publicKey = "publicKey",
                 encryptedPrivateKey = _wrappedPrivateKey,
+                userKeyId = _userKeyId,
                 accountKeys = new
                 {
                     userKeyEncryptedAccountPrivateKey = _wrappedPrivateKey,
@@ -241,7 +254,7 @@ public class SsoJitProvisionFinishTrustedDeviceTests
                     },
                     signatureKeyPair = new
                     {
-                        signatureAlgorithm = "ed25519",
+                        signatureAlgorithm = "mldsa44",
                         wrappedSigningKey = _wrappedSigningKey,
                         verifyingKey = "verifyingKey"
                     },

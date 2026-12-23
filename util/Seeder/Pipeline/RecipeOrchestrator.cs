@@ -143,6 +143,11 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
             options.Name, options.Domain, seats, options.PlanType, options.Overrides);
         builder.AddOrganizationApiKey();
 
+        if (options.Policies.Count > 0)
+        {
+            builder.AddPolicies(options.Policies);
+        }
+
         if (options.ClaimedDomains.Count > 0)
         {
             builder.WithOrganizationDomain(options.ClaimedDomains);
@@ -265,7 +270,12 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         }
 
         await using var serviceProvider = services.BuildServiceProvider();
-        var committer = new BulkCommitter(deps.Db, deps.Mapper, deps.DisableDataProtection);
+        var committer = new BulkCommitter(
+            deps.Db,
+            deps.Mapper,
+            deps.DisableDataProtection,
+            deps.ManglerService.IsEnabled,
+            deps.PlayId);
         var executor = new RecipeExecutor(recipeName, serviceProvider, committer);
         return await executor.ExecuteAsync();
     }

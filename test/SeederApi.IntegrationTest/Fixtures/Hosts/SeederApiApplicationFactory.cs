@@ -14,6 +14,7 @@ using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
+using Bit.SeederApi.Services;
 using Bit.Test.Common.Helpers;
 using Duende.IdentityModel.Client;
 using Microsoft.AspNetCore.DataProtection;
@@ -255,9 +256,10 @@ public class SeederApiApplicationFactory : IAsyncLifetime
             }
         });
 
-    private static void RemoveScheduledJobs(IServiceCollection services) =>
+    private static void RemoveHostedService<THostedService>(IServiceCollection services)
+        where THostedService : IHostedService =>
         services.Remove(services.First(sd =>
-            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(Jobs.JobsHostedService)));
+            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(THostedService)));
 
     private static void Replace<TService, TImplementation>(IServiceCollection services)
         where TService : class
@@ -330,7 +332,8 @@ public class SeederApiApplicationFactory : IAsyncLifetime
 
             _options.ConfigureServices?.Invoke(services);
 
-            RemoveScheduledJobs(services);
+            RemoveHostedService<Jobs.JobsHostedService>(services);
+            RemoveHostedService<SshKeyPoolFillService>(services);
         });
     }
 

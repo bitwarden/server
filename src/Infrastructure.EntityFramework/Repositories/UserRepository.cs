@@ -1,5 +1,4 @@
-﻿using System.Data.Common;
-using AutoMapper;
+﻿using AutoMapper;
 using Bit.Core.Billing.Premium.Models;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Kdf;
@@ -8,7 +7,6 @@ using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Infrastructure.EntityFramework.Models;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bit.Infrastructure.EntityFramework.Repositories;
@@ -18,22 +16,6 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
     public UserRepository(IServiceScopeFactory serviceScopeFactory, IMapper mapper)
         : base(serviceScopeFactory, mapper, (DatabaseContext context) => context.Users)
     { }
-
-    /// <summary>
-    /// Builds the context an <see cref="UpdateUserData"/> action writes through.
-    /// </summary>
-    private async Task<DatabaseContext> GetUpdateUserDataContextAsync(IServiceScope scope, DbConnection? connection,
-        DbTransaction? transaction)
-    {
-        var dbContext = GetDatabaseContext(scope);
-        if (connection != null)
-        {
-            dbContext.Database.SetDbConnection(connection);
-            await dbContext.Database.UseTransactionAsync(transaction);
-        }
-
-        return dbContext;
-    }
 
     public async Task<Core.Entities.User?> GetByGatewayCustomerIdAsync(string gatewayCustomerId)
     {
@@ -193,182 +175,98 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
     }
 
     /// <inheritdoc />
-    public async Task UpdateUserKeyAndEncryptedDataAsync(Core.Entities.User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions)
+    public DatabaseTransactionAction UpdateUserKeysV2(Core.Entities.User user)
     {
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-        await dbContext.Database.UseTransactionAsync(transaction);
-
-        try
+        return async (connection, transaction) =>
         {
-            // Update user
-            var entity = await dbContext.Users.FindAsync(user.Id);
-            if (entity == null)
-            {
-                throw new ArgumentException("User not found", nameof(user));
-            }
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
-            entity.SecurityStamp = user.SecurityStamp;
-            entity.Key = user.Key;
+            var userEntity = await dbContext.Users.FindAsync(user.Id)
+                ?? throw new ArgumentException("User not found", nameof(user));
 
-            entity.PrivateKey = user.PrivateKey;
-            entity.LastKeyRotationDate = user.LastKeyRotationDate;
-            entity.AccountRevisionDate = user.AccountRevisionDate;
-            entity.RevisionDate = user.RevisionDate;
-            entity.UserKeyId = user.UserKeyId;
+            userEntity.SecurityStamp = user.SecurityStamp;
+            userEntity.Key = user.Key;
+            userEntity.PrivateKey = user.PrivateKey;
+
+            userEntity.Kdf = user.Kdf;
+            userEntity.KdfIterations = user.KdfIterations;
+            userEntity.KdfMemory = user.KdfMemory;
+            userEntity.KdfParallelism = user.KdfParallelism;
+
+            userEntity.Email = user.Email;
+
+            userEntity.MasterPassword = user.MasterPassword;
+            userEntity.MasterPasswordHint = user.MasterPasswordHint;
+
+            userEntity.LastPasswordChangeDate = user.LastPasswordChangeDate;
+            userEntity.LastKeyRotationDate = user.LastKeyRotationDate;
+            userEntity.AccountRevisionDate = user.AccountRevisionDate;
+            userEntity.RevisionDate = user.RevisionDate;
+
+            userEntity.SignedPublicKey = user.SignedPublicKey;
+            userEntity.SecurityState = user.SecurityState;
+            userEntity.SecurityVersion = user.SecurityVersion;
+
+            userEntity.V2UpgradeToken = user.V2UpgradeToken;
+
+            userEntity.UserKeyId = user.UserKeyId;
 
             await dbContext.SaveChangesAsync();
-
-            //  Update re-encrypted data
-            foreach (var action in updateDataActions)
-            {
-                await action(connection, transaction);
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-
+        };
     }
 
-
-    public async Task UpdateUserKeyAndEncryptedDataV2Async(Core.Entities.User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions)
+    /// <inheritdoc />
+    public DatabaseTransactionAction SetV2AccountCryptographicState(Guid userId, UserAccountKeysData accountKeysData)
     {
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
-        await using var transaction = await connection.BeginTransactionAsync();
-        await dbContext.Database.UseTransactionAsync(transaction);
-
-        // Update user
-        var userEntity = await dbContext.Users.FindAsync(user.Id);
-        if (userEntity == null)
+        return async (connection, transaction) =>
         {
-            throw new ArgumentException("User not found", nameof(user));
-        }
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
-        userEntity.SecurityStamp = user.SecurityStamp;
-        userEntity.Key = user.Key;
-        userEntity.PrivateKey = user.PrivateKey;
+            var userEntity = await dbContext.Users.FindAsync(userId)
+                ?? throw new ArgumentException("User not found", nameof(userId));
 
-        userEntity.Kdf = user.Kdf;
-        userEntity.KdfIterations = user.KdfIterations;
-        userEntity.KdfMemory = user.KdfMemory;
-        userEntity.KdfParallelism = user.KdfParallelism;
+            var timestamp = DateTime.UtcNow;
 
-        userEntity.Email = user.Email;
+            userEntity.RevisionDate = timestamp;
+            userEntity.AccountRevisionDate = timestamp;
 
-        userEntity.MasterPassword = user.MasterPassword;
-        userEntity.MasterPasswordHint = user.MasterPasswordHint;
+            // V1 + V2 user crypto changes
+            userEntity.PublicKey = accountKeysData.PublicKeyEncryptionKeyPairData.PublicKey;
+            userEntity.PrivateKey = accountKeysData.PublicKeyEncryptionKeyPairData.WrappedPrivateKey;
 
-        userEntity.LastPasswordChangeDate = user.LastPasswordChangeDate;
-        userEntity.LastKeyRotationDate = user.LastKeyRotationDate;
-        userEntity.AccountRevisionDate = user.AccountRevisionDate;
-        userEntity.RevisionDate = user.RevisionDate;
+            userEntity.SecurityState = accountKeysData.SecurityStateData!.SecurityState;
+            userEntity.SecurityVersion = accountKeysData.SecurityStateData.SecurityVersion;
+            userEntity.SignedPublicKey = accountKeysData.PublicKeyEncryptionKeyPairData.SignedPublicKey;
 
-        userEntity.SignedPublicKey = user.SignedPublicKey;
-        userEntity.SecurityState = user.SecurityState;
-        userEntity.SecurityVersion = user.SecurityVersion;
-
-        userEntity.V2UpgradeToken = user.V2UpgradeToken;
-
-        userEntity.UserKeyId = user.UserKeyId;
-
-        await dbContext.SaveChangesAsync();
-
-        //  Update re-encrypted data
-        foreach (var action in updateDataActions)
-        {
-            await action(connection, transaction);
-        }
-
-        await transaction.CommitAsync();
-    }
-
-    public async Task SetV2AccountCryptographicStateAsync(
-        Guid userId,
-        UserAccountKeysData accountKeysData,
-        IEnumerable<UpdateUserData>? updateUserDataActions = null)
-    {
-        if (!accountKeysData.IsV2Encryption())
-        {
-            throw new ArgumentException("Provided account keys data is not valid V2 encryption data.", nameof(accountKeysData));
-        }
-
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
-        // Update user
-        var userEntity = await dbContext.Users.FindAsync(userId);
-        if (userEntity == null)
-        {
-            throw new ArgumentException("User not found", nameof(userId));
-        }
-
-        // Update public key encryption key pair
-        var timestamp = DateTime.UtcNow;
-
-        userEntity.RevisionDate = timestamp;
-        userEntity.AccountRevisionDate = timestamp;
-
-        // V1 + V2 user crypto changes
-        userEntity.PublicKey = accountKeysData.PublicKeyEncryptionKeyPairData.PublicKey;
-        userEntity.PrivateKey = accountKeysData.PublicKeyEncryptionKeyPairData.WrappedPrivateKey;
-
-        userEntity.SecurityState = accountKeysData.SecurityStateData!.SecurityState;
-        userEntity.SecurityVersion = accountKeysData.SecurityStateData.SecurityVersion;
-        userEntity.SignedPublicKey = accountKeysData.PublicKeyEncryptionKeyPairData.SignedPublicKey;
-
-        // Replace existing key-pair if it exists
-        var existingKeyPair = await dbContext.UserSignatureKeyPairs
-            .FirstOrDefaultAsync(x => x.UserId == userId);
-        if (existingKeyPair != null)
-        {
-            existingKeyPair.SignatureAlgorithm = accountKeysData.SignatureKeyPairData!.SignatureAlgorithm;
-            existingKeyPair.SigningKey = accountKeysData.SignatureKeyPairData.WrappedSigningKey;
-            existingKeyPair.VerifyingKey = accountKeysData.SignatureKeyPairData.VerifyingKey;
-            existingKeyPair.RevisionDate = timestamp;
-        }
-        else
-        {
-            var newKeyPair = new UserSignatureKeyPair
+            // Replace existing key-pair if it exists
+            var existingKeyPair = await dbContext.UserSignatureKeyPairs
+                .FirstOrDefaultAsync(x => x.UserId == userId);
+            if (existingKeyPair != null)
             {
-                UserId = userId,
-                SignatureAlgorithm = accountKeysData.SignatureKeyPairData!.SignatureAlgorithm,
-                SigningKey = accountKeysData.SignatureKeyPairData.WrappedSigningKey,
-                VerifyingKey = accountKeysData.SignatureKeyPairData.VerifyingKey,
-                CreationDate = timestamp,
-                RevisionDate = timestamp
-            };
-            newKeyPair.SetNewId();
-            await dbContext.UserSignatureKeyPairs.AddAsync(newKeyPair);
-        }
-
-        await dbContext.SaveChangesAsync();
-
-        // Update additional user data within the same transaction
-        if (updateUserDataActions != null)
-        {
-            foreach (var action in updateUserDataActions)
-            {
-                await action(dbContext.Database.GetDbConnection(), transaction.GetDbTransaction());
+                existingKeyPair.SignatureAlgorithm = accountKeysData.SignatureKeyPairData!.SignatureAlgorithm;
+                existingKeyPair.SigningKey = accountKeysData.SignatureKeyPairData.WrappedSigningKey;
+                existingKeyPair.VerifyingKey = accountKeysData.SignatureKeyPairData.VerifyingKey;
+                existingKeyPair.RevisionDate = timestamp;
             }
-        }
-        await transaction.CommitAsync();
+            else
+            {
+                var newKeyPair = new UserSignatureKeyPair
+                {
+                    UserId = userId,
+                    SignatureAlgorithm = accountKeysData.SignatureKeyPairData!.SignatureAlgorithm,
+                    SigningKey = accountKeysData.SignatureKeyPairData.WrappedSigningKey,
+                    VerifyingKey = accountKeysData.SignatureKeyPairData.VerifyingKey,
+                    CreationDate = timestamp,
+                    RevisionDate = timestamp
+                };
+                newKeyPair.SetNewId();
+                await dbContext.UserSignatureKeyPairs.AddAsync(newKeyPair);
+            }
+
+            await dbContext.SaveChangesAsync();
+        };
     }
 
     public async Task<IEnumerable<Core.Entities.User>> GetManyAsync(IEnumerable<Guid> ids)
@@ -534,12 +432,12 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
         }
     }
 
-    public UpdateUserData SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey)
+    public DatabaseTransactionAction SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey)
     {
         return async (connection, transaction) =>
         {
-            using var scope = ServiceScopeFactory.CreateScope();
-            var dbContext = await GetUpdateUserDataContextAsync(scope, connection, transaction);
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
             var userEntity = await dbContext.Users.FindAsync(userId);
             if (userEntity == null)
@@ -563,13 +461,13 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
         };
     }
 
-    public UpdateUserData SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
+    public DatabaseTransactionAction SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
         string serverSideHashedMasterPasswordAuthenticationHash, string? masterPasswordHint)
     {
         return async (connection, transaction) =>
         {
-            using var scope = ServiceScopeFactory.CreateScope();
-            var dbContext = await GetUpdateUserDataContextAsync(scope, connection, transaction);
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
             var userEntity = await dbContext.Users.FindAsync(userId);
             if (userEntity == null)
@@ -597,51 +495,31 @@ public class UserRepository : Repository<Core.Entities.User, User, Guid>, IUserR
         };
     }
 
-    public async Task UpdateUserDataAsync(IEnumerable<UpdateUserData> updateUserDataActions)
+    /// <inheritdoc />
+    public DatabaseTransactionAction CreateUser(Core.Entities.User user)
     {
-        using var scope = ServiceScopeFactory.CreateScope();
-        var dbContext = GetDatabaseContext(scope);
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
-        foreach (var action in updateUserDataActions)
+        if (user.Id == default)
         {
-            await action(dbContext.Database.GetDbConnection(), transaction.GetDbTransaction());
+            throw new ArgumentException("The user must have an assigned id.", nameof(user));
         }
 
-        await transaction.CommitAsync();
-    }
-
-    public UpdateUserData UpdateMasterPasswordUnlockData(Guid userId, RegisterFinishData registerFinishData)
-    {
         return async (connection, transaction) =>
         {
-            using var scope = ServiceScopeFactory.CreateScope();
-            var dbContext = await GetUpdateUserDataContextAsync(scope, connection, transaction);
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
-            var userEntity = await dbContext.Users.FindAsync(userId) ?? throw new ArgumentException("User not found", nameof(userId));
-            var timestamp = DateTime.UtcNow;
-
-            userEntity.Kdf = registerFinishData.Kdf.KdfType;
-            userEntity.KdfIterations = registerFinishData.Kdf.Iterations;
-            userEntity.KdfMemory = registerFinishData.Kdf.Memory;
-            userEntity.KdfParallelism = registerFinishData.Kdf.Parallelism;
-            userEntity.MasterPasswordSalt = registerFinishData.Salt;
-            userEntity.Key = registerFinishData.MasterKeyWrappedUserKey;
-            userEntity.RevisionDate = timestamp;
-            userEntity.AccountRevisionDate = timestamp;
-
+            await dbContext.Users.AddAsync(Mapper.Map<User>(user));
             await dbContext.SaveChangesAsync();
         };
     }
 
     /// <inheritdoc />
-    public UpdateUserData SetUserKeyId(Guid userId, KeyId userKeyId)
+    public DatabaseTransactionAction SetUserKeyId(Guid userId, KeyId userKeyId)
     {
         return async (connection, transaction) =>
         {
-            using var scope = ServiceScopeFactory.CreateScope();
-            var dbContext = await GetUpdateUserDataContextAsync(scope, connection, transaction);
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dbContext = GetTransactionalDatabaseContext(scope, connection, transaction);
 
             var userEntity = await dbContext.Users.FindAsync(userId);
             if (userEntity == null)

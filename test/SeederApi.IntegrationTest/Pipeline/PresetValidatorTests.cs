@@ -219,7 +219,7 @@ public class PresetValidatorTests
     public void DefaultCollections_WithoutOrganizationDataOwnership_Throws()
     {
         var preset = ReadPreset(_defaultCollectionsEnterprise);
-        preset = preset with { Policies = preset.Policies! with { Enable = ["singleOrg"] } };
+        preset = preset with { Policies = preset.Policies! with { Enable = ["singleOrg"], Data = null } };
 
         var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, _defaultCollectionsEnterprise, _reader));
 

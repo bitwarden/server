@@ -69,7 +69,10 @@ public class RegenerateUserAsymmetricKeysCommand : IRegenerateUserAsymmetricKeys
             "User asymmetric keys regeneration requested. UserId: {userId} OrganizationMembership: {inOrganizations} DesignatedEmergencyAccess: {hasDesignatedEmergencyAccess} DeviceType: {deviceType}",
             userAsymmetricKeys.UserId, inOrganizations, hasDesignatedEmergencyAccess, _currentContext.DeviceType);
 
-        var updateDataActions = new List<DatabaseTransactionAction>();
+        var updateDataActions = new List<DatabaseTransactionAction>
+        {
+            _userAsymmetricKeysRepository.RegenerateUserAsymmetricKeys(userAsymmetricKeys)
+        };
         var utcNow = DateTime.UtcNow;
 
         var eaToReset = designatedEmergencyAccess
@@ -101,8 +104,7 @@ public class RegenerateUserAsymmetricKeysCommand : IRegenerateUserAsymmetricKeys
                 _organizationUserRepository.DeleteManyByIds(orgUsersToRemove.Select(ou => ou.Id)));
         }
 
-        await _userAsymmetricKeysRepository.RegenerateUserAsymmetricKeysAsync(
-            userAsymmetricKeys, updateDataActions);
+        await _userAsymmetricKeysRepository.ExecuteInTransactionAsync(updateDataActions);
 
         _logger.LogInformation(
             "User's asymmetric keys regenerated. UserId: {userId} OrganizationMembership: {inOrganizations} DesignatedEmergencyAccess: {hasDesignatedEmergencyAccess} DeviceType: {deviceType}",

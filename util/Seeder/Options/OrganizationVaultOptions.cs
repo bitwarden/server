@@ -1,4 +1,5 @@
-﻿using Bit.Core.Billing.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Vault.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
@@ -24,6 +25,11 @@ public class OrganizationVaultOptions
     /// Claimed (verified) domains to seed for the organization. Each becomes a verified <see cref="Bit.Core.Entities.OrganizationDomain"/> row.
     /// </summary>
     public IReadOnlyList<string> ClaimedDomains { get; init; } = [];
+
+    /// <summary>
+    /// Policies to seed for the organization. Null data leaves the policy's settings unset.
+    /// </summary>
+    public IReadOnlyList<(PolicyType Type, bool Enabled, string? Data)> Policies { get; init; } = [];
 
     /// <summary>
     /// Number of member users to create.
