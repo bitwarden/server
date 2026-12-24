@@ -352,7 +352,10 @@ public static class ServiceCollectionExtensions
         }
         else
         {
-            services.AddSingleton<IMailEnqueuingService, BlockingMailEnqueuingService>();
+            // Send mail in the background, so bulk sends like reinvites do not hold up the request.
+            services.TryAddSingleton<InMemoryMailEnqueuingService>();
+            services.TryAddSingleton<IMailEnqueuingService>(sp => sp.GetRequiredService<InMemoryMailEnqueuingService>());
+            services.AddHostedService<InMemoryMailQueueHostedService>();
         }
 
         services.AddEventWriteServices(globalSettings);

@@ -6,6 +6,11 @@
 
 The `MailService` class manages **all** emails, and has multiple responsibilities, including formatting, email building (instantiation of ViewModels from variables), and deciding if a mail request should be enqueued or sent directly.
 
+Enqueued mail is sent after the request returns:
+
+- Cloud (`globalSettings:mail:connectionString` is set): the mail goes on an Azure queue. The Admin host sends it.
+- Self-host (no connection string): the mail goes on an in-memory queue (`InMemoryMailEnqueuingService`). `InMemoryMailQueueHostedService` sends it in the same process.
+
 The resulting implementation cannot be owned by a single team (since all emails are in a single class), and as a result, anyone can edit any template without the appropriate team being informed.
 
 To alleviate these issues, all new emails should be implemented using [MJML](../../MailTemplates/README.md) and the `Mailer`.
