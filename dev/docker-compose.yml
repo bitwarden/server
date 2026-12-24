@@ -2,7 +2,7 @@ version: "3.9"
 
 services:
   mssql:
-    image: mcr.microsoft.com/mssql/server:2025-latest
+    image: mcr.microsoft.com/mssql/server:2025-CU5-ubuntu-22.04 # Keep in sync with util/MsSql/Dockerfile
     platform: linux/amd64
     environment:
       ACCEPT_EULA: "Y"

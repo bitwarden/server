@@ -18,6 +18,8 @@ on:
       - "src/Infrastructure.EntityFramework/**" # Changes to Entity Framework Repository Layer
       - "test/Infrastructure.IntegrationTest/**" # Any changes to the tests
       - "src/**/Entities/**/*.cs" # Database entity definitions
+      - "util/MsSql/Dockerfile" # Self-hosted SQL Server image
+      - "dev/docker-compose.yml" # Dev and CI SQL Server image
   pull_request:
     paths:
       - ".github/workflows/test-database.yml" # This file
@@ -30,6 +32,8 @@ on:
       - "src/Infrastructure.EntityFramework/**" # Changes to Entity Framework Repository Layer
       - "test/Infrastructure.IntegrationTest/**" # Any changes to the tests
       - "src/**/Entities/**/*.cs" # Database entity definitions
+      - "util/MsSql/Dockerfile" # Self-hosted SQL Server image
+      - "dev/docker-compose.yml" # Dev and CI SQL Server image
 
 permissions:
   contents: read
@@ -287,3 +291,129 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: pwsh dev/verify_migrations.ps1 -BaseRef HEAD~1
         shell: pwsh
+
+  validate-sqlserver-tag:
+    name: Validate SQL Server image tag
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare self-hosted and dev SQL Server images
+        run: |
+          dockerfile_image=$(awk '/^FROM /{print $2; exit}' util/MsSql/Dockerfile)
+          compose_image=$(yq '.services.mssql.image' dev/docker-compose.yml)
+          echo "util/MsSql/Dockerfile:  $dockerfile_image"
+          echo "dev/docker-compose.yml: $compose_image"
+          if [ "$dockerfile_image" != "$compose_image" ]; then
+            echo "::error::The SQL Server image in dev/docker-compose.yml must match util/MsSql/Dockerfile, so dev and CI test the build self-hosted ships. Update both together."
+            exit 1
+          fi
+
+  test-sqlserver-express:
+    name: Run SQL Server Express tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+
+      - name: Get self-hosted SQL Server image
+        id: image
+        run: echo "image=$(awk '/^FROM /{print $2; exit}' util/MsSql/Dockerfile)" >> "$GITHUB_OUTPUT"
+
+      # Self-hosted runs Express on SQL Server defaults, so the cloud database options aren't applied here
+      - name: Start SQL Server Express
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          docker run --detach --name mssql \
+            --env ACCEPT_EULA=Y \
+            --env MSSQL_PID=Express \
+            --env MSSQL_SA_PASSWORD=SET_A_PASSWORD_HERE_123 \
+            --publish 1433:1433 \
+            "$IMAGE"
+
+      - name: Wait for SQL Server
+        run: |
+          for _ in $(seq 1 30); do
+            if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P SET_A_PASSWORD_HERE_123 -C -Q "SELECT 1" > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::SQL Server did not become ready"
+          exit 1
+
+      - name: Migrate SQL Server
+        run: 'dotnet run --project util/MsSqlMigratorUtility/ "$CONN_STR"'
+        env:
+          CONN_STR: "Server=localhost;Database=vault_dev;User Id=SA;Password=SET_A_PASSWORD_HERE_123;Encrypt=True;TrustServerCertificate=True;"
+
+      - name: Run tests
+        working-directory: "test/Infrastructure.IntegrationTest"
+        env:
+          BW_TEST_DATABASES__0__TYPE: "SqlServer"
+          BW_TEST_DATABASES__0__CONNECTIONSTRING: "Server=localhost;Database=vault_dev;User Id=SA;Password=SET_A_PASSWORD_HERE_123;Encrypt=True;TrustServerCertificate=True;"
+        run: dotnet test
+
+      - name: Print SQL Server logs
+        if: failure()
+        run: docker logs mssql
+
+  test-sqlserver-2022:
+    name: Run SQL Server 2022 tests
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+
+      - name: Start SQL Server 2022
+        run: |
+          docker run --detach --name mssql \
+            --env ACCEPT_EULA=Y \
+            --env MSSQL_PID=Developer \
+            --env MSSQL_SA_PASSWORD=SET_A_PASSWORD_HERE_123 \
+            --publish 1433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+
+      - name: Wait for SQL Server
+        run: |
+          for _ in $(seq 1 30); do
+            if docker exec mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P SET_A_PASSWORD_HERE_123 -C -Q "SELECT 1" > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::SQL Server did not become ready"
+          exit 1
+
+      - name: Migrate SQL Server
+        run: 'dotnet run --project util/MsSqlMigratorUtility/ "$CONN_STR"'
+        env:
+          CONN_STR: "Server=localhost;Database=vault_dev;User Id=SA;Password=SET_A_PASSWORD_HERE_123;Encrypt=True;TrustServerCertificate=True;"
+
+      - name: Run tests
+        working-directory: "test/Infrastructure.IntegrationTest"
+        env:
+          BW_TEST_DATABASES__0__TYPE: "SqlServer"
+          BW_TEST_DATABASES__0__CONNECTIONSTRING: "Server=localhost;Database=vault_dev;User Id=SA;Password=SET_A_PASSWORD_HERE_123;Encrypt=True;TrustServerCertificate=True;"
+        run: dotnet test
+
+      - name: Print SQL Server logs
+        if: failure()
+        run: docker logs mssql
