@@ -261,10 +261,12 @@ public class CollectionsController : Controller
             throw new NotFoundException("One or more collections not found.");
         }
 
-        var result = await _authorizationService.AuthorizeAsync(User, collections,
-            [BulkCollectionOperations.ModifyUserAccess, BulkCollectionOperations.ModifyGroupAccess]);
+        var authorized = _featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
+            ? await AuthorizeBulkCollectionAccessAsync(orgId, collections)
+            : (await _authorizationService.AuthorizeAsync(User, collections,
+                [BulkCollectionOperations.ModifyUserAccess, BulkCollectionOperations.ModifyGroupAccess])).Succeeded;
 
-        if (!result.Succeeded)
+        if (!authorized)
         {
             throw new NotFoundException();
         }
@@ -303,5 +305,23 @@ public class CollectionsController : Controller
         }
 
         await _deleteCollectionCommand.DeleteManyAsync(collections);
+    }
+
+    /// <summary>
+    /// Checks that the caller can modify user and group access for every collection.
+    /// </summary>
+    private async Task<bool> AuthorizeBulkCollectionAccessAsync(Guid orgId, ICollection<Collection> collections)
+    {
+        // All() returns true for an empty list, so reject it here.
+        if (collections.Count == 0)
+        {
+            return false;
+        }
+
+        var collectionIds = collections.Select(c => c.Id).ToList();
+        var authorizedForUserAccess = await _collectionAuthorizationService.AuthorizeModifyUserAccessAsync(orgId, collectionIds);
+        var authorizedForGroupAccess = await _collectionAuthorizationService.AuthorizeModifyGroupAccessAsync(orgId, collectionIds);
+
+        return collectionIds.All(id => authorizedForUserAccess.Contains(id) && authorizedForGroupAccess.Contains(id));
     }
 }
