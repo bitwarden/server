@@ -293,6 +293,8 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
 
         // Expiry is derived, not stored; stamping SweptDate decides which run owns a lease.
         // The per-lease conditional update is the claim: a racing sweep that stamped it first leaves us zero rows.
+        // The claim checks NotAfter again, as the procedure does. So a lease that an extension moved after this read
+        // is not claimed, and the sweep takes it at its new end.
         var candidates = await dbContext.AccessLeases
             .Where(l => l.Action == AccessLeaseAction.None && l.SweptDate == null && l.NotAfter <= now &&
                 l.NotAfter > since)
@@ -316,7 +318,8 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
             await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
             var claimed = await dbContext.AccessLeases
-                .Where(l => l.Id == id && l.Action == AccessLeaseAction.None && l.SweptDate == null)
+                .Where(l => l.Id == id && l.Action == AccessLeaseAction.None && l.SweptDate == null
+                    && l.NotAfter <= now)
                 .ExecuteUpdateAsync(s => s.SetProperty(l => l.SweptDate, now));
             if (claimed == 1)
             {

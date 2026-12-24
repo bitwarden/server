@@ -1,5 +1,4 @@
-﻿using System.Data.Common;
-using Bit.Core.Enums;
+﻿using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
@@ -11,8 +10,6 @@ using Bit.Pam.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using MySqlConnector;
-using Npgsql;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
@@ -427,116 +424,5 @@ public class AccessRequestExtensionRepositoryTests
         };
         decision.SetNewId();
         return decision;
-    }
-
-    /// <summary>
-    /// Holds the AccessLease row's write lock in an uncommitted transaction, as an in-flight extension does. Raw SQL,
-    /// since no repository keeps one transaction open across the counterparty's run.
-    /// </summary>
-    private sealed class HeldLeaseRow : IAsyncDisposable
-    {
-        private readonly SupportedDatabaseProviders _provider;
-        private readonly DbConnection _connection;
-        private readonly DbTransaction _transaction;
-        private readonly Guid _leaseId;
-        private bool _committed;
-
-        private HeldLeaseRow(SupportedDatabaseProviders provider, DbConnection connection,
-            DbTransaction transaction, Guid leaseId)
-        {
-            _provider = provider;
-            _connection = connection;
-            _transaction = transaction;
-            _leaseId = leaseId;
-        }
-
-        public static async Task<HeldLeaseRow> ClaimAsync(Database database, Guid leaseId)
-        {
-            var connection = Connect(database);
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync();
-            var held = new HeldLeaseRow(database.Type, connection, transaction, leaseId);
-
-            // Mirrors the no-op UPDATE that ClaimLeaseRowAsync uses to take the row.
-            await held.ExecuteAsync(
-                $"UPDATE {held.Table("AccessLease")} SET {held.Name("Action")} = {held.Name("Action")} " +
-                $"WHERE {held.Name("Id")} = @LeaseId");
-            return held;
-        }
-
-        /// <summary>Records the extension and moves the lease's end, as an applied extension does.</summary>
-        public async Task ApplyExtensionAsync(AccessRequest extension, DateTime now)
-        {
-            await ExecuteAsync(
-                $"INSERT INTO {Table("AccessRequest")} (" +
-                $"{Name("Id")}, {Name("ExtensionOfLeaseId")}, {Name("OrganizationId")}, {Name("CollectionId")}, " +
-                $"{Name("CipherId")}, {Name("RequesterId")}, {Name("NotBefore")}, {Name("NotAfter")}, " +
-                $"{Name("Reason")}, {Name("Action")}, {Name("CreationDate")}, {Name("ActionDate")}, {Name("RuleId")}) " +
-                "VALUES (@Id, @LeaseId, @OrganizationId, @CollectionId, @CipherId, @RequesterId, @NotBefore, " +
-                "@NotAfter, @Reason, 1, @Now, @Now, NULL)",
-                ("@Id", extension.Id),
-                ("@OrganizationId", extension.OrganizationId),
-                ("@CollectionId", extension.CollectionId),
-                ("@CipherId", extension.CipherId),
-                ("@RequesterId", extension.RequesterId),
-                ("@NotBefore", extension.NotBefore),
-                ("@NotAfter", extension.NotAfter),
-                ("@Reason", extension.Reason!),
-                ("@Now", now));
-
-            await ExecuteAsync(
-                $"UPDATE {Table("AccessLease")} SET {Name("NotAfter")} = @NotAfter WHERE {Name("Id")} = @LeaseId",
-                ("@NotAfter", extension.NotAfter));
-        }
-
-        public async Task CommitAsync()
-        {
-            await _transaction.CommitAsync();
-            _committed = true;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            // Rolls back on failure so an abandoned lock doesn't hang the rest of the run.
-            if (!_committed)
-            {
-                await _transaction.RollbackAsync();
-            }
-
-            await _transaction.DisposeAsync();
-            await _connection.DisposeAsync();
-        }
-
-        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
-        {
-            await using var command = _connection.CreateCommand();
-            command.Transaction = _transaction;
-            command.CommandText = sql;
-            command.AddParameter("@LeaseId", _leaseId);
-            foreach (var (name, value) in parameters)
-            {
-                command.AddParameter(name, value);
-            }
-
-            await command.ExecuteNonQueryAsync();
-        }
-
-        private string Table(string name)
-            => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
-
-        private string Name(string name) => _provider switch
-        {
-            SupportedDatabaseProviders.SqlServer => $"[{name}]",
-            SupportedDatabaseProviders.MySql => $"`{name}`",
-            _ => $"\"{name}\"",
-        };
-
-        private static DbConnection Connect(Database database) => database.Type switch
-        {
-            SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
-            _ => throw new NotSupportedException($"No held-row connection for {database.Type}."),
-        };
     }
 }
