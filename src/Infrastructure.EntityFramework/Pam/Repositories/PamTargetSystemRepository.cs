@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+﻿using System.Data.Common;
+using AutoMapper;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Pam.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -33,17 +34,17 @@ public class PamTargetSystemRepository : Repository<CoreEntity, EfModel, Guid>, 
     /// target refuses the delete, since it configures a credential rather than linking two rows.
     /// </remarks>
     public async Task<bool> DeleteWithAssignmentsAsync(Guid targetSystemId)
-        => await SerializableRetry.RunAsync(() => DeleteWithAssignmentsInternalAsync(targetSystemId));
+        => await PamWriteRetry.RunAsync(() => DeleteWithAssignmentsInternalAsync(targetSystemId));
 
     private async Task<bool> DeleteWithAssignmentsInternalAsync(Guid targetSystemId)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Serializable makes the config re-check and the deletes one step, so a config created in between cannot
-        // name a deleted target.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable);
+        // No lock. The FK from PamRotationConfig.TargetSystemId is NO ACTION, so the database refuses the target
+        // delete while a config names the target. A config that commits after this check makes the target delete
+        // fail with an FK error, and that error also gives false.
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         var hasConfig = await dbContext.PamRotationConfigs.AnyAsync(c => c.TargetSystemId == targetSystemId);
         if (hasConfig)
@@ -56,7 +57,18 @@ public class PamTargetSystemRepository : Repository<CoreEntity, EfModel, Guid>, 
             .Where(a => a.TargetSystemId == targetSystemId)
             .ExecuteDeleteAsync();
 
-        await dbContext.PamTargetSystems.Where(t => t.Id == targetSystemId).ExecuteDeleteAsync();
+        try
+        {
+            await dbContext.PamTargetSystems.Where(t => t.Id == targetSystemId).ExecuteDeleteAsync();
+        }
+        catch (DbException e) when (e is Npgsql.PostgresException { SqlState: "23503" }
+            or MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.RowIsReferenced2 }
+            or Microsoft.Data.SqlClient.SqlException { Number: 547 }
+            or Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 787 })
+        {
+            await transaction.RollbackAsync();
+            return false;
+        }
 
         await transaction.CommitAsync();
         return true;

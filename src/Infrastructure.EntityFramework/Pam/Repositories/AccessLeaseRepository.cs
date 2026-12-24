@@ -109,13 +109,15 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
     }
 
     /// <remarks>
-    /// Retried on a fresh transaction after a provider serialization failure; bounded retries propagate on exhaustion.
-    /// The per-cipher guard applies only under <paramref name="enforceSingleActiveLease"/>; the per-requester guard
-    /// always applies. See <see cref="MintFromApprovedRequestAsync"/>.
+    /// Read Committed. The write takes the named lock PamAccess:{RequesterId}:{CipherId} first, as the stored procedure
+    /// does with sp_getapplock. With <paramref name="enforceSingleActiveLease"/>, it then takes PamCipher:{CipherId}.
+    /// Then it claims the request row, and each check runs as a separate statement. Only a deadlock victim runs again.
+    /// The per-requester check always applies. The per-cipher check applies only with
+    /// <paramref name="enforceSingleActiveLease"/>. See <see cref="MintFromApprovedRequestAsync"/>.
     /// </remarks>
     public Task<AccessLeaseMintOutcome> CreateFromApprovedRequestAsync(CoreEntity lease, DateTime now,
         bool enforceSingleActiveLease)
-        => SerializableRetry.RunAsync(() => MintFromApprovedRequestAsync(lease, now, enforceSingleActiveLease));
+        => PamWriteRetry.RunAsync(() => MintFromApprovedRequestAsync(lease, now, enforceSingleActiveLease));
 
     private async Task<AccessLeaseMintOutcome> MintFromApprovedRequestAsync(CoreEntity lease, DateTime now,
         bool enforceSingleActiveLease)
@@ -123,38 +125,52 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Serializable covers the live-lease guards, matching the procedure's lock; every other write here is
-        // protected by the claim below instead.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+
+        // The CipherId of a request does not change, so this read before the locks is correct. The procedure reads it
+        // the same way, and puts the RequesterId of the caller in the lock name.
+        var cipherId = await dbContext.AccessRequests
+            .Where(r => r.Id == lease.AccessRequestId)
+            .Select(r => (Guid?)r.CipherId)
+            .FirstOrDefaultAsync();
+        if (cipherId is null)
+        {
+            await transaction.RollbackAsync();
+            return AccessLeaseMintOutcome.PreconditionFailed;
+        }
+
+        await transaction.LockAsync(PamLockKey.Access(lease.RequesterId, cipherId.Value));
+        if (enforceSingleActiveLease)
+        {
+            await transaction.LockAsync(PamLockKey.Cipher(cipherId.Value));
+        }
 
         try
         {
-            // Claims the request row first, closing a write-skew race with retraction (mirrors the procedure's
-            // claim); must stay ahead of the singleton guard, since reversing that lock order would deadlock.
-            // Serializable alone doesn't catch this, as SSI only detects cycles among Serializable transactions.
-            // Preconditions re-check in one CAS, so a concurrent retraction yields a clean zero-row outcome.
-            var claimed = await dbContext.AccessRequests
-                .Where(r => r.Id == lease.AccessRequestId
+            // The claim of the request row makes a retraction and this activation wait for each other, as the
+            // procedure's claim does. The claim finds the row by Id only. After a wait, a Postgres statement checks
+            // its target row again, but not its subqueries. So the preconditions run in the next statement.
+            await transaction.ClaimAsync(context => context.AccessRequests
+                .Where(r => r.Id == lease.AccessRequestId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Action, r => r.Action)));
+
+            // This read comes after the claim, so it sees the commit of a retraction or of another activation. It also
+            // supplies the columns of the lease.
+            var request = await dbContext.AccessRequests
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == lease.AccessRequestId
                     && r.RequesterId == lease.RequesterId
                     && r.Action == AccessRequestAction.Approved
                     // An extension applies in place at approval and never mints its own lease; it stays Approved with no produced lease.
                     && r.ExtensionOfLeaseId == null
                     && r.NotBefore <= now
                     && r.NotAfter > now
-                    && !dbContext.AccessLeases.Any(l => l.AccessRequestId == r.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Action, AccessRequestAction.Approved));
-
-            if (claimed == 0)
+                    && !dbContext.AccessLeases.Any(l => l.AccessRequestId == r.Id));
+            if (request is null)
             {
                 await transaction.RollbackAsync();
                 return AccessLeaseMintOutcome.PreconditionFailed;
             }
-
-            // The claim already holds the row for this transaction, so this read can't miss or go stale; it supplies
-            // the columns the lease is minted from.
-            var request = await dbContext.AccessRequests
-                .AsNoTracking()
-                .FirstAsync(r => r.Id == lease.AccessRequestId);
 
             // At most one live lease per requester and item, whatever the rule.
             var requesterHolds = await dbContext.AccessLeases
@@ -217,7 +233,7 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         // The reason has no dedicated column, so it is preserved as a human AccessDecision (Deny) against the
         // lease's originating request, keeping the audit trail without a schema change. The request id is read from
@@ -277,6 +293,8 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
 
         // Expiry is derived, not stored; stamping SweptDate decides which run owns a lease.
         // The per-lease conditional update is the claim: a racing sweep that stamped it first leaves us zero rows.
+        // The claim checks NotAfter again, as the procedure does. So a lease that an extension moved after this read
+        // is not claimed, and the sweep takes it at its new end.
         var candidates = await dbContext.AccessLeases
             .Where(l => l.Action == AccessLeaseAction.None && l.SweptDate == null && l.NotAfter <= now &&
                 l.NotAfter > since)
@@ -292,15 +310,18 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
             })
             .ToListAsync();
 
+        // The sweep uses one transaction, as the procedure does. If the sweep fails, it stamps no lease, and the next
+        // sweep returns all of them. The claims go in Id order, so two sweeps do not deadlock.
         var swept = new List<PamExpiredLease>(candidates.Count);
-        foreach (var candidate in candidates)
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+        foreach (var candidate in candidates.OrderBy(c => c.Id))
         {
             var id = candidate.Id;
             var cipherId = candidate.CipherId;
-            await using var transaction = await dbContext.Database.BeginTransactionAsync();
 
             var claimed = await dbContext.AccessLeases
-                .Where(l => l.Id == id && l.Action == AccessLeaseAction.None && l.SweptDate == null)
+                .Where(l => l.Id == id && l.Action == AccessLeaseAction.None && l.SweptDate == null
+                    && l.NotAfter <= now)
                 .ExecuteUpdateAsync(s => s.SetProperty(l => l.SweptDate, now));
             if (claimed == 1)
             {
@@ -323,10 +344,9 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
 
                 swept.Add(candidate);
             }
-
-            await transaction.CommitAsync();
         }
 
+        await transaction.CommitAsync();
         return swept;
     }
 

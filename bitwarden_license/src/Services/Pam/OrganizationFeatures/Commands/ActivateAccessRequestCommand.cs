@@ -123,7 +123,7 @@ public class ActivateAccessRequestCommand : IActivateAccessRequestCommand
             throw new BadRequestException("The approved access window has already ended.");
         }
 
-        // Binds only where every cipher path is singleton-governed; enforced under a range lock in the mint proc.
+        // Binds only where every cipher path is singleton-governed. The mint enforces it under a lock on the item.
         var signals = AccessSignals.From(_currentContext.IpAddress, new DateTimeOffset(now, TimeSpan.Zero));
         var currentRule = await _resolver.ResolveAsync(userId, request.CipherId, signals);
         var enforceSingleActiveLease = currentRule?.SingleActiveLease == true;
