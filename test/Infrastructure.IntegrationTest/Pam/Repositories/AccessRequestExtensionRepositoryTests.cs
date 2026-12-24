@@ -187,7 +187,7 @@ public class AccessRequestExtensionRepositoryTests
 
         // Simulates the winning extension mid-flight: lease claimed, extension written, end moved, not committed.
         var winner = BuildExtension(lease, lease.NotAfter.AddHours(1), now);
-        await using var held = await HeldLeaseRow.ClaimAsync(database, lease.Id);
+        await using var held = await HeldRow.ClaimAsync(database, "AccessLease", lease.Id);
         await held.ApplyExtensionAsync(winner, now);
 
         var loser = Task.Run(() => accessRequestRepository.CreateApprovedExtensionAsync(

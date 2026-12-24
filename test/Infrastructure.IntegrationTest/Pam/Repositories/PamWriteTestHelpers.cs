@@ -146,7 +146,7 @@ internal sealed class PamWriteProbe
 
 /// <summary>
 /// Holds PamAccess:{RequesterId}:{CipherId} or PamCipher:{CipherId} in an uncommitted transaction on its own
-/// connection, as HeldRequestRow holds a row. The lock name comes from the documented formula, not from PamLockKey, so
+/// connection, as HeldRow holds a row. The lock name comes from the documented formula, not from PamLockKey, so
 /// this helper also checks that formula. On SQL Server the applock has the plain name that the stored procedures use,
 /// so the helper works against Dapper and EF.
 /// </summary>
@@ -174,13 +174,7 @@ internal sealed class HeldNamedLock : IAsyncDisposable
 
     private static async Task<HeldNamedLock> HoldAsync(Database database, string name)
     {
-        DbConnection connection = database.Type switch
-        {
-            SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
-            _ => throw new NotSupportedException($"No named lock on {database.Type}."),
-        };
+        var connection = HeldRow.Connect(database);
         await connection.OpenAsync();
         var held = new HeldNamedLock(database.Type, connection, await connection.BeginTransactionAsync());
         switch (database.Type)
@@ -297,53 +291,77 @@ internal sealed class HeldNamedLock : IAsyncDisposable
         return await command.ExecuteScalarAsync();
     }
 
-    private string Table(string name)
-        => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
+    private string Table(string name) => HeldRow.Table(_provider, name);
 
-    private string Name(string name) => _provider switch
-    {
-        SupportedDatabaseProviders.SqlServer => $"[{name}]",
-        SupportedDatabaseProviders.MySql => $"`{name}`",
-        _ => $"\"{name}\"",
-    };
+    private string Name(string name) => HeldRow.Name(_provider, name);
 }
 
 /// <summary>
-/// Holds the AccessLease row's write lock in an uncommitted transaction, as an in-flight extension does. Raw SQL,
-/// since no repository keeps one transaction open across the counterparty's run.
+/// Holds one row in an uncommitted transaction on its own connection, as a repository write holds the row before its
+/// commit. The test can then write more in the same transaction. The SQL is raw, because no repository keeps one
+/// transaction open while another call runs.
 /// </summary>
-internal sealed class HeldLeaseRow : IAsyncDisposable
+internal sealed class HeldRow : IAsyncDisposable
 {
     private readonly SupportedDatabaseProviders _provider;
     private readonly DbConnection _connection;
     private readonly DbTransaction _transaction;
-    private readonly Guid _leaseId;
+    private readonly Guid _id;
     private bool _committed;
 
-    private HeldLeaseRow(SupportedDatabaseProviders provider, DbConnection connection,
-        DbTransaction transaction, Guid leaseId)
+    private HeldRow(SupportedDatabaseProviders provider, DbConnection connection, DbTransaction transaction,
+        Guid id)
     {
         _provider = provider;
         _connection = connection;
         _transaction = transaction;
-        _leaseId = leaseId;
+        _id = id;
     }
 
-    public static async Task<HeldLeaseRow> ClaimAsync(Database database, Guid leaseId)
+    /// <param name="table">AccessLease, AccessRequest, PamRotationConfig or PamRotationJob.</param>
+    public static async Task<HeldRow> ClaimAsync(Database database, string table, Guid id)
     {
         var connection = Connect(database);
         await connection.OpenAsync();
-        var transaction = await connection.BeginTransactionAsync();
-        var held = new HeldLeaseRow(database.Type, connection, transaction, leaseId);
+        var held = new HeldRow(database.Type, connection, await connection.BeginTransactionAsync(), id);
 
-        // Mirrors the no-op UPDATE that ClaimLeaseRowAsync uses to take the row.
+        // The UPDATE changes no value, but it locks the row as a write does: FOR NO KEY UPDATE on Postgres, X on MySQL
+        // and MariaDB, U and then X on SQL Server. Each non-key column gives this same lock. All held tables have
+        // CreationDate.
         await held.ExecuteAsync(
-            $"UPDATE {held.Table("AccessLease")} SET {held.Name("Action")} = {held.Name("Action")} " +
-            $"WHERE {held.Name("Id")} = @LeaseId");
+            $"UPDATE {held.Table(table)} SET {held.Name("CreationDate")} = {held.Name("CreationDate")} " +
+            $"WHERE {held.Name("Id")} = @Id");
         return held;
     }
 
-    /// <summary>Records the extension and moves the lease's end, as an applied extension does.</summary>
+    /// <summary>Adds an active job for the held config.</summary>
+    public Task InsertJobAsync(PamRotationJob job)
+        => ExecuteAsync(
+            $"INSERT INTO {Table("PamRotationJob")} ({Name("Id")}, {Name("RotationConfigId")}, {Name("Source")}, " +
+            $"{Name("Action")}, {Name("CreationDate")}, {Name("NextClaimableDate")}, {Name("ExpirationDate")}) " +
+            "VALUES (@JobId, @Id, 0, 0, @CreationDate, @NextClaimableDate, @ExpirationDate)",
+            ("@JobId", job.Id),
+            ("@CreationDate", job.CreationDate),
+            ("@NextClaimableDate", job.NextClaimableDate),
+            ("@ExpirationDate", job.ExpirationDate));
+
+    /// <summary>Sets only the Action of the held job to Succeeded. The claim columns keep their values.</summary>
+    public Task ResolveJobAsync()
+        => ExecuteAsync($"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2 WHERE {Name("Id")} = @Id");
+
+    /// <summary>Resolves the held job as a success report does: Succeeded, no claimant, no claim date.</summary>
+    public Task ReportSuccessAsync()
+        => ExecuteAsync(
+            $"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2, " +
+            $"{Name("ClaimedByAccessConnectorId")} = NULL, {Name("ClaimedDate")} = NULL WHERE {Name("Id")} = @Id");
+
+    /// <summary>Gives the held job a new claim date.</summary>
+    public Task SetClaimedDateAsync(DateTime claimedDate)
+        => ExecuteAsync(
+            $"UPDATE {Table("PamRotationJob")} SET {Name("ClaimedDate")} = @ClaimedDate WHERE {Name("Id")} = @Id",
+            ("@ClaimedDate", claimedDate));
+
+    /// <summary>Records the extension of the held lease and moves the lease's end, as an applied extension does.</summary>
     public async Task ApplyExtensionAsync(AccessRequest extension, DateTime now)
     {
         await ExecuteAsync(
@@ -351,9 +369,9 @@ internal sealed class HeldLeaseRow : IAsyncDisposable
             $"{Name("Id")}, {Name("ExtensionOfLeaseId")}, {Name("OrganizationId")}, {Name("CollectionId")}, " +
             $"{Name("CipherId")}, {Name("RequesterId")}, {Name("NotBefore")}, {Name("NotAfter")}, " +
             $"{Name("Reason")}, {Name("Action")}, {Name("CreationDate")}, {Name("ActionDate")}, {Name("RuleId")}) " +
-            "VALUES (@Id, @LeaseId, @OrganizationId, @CollectionId, @CipherId, @RequesterId, @NotBefore, " +
+            "VALUES (@ExtensionId, @Id, @OrganizationId, @CollectionId, @CipherId, @RequesterId, @NotBefore, " +
             "@NotAfter, @Reason, 1, @Now, @Now, NULL)",
-            ("@Id", extension.Id),
+            ("@ExtensionId", extension.Id),
             ("@OrganizationId", extension.OrganizationId),
             ("@CollectionId", extension.CollectionId),
             ("@CipherId", extension.CipherId),
@@ -364,9 +382,34 @@ internal sealed class HeldLeaseRow : IAsyncDisposable
             ("@Now", now));
 
         await ExecuteAsync(
-            $"UPDATE {Table("AccessLease")} SET {Name("NotAfter")} = @NotAfter WHERE {Name("Id")} = @LeaseId",
+            $"UPDATE {Table("AccessLease")} SET {Name("NotAfter")} = @NotAfter WHERE {Name("Id")} = @Id",
             ("@NotAfter", extension.NotAfter));
     }
+
+    /// <summary>Cancels the held request, as the UPDATE in AccessRequest_UpdateCancelled does.</summary>
+    public Task CancelAsync(DateTime now)
+        => ExecuteAsync(
+            $"UPDATE {Table("AccessRequest")} SET {Name("Action")} = 3, {Name("ActionDate")} = @Now " +
+            $"WHERE {Name("Id")} = @Id",
+            ("@Now", now));
+
+    /// <summary>Mints the lease of the held request inside the held, uncommitted transaction.</summary>
+    public Task InsertLeaseAsync(AccessLease lease, DateTime now)
+        => ExecuteAsync(
+            $"INSERT INTO {Table("AccessLease")} (" +
+            $"{Name("Id")}, {Name("AccessRequestId")}, {Name("OrganizationId")}, {Name("CollectionId")}, " +
+            $"{Name("CipherId")}, {Name("RequesterId")}, {Name("Action")}, {Name("NotBefore")}, " +
+            $"{Name("NotAfter")}, {Name("RevokedDate")}, {Name("RevokedBy")}, {Name("CreationDate")}) " +
+            "VALUES (@LeaseId, @Id, @OrganizationId, @CollectionId, @CipherId, @RequesterId, 0, @NotBefore, " +
+            "@NotAfter, NULL, NULL, @Now)",
+            ("@LeaseId", lease.Id),
+            ("@OrganizationId", lease.OrganizationId),
+            ("@CollectionId", lease.CollectionId),
+            ("@CipherId", lease.CipherId),
+            ("@RequesterId", lease.RequesterId),
+            ("@NotBefore", lease.NotBefore),
+            ("@NotAfter", lease.NotAfter),
+            ("@Now", now));
 
     public async Task CommitAsync()
     {
@@ -376,7 +419,7 @@ internal sealed class HeldLeaseRow : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // Rolls back on failure so an abandoned lock doesn't hang the rest of the run.
+        // A rollback after a failure stops an abandoned row lock from blocking the rest of the run.
         if (!_committed)
         {
             await _transaction.RollbackAsync();
@@ -386,12 +429,31 @@ internal sealed class HeldLeaseRow : IAsyncDisposable
         await _connection.DisposeAsync();
     }
 
+    /// <summary>Creates a raw connection for HeldRow and HeldNamedLock.</summary>
+    internal static DbConnection Connect(Database database) => database.Type switch
+    {
+        SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
+        SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
+        SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
+        _ => throw new NotSupportedException($"No held transaction on {database.Type}."),
+    };
+
+    internal static string Table(SupportedDatabaseProviders provider, string name)
+        => provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(provider, name);
+
+    internal static string Name(SupportedDatabaseProviders provider, string name) => provider switch
+    {
+        SupportedDatabaseProviders.SqlServer => $"[{name}]",
+        SupportedDatabaseProviders.MySql => $"`{name}`",
+        _ => $"\"{name}\"",
+    };
+
     private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
     {
         await using var command = _connection.CreateCommand();
         command.Transaction = _transaction;
         command.CommandText = sql;
-        command.AddParameter("@LeaseId", _leaseId);
+        command.AddParameter("@Id", _id);
         foreach (var (name, value) in parameters)
         {
             command.AddParameter(name, value);
@@ -400,21 +462,7 @@ internal sealed class HeldLeaseRow : IAsyncDisposable
         await command.ExecuteNonQueryAsync();
     }
 
-    private string Table(string name)
-        => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
+    private string Table(string name) => Table(_provider, name);
 
-    private string Name(string name) => _provider switch
-    {
-        SupportedDatabaseProviders.SqlServer => $"[{name}]",
-        SupportedDatabaseProviders.MySql => $"`{name}`",
-        _ => $"\"{name}\"",
-    };
-
-    private static DbConnection Connect(Database database) => database.Type switch
-    {
-        SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
-        SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
-        SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
-        _ => throw new NotSupportedException($"No held-row connection for {database.Type}."),
-    };
+    private string Name(string name) => Name(_provider, name);
 }

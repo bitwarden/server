@@ -1,5 +1,4 @@
-﻿using System.Data.Common;
-using Bit.Core.AdminConsole.Entities;
+﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
@@ -14,9 +13,6 @@ using Bit.Infrastructure.IntegrationTest.Comparers;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Repositories;
-using Microsoft.Data.SqlClient;
-using MySqlConnector;
-using Npgsql;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
@@ -1621,112 +1617,4 @@ public class PamRotationJobRepositoryTests
             NextClaimableDate = nextClaimableDate ?? now,
             ExpirationDate = expirationDate ?? DateTime.UtcNow.AddDays(1),
         };
-
-    /// <summary>
-    /// Holds a PamRotationConfig or PamRotationJob row in an uncommitted transaction on its own connection. A no-op
-    /// UPDATE takes the row, as the repository writes claim it.
-    /// </summary>
-    private sealed class HeldRow : IAsyncDisposable
-    {
-        private readonly SupportedDatabaseProviders _provider;
-        private readonly DbConnection _connection;
-        private readonly DbTransaction _transaction;
-        private readonly Guid _id;
-        private bool _committed;
-
-        private HeldRow(SupportedDatabaseProviders provider, DbConnection connection, DbTransaction transaction,
-            Guid id)
-        {
-            _provider = provider;
-            _connection = connection;
-            _transaction = transaction;
-            _id = id;
-        }
-
-        public static async Task<HeldRow> ClaimAsync(Database database, string table, Guid id)
-        {
-            DbConnection connection = database.Type switch
-            {
-                SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
-                SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
-                SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
-                _ => throw new NotSupportedException($"No held row on {database.Type}."),
-            };
-            await connection.OpenAsync();
-            var held = new HeldRow(database.Type, connection, await connection.BeginTransactionAsync(), id);
-            await held.ExecuteAsync(
-                $"UPDATE {held.Table(table)} SET {held.Name("CreationDate")} = {held.Name("CreationDate")} " +
-                $"WHERE {held.Name("Id")} = @Id");
-            return held;
-        }
-
-        /// <summary>Adds an active job for the held config.</summary>
-        public Task InsertJobAsync(PamRotationJob job)
-            => ExecuteAsync(
-                $"INSERT INTO {Table("PamRotationJob")} ({Name("Id")}, {Name("RotationConfigId")}, {Name("Source")}, " +
-                $"{Name("Action")}, {Name("CreationDate")}, {Name("NextClaimableDate")}, {Name("ExpirationDate")}) " +
-                "VALUES (@JobId, @Id, 0, 0, @CreationDate, @NextClaimableDate, @ExpirationDate)",
-                ("@JobId", job.Id),
-                ("@CreationDate", job.CreationDate),
-                ("@NextClaimableDate", job.NextClaimableDate),
-                ("@ExpirationDate", job.ExpirationDate));
-
-        /// <summary>Sets the held job to Succeeded, as a success report does.</summary>
-        public Task ResolveJobAsync()
-            => ExecuteAsync($"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2 WHERE {Name("Id")} = @Id");
-
-        /// <summary>Resolves the held job as a success report does: Succeeded, no claimant, no claim date.</summary>
-        public Task ReportSuccessAsync()
-            => ExecuteAsync(
-                $"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2, " +
-                $"{Name("ClaimedByAccessConnectorId")} = NULL, {Name("ClaimedDate")} = NULL WHERE {Name("Id")} = @Id");
-
-        /// <summary>Gives the held job a new claim date.</summary>
-        public Task SetClaimedDateAsync(DateTime claimedDate)
-            => ExecuteAsync(
-                $"UPDATE {Table("PamRotationJob")} SET {Name("ClaimedDate")} = @ClaimedDate WHERE {Name("Id")} = @Id",
-                ("@ClaimedDate", claimedDate));
-
-        public async Task CommitAsync()
-        {
-            await _transaction.CommitAsync();
-            _committed = true;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            // A rollback after a failure stops an abandoned row lock from blocking the rest of the run.
-            if (!_committed)
-            {
-                await _transaction.RollbackAsync();
-            }
-
-            await _transaction.DisposeAsync();
-            await _connection.DisposeAsync();
-        }
-
-        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
-        {
-            await using var command = _connection.CreateCommand();
-            command.Transaction = _transaction;
-            command.CommandText = sql;
-            command.AddParameter("@Id", _id);
-            foreach (var (name, value) in parameters)
-            {
-                command.AddParameter(name, value);
-            }
-
-            await command.ExecuteNonQueryAsync();
-        }
-
-        private string Table(string name)
-            => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
-
-        private string Name(string name) => _provider switch
-        {
-            SupportedDatabaseProviders.SqlServer => $"[{name}]",
-            SupportedDatabaseProviders.MySql => $"`{name}`",
-            _ => $"\"{name}\"",
-        };
-    }
 }

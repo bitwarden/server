@@ -147,7 +147,7 @@ public class AccessLeaseExpiryRaceTests
         Assert.Equal(AccessLeaseMintOutcome.Minted,
             await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, activatedAt, false));
 
-        await using var extension = await HeldLeaseRow.ClaimAsync(database, lease.Id);
+        await using var extension = await HeldRow.ClaimAsync(database, "AccessLease", lease.Id);
         await extension.ApplyExtensionAsync(new AccessRequest
         {
             Id = CombGuid.Generate(),
