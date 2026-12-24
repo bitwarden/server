@@ -62,7 +62,7 @@ dotnet run --project util/SeederUtility -- preset --name <name> --mangle > "$RUN
 # text output:
 grep -viE 'apikey|accesstoken' "$RUN/seed-<id>.out" | sed -E 's/[A-Za-z0-9]{30,}/<redacted>/g'
 grep -c 'AccessToken' "$RUN/seed-<id>.out"   # the count only, never the rows
-# --output json, instead of the grep line:
+# --output json, instead of both grep lines (count tokens with jq '.accessTokens | length'):
 jq 'del(.users[].masterPasswordHash, .users[].userKeyB64, .organizationKeyB64, .organizationApi.clientSecret, .accessTokens[].token)' "$RUN/seed-<id>.out"
 grep -v $'\x1b' "$RUN/seed-<id>.err"
 rm "$RUN/seed-<id>".{out,err}   # only after the mangle-map and SSO-wiring reads below
@@ -73,12 +73,12 @@ The same recipe and the `seed()` guard below apply to `organization` and `indivi
 For the `bws` check, seed with `--output json` and run this before the `rm`. `bws` calls the Bitwarden cloud unless the config points it at the local stack. A machine account can have several tokens, so `first` picks one. No count means the check failed; an account with no access prints `0`.
 
 ```bash
-RUN="${TMPDIR:-/tmp}/seeder-run"
-bws -f "$RUN/bws.toml" config server-api http://localhost:4000
-bws -f "$RUN/bws.toml" config server-identity http://localhost:33656
-bws -f "$RUN/bws.toml" config state-dir "$RUN/bws-state"
-t=$(jq -r --arg m <machine-account> 'first(.accessTokens[] | select(.machineAccount == $m)).token' "$RUN/seed-<id>.out")
-BWS_ACCESS_TOKEN="$t" bws -f "$RUN/bws.toml" secret list -o json | jq length
+RUN="${TMPDIR:-/tmp}/seeder-run"; mkdir -p "$RUN"; chmod 700 "$RUN"
+bws -f "$RUN/bws.toml" config server-api http://localhost:4000 \
+  && bws -f "$RUN/bws.toml" config server-identity http://localhost:33656 \
+  && bws -f "$RUN/bws.toml" config state-dir "$RUN/bws-state" \
+  && t=$(jq -r --arg m <machine-account> 'first(.accessTokens[] | select(.machineAccount == $m)).token' "$RUN/seed-<id>.out") \
+  && BWS_ACCESS_TOKEN="$t" bws -f "$RUN/bws.toml" secret list -o json | jq length
 ```
 
 Parallel seeds make timings meaningless and a failure hard to pin on one preset. For a long series, write a sequential loop of step 2 recipes to `$RUN/seed.sh`, start `bash` on it in the background, and wait for its notification. Define this guard at the top of `seed.sh` and call `seed` instead of `dotnet run`; it refuses any seed without `--mangle`. Set `NOBUILD=1` to add `--no-build` (step 4.2). `preset --list` and `--help` write nothing and run directly.
