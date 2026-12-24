@@ -46,14 +46,15 @@ for outcome. A change to one is incomplete until the other matches.
 ## HTTP surface
 
 `MapPamEndpoints` in [`Api/Endpoints/PamEndpointsExtensions.cs`](Api/Endpoints/PamEndpointsExtensions.cs)
-maps every route as a Minimal API group. There are three groups, and the difference between them is
+maps every route as a Minimal API group. There are four groups, and the difference between them is
 the whole authorization story:
 
-| Group                                        | Authorization policy                               | Feature flag         | Caller                             |
-| -------------------------------------------- | -------------------------------------------------- | -------------------- | ---------------------------------- |
-| Leases, access requests, rules, audit        | `Application`                                      | `Pam`                | A member's token                   |
-| `organizations/{orgId}/access-connectors/...` | `Application` + `ManageAccessConnectorRequirement` | `PamAccessConnector` | An Owner or Admin                  |
-| `access-connectors/rotation/...`             | `PamAccessConnector`                               | `PamAccessConnector` | An access connector's machine token |
+| Group                                        | Authorization policy                               | Feature flag              | Caller                             |
+| -------------------------------------------- | -------------------------------------------------- | ------------------------- | ---------------------------------- |
+| Leases, access requests, rules, audit        | `Application`                                      | `Pam`                     | A member's token                   |
+| `organizations/{orgId}/pam/governance/...`   | `Application` + `ViewGovernanceRequirement`        | `Pam` + `PamGovernanceCoverage` | An Owner, Admin or Access Reports user |
+| `organizations/{orgId}/access-connectors/...` | `Application` + `ManageAccessConnectorRequirement` | `PamAccessConnector`      | An Owner or Admin                  |
+| `access-connectors/rotation/...`             | `PamAccessConnector`                               | `PamAccessConnector`      | An access connector's machine token |
 
 Each group shares one cross-cutting chain: authorization, exception translation to
 `ErrorResponseModel`, the feature gate, and request-model validation. Nested groups inherit it, so a
@@ -62,6 +63,23 @@ new route under an existing group is gated identically without doing anything.
 This library cannot reference `Api`, so route-based authorization comes from
 [`OrganizationAuthorization`](../../../../src/Libraries/OrganizationAuthorization/README.md) —
 implement `IOrganizationRequirement` rather than adding `ICurrentContext` checks to a handler.
+
+## Governance
+
+[`Governance/`](Governance) serves the reads behind the Privileged Controls Coverage page. Each request
+loads a `GovernanceInventory` (shared collections, rules, and each live item's collections, as ids
+only) and computes its figures in memory as pure functions of it. Nothing is stored and no cipher is
+decrypted. `GET summary` returns shared-collection and item coverage and the enabled rule count.
+
+- **Gated** means governed by at least one enabled rule. An item is gated only when every collection
+  it is in is gated, default user collections included, matching the lease engine's "every path must
+  gate" view; an item with both a gated and an ungated collection is gapped.
+- `GovernanceEntitlementEndpointFilter` returns 404 after authorization for an organization that is
+  disabled or lacks Privileged Controls, so the route does not reveal the plan.
+- The inventory loads every organization cipher's encrypted payload, because `ICipherRepository` has
+  no id-only read. That bounds the scale v1 supports.
+- New figures get their own calculator over the same inventory, and their own route when they carry
+  identifiers or need reads beyond it, so the summary stays counts only.
 
 **Per-seat licensing is the one exception, and it is enforced in-command.** `IOrganizationRequirement`
 resolves its organization through `HttpContextExtensions.GetOrganizationId()`, which throws when the
