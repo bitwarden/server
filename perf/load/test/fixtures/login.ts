@@ -12,7 +12,11 @@ export const options: Options = {
 export function setup(): void {
   passwordLogin(
     { identityUrl: env.STUB_URL, clientId: "test", clientVersion: "2026.9.0" },
-    { username: "user@example.com", password: "test-hash" },
+    {
+      email: "user@example.com",
+      masterPasswordHash: "test-hash",
+      deviceIdentifier: "00000000-0000-0000-0000-000000000001",
+    },
   );
 }
 

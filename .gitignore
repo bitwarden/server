@@ -241,6 +241,9 @@ bitwarden_license/src/Sso/Sso.zip
 /api.json
 /api.public.json
 
+# Seeded accounts for load tests
+perf/load/seed-credentials*.json
+
 # Serena
 .serena/
 

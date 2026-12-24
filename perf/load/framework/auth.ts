@@ -1,6 +1,9 @@
 import { check, fail } from "k6";
 import type { JSONObject, JSONValue } from "k6";
+import exec from "k6/execution";
 import type { Response } from "k6/http";
+import { accountForVu } from "./accounts.ts";
+import type { Account } from "./accounts.ts";
 import { createClient, isJsonObject } from "./client.ts";
 
 const deviceIdentifier = "a455f262-3d24-4bcd-b178-39dcd67d5c3f";
@@ -11,11 +14,6 @@ export interface IdentityTarget {
   // Identity rejects password grants that omit the Bitwarden-Client-Version
   // header (see ClientVersionValidator).
   clientVersion: string;
-}
-
-export interface PasswordCredentials {
-  username: string;
-  password: string;
 }
 
 export interface ClientCredentials {
@@ -41,17 +39,25 @@ export interface TokenResponse {
   kdf?: KdfSettings;
 }
 
-export function passwordLogin(target: IdentityTarget, credentials: PasswordCredentials): TokenResponse {
+export function passwordLogin(target: IdentityTarget, account: Account): TokenResponse {
   return requestToken(target, {
-    deviceIdentifier,
+    deviceIdentifier: account.deviceIdentifier,
     scope: "api offline_access",
     grant_type: "password",
     client_id: "web",
     deviceType: "9",
     deviceName: "chrome",
-    username: credentials.username,
-    password: credentials.password,
+    username: account.email,
+    password: account.masterPasswordHash,
   });
+}
+
+// k6 gives each client its own copy of module state, so clients never share this token.
+let cachedToken: TokenResponse | undefined;
+
+export function loginOncePerClient(target: IdentityTarget, accounts: Account[]): TokenResponse {
+  cachedToken ??= passwordLogin(target, accountForVu(accounts));
+  return cachedToken;
 }
 
 export function clientCredentialsLogin(target: IdentityTarget, credentials: ClientCredentials): TokenResponse {
@@ -81,14 +87,15 @@ function requestToken(target: IdentityTarget, payload: Record<string, string>): 
     fail(`login status code was *not* 200, got ${res.status}`);
   }
 
-  const json = res.json();
-  const body: JSONObject = isJsonObject(json) ? json : {};
+  const body = tokenBody(res);
   const accessToken = body.access_token;
 
   check(accessToken, {
     "login access token is available": isNonEmptyString,
   });
   if (!isNonEmptyString(accessToken)) {
+    // k6 logs an error thrown in an iteration and carries on, and http_req_failed doesn't count a 200.
+    exec.test.fail("login returned 200 without an access token");
     fail("login access token was *not* available");
   }
 
@@ -100,6 +107,15 @@ function requestToken(target: IdentityTarget, payload: Record<string, string>): 
     refreshToken: optionalString(body.refresh_token),
     kdf: kdfSettings(body),
   };
+}
+
+function tokenBody(res: Response): JSONObject {
+  try {
+    const json = res.json();
+    return isJsonObject(json) ? json : {};
+  } catch {
+    return {};
+  }
 }
 
 // Identity adds the KDF fields only to password-grant responses.

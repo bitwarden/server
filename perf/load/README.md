@@ -21,14 +21,24 @@ A run missing a variable from the scenario's `requireEnv` call fails at startup,
 | `IDENTITY_URL`, `API_URL`                    | Base URLs of the servers under test                                        |
 | `CLIENT_ID`                                  | `X-ClientId` header value, such as `web`                                   |
 | `CLIENT_VERSION`                             | `Bitwarden-Client-Version` header value. Password logins fail without it.  |
-| `AUTH_USER_EMAIL`, `AUTH_USER_PASSWORD_HASH` | A user's email and master password hash, for password logins               |
+| `SEED_CREDENTIALS_FILE`                      | Absolute path to a file of seeded accounts, for password logins            |
 | `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`       | An organization API key, for client credentials logins                     |
 
-For credentials, seed an organization with the Seeder's [`preset --output json`](../../util/SeederUtility/README.md#credentials-as-json). Take `email` and `masterPasswordHash` from one user, and `clientId` and `clientSecret` from `organizationApi`. The output includes the organization's API key, so don't share it.
+For credentials, seed an organization with the Seeder's [`preset --output json`](../../util/SeederUtility/README.md#credentials-as-json) and save the output as `perf/load/seed-credentials.json`, which git ignores. Build the Seeder first, because `dotnet run` writes compiler warnings into the file when it has to compile.
+
+```bash
+dotnet build ../../util/SeederUtility
+dotnet run --no-build --project ../../util/SeederUtility -- \
+preset --name scale.md-balanced-sterling-cooper --mangle --output json > seed-credentials.json
+```
+
+Take `AUTH_CLIENT_ID` and `AUTH_CLIENT_SECRET` from `clientId` and `clientSecret` in the file's `organizationApi`. The file holds password hashes and the organization's API key, so don't share it.
+
+Each simulated client logs in as its own Confirmed member from `SEED_CREDENTIALS_FILE`, and the run fails at startup if the file has too few. Pass an absolute path, because k6 resolves a relative one against the scenario file's directory instead of the directory you run it from.
 
 ```bash
 LOAD_PROFILE=constant IDENTITY_URL=http://localhost:33656 API_URL=http://localhost:4000 \
-CLIENT_ID=web CLIENT_VERSION=2026.9.0 AUTH_USER_EMAIL=<email> AUTH_USER_PASSWORD_HASH=<hash> \
+CLIENT_ID=web CLIENT_VERSION=2026.9.0 SEED_CREDENTIALS_FILE="$PWD/seed-credentials.json" \
 k6 run scenarios/sync.ts
 ```
 
