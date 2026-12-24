@@ -212,8 +212,12 @@ public class InitPendingOrganizationValidatorTests
         Assert.IsType<SingleOrgPolicyViolationError>(result.AsError);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(OrganizationUserStatusType.Accepted)]
+    [BitAutoData(OrganizationUserStatusType.Confirmed)]
+    [BitAutoData(OrganizationUserStatusType.Revoked)]
     public async Task ValidateAsync_AutoConfirmPolicyViolation_ReturnsError(
+        OrganizationUserStatusType status,
         User user,
         OrganizationUser orgUser,
         Organization org,
@@ -225,10 +229,10 @@ public class InitPendingOrganizationValidatorTests
 
         var policyDetails = new PolicyDetails
         {
-            OrganizationId = org.Id,
+            OrganizationId = Guid.NewGuid(),
             PolicyType = PolicyType.AutomaticUserConfirmation,
             OrganizationUserType = OrganizationUserType.Owner,
-            OrganizationUserStatus = OrganizationUserStatusType.Invited
+            OrganizationUserStatus = status
         };
 
         var autoConfirmReq = new AutomaticUserConfirmationPolicyRequirement(new[] { policyDetails });
