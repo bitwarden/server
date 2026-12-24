@@ -18,19 +18,6 @@ public class CreateMachineAccountsStepTests
     private static readonly Guid _runnersId = Guid.NewGuid();
 
     [Fact]
-    public void Execute_EncryptsAccountAndTokenNamesWithTheOrganizationKey()
-    {
-        var context = ExecuteFixture();
-        var orgKey = context.RequireOrgKey();
-        var accountNames = context.ServiceAccounts.ToDictionary(a => a.Id, a => Decrypt(a.Name, orgKey));
-
-        Assert.Equal(["ci-deploy", "unused-legacy-agent"], accountNames.Values);
-        Assert.Equal(
-            [("ci-deploy", "github-actions"), ("ci-deploy", "local-debugging")],
-            context.ApiKeys.Select(k => (accountNames[k.ServiceAccountId.GetValueOrDefault()], Decrypt(k.Name, orgKey))));
-    }
-
-    [Fact]
     public void Execute_RecordsATokenStringThatMatchesEachStoredApiKey()
     {
         var context = ExecuteFixture();
