@@ -35,6 +35,14 @@ on:
         type: string
         description: "Bitwarden-Client-Version header sent to Identity"
         default: "2026.9.0"
+      seeder-env-url:
+        type: string
+        description: "URL of the SeederApi that seeds this environment"
+        default: "https://seederapi.qa.bitwarden.pw"
+      seed-preset:
+        type: string
+        description: "Seeder preset the run seeds and deletes"
+        default: "scale.md-balanced-sterling-cooper"
 
 permissions:
   contents: read
@@ -43,7 +51,7 @@ permissions:
 env:
   # Secret configuration
   AZURE_KEY_VAULT_NAME: gh-server
-  AZURE_KEY_VAULT_SECRETS: DD-API-KEY, K6-CLIENT-ID, K6-AUTH-USER-EMAIL, K6-AUTH-USER-PASSWORD-HASH, K6-AUTH-CLIENT-ID, K6-AUTH-CLIENT-SECRET
+  AZURE_KEY_VAULT_SECRETS: DD-API-KEY, K6-CLIENT-ID, K6-SEEDER-USERNAME, K6-SEEDER-PASSWORD
   # Specify defaults for scheduled runs
   TEST_ID: ${{ inputs.test-id || 'server-load-test' }}
   SUITE: ${{ inputs.suite || 'weekly' }}
@@ -51,11 +59,14 @@ env:
   API_ENV_URL: ${{ inputs.api-env-url || 'https://api.qa.bitwarden.pw' }}
   IDENTITY_ENV_URL: ${{ inputs.identity-env-url || 'https://identity.qa.bitwarden.pw' }}
   CLIENT_VERSION: ${{ inputs.client-version || '2026.9.0' }}
+  SEEDER_URL: ${{ inputs.seeder-env-url || 'https://seederapi.qa.bitwarden.pw' }}
+  SEED_PRESET: ${{ inputs.seed-preset || 'scale.md-balanced-sterling-cooper' }}
+  PLAY_ID: load-test-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   run-tests:
     name: Run load tests
-    runs-on: ubuntu-24.04
+    runs-on: QA-TSD-2849-Ubuntu-24.04
     steps:
       - name: Log in to Azure
         uses: bitwarden/gh-actions/azure-login@main
@@ -104,6 +115,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: perf/load/.nvmrc
+
       - name: Resolve suite
         id: suite
         working-directory: perf/load
@@ -132,15 +148,23 @@ jobs:
       - name: Set up k6
         uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
 
+      - name: Seed preset
+        id: seed
+        working-directory: perf/load
+        env:
+          SEEDER_USERNAME: ${{ steps.get-kv-secrets.outputs.K6-SEEDER-USERNAME }}
+          SEEDER_PASSWORD: ${{ steps.get-kv-secrets.outputs.K6-SEEDER-PASSWORD }}
+          SEED_CREDENTIALS_FILE: ${{ runner.temp }}/seed-credentials.json
+        run: node ci/seeder-play.ts seed
+
       - name: Check every suite file starts
         env:
           API_URL: ${{ env.API_ENV_URL }}
           IDENTITY_URL: ${{ env.IDENTITY_ENV_URL }}
           CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-CLIENT-ID }}
-          AUTH_USER_EMAIL: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-EMAIL }}
-          AUTH_USER_PASSWORD_HASH: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-PASSWORD-HASH }}
-          AUTH_CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-ID }}
-          AUTH_CLIENT_SECRET: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-SECRET }}
+          SEED_CREDENTIALS_FILE: ${{ runner.temp }}/seed-credentials.json
+          AUTH_CLIENT_ID: ${{ steps.seed.outputs.organization-client-id }}
+          AUTH_CLIENT_SECRET: ${{ steps.seed.outputs.organization-client-secret }}
           CLIENT_VERSION: ${{ env.CLIENT_VERSION }}
           LOAD_PROFILE: ${{ env.LOAD_PROFILE }}
           PATHS: ${{ steps.suite.outputs.paths }}
@@ -164,10 +188,9 @@ jobs:
           API_URL: ${{ env.API_ENV_URL }}
           IDENTITY_URL: ${{ env.IDENTITY_ENV_URL }}
           CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-CLIENT-ID }}
-          AUTH_USER_EMAIL: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-EMAIL }}
-          AUTH_USER_PASSWORD_HASH: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-PASSWORD-HASH }}
-          AUTH_CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-ID }}
-          AUTH_CLIENT_SECRET: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-SECRET }}
+          SEED_CREDENTIALS_FILE: ${{ runner.temp }}/seed-credentials.json
+          AUTH_CLIENT_ID: ${{ steps.seed.outputs.organization-client-id }}
+          AUTH_CLIENT_SECRET: ${{ steps.seed.outputs.organization-client-secret }}
           CLIENT_VERSION: ${{ env.CLIENT_VERSION }}
           LOAD_PROFILE: ${{ env.LOAD_PROFILE }}
         with:
@@ -177,3 +200,17 @@ jobs:
             ${{ inputs.k6-flags }}
           path: ${{ steps.suite.outputs.paths }}
           inspect-flags: --include-system-env-vars
+
+      # The SeederApi finishes a seed even when the client stops waiting, and a delete that arrives first finds nothing.
+      - name: Delete seeded data
+        if: ${{ always() && steps.seed.conclusion != 'skipped' }}
+        working-directory: perf/load
+        env:
+          SEEDER_USERNAME: ${{ steps.get-kv-secrets.outputs.K6-SEEDER-USERNAME }}
+          SEEDER_PASSWORD: ${{ steps.get-kv-secrets.outputs.K6-SEEDER-PASSWORD }}
+          SEED_OUTCOME: ${{ steps.seed.outcome }}
+        run: |
+          if [[ "$SEED_OUTCOME" != "success" ]]; then
+            sleep 60
+          fi
+          node ci/seeder-play.ts delete

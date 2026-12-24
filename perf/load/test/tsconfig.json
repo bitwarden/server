@@ -5,5 +5,5 @@
     "moduleResolution": "nodenext",
     "types": ["node"]
   },
-  "include": ["*.test.ts"]
+  "include": ["*.test.ts", "../ci"]
 }

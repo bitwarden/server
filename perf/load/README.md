@@ -7,7 +7,8 @@
 - `framework/` holds shared code: environment variables, load profiles, thresholds, the HTTP client and logins.
 - `scenarios/` holds one file per scenario.
 - `suites.json` lists each suite's scenarios.
-- `test/` holds framework tests. They start the real k6 and need no Bitwarden server.
+- `ci/` holds the Node script that seeds and deletes a workflow run's accounts.
+- `test/` holds tests for `framework/` and `ci/`. They start the real k6 or Node and need no Bitwarden server.
 
 ## Run locally
 
@@ -64,7 +65,7 @@ A run passes with under 1% failed requests and p95 latency within the scenario's
 
 ## CI
 
-[`load-test.yml`](../../.github/workflows/load-test.yml) runs the `weekly` suite against QA every Monday at 00:00 UTC with the `constant` profile. A manual run can choose the suite, profile and target URLs. A startup check first fails the job if any suite file is missing a variable. Results go to Datadog through OpenTelemetry, tagged with `test-id`.
+[`load-test.yml`](../../.github/workflows/load-test.yml) runs the `weekly` suite against QA every Monday at 00:00 UTC with the `constant` profile. A manual run can choose the suite, profile, target URLs and preset. Each run seeds its own preset through the [SeederApi](../../util/SeederApi/README.md), and the scenarios log in with that preset's accounts or its organization API key. The run deletes the seeded data when it ends. Before any load, a startup check fails the job if a suite file is missing a variable. Results go to Datadog through OpenTelemetry, tagged with `test-id`.
 
 [`load-test-check.yml`](../../.github/workflows/load-test-check.yml) runs the type check, lint and tests on pull requests that change this directory or the load test workflows.
 
