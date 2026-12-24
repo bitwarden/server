@@ -4,7 +4,7 @@
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
-using Bit.Core.Auth.Identity;
+using Bit.Api.SecretsManager.Utilities;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -302,16 +302,7 @@ public class SecretsController : Controller
     private async Task LogSecretsEventAsync(IEnumerable<Secret> secrets, EventType eventType)
     {
         var userId = _userService.GetProperUserId(User)!.Value;
-
-        switch (_currentContext.IdentityClientType)
-        {
-            case IdentityClientType.ServiceAccount:
-                await _eventService.LogServiceAccountSecretsEventAsync(userId, secrets, eventType);
-                break;
-            case IdentityClientType.User:
-                await _eventService.LogUserSecretsEventAsync(userId, secrets, eventType);
-                break;
-        }
+        await _eventService.LogSecretsEventAsync(_currentContext.IdentityClientType, userId, secrets, eventType);
     }
 
     private Task LogSecretEventAsync(Secret secret, EventType eventType) =>
