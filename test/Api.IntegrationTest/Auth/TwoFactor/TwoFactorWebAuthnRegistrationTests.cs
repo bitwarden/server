@@ -107,7 +107,7 @@ public class TwoFactorWebAuthnRegistrationTests : IClassFixture<ApiApplicationFa
 
         var providersResponse = await _client.GetAsync("/two-factor");
         var providersContent = await providersResponse.Content.ReadAsStringAsync();
-        Assert.True(providersResponse.IsSuccessStatusCode, providersContent);
+        await Assert.SuccessResponseAsync(providersResponse);
         using var providers = JsonDocument.Parse(providersContent);
         var webAuthnProvider = Assert.Single(providers.RootElement.GetProperty("data").EnumerateArray(),
             p => p.GetProperty("type").GetInt32() == (int)TwoFactorProviderType.WebAuthn);

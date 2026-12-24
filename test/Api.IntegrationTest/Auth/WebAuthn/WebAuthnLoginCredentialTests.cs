@@ -68,7 +68,7 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
         var response = await PostCredentialAsync(optionsResponse.Token, attestation);
         var content = await response.Content.ReadAsStringAsync();
 
-        Assert.True(response.IsSuccessStatusCode, $"Expected 200, got {response.StatusCode}. Body: {content}");
+        await Assert.SuccessResponseAsync(response);
 
         // WebAuthnCredentialResponseModel only has a WebAuthnCredential-accepting constructor, so
         // System.Text.Json can't deserialize it directly (no property-matching ctor) — read the raw JSON instead.
@@ -107,7 +107,7 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
         var response = await PostCredentialAsync(optionsResponse.Token, attestation);
 
         var content = await response.Content.ReadAsStringAsync();
-        Assert.True(response.IsSuccessStatusCode, content);
+        await Assert.SuccessResponseAsync(response);
         var user = await _userRepository.GetByEmailAsync(_email);
         Assert.NotNull(user);
         var persisted = Assert.Single(await _credentialRepository.GetManyByUserIdAsync(user.Id));
@@ -120,7 +120,7 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
 
         var listResponse = await _client.GetAsync("/webauthn");
         var listContent = await listResponse.Content.ReadAsStringAsync();
-        Assert.True(listResponse.IsSuccessStatusCode, listContent);
+        await Assert.SuccessResponseAsync(listResponse);
         using var list = JsonDocument.Parse(listContent);
         var listed = Assert.Single(list.RootElement.GetProperty("data").EnumerateArray());
         Assert.Equal((int)expectedAlgorithm, listed.GetProperty("algorithm").GetInt32());
@@ -159,7 +159,7 @@ public class WebAuthnLoginCredentialTests : IClassFixture<ApiApplicationFactory>
             }),
         };
         var response = await _client.SendAsync(message);
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var options = await response.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>();
         Assert.NotNull(options);

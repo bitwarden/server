@@ -9,6 +9,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
+using Bit.Test.Common.Helpers;
 using NSubstitute;
 using Xunit;
 
@@ -54,7 +55,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
             conditions = JsonNode.Parse("""[{"kind":"human_approval","approverCount":1}]"""),
             collections = new[] { _gating.Id, _otherGating.Id },
         });
-        rule.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(rule);
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
 
         var response = await Client.PutAsJsonAsync($"ciphers/{cipher.Id}/collections-admin",
             new { collectionIds = new[] { _plain.Id } });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var row = Assert.Single(await GetTrailAsync("credentialUngated"))!;
         Assert.Equal(cipher.Id, row["cipherId"]!.GetValue<Guid>());
@@ -80,7 +81,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
 
         var response = await Client.PutAsJsonAsync($"ciphers/{cipher.Id}/collections-admin",
             new { collectionIds = new[] { _plain.Id, _otherPlain.Id } });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var row = Assert.Single(await GetTrailAsync("credentialUngated"))!;
         Assert.Equal(cipher.Id, row["cipherId"]!.GetValue<Guid>());
@@ -94,7 +95,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
 
         var response = await Client.PutAsJsonAsync($"ciphers/{cipher.Id}/collections-admin",
             new { collectionIds = new[] { _otherGating.Id } });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         Assert.Empty(await GetTrailAsync("credentialUngated"));
     }
@@ -112,7 +113,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
             collectionIds = new[] { _plain.Id },
             removeCollections = false,
         });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var row = Assert.Single(await GetTrailAsync("credentialUngated"))!;
         Assert.Equal(gated.Id, row["cipherId"]!.GetValue<Guid>());
@@ -131,7 +132,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
             collectionIds = new[] { _gating.Id },
             removeCollections = true,
         });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var row = Assert.Single(await GetTrailAsync("credentialUngated"))!;
         Assert.Equal(cipher.Id, row["cipherId"]!.GetValue<Guid>());
@@ -145,7 +146,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
         await CreateCipherAsync(_plain.Id);
 
         var response = await Client.GetAsync($"organizations/{Organization.Id}/export");
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         var row = Assert.Single(await GetTrailAsync("vaultExported"))!;
         Assert.Equal(_ownerId, row["actorId"]!.GetValue<Guid>());
@@ -159,7 +160,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
         await CreateCipherAsync(_plain.Id);
 
         var response = await Client.GetAsync($"organizations/{Organization.Id}/export");
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         Assert.Empty(await GetTrailAsync("vaultExported"));
     }
@@ -174,7 +175,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
         await CreateCipherAsync(_gating.Id);
 
         var response = await Client.GetAsync($"organizations/{Organization.Id}/export");
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
 
         Assert.Empty(await GetTrailAsync("vaultExported"));
     }
@@ -189,7 +190,7 @@ public class LeasingBypassAuditTests(ApiApplicationFactory factory)
     private async Task<JsonArray> GetTrailAsync(string kind)
     {
         var response = await Client.GetAsync($"organizations/{Organization.Id}/audit?kind={kind}");
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
         return (await response.Content.ReadFromJsonAsync<JsonObject>())!["data"]!.AsArray();
     }
 }
