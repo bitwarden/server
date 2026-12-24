@@ -4,12 +4,16 @@ using Bit.Infrastructure.EntityFramework.Repositories;
 using LinqToDB.Data;
 using LinqToDB.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using EfAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.AccessPolicy;
+using EfApiKey = Bit.Infrastructure.EntityFramework.SecretsManager.Models.ApiKey;
 using EfCipher = Bit.Infrastructure.EntityFramework.Vault.Models.Cipher;
 using EfCollection = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Collection;
 using EfCollectionGroup = Bit.Infrastructure.EntityFramework.AdminConsole.Models.CollectionGroup;
 using EfCollectionUser = Bit.Infrastructure.EntityFramework.AdminConsole.Models.CollectionUser;
 using EfFolder = Bit.Infrastructure.EntityFramework.Vault.Models.Folder;
 using EfGroup = Bit.Infrastructure.EntityFramework.Models.Group;
+using EfGroupProjectAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.GroupProjectAccessPolicy;
+using EfGroupServiceAccountAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.GroupServiceAccountAccessPolicy;
 using EfGroupUser = Bit.Infrastructure.EntityFramework.Models.GroupUser;
 using EfOrganization = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Organization;
 using EfOrganizationApiKey = Bit.Infrastructure.EntityFramework.Models.OrganizationApiKey;
@@ -20,8 +24,12 @@ using EfPolicy = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Policy;
 using EfProject = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Project;
 using EfSecret = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Secret;
 using EfSecretVersion = Bit.Infrastructure.EntityFramework.SecretsManager.Models.SecretVersion;
+using EfServiceAccount = Bit.Infrastructure.EntityFramework.SecretsManager.Models.ServiceAccount;
+using EfServiceAccountProjectAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.ServiceAccountProjectAccessPolicy;
 using EfSsoConfig = Bit.Infrastructure.EntityFramework.Auth.Models.SsoConfig;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
+using EfUserProjectAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.UserProjectAccessPolicy;
+using EfUserServiceAccountAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.UserServiceAccountAccessPolicy;
 
 namespace Bit.Seeder.Pipeline;
 
@@ -29,7 +37,7 @@ namespace Bit.Seeder.Pipeline;
 /// Flushes accumulated entities from <see cref="SeederContext"/> to the database via BulkCopy.
 /// </summary>
 /// <remarks>
-/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers → Projects → Secrets → ProjectSecrets → SecretVersions).
+/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers → Projects → Secrets → ProjectSecrets → SecretVersions → ServiceAccounts → ApiKeys → AccessPolicies).
 /// Most Core entities require AutoMapper conversion to their EF counterparts before insert;
 /// a few (CollectionCipher) share the same type across layers and copy directly.
 /// Cipher uses a seeder-internal <see cref="CipherBulkRow"/> projection — see <see cref="BulkInsertCiphers"/>.
@@ -109,6 +117,12 @@ internal sealed class BulkCommitter(
 
         MapCopyAndClear<SecretVersion, EfSecretVersion>(context.SecretVersions,
             GetTableName<EfSecretVersion>());
+
+        MapCopyAndClear<ServiceAccount, EfServiceAccount>(context.ServiceAccounts);
+
+        MapCopyAndClear<ApiKey, EfApiKey>(context.ApiKeys);
+
+        CommitAccessPolicies(context.AccessPolicies);
     }
 
     /// <summary>
@@ -249,6 +263,33 @@ internal sealed class BulkCommitter(
         db.SaveChanges();
         projectSecrets.Clear();
     }
+
+    /// <summary>
+    /// Uses SaveChanges because every access policy type shares one table, and EF fills its <c>Discriminator</c>
+    /// column from the entity type.
+    /// </summary>
+    private void CommitAccessPolicies(List<BaseAccessPolicy> accessPolicies)
+    {
+        if (accessPolicies.Count is 0)
+        {
+            return;
+        }
+
+        db.AccessPolicies.AddRange(accessPolicies.Select(MapAccessPolicy));
+
+        db.SaveChanges();
+        accessPolicies.Clear();
+    }
+
+    private EfAccessPolicy MapAccessPolicy(BaseAccessPolicy accessPolicy) => accessPolicy switch
+    {
+        UserProjectAccessPolicy => mapper.Map<EfUserProjectAccessPolicy>(accessPolicy),
+        UserServiceAccountAccessPolicy => mapper.Map<EfUserServiceAccountAccessPolicy>(accessPolicy),
+        GroupProjectAccessPolicy => mapper.Map<EfGroupProjectAccessPolicy>(accessPolicy),
+        GroupServiceAccountAccessPolicy => mapper.Map<EfGroupServiceAccountAccessPolicy>(accessPolicy),
+        ServiceAccountProjectAccessPolicy => mapper.Map<EfServiceAccountProjectAccessPolicy>(accessPolicy),
+        _ => throw new InvalidOperationException($"Unsupported access policy type '{accessPolicy.GetType().Name}'.")
+    };
 
     /// <summary>
     /// Bulk-inserts users via a <see cref="UserBulkRow"/> projection, which bypasses the EF

@@ -3,6 +3,7 @@ using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -43,17 +44,16 @@ public class OrganizationAccessTokenScene(
         await serviceAccountRepository.ThrowIfServiceAccountsNotInOrganizationAsync(
             [request.ServiceAccountId], request.OrganizationId);
 
-        var (apiKey, clientSecret, encryptionKeyB64) = AccessTokenSeeder.Create(
-            request.OrganizationKeyB64, request.ServiceAccountId, request.Name);
+        var secrets = AccessTokenSecrets.Generate();
+        var apiKey = AccessTokenSeeder.Create(
+            request.OrganizationKeyB64, request.ServiceAccountId, request.Name, secrets);
 
         var created = await apiKeyRepository.CreateAsync(apiKey);
-
-        var token = $"0.{created.Id}.{clientSecret}:{encryptionKeyB64}";
 
         return new SceneResult<Result>(
             result: new Result
             {
-                AccessToken = token,
+                AccessToken = secrets.ToToken(created.Id),
                 ApiKeyId = created.Id
             },
             mangleMap: manglerService.GetMangleMap());

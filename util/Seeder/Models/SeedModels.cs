@@ -179,6 +179,7 @@ internal record SeedRosterUser
     public string? Branch { get; init; }
     public string? Department { get; init; }
     public List<string>? Folders { get; init; }
+    public string EmailPrefix => $"{FirstName}.{LastName}".ToLowerInvariant();
 }
 
 internal record SeedRosterGroup
@@ -214,6 +215,7 @@ internal record SeedSecretCatalog
 {
     public required List<SeedProject> Projects { get; init; }
     public required List<SeedSecret> Secrets { get; init; }
+    public List<SeedMachineAccount>? MachineAccounts { get; init; }
 }
 
 internal record SeedProject
@@ -227,4 +229,23 @@ internal record SeedSecret
     public required string Value { get; init; }
     public string? Note { get; init; }
     public string? Project { get; init; }
+}
+
+internal record SeedMachineAccount
+{
+    public required string Name { get; init; }
+    public List<SeedAccessToken>? AccessTokens { get; init; }
+    public List<SeedMachineAccountGrant>? Grants { get; init; }
+}
+
+internal record SeedAccessToken
+{
+    public required string Name { get; init; }
+}
+
+internal record SeedMachineAccountGrant
+{
+    public required string Project { get; init; }
+    public bool Read { get; init; } = true;
+    public bool Write { get; init; }
 }

@@ -239,7 +239,7 @@ Without the `X-Play-Id` header, entities will not be tracked and cannot be clean
 > The SeederApi is intended for **development and testing environments only**. Never deploy this API to production
 > environments.
 
-The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, and the organization API key. Send the request over a Secure Channel, and don't log the response body.
+The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, the organization API key, and every seeded Secrets Manager access token. Send the request over a Secure Channel, and don't log the response body.
 
 ## Scene Reference
 

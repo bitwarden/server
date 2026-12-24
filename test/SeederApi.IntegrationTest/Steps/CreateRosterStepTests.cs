@@ -60,6 +60,22 @@ public class CreateRosterStepTests
     }
 
     [Fact]
+    public void RosterGroupsAreRecordedByName()
+    {
+        var roster = TwoUserRoster() with
+        {
+            Groups = [new SeedRosterGroup { Name = "Finance", Members = [] }, new SeedRosterGroup { Name = "Sales", Members = [] }]
+        };
+        var reader = new StubSeedReader().Add("rosters.test", roster);
+        var context = NewContext(new SeederSettings(), reader);
+        PreloadOrganization(context);
+
+        new CreateRosterStep("test").Execute(context);
+
+        Assert.Equal(context.Groups.ToDictionary(g => g.Name, g => g.Id), context.Registry.FixtureGroupNameToId);
+    }
+
+    [Fact]
     public void RosterUsersGetFirstAndLastNameAsDisplayName()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());

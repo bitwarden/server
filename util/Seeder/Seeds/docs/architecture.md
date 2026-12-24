@@ -17,7 +17,7 @@ Each fixture type describes one category of entities:
 | **Organization** | Name, domain                             | Nothing else                    |
 | **Roster**       | Users, groups, collections, permissions  | Its own users (by email prefix) |
 | **Ciphers**      | Vault items (logins, cards, notes, etc.) | Nothing else                    |
-| **Secrets**      | Secrets Manager projects and secrets     | Its own projects (by name)      |
+| **Secrets**      | Projects, secrets and machine accounts   | Its own projects (by name)      |
 
 Fixtures are stored under `fixtures/organizations/`, `fixtures/rosters/`, `fixtures/ciphers/`, and `fixtures/secrets/`. A roster knows about its own users (groups reference members by email prefix, collections reference groups and users) but has zero knowledge of which organization or ciphers it'll be paired with.
 
@@ -35,7 +35,7 @@ The schemas are the source of truth for what fields are available: `schemas/pres
 
 ## Cross-Cutting Relationships
 
-The preset owns all relationships that cross fixture boundaries. Three assignment types are supported:
+The preset owns all relationships that cross fixture boundaries. Three assignment types and one grant type are supported:
 
 ### Collection Assignments (org-scoped)
 
@@ -51,19 +51,25 @@ Folder **declarations** go in the roster — each user can optionally declare a 
 
 See `presets/qa/zero-knowledge-labs-enterprise.json` for a working example with all three assignment types.
 
+### Secrets Manager Grants (org-scoped)
+
+`secretsManagerGrants` gives a member or group access to a project or machine account. Members and groups are defined in the roster; projects and machine accounts are defined in the secrets fixture. A machine account's own project grants stay in the secrets fixture, because both sides are defined there.
+
+See `presets/features/secrets-manager-enterprise.json` for a working example.
+
 ## Why This Design
 
-1. **Honest to the data model** — assignment arrays mirror the actual DB relationships (`CollectionCipher`, `Cipher.Folders` JSON, `Cipher.Favorites` JSON)
+1. **Honest to the data model** — assignment arrays mirror the actual DB relationships (`CollectionCipher`, `Cipher.Folders` JSON, `Cipher.Favorites` JSON, `AccessPolicy`)
 2. **No mixed concerns** — roster owns entities, cipher fixture owns vault items, preset owns relationships
 3. **Reusable bricks** — the same cipher fixture pairs with any roster and any assignment configuration
 4. **Backward compatible** — presets without assignment arrays continue to use round-robin collection distribution and have no folder/favorite data
 
 ## The DB Analogy
 
-| Fixture      | Like This Table                                          |
-| ------------ | -------------------------------------------------------- |
-| Organization | `Organization`                                           |
-| Roster       | `User` + `Group` + `Collection` + join tables            |
-| Ciphers      | `Cipher`                                                 |
-| Secrets      | `Project` + `Secret` + `ProjectSecret` + `SecretVersion` |
-| Preset       | The `JOIN` — picks tables and defines relationships      |
+| Fixture      | Like This Table                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------- |
+| Organization | `Organization`                                                                                          |
+| Roster       | `User` + `Group` + `Collection` + join tables                                                           |
+| Ciphers      | `Cipher`                                                                                                |
+| Secrets      | `Project` + `Secret` + `ProjectSecret` + `SecretVersion` + `ServiceAccount` + `ApiKey` + `AccessPolicy` |
+| Preset       | The `JOIN` — picks tables and defines relationships                                                     |

@@ -35,7 +35,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
         for (var i = 0; i < members.Length; i++)
         {
             var rosterUser = roster.Users[i];
-            var emailPrefix = $"{rosterUser.FirstName}.{rosterUser.LastName}".ToLowerInvariant();
+            var emailPrefix = rosterUser.EmailPrefix;
 
             if (!emailPrefixes.Add(emailPrefix))
             {
@@ -167,6 +167,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             {
                 var group = GroupSeeder.Create(orgId, rosterGroup.Name);
                 groupLookup[rosterGroup.Name] = group.Id;
+                context.Registry.FixtureGroupNameToId[rosterGroup.Name] = group.Id;
                 context.Groups.Add(group);
                 context.Registry.GroupIds.Add(group.Id);
 

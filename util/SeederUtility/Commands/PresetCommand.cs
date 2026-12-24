@@ -103,6 +103,11 @@ public class PresetCommand
             ConsoleOutput.PrintCountRow("Secrets", result.SecretsCount);
         }
 
+        foreach (var accessToken in result.Credentials.AccessTokens)
+        {
+            ConsoleOutput.PrintRow("AccessToken", $"{accessToken.Token} ({accessToken.MachineAccount}, {accessToken.Name})");
+        }
+
         if (stripeBillingRequested)
         {
             ConsoleOutput.PrintRow("StripeCustomer", result.GatewayCustomerId);

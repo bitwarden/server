@@ -33,13 +33,15 @@ See: `fixtures/ciphers/enterprise-basic.json`, `fixtures/ciphers/dev-playground.
 
 ## Secrets
 
-Secrets Manager projects and secrets, in plaintext. The Seeder encrypts them with the organization key.
+Secrets Manager projects, secrets and machine accounts, in plaintext. The Seeder encrypts them with the organization key.
 
-- `projects` lists each project by `name`. Names must be unique, because secrets refer to them by name
+- `projects` lists each project by `name`. Names must be unique, because secrets and grants refer to them by name
 - Each secret needs a `key` and a `value`, and can have a `note`
 - `project` names the one project a secret is in, which must be listed in `projects`. Leave it out for a secret in no project
 - Keys are POSIX variable names such as `DATABASE_URL`. The same key can appear in several projects, as one setting does in two environments
-- Lengths are limited to what the web vault accepts: 500 characters for a key, 25,000 for a value and 7,000 for a note
+- `machineAccounts` is optional. Each has a unique `name`, and can have `accessTokens` (a `name` each) and `grants`
+- A machine account's `grants` name projects from `projects`. `read` defaults to true and must stay true; `write` defaults to false. Grants to members and groups go in the preset's `secretsManagerGrants`, because a secrets fixture doesn't know the roster
+- Lengths are limited to what the web vault accepts: 500 characters for a key or a machine account name, 80 for an access token name, 25,000 for a value and 7,000 for a note
 - Values must be obviously fake: hosts end in `.example`, tokens end in `EXAMPLE` without a real vendor's prefix, and PEM headers say `FAKE`
 
 A preset that uses a secrets fixture also needs `organization.secretsManager`.
