@@ -1420,6 +1420,43 @@ public class PamRotationJobRepositoryTests
         Assert.Equal(PamRotationAttemptResolveOutcome.Rejected, (await errored.WaitAsync(_callTimeout)).Outcome);
     }
 
+    // The connector delete reads a live claim. Before its reset, the connector reports success for the job.
+    [DatabaseTheory, DatabaseData]
+    public async Task AccessConnectorDeleteAsync_JobResolvedAfterTheDeleteReadIt_StaysSucceeded(
+        Database database,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        IApiKeyRepository apiKeyRepository,
+        IPamAccessConnectorRepository pamAccessConnectorRepository,
+        ICipherRepository cipherRepository,
+        IPamRotationConfigRepository pamRotationConfigRepository,
+        IPamRotationJobRepository pamRotationJobRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var fixture = await SeedClaimableJobAsync(organizationRepository, pamTargetSystemRepository, apiKeyRepository,
+            pamAccessConnectorRepository, cipherRepository, pamRotationConfigRepository, pamRotationJobRepository);
+        Assert.Equal(PamRotationClaimOutcome.Claimed,
+            (await pamRotationJobRepository.ClaimAsync(
+                fixture.Job.Id, fixture.AccessConnector.Id, fixture.Now, _releaseDelay))
+            .Outcome);
+
+        // The test claims the job row and resolves the job in the same transaction, as a success report does. The
+        // delete reads the committed claim, then waits for the job row.
+        await using var held = await HeldRow.ClaimAsync(database, "PamRotationJob", fixture.Job.Id);
+        await held.ReportSuccessAsync();
+
+        var delete = Task.Run(() => pamAccessConnectorRepository.DeleteAsync(fixture.AccessConnector));
+        Assert.True(delete != await Task.WhenAny(delete, Task.Delay(_blockedGrace)),
+            "The connector delete finished while the job row was held, so it did not wait for the job row.");
+
+        await held.CommitAsync();
+        await delete.WaitAsync(_callTimeout);
+
+        var job = await pamRotationJobRepository.GetByIdAsync(fixture.Job.Id);
+        Assert.Equal(PamRotationJobAction.Succeeded, job!.Action);
+    }
+
     // The sweep reads a stale claim. Before its release, a connector claims the job again.
     [DatabaseTheory, DatabaseData]
     public async Task ReleaseExpiredLeasesAsync_JobClaimedAgainAfterTheSweepReadIt_NotReleased(
@@ -1637,6 +1674,12 @@ public class PamRotationJobRepositoryTests
         /// <summary>Sets the held job to Succeeded, as a success report does.</summary>
         public Task ResolveJobAsync()
             => ExecuteAsync($"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2 WHERE {Name("Id")} = @Id");
+
+        /// <summary>Resolves the held job as a success report does: Succeeded, no claimant, no claim date.</summary>
+        public Task ReportSuccessAsync()
+            => ExecuteAsync(
+                $"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2, " +
+                $"{Name("ClaimedByAccessConnectorId")} = NULL, {Name("ClaimedDate")} = NULL WHERE {Name("Id")} = @Id");
 
         /// <summary>Gives the held job a new claim date.</summary>
         public Task SetClaimedDateAsync(DateTime claimedDate)

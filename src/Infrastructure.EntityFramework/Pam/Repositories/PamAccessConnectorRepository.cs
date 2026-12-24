@@ -107,7 +107,8 @@ public class PamAccessConnectorRepository : Repository<CoreEntity, EfModel, Guid
 
         // Releases the access connector's live claims; their attempts derive as Abandoned, so only the end is
         // recorded. A timed-out claim is left as it was. The jobs change first, in Id order, and then their attempts.
-        // Each attempt writer locks the job of the attempt first, so this order cannot make a deadlock.
+        // Each attempt writer locks the job of the attempt first, so this order cannot make a deadlock. Each job UPDATE
+        // states the claim again, so a job that a report resolved after this read keeps its outcome.
         var claimedJobIds = await dbContext.PamRotationJobs
             .Where(j => j.ClaimedByAccessConnectorId == obj.Id
                 && j.Action == PamRotationJobAction.Claimed
@@ -120,7 +121,10 @@ public class PamAccessConnectorRepository : Repository<CoreEntity, EfModel, Guid
             foreach (var jobId in claimedJobIds.Order())
             {
                 await dbContext.PamRotationJobs
-                    .Where(j => j.Id == jobId)
+                    .Where(j => j.Id == jobId
+                        && j.ClaimedByAccessConnectorId == obj.Id
+                        && j.Action == PamRotationJobAction.Claimed
+                        && j.ExpirationDate > now)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(j => j.Action, PamRotationJobAction.None)
                         .SetProperty(j => j.ClaimedByAccessConnectorId, (Guid?)null)
