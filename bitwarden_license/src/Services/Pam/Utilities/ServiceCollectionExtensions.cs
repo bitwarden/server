@@ -13,6 +13,10 @@ using Bit.Services.Pam.AccessConnector.Rotation.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Api.Endpoints;
 using Bit.Services.Pam.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Engine;
+using Bit.Services.Pam.Governance.Api.Endpoints.Handlers;
+using Bit.Services.Pam.Governance.Queries;
+using Bit.Services.Pam.Governance.Queries.Interfaces;
+using Bit.Services.Pam.Governance.Services;
 using Bit.Services.Pam.OrganizationFeatures.Commands;
 using Bit.Services.Pam.OrganizationFeatures.Commands.Interfaces;
 using Bit.Services.Pam.OrganizationFeatures.Queries;
@@ -87,8 +91,20 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<AccessConnectorHeartbeatEndpointFilter>();
 
+        services.AddPamGovernanceServices();
         services.AddPamRotationServices();
         services.AddPamOpenApiEndpointDataSource();
+
+        return services;
+    }
+
+    /// <summary>Registers the governance reads behind the Privileged Controls Coverage page.</summary>
+    private static IServiceCollection AddPamGovernanceServices(this IServiceCollection services)
+    {
+        services.AddScoped<GovernanceEndpointsHandler>();
+
+        services.TryAddScoped<IGovernanceInventoryLoader, GovernanceInventoryLoader>();
+        services.TryAddScoped<IGetGovernanceSummaryQuery, GetGovernanceSummaryQuery>();
 
         return services;
     }
