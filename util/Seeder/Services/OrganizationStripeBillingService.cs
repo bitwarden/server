@@ -83,11 +83,11 @@ public sealed class OrganizationStripeBillingService(
     /// <c>TaxIdNumber</c>, and rejects a number it can't infer before calling Stripe.
     /// </para>
     /// <para>
-    /// Secrets Manager is included only when <see cref="Organization.SmSeats"/> has a value. Seeded Teams and
-    /// Enterprise orgs carry <c>UseSecretsManager = true</c> with <c>SmSeats</c> NULL (the plan sets the flag;
-    /// provisioning sets the seats), and inventing a quantity from NULL would bill for seats nobody asked for.
-    /// The consequence is a deliberate mismatch: such an org keeps <c>UseSecretsManager = 1</c> in the
-    /// database while its Stripe subscription has no Secrets Manager items.
+    /// Secrets Manager is included only when <see cref="Organization.SmSeats"/> has a value and the plan offers
+    /// it. The signup then carries the Secrets Manager seats and machine accounts above the plan's base. A Teams
+    /// or Enterprise organization seeded without the Secrets Manager opt-in has <c>SmSeats</c> NULL, and inventing
+    /// a quantity from NULL would bill for seats nobody asked for. That organization keeps
+    /// <c>UseSecretsManager = 1</c> in the database, and its Stripe subscription has no Secrets Manager items.
     /// </para>
     /// </remarks>
     internal static OrganizationSignup BuildSignup(Organization organization, Plan plan, StripeBillingOptions options)
