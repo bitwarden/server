@@ -1442,8 +1442,8 @@
       },
       "YamlDotNet": {
         "type": "Transitive",
-        "resolved": "18.1.0",
-        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
+        "resolved": "18.1.1",
+        "contentHash": "K/mJp2XLo+4WXQqCIQmY1wBg5rUOq/sNcVUqF5jukMswYKVVzOPMVMDTBfTCOvyLIk9CXSVemJBaIMu2aDHQIg=="
       },
       "YubicoDotNetClient": {
         "type": "Transitive",
@@ -1585,7 +1585,7 @@
           "Handlebars.Net": "[2.1.6, 2.1.6]",
           "Microsoft.Extensions.Logging": "[10.0.14, 10.0.14]",
           "Migrator": "[2026.12.0, )",
-          "YamlDotNet": "[18.1.0, 18.1.0]"
+          "YamlDotNet": "[18.1.1, 18.1.1]"
         }
       },
       "ssrfprotection": {
