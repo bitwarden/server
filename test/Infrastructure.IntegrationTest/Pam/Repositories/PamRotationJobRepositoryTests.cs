@@ -1,4 +1,6 @@
-﻿using Bit.Core.AdminConsole.Entities;
+﻿using System.Data.Common;
+using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
@@ -12,6 +14,9 @@ using Bit.Infrastructure.IntegrationTest.Comparers;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Repositories;
+using Microsoft.Data.SqlClient;
+using MySqlConnector;
+using Npgsql;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
@@ -21,6 +26,16 @@ public class PamRotationJobRepositoryTests
     private static readonly TimeSpan _releaseDelay = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan _offlineAfter = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan _historyWindow = TimeSpan.FromDays(90);
+    private const int _contenders = 8;
+
+    /// <summary>Long enough that a passing run is not luck. Shorter than the 10 second lock time-out.</summary>
+    private static readonly TimeSpan _blockedGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>The limit for a call that must finish. Longer than the 10 second lock time-out.</summary>
+    private static readonly TimeSpan _callTimeout = TimeSpan.FromSeconds(15);
+
+    private const string _sqliteSkipReason =
+        "SQLite admits one writer at a time, so a second writer waits for the first to commit.";
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateGuardedAsync_EnforcesAtMostOneActiveJobPerConfig(
@@ -1295,6 +1310,158 @@ public class PamRotationJobRepositoryTests
         Assert.Equal(newerJob.Id, Assert.Single(windowed).Id);
     }
 
+    [DatabaseTheory, DatabaseData]
+    public async Task CreateGuardedAsync_ConcurrentCreatesForOneConfig_CreateExactlyOneJob(
+        Database database,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        ICipherRepository cipherRepository,
+        IPamRotationConfigRepository pamRotationConfigRepository,
+        IPamRotationJobRepository pamRotationJobRepository)
+    {
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var now = DateTime.UtcNow;
+        var target = await CreateAutomaticTargetAsync(pamTargetSystemRepository, organization.Id, now);
+        var cipher = await CreateCipherAsync(cipherRepository, organization.Id);
+        var config = await pamRotationConfigRepository.CreateAsync(
+            BuildConfig(organization.Id, cipher.Id, target.Id, now));
+
+        var probes = Enumerable.Range(0, _contenders).Select(_ => new PamWriteProbe()).ToArray();
+
+        var outcomes = await Task.WhenAll(probes.Select(probe => probe.RunAsync(() =>
+            pamRotationJobRepository.CreateGuardedAsync(BuildPendingJob(config.Id, now)))));
+
+        Assert.Equal(1, outcomes.Count(o => o == PamRotationJobCreateOutcome.Created));
+        Assert.Equal(_contenders - 1, outcomes.Count(o => o == PamRotationJobCreateOutcome.ActiveJobExists));
+        Assert.Single(await pamRotationJobRepository.GetManyByConfigIdAsync(
+            config.Id, _contenders, now.AddMinutes(-1), now));
+        // The losers wait for the config row. They do not abort and run again.
+        PamWriteProbe.AssertOneAttemptEach(database, probes);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task CreateGuardedAsync_AndDeleteWithJobsAsync_WhileTheConfigRowIsHeld_WaitThenSeeTheActiveJob(
+        Database database,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        ICipherRepository cipherRepository,
+        IPamRotationConfigRepository pamRotationConfigRepository,
+        IPamRotationJobRepository pamRotationJobRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var now = DateTime.UtcNow;
+        var target = await CreateAutomaticTargetAsync(pamTargetSystemRepository, organization.Id, now);
+        var cipher = await CreateCipherAsync(cipherRepository, organization.Id);
+        var config = await pamRotationConfigRepository.CreateAsync(
+            BuildConfig(organization.Id, cipher.Id, target.Id, now));
+
+        // The test claims the config row and adds an active job for the config in the same transaction.
+        await using var held = await HeldRow.ClaimAsync(database, "PamRotationConfig", config.Id);
+        await held.InsertJobAsync(BuildPendingJob(config.Id, now));
+
+        var create = Task.Run(() => pamRotationJobRepository.CreateGuardedAsync(BuildPendingJob(config.Id, now)));
+        var delete = Task.Run(() => pamRotationConfigRepository.DeleteWithJobsAsync(config.Id));
+
+        var grace = Task.Delay(_blockedGrace);
+        Assert.True(grace == await Task.WhenAny(create, delete, grace),
+            "A job create or a config delete finished while the config row was held, so it did not claim the row " +
+            "before its checks.");
+
+        await held.CommitAsync();
+
+        Assert.Equal(PamRotationJobCreateOutcome.ActiveJobExists, await create.WaitAsync(_callTimeout));
+        Assert.False(await delete.WaitAsync(_callTimeout));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task AttemptWrites_WhileTheJobRowIsHeld_WaitThenAreRejected(
+        Database database,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        IApiKeyRepository apiKeyRepository,
+        IPamAccessConnectorRepository pamAccessConnectorRepository,
+        ICipherRepository cipherRepository,
+        IPamRotationConfigRepository pamRotationConfigRepository,
+        IPamRotationJobRepository pamRotationJobRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var fixture = await SeedClaimableJobAsync(organizationRepository, pamTargetSystemRepository, apiKeyRepository,
+            pamAccessConnectorRepository, cipherRepository, pamRotationConfigRepository, pamRotationJobRepository);
+        var accessConnectorId = fixture.AccessConnector.Id;
+        var claim = await pamRotationJobRepository.ClaimAsync(
+            fixture.Job.Id, accessConnectorId, fixture.Now, _releaseDelay);
+        var attemptId = claim.AttemptId!.Value;
+        Assert.Equal(PamRotationCipherWriteOutcome.Accepted, await pamRotationJobRepository.AcceptCipherWriteAsync(
+            attemptId, accessConnectorId, "{\"rotated\":true}", fixture.Cipher.RevisionDate, fixture.Now));
+
+        // The test claims the job row and resolves the job in the same transaction.
+        await using var held = await HeldRow.ClaimAsync(database, "PamRotationJob", fixture.Job.Id);
+        await held.ResolveJobAsync();
+
+        var accept = Task.Run(() => pamRotationJobRepository.AcceptCipherWriteAsync(
+            attemptId, accessConnectorId, "{\"late\":true}", fixture.Now, fixture.Now));
+        var rotated = Task.Run(() => pamRotationJobRepository.MarkAttemptRotatedAsync(
+            attemptId, accessConnectorId, PamSessionTerminationOutcome.NotRequested, fixture.Now));
+        var errored = Task.Run(() => pamRotationJobRepository.MarkAttemptErroredAsync(
+            attemptId, accessConnectorId, null, PamRotationSyncState.TargetUnchanged, fixture.Now, maxAttempts: 5,
+            TimeSpan.FromSeconds(60)));
+
+        var grace = Task.Delay(_blockedGrace);
+        Assert.True(grace == await Task.WhenAny(accept, rotated, errored, grace),
+            "An attempt write finished while the job row was held, so it did not claim the row before its checks.");
+
+        await held.CommitAsync();
+
+        Assert.Equal(PamRotationCipherWriteOutcome.Rejected, await accept.WaitAsync(_callTimeout));
+        Assert.Equal(PamRotationAttemptResolveOutcome.Rejected, await rotated.WaitAsync(_callTimeout));
+        Assert.Equal(PamRotationAttemptResolveOutcome.Rejected, (await errored.WaitAsync(_callTimeout)).Outcome);
+    }
+
+    // The sweep reads a stale claim. Before its release, a connector claims the job again.
+    [DatabaseTheory, DatabaseData]
+    public async Task ReleaseExpiredLeasesAsync_JobClaimedAgainAfterTheSweepReadIt_NotReleased(
+        Database database,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        IApiKeyRepository apiKeyRepository,
+        IPamAccessConnectorRepository pamAccessConnectorRepository,
+        ICipherRepository cipherRepository,
+        IPamRotationConfigRepository pamRotationConfigRepository,
+        IPamRotationJobRepository pamRotationJobRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite, _sqliteSkipReason);
+
+        var now = DateTime.UtcNow;
+        var claimTime = now.Add(-_releaseDelay).AddMinutes(-5);
+        var fixture = await SeedClaimableJobAsync(organizationRepository, pamTargetSystemRepository, apiKeyRepository,
+            pamAccessConnectorRepository, cipherRepository, pamRotationConfigRepository, pamRotationJobRepository,
+            now: claimTime);
+        Assert.Equal(PamRotationClaimOutcome.Claimed,
+            (await pamRotationJobRepository.ClaimAsync(
+                fixture.Job.Id, fixture.AccessConnector.Id, claimTime, _releaseDelay))
+            .Outcome);
+
+        // The test claims the job row and gives the job a new claim date in the same transaction, as a release and a
+        // new claim do. The sweep reads the committed stale claim, then waits for the job row.
+        await using var held = await HeldRow.ClaimAsync(database, "PamRotationJob", fixture.Job.Id);
+        await held.SetClaimedDateAsync(now);
+
+        var sweep = Task.Run(() => pamRotationJobRepository.ReleaseExpiredLeasesAsync(now, _offlineAfter, _releaseDelay));
+
+        Assert.True(sweep != await Task.WhenAny(sweep, Task.Delay(_blockedGrace)),
+            "The sweep finished while the job row was held, so it did not try to release the job.");
+
+        await held.CommitAsync();
+
+        Assert.DoesNotContain(await sweep.WaitAsync(_callTimeout), r => r.JobId == fixture.Job.Id);
+        var job = await pamRotationJobRepository.GetByIdAsync(fixture.Job.Id);
+        Assert.Equal(PamRotationJobAction.Claimed, job!.Action);
+        Assert.Equal(fixture.AccessConnector.Id, job.ClaimedByAccessConnectorId);
+    }
+
     private sealed record ClaimableJobFixture(
         Organization Organization,
         PamTargetSystem Target,
@@ -1417,4 +1584,106 @@ public class PamRotationJobRepositoryTests
             NextClaimableDate = nextClaimableDate ?? now,
             ExpirationDate = expirationDate ?? DateTime.UtcNow.AddDays(1),
         };
+
+    /// <summary>
+    /// Holds a PamRotationConfig or PamRotationJob row in an uncommitted transaction on its own connection. A no-op
+    /// UPDATE takes the row, as the repository writes claim it.
+    /// </summary>
+    private sealed class HeldRow : IAsyncDisposable
+    {
+        private readonly SupportedDatabaseProviders _provider;
+        private readonly DbConnection _connection;
+        private readonly DbTransaction _transaction;
+        private readonly Guid _id;
+        private bool _committed;
+
+        private HeldRow(SupportedDatabaseProviders provider, DbConnection connection, DbTransaction transaction,
+            Guid id)
+        {
+            _provider = provider;
+            _connection = connection;
+            _transaction = transaction;
+            _id = id;
+        }
+
+        public static async Task<HeldRow> ClaimAsync(Database database, string table, Guid id)
+        {
+            DbConnection connection = database.Type switch
+            {
+                SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
+                SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
+                SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
+                _ => throw new NotSupportedException($"No held row on {database.Type}."),
+            };
+            await connection.OpenAsync();
+            var held = new HeldRow(database.Type, connection, await connection.BeginTransactionAsync(), id);
+            await held.ExecuteAsync(
+                $"UPDATE {held.Table(table)} SET {held.Name("CreationDate")} = {held.Name("CreationDate")} " +
+                $"WHERE {held.Name("Id")} = @Id");
+            return held;
+        }
+
+        /// <summary>Adds an active job for the held config.</summary>
+        public Task InsertJobAsync(PamRotationJob job)
+            => ExecuteAsync(
+                $"INSERT INTO {Table("PamRotationJob")} ({Name("Id")}, {Name("RotationConfigId")}, {Name("Source")}, " +
+                $"{Name("Action")}, {Name("CreationDate")}, {Name("NextClaimableDate")}, {Name("ExpirationDate")}) " +
+                "VALUES (@JobId, @Id, 0, 0, @CreationDate, @NextClaimableDate, @ExpirationDate)",
+                ("@JobId", job.Id),
+                ("@CreationDate", job.CreationDate),
+                ("@NextClaimableDate", job.NextClaimableDate),
+                ("@ExpirationDate", job.ExpirationDate));
+
+        /// <summary>Sets the held job to Succeeded, as a success report does.</summary>
+        public Task ResolveJobAsync()
+            => ExecuteAsync($"UPDATE {Table("PamRotationJob")} SET {Name("Action")} = 2 WHERE {Name("Id")} = @Id");
+
+        /// <summary>Gives the held job a new claim date.</summary>
+        public Task SetClaimedDateAsync(DateTime claimedDate)
+            => ExecuteAsync(
+                $"UPDATE {Table("PamRotationJob")} SET {Name("ClaimedDate")} = @ClaimedDate WHERE {Name("Id")} = @Id",
+                ("@ClaimedDate", claimedDate));
+
+        public async Task CommitAsync()
+        {
+            await _transaction.CommitAsync();
+            _committed = true;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            // A rollback after a failure stops an abandoned row lock from blocking the rest of the run.
+            if (!_committed)
+            {
+                await _transaction.RollbackAsync();
+            }
+
+            await _transaction.DisposeAsync();
+            await _connection.DisposeAsync();
+        }
+
+        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+        {
+            await using var command = _connection.CreateCommand();
+            command.Transaction = _transaction;
+            command.CommandText = sql;
+            command.AddParameter("@Id", _id);
+            foreach (var (name, value) in parameters)
+            {
+                command.AddParameter(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private string Table(string name)
+            => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
+
+        private string Name(string name) => _provider switch
+        {
+            SupportedDatabaseProviders.SqlServer => $"[{name}]",
+            SupportedDatabaseProviders.MySql => $"`{name}`",
+            _ => $"\"{name}\"",
+        };
+    }
 }

@@ -96,7 +96,7 @@ public class PamAccessConnectorRepository : Repository<CoreEntity, EfModel, Guid
 
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         var now = DateTime.UtcNow;
         // The stored row, not obj.ApiKeyId, decides which credential goes.
@@ -106,7 +106,8 @@ public class PamAccessConnectorRepository : Repository<CoreEntity, EfModel, Guid
             .FirstOrDefaultAsync();
 
         // Releases the access connector's live claims; their attempts derive as Abandoned, so only the end is
-        // recorded. A timed-out claim is left as it was.
+        // recorded. A timed-out claim is left as it was. The jobs change first, in Id order, and then their attempts.
+        // Each attempt writer locks the job of the attempt first, so this order cannot make a deadlock.
         var claimedJobIds = await dbContext.PamRotationJobs
             .Where(j => j.ClaimedByAccessConnectorId == obj.Id
                 && j.Action == PamRotationJobAction.Claimed
@@ -116,20 +117,23 @@ public class PamAccessConnectorRepository : Repository<CoreEntity, EfModel, Guid
 
         if (claimedJobIds.Count > 0)
         {
+            foreach (var jobId in claimedJobIds.Order())
+            {
+                await dbContext.PamRotationJobs
+                    .Where(j => j.Id == jobId)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(j => j.Action, PamRotationJobAction.None)
+                        .SetProperty(j => j.ClaimedByAccessConnectorId, (Guid?)null)
+                        .SetProperty(j => j.ClaimedDate, (DateTime?)null)
+                        .SetProperty(j => j.NextClaimableDate, now));
+            }
+
             await dbContext.PamRotationAttempts
                 .Where(a => claimedJobIds.Contains(a.JobId)
                     && a.Action == PamRotationAttemptAction.None
                     && a.ResolvedDate == null)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(a => a.ResolvedDate, now));
-
-            await dbContext.PamRotationJobs
-                .Where(j => claimedJobIds.Contains(j.Id))
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(j => j.Action, PamRotationJobAction.None)
-                    .SetProperty(j => j.ClaimedByAccessConnectorId, (Guid?)null)
-                    .SetProperty(j => j.ClaimedDate, (DateTime?)null)
-                    .SetProperty(j => j.NextClaimableDate, now));
         }
 
         // The assignment -> access connector FK is NO ACTION, so assignments must go before the access connector row.
