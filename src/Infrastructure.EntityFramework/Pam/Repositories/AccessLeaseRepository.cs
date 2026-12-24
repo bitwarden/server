@@ -310,12 +310,14 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
             })
             .ToListAsync();
 
+        // The sweep uses one transaction, as the procedure does. If the sweep fails, it stamps no lease, and the next
+        // sweep returns all of them. The claims go in Id order, so two sweeps do not deadlock.
         var swept = new List<PamExpiredLease>(candidates.Count);
-        foreach (var candidate in candidates)
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+        foreach (var candidate in candidates.OrderBy(c => c.Id))
         {
             var id = candidate.Id;
             var cipherId = candidate.CipherId;
-            await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
             var claimed = await dbContext.AccessLeases
                 .Where(l => l.Id == id && l.Action == AccessLeaseAction.None && l.SweptDate == null
@@ -342,10 +344,9 @@ public class AccessLeaseRepository : Repository<CoreEntity, EfModel, Guid>, IAcc
 
                 swept.Add(candidate);
             }
-
-            await transaction.CommitAsync();
         }
 
+        await transaction.CommitAsync();
         return swept;
     }
 
