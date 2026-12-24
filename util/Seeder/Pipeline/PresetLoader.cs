@@ -100,7 +100,7 @@ internal static class PresetLoader
     /// Builds a recipe from preset configuration, resolving fixtures and generation counts.
     /// </summary>
     /// <remarks>
-    /// Resolution order: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → DefaultCollections → PersonalCiphers
+    /// Resolution order: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → Secrets → DefaultCollections → PersonalCiphers
     /// </remarks>
     private static void BuildRecipe(
         string presetName,
@@ -171,12 +171,13 @@ internal static class PresetLoader
 
         var density = ParseDensity(preset.Density);
 
-        // Generator requires a domain and is needed for generated ciphers, personal ciphers, or folders
+        // Generator requires a domain and is needed for generated ciphers, personal ciphers, folders, or secrets
         if (domain is not null && (
             preset.Ciphers?.Count > 0 ||
             preset.PersonalCiphers?.CountPerUser > 0 ||
             preset.Folders == true ||
             preset.DefaultCollections is not null ||
+            preset.Secrets is { Fixture: null } ||
             density?.FolderDistribution is not null ||
             density?.PersonalCipherDistribution is not null))
         {
@@ -250,6 +251,15 @@ internal static class PresetLoader
         if (preset.FavoriteAssignments is { Count: > 0 })
         {
             builder.CreateCipherFavorites(preset.FavoriteAssignments);
+        }
+
+        if (preset.Secrets?.Fixture is not null)
+        {
+            builder.UseSecrets(preset.Secrets.Fixture);
+        }
+        else if (preset.Secrets is not null)
+        {
+            builder.AddSecrets(preset.Secrets.Count, preset.Secrets.Projects);
         }
 
         if (preset.DefaultCollections is not null)

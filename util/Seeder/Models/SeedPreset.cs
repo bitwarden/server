@@ -16,6 +16,7 @@ internal record SeedPreset
     public List<string>? FolderNames { get; init; }
     public SeedPresetCiphers? Ciphers { get; init; }
     public SeedPresetPersonalCiphers? PersonalCiphers { get; init; }
+    public SeedPresetSecrets? Secrets { get; init; }
     public int? KdfIterations { get; init; }
     public SeedPresetDensity? Density { get; init; }
     public SeedPresetAccessShape? AccessShape { get; init; }
@@ -133,6 +134,13 @@ internal record SeedPresetPersonalCiphers
 {
     public int CountPerUser { get; init; }
     public int RepromptEveryNthCipher { get; init; }
+}
+
+internal record SeedPresetSecrets
+{
+    public string? Fixture { get; init; }
+    public int Count { get; init; }
+    public int Projects { get; init; }
 }
 
 internal record SeedCollectionAssignment

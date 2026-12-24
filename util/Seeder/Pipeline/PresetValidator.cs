@@ -3,6 +3,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Models;
 using Bit.Seeder.Services;
 using Bit.Seeder.Steps;
 
@@ -46,6 +47,7 @@ internal static class PresetValidator
             ValidateUsers(preset, presetName);
             ValidateSecretsManager(preset, presetName, reader);
             ValidateDefaultCollections(preset, presetName);
+            ValidateSecrets(preset, presetName, reader);
         }
     }
 
@@ -434,6 +436,56 @@ internal static class PresetValidator
             secretsManager.MachineAccountLimit);
     }
 
+    private static void ValidateSecrets(SeedPreset preset, string presetName, ISeedReader reader)
+    {
+        if (preset.Secrets is not { } secrets)
+        {
+            return;
+        }
+
+        if (preset.Organization is not { SecretsManager: not null })
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has 'secrets' but no 'organization.secretsManager', so nobody could open them. " +
+                "Add 'organization.secretsManager', or remove 'secrets'.");
+        }
+
+        var projectCount = secrets.Fixture is null
+            ? secrets.Projects
+            : reader.Read<SeedSecretCatalog>($"secrets.{secrets.Fixture}").Projects.Count;
+        if (PlanFeatures.Parse(preset.Organization.PlanType) is PlanType.Free && projectCount > 3)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has {projectCount} Secrets Manager projects, but the Free plan allows 3.");
+        }
+
+        if (secrets.Fixture is null)
+        {
+            return;
+        }
+
+        var file = reader.Read<SeedSecretCatalog>($"secrets.{secrets.Fixture}");
+        var repeated = file.Projects.GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => $"'{g.Key}'").ToList();
+        if (repeated.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{secrets.Fixture}', which lists {string.Join(", ", repeated)} " +
+                "more than once in 'projects'. Secrets refer to projects by name, so names must be unique.");
+        }
+
+        var projects = file.Projects.Select(p => p.Name).ToHashSet();
+        var unknown = file.Secrets
+            .Where(s => s.Project is not null && !projects.Contains(s.Project))
+            .Select(s => $"'{s.Key}' in '{s.Project}'")
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{secrets.Fixture}', which puts secrets in projects it " +
+                $"doesn't list: {string.Join(", ", unknown)}. Add the projects to the fixture's 'projects'.");
+        }
+    }
+
     private static int? ResolveOrganizationSeats(Models.SeedPresetOrganization org, PlanType planType, ISeedReader reader)
     {
         var domain = org.Fixture is not null
@@ -623,6 +675,11 @@ internal static class PresetValidator
         if (preset.DefaultCollections is not null)
         {
             invalidFields.Add("defaultCollections");
+        }
+
+        if (preset.Secrets is not null)
+        {
+            invalidFields.Add("secrets");
         }
 
         if (invalidFields.Count > 0)
