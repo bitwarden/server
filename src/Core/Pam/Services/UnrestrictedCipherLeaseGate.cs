@@ -15,6 +15,8 @@ public class UnrestrictedCipherLeaseGate : ICipherLeaseGate
     public Task<FullCipherAccess?> AuthorizeReadAsync(Guid userId, Cipher cipher)
         => Task.FromResult<FullCipherAccess?>(FullCipherAccess.Unrestricted());
 
+    public Task EnsureCanReadAttachmentAsync(Guid userId, Cipher cipher) => Task.CompletedTask;
+
     public Task<FullCipherAccess> AuthorizeReadManyAsync(
         Guid userId,
         IEnumerable<Cipher> ciphers,
@@ -45,6 +47,9 @@ public class UnrestrictedCipherLeaseGate : ICipherLeaseGate
 
     public Task<FullCipherAccess?> AuthorizeAdminReadAsync(Guid userId, Guid organizationId, Cipher cipher)
         => Task.FromResult<FullCipherAccess?>(FullCipherAccess.Unrestricted());
+
+    public Task EnsureCanReadAttachmentAsAdminAsync(Guid userId, Guid organizationId, Cipher cipher)
+        => Task.CompletedTask;
 
     public Task<FullCipherAccess> AuthorizeAdminReadManyAsync(
         Guid userId,

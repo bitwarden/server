@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Repositories;
 using Bit.Pam.Repositories;
+using Bit.Services.Pam.Models;
 
 namespace Bit.Services.Pam.Services;
 
@@ -32,5 +33,13 @@ public class GatingCollectionResolver : IGatingCollectionResolver
             .Where(c => c.AccessRuleId.HasValue && enabledRuleIds.Contains(c.AccessRuleId.Value))
             .Select(c => c.Id)
             .ToHashSet();
+    }
+
+    public async Task<CipherGating> GetCipherGatingAsync(Guid organizationId, Guid cipherId)
+    {
+        var gates = await _accessRuleRepository.GetCollectionGatesByCipherIdAsync(organizationId, cipherId);
+        return new CipherGating(
+            gates.Select(g => g.CollectionId).ToList(),
+            gates.Count > 0 && gates.All(g => g.HasEnabledAccessRule));
     }
 }
