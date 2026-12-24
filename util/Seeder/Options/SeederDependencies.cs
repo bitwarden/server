@@ -51,4 +51,10 @@ public sealed record SeederDependencies(
     /// so a server holding different data-protection keys can still read them.
     /// </summary>
     public bool DisableDataProtection { get; init; }
+
+    /// <summary>
+    /// Optional play identifier. When set, the seeded organization and every seeded user are recorded as
+    /// <c>PlayItem</c> rows of that play; when null, nothing is recorded.
+    /// </summary>
+    public string? PlayId { get; init; }
 }

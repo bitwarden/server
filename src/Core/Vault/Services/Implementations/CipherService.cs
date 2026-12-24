@@ -46,6 +46,7 @@ public class CipherService : ICipherService
     private readonly ICipherLeaseGate _cipherLeaseGate;
     private readonly IPartialCipherWriteGuard _partialCipherWriteGuard;
     private readonly ILeasingBypassAudit _leasingBypassAudit;
+    private readonly IDefaultUserCollectionOwnershipQuery _defaultUserCollectionOwnershipQuery;
 
     public CipherService(
         ICipherRepository cipherRepository,
@@ -67,7 +68,8 @@ public class CipherService : ICipherService
         IPricingClient pricingClient,
         ICipherLeaseGate cipherLeaseGate,
         IPartialCipherWriteGuard partialCipherWriteGuard,
-        ILeasingBypassAudit leasingBypassAudit)
+        ILeasingBypassAudit leasingBypassAudit,
+        IDefaultUserCollectionOwnershipQuery defaultUserCollectionOwnershipQuery)
     {
         _cipherRepository = cipherRepository;
         _folderRepository = folderRepository;
@@ -89,6 +91,7 @@ public class CipherService : ICipherService
         _cipherLeaseGate = cipherLeaseGate;
         _partialCipherWriteGuard = partialCipherWriteGuard;
         _leasingBypassAudit = leasingBypassAudit;
+        _defaultUserCollectionOwnershipQuery = defaultUserCollectionOwnershipQuery;
     }
 
     public async Task SaveAsync(Cipher cipher, Guid savingUserId, DateTime? lastKnownRevisionDate,
@@ -591,7 +594,8 @@ public class CipherService : ICipherService
 
         await _cipherRepository.MoveAsync(cipherIds, destinationFolderId, movingUserId);
         // push
-        await _pushService.PushSyncCiphersAsync(movingUserId);
+        var cipherIdList = cipherIds as IReadOnlyCollection<Guid> ?? cipherIds.ToList();
+        await _cipherSyncPushService.PushSyncCipherUserFieldsAsync(movingUserId, cipherIdList, false);
     }
 
     public async Task SaveFolderAsync(Folder folder)
@@ -767,14 +771,9 @@ public class CipherService : ICipherService
         }
 
         // Another member's personal cipher may not be shared, even by an admin.
-        var unsharedDefaultCollectionIds = await GetUnsharedDefaultCollectionIdsAsync(cipher);
-        if (unsharedDefaultCollectionIds.Count > 0)
+        if (await _defaultUserCollectionOwnershipQuery.AnyCipherIsPersonalToAnotherMemberAsync(savingUserId, [cipher.Id]))
         {
-            var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(savingUserId);
-            if (unsharedDefaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
-            {
-                throw new NotFoundException();
-            }
+            throw new NotFoundException();
         }
 
         await ValidateChangeInCollectionsAsync(cipher, collectionIds, savingUserId);
@@ -938,8 +937,8 @@ public class CipherService : ICipherService
 
     public async Task ValidateBulkCollectionAssignmentAsync(IEnumerable<Guid> collectionIds, IEnumerable<Guid> cipherIds, Guid userId, bool removeCollections = false)
     {
-        // A default ("My Items") collection is personal to its owner. Loaded once per request.
-        var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(userId);
+        // A default ("My Items") collection is personal to its owner.
+        var ownedDefaultCollectionIds = await _defaultUserCollectionOwnershipQuery.GetOwnedDefaultCollectionIdsAsync(userId);
 
         var newCollectionIds = collectionIds.ToList();
 
@@ -961,22 +960,21 @@ public class CipherService : ICipherService
             throw new NotFoundException();
         }
 
-        foreach (var cipherId in cipherIds)
+        var cipherIdList = cipherIds.ToList();
+
+        // Adding collections shares the cipher, which is not allowed for another member's personal cipher.
+        if (!removeCollections
+            && await _defaultUserCollectionOwnershipQuery.AnyCipherIsPersonalToAnotherMemberAsync(userId, cipherIdList))
+        {
+            throw new NotFoundException();
+        }
+
+        foreach (var cipherId in cipherIdList)
         {
             var cipher = await _cipherRepository.GetByIdAsync(cipherId);
             if (cipher == null)
             {
                 throw new NotFoundException();
-            }
-
-            // Adding collections shares the cipher, which is not allowed for another member's personal cipher.
-            if (!removeCollections && cipher.OrganizationId.HasValue)
-            {
-                var unsharedDefaultCollectionIds = await GetUnsharedDefaultCollectionIdsAsync(cipher);
-                if (unsharedDefaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
-                {
-                    throw new NotFoundException();
-                }
             }
 
             await ValidateChangeInCollectionsAsync(cipher, newCollectionIds, userId, targetContainsDefault);
@@ -1216,14 +1214,6 @@ public class CipherService : ICipherService
         return requirement.IgnoreStorageLimitsOnMigration(organization.Id);
     }
 
-    private async Task<HashSet<Guid>> GetOwnedDefaultCollectionIdsAsync(Guid userId)
-    {
-        return (await _collectionRepository.GetManyByUserIdAsync(userId))
-            .Where(c => c.Type == CollectionType.DefaultUserCollection)
-            .Select(c => c.Id)
-            .ToHashSet();
-    }
-
     // Throws if any of the collections is another member's default ("My Items") collection in the organization.
     // The message is the generic permission error so the response reveals nothing about the collection.
     private async Task EnsureNoForeignDefaultCollectionsAsync(Guid organizationId, IEnumerable<Guid> collectionIds, Guid userId)
@@ -1238,30 +1228,11 @@ public class CipherService : ICipherService
             return;
         }
 
-        var ownedDefaultCollectionIds = await GetOwnedDefaultCollectionIdsAsync(userId);
+        var ownedDefaultCollectionIds = await _defaultUserCollectionOwnershipQuery.GetOwnedDefaultCollectionIdsAsync(userId);
         if (defaultCollectionIds.Any(id => !ownedDefaultCollectionIds.Contains(id)))
         {
             throw new BadRequestException("You do not have permissions to edit this.");
         }
-    }
-
-    // A cipher that lives only in default ("My Items") collections is personal to their owners. Returns those
-    // default collection ids, or an empty list once the cipher is also in a shared collection (it is then
-    // already shared and may be assigned to other collections).
-    private async Task<List<Guid>> GetUnsharedDefaultCollectionIdsAsync(Cipher cipher)
-    {
-        var cipherCollections = await _collectionRepository.GetManyByManyIdsAsync(
-            await _collectionCipherRepository.GetCollectionIdsByCipherIdAsync(cipher.Id));
-
-        if (cipherCollections.Any(c => c.Type != CollectionType.DefaultUserCollection))
-        {
-            return [];
-        }
-
-        return cipherCollections
-            .Where(c => c.Type == CollectionType.DefaultUserCollection)
-            .Select(c => c.Id)
-            .ToList();
     }
 
     // Validates collection changes for a cipher:

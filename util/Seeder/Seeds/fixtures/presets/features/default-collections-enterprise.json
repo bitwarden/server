@@ -11,7 +11,10 @@
     "adminCount": 2,
     "statusMix": { "confirmed": 70, "invited": 4, "accepted": 2, "revoked": 4 }
   },
-  "policies": { "enable": ["singleOrg", "organizationDataOwnership"] },
+  "policies": {
+    "enable": ["singleOrg", "organizationDataOwnership"],
+    "data": { "organizationDataOwnership": { "enableIndividualItemsTransfer": true } }
+  },
   "collections": { "count": 10 },
   "ciphers": { "count": 300 },
   "defaultCollections": {

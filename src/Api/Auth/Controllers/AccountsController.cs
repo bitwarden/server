@@ -303,7 +303,7 @@ public class AccountsController : Controller
             // TDE set-password (for TDE users who obtain the "manage account recovery" permission).
             // _tdeSetPasswordCommand handles both V1 and V2 TDE users (it sets the master password
             // without touching cryptographic state).
-            // 
+            //
             // Note: Why not check the V2RegistrationTDEJIT flag?
             // The V2RegistrationTDEJIT flag governs SSO+TDE account creation, not set-password, so
             // don't reference it here (no feature-flag gate), because it isn't relevant. A TDE user
@@ -336,11 +336,11 @@ public class AccountsController : Controller
     /// <remarks>
     /// TODO: In order to remove this method, all 3 of those scenarios need to become unused. This means
     /// removal can only happen when BOTH of the following are true:
-    /// 
+    ///
     /// 1. Client-side changes in https://bitwarden.atlassian.net/browse/PM-35599 have been merged
     ///    and have aged out according to the Bitwarden release support policy. This covers scenarios
     ///    #1-2 above (legacy TDE and legacy MP JIT).
-    /// 
+    ///
     /// 2. Clients without V2 MP JIT registration (https://bitwarden.atlassian.net/browse/PM-27327) have
     ///    aged out according to the Bitwarden release support policy. This covers scenarios #2-3 above (legacy
     ///    and modern MP JIT).
@@ -577,12 +577,16 @@ public class AccountsController : Controller
             // A client that predates the key id field sends none. The account then picks one up from
             // the backfill endpoint on a later sync rather than here.
             var userKeyId = KeyId.FromHexEncodedString(model.UserKeyId);
-            var updateUserDataTasks = userKeyId == null
-                ? null
-                : new UpdateUserData[] { _userRepository.SetUserKeyId(user.Id, userKeyId) };
+            var actions = new List<DatabaseTransactionAction>
+            {
+                _userRepository.SetV2AccountCryptographicState(user.Id, accountKeysData)
+            };
+            if (userKeyId != null)
+            {
+                actions.Add(_userRepository.SetUserKeyId(user.Id, userKeyId));
+            }
 
-            await _userRepository.SetV2AccountCryptographicStateAsync(user.Id, accountKeysData,
-                updateUserDataTasks);
+            await _userRepository.ExecuteInTransactionAsync(actions);
             return new KeysResponseModel(accountKeysData, user.Key);
         }
         else
@@ -891,9 +895,9 @@ public class AccountsController : Controller
 
         // TODO PM-43468: a user can send up a different device identifier than the one they started with, but this is fine
         // because this basically creates a new new device verification session and the new device will only be saved
-        // to the user's devices table upon successful verification of the OTP + MP login re-submission. 
+        // to the user's devices table upon successful verification of the OTP + MP login re-submission.
         // We should eventually mitigate this by leveraging a similar approach to the SsoEmail2faSessionTokenable
-        // which enshrines the session data (e.g., like device identifier) in the server token itself. 
+        // which enshrines the session data (e.g., like device identifier) in the server token itself.
         await _twoFactorEmailService.SendNewDeviceVerificationEmailAsync(user, deviceIdentifier);
     }
 

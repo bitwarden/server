@@ -99,12 +99,16 @@ public class FinishSsoJitProvisionTrustedDeviceCommand(
     {
         if (data.AccountKeys.IsV2Encryption())
         {
-            var updateUserDataTasks = data.UserKeyId == null
-                ? null
-                : new[] { _userRepository.SetUserKeyId(user.Id, data.UserKeyId) };
+            var actions = new List<DatabaseTransactionAction>
+            {
+                _userRepository.SetV2AccountCryptographicState(user.Id, data.AccountKeys)
+            };
+            if (data.UserKeyId != null)
+            {
+                actions.Add(_userRepository.SetUserKeyId(user.Id, data.UserKeyId));
+            }
 
-            await _userRepository.SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
-                updateUserDataTasks);
+            await _userRepository.ExecuteInTransactionAsync(actions);
             return;
         }
 

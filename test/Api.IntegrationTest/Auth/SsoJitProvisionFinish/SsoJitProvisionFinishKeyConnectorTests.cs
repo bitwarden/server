@@ -109,7 +109,7 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
 
         var signatureKeyPair = await _userSignatureKeyPairRepository.GetByUserIdAsync(user.Id);
         Assert.NotNull(signatureKeyPair);
-        Assert.Equal(SignatureAlgorithm.Ed25519, signatureKeyPair.SignatureAlgorithm);
+        Assert.Equal(SignatureAlgorithm.MlDsa44, signatureKeyPair.SignatureAlgorithm);
         Assert.Equal(_mockEncryptedType7WrappedSigningKey, signatureKeyPair.WrappedSigningKey);
         Assert.Equal("verifyingKey", signatureKeyPair.VerifyingKey);
 
@@ -221,6 +221,41 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
         await AssertJitProvisionedStateAsync(nonMemberEmail);
     }
 
+    [Fact]
+    public async Task FinishKeyConnectorAsync_UserHasAccountKeys_BadRequestAndNoKeysSet()
+    {
+        var orgSsoIdentifier = $"sso-{Guid.NewGuid()}";
+        var (ssoUserEmail, organization) = await SetupKeyConnectorUserAsync(orgSsoIdentifier);
+        var user = await _userRepository.GetByEmailAsync(ssoUserEmail);
+        Assert.NotNull(user);
+        user.PublicKey = "existingPublicKey";
+        user.PrivateKey = _mockEncryptedType7String;
+        await _userRepository.ReplaceAsync(user);
+
+        var request = new SsoJitProvisionFinishSetKeyConnectorKeyRequestModel
+        {
+            KeyConnectorKeys = CreateV2Keys(orgSsoIdentifier),
+            AcceptOrganizationInvite = true
+        };
+
+        var response = await _client.PostAsJsonAsync(_endpoint, request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("User account keys are already initialized.", await response.Content.ReadAsStringAsync());
+
+        var updatedUser = await _userRepository.GetByEmailAsync(ssoUserEmail);
+        Assert.NotNull(updatedUser);
+        Assert.False(updatedUser.UsesKeyConnector);
+        Assert.Null(updatedUser.Key);
+        Assert.Null(updatedUser.UserKeyId);
+        Assert.Equal("existingPublicKey", updatedUser.PublicKey);
+        Assert.Equal(_mockEncryptedType7String, updatedUser.PrivateKey);
+        Assert.Null(updatedUser.SignedPublicKey);
+        Assert.Null(updatedUser.SecurityState);
+        Assert.Null(await _userSignatureKeyPairRepository.GetByUserIdAsync(updatedUser.Id));
+        await AssertOrganizationUserStatusAsync(organization, updatedUser, OrganizationUserStatusType.Invited);
+    }
+
     private async Task<Organization> SetupKeyConnectorOrganizationAsync(string orgSsoIdentifier)
     {
         var (organization, _) = await OrganizationTestHelpers.SignUpAsync(_factory,
@@ -308,7 +343,7 @@ public class SsoJitProvisionFinishKeyConnectorTests : IClassFixture<ApiApplicati
                 },
                 SignatureKeyPair = new SignatureKeyPairRequestModel
                 {
-                    SignatureAlgorithm = "ed25519",
+                    SignatureAlgorithm = "mldsa44",
                     WrappedSigningKey = _mockEncryptedType7WrappedSigningKey,
                     VerifyingKey = "verifyingKey"
                 },

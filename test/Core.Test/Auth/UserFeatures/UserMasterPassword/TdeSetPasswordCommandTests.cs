@@ -40,7 +40,7 @@ public class TdeSetPasswordCommandTests
             .GetByOrganizationAsync(org.Id, user.Id)
             .Returns(orgUser);
 
-        UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
+        DatabaseTransactionAction mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
         sutProvider.GetDependency<IMasterPasswordService>()
             .BuildUpdateUserDelegateSetInitialMasterPassword(user, Arg.Any<SetInitialPasswordData>())
             .Returns(mockUpdateUserData);
@@ -50,7 +50,7 @@ public class TdeSetPasswordCommandTests
 
         // Assert
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .UpdateUserDataAsync(Arg.Do<IEnumerable<UpdateUserData>>(actions =>
+            .ExecuteInTransactionAsync(Arg.Do<IEnumerable<DatabaseTransactionAction>>(actions =>
             {
                 var actionsList = actions.ToList();
                 Assert.Single(actionsList);

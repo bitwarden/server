@@ -143,12 +143,15 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         orgUser.Status = OrganizationUserStatusType.Invited;
         var data = CreateData(orgUser.OrganizationId);
         ArrangeValidPreconditions(sutProvider, user, orgUser, device: null);
+        var setAccountKeys = ArrangeSetAccountKeys(sutProvider, user, data);
 
         await sutProvider.Sut.FinishProvisionAsync(user, data, acceptOrganizationInvite: false);
 
+        sutProvider.GetDependency<IUserRepository>().Received(1)
+            .SetV2AccountCryptographicState(user.Id, data.AccountKeys);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
-                Arg.Any<IEnumerable<UpdateUserData>?>());
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys })));
         await sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>().DidNotReceiveWithAnyArgs()
             .UpdateUserResetPasswordEnrollmentAsync(default, default, default, default, default);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()
@@ -166,14 +169,15 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         orgUser.Status = OrganizationUserStatusType.Invited;
         var data = CreateData(orgUser.OrganizationId);
         ArrangeValidPreconditions(sutProvider, user, orgUser, device: null);
+        var setAccountKeys = ArrangeSetAccountKeys(sutProvider, user, data);
 
         await sutProvider.Sut.FinishProvisionAsync(user, data, acceptOrganizationInvite: true);
 
         Received.InOrder(() =>
         {
             sutProvider.GetDependency<IUserRepository>()
-                .SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
-                    Arg.Any<IEnumerable<UpdateUserData>?>());
+                .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                    actions.SequenceEqual(new[] { setAccountKeys })));
             sutProvider.GetDependency<IUpdateUserResetPasswordEnrollmentCommand>()
                 .UpdateUserResetPasswordEnrollmentAsync(orgUser.OrganizationId, user.Id, _resetPasswordKey, data.UserKeyId, user.Id);
             sutProvider.GetDependency<IAcceptOrgUserCommand>()
@@ -250,7 +254,8 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         ClearKeypair(user);
         var data = CreateData(orgUser.OrganizationId, userKeyId: KeyId.FromHexEncodedString(_userKeyId));
         ArrangeValidPreconditions(sutProvider, user, orgUser, device: null);
-        UpdateUserData setUserKeyId = (_, _) => Task.CompletedTask;
+        var setAccountKeys = ArrangeSetAccountKeys(sutProvider, user, data);
+        DatabaseTransactionAction setUserKeyId = (_, _) => Task.CompletedTask;
         sutProvider.GetDependency<IUserRepository>()
             .SetUserKeyId(user.Id, data.UserKeyId!)
             .Returns(setUserKeyId);
@@ -258,9 +263,8 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         await sutProvider.Sut.FinishProvisionAsync(user, data, acceptOrganizationInvite: false);
 
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .SetV2AccountCryptographicStateAsync(user.Id, data.AccountKeys,
-                Arg.Is<IEnumerable<UpdateUserData>?>(actions =>
-                    actions != null && actions.Single() == setUserKeyId));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys, setUserKeyId })));
     }
 
     [Theory, BitAutoData]
@@ -281,7 +285,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
             .SaveUserAsync(Arg.Is<User>(u =>
                 u == user && u.PublicKey == "public-key" && u.PrivateKey == "2.wrapped|private|key"));
         await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
-            .SetV2AccountCryptographicStateAsync(default, default!, default);
+            .ExecuteInTransactionAsync(default!);
     }
 
     private static void ClearKeypair(User user)
@@ -309,6 +313,17 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
                 .GetByIdentifierAsync(device.Identifier, user.Id)
                 .Returns(device);
         }
+    }
+
+    private static DatabaseTransactionAction ArrangeSetAccountKeys(
+        SutProvider<FinishSsoJitProvisionTrustedDeviceCommand> sutProvider, User user,
+        FinishSsoJitProvisionTrustedDeviceData data)
+    {
+        DatabaseTransactionAction setAccountKeys = (_, _) => Task.CompletedTask;
+        sutProvider.GetDependency<IUserRepository>()
+            .SetV2AccountCryptographicState(user.Id, data.AccountKeys)
+            .Returns(setAccountKeys);
+        return setAccountKeys;
     }
 
     private static SsoConfig CreateSsoConfig(Guid organizationId, MemberDecryptionType memberDecryptionType)
@@ -349,7 +364,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
         {
             PublicKeyEncryptionKeyPairData =
                 new PublicKeyEncryptionKeyPairData("7.wrapped-private-key", "public-key", "signed-public-key"),
-            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.Ed25519, "7.wrapped-signing-key",
+            SignatureKeyPairData = new SignatureKeyPairData(SignatureAlgorithm.MlDsa44, "7.wrapped-signing-key",
                 "verifying-key"),
             SecurityStateData = new SecurityStateData { SecurityState = "v2", SecurityVersion = 2 }
         };
@@ -358,7 +373,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommandTests
     private static async Task AssertNoWritesAsync(SutProvider<FinishSsoJitProvisionTrustedDeviceCommand> sutProvider)
     {
         await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
-            .SetV2AccountCryptographicStateAsync(default, default!, default);
+            .ExecuteInTransactionAsync(default!);
         await sutProvider.GetDependency<IUserService>().DidNotReceiveWithAnyArgs()
             .SaveUserAsync(default!);
         await sutProvider.GetDependency<IDeviceService>().DidNotReceiveWithAnyArgs()

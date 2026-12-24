@@ -4,8 +4,7 @@ using Bit.Core.Repositories;
 
 namespace Bit.Core.KeyManagement.Repositories;
 
-public interface IUserAsymmetricKeysRepository
+public interface IUserAsymmetricKeysRepository : IBaseRepository
 {
-    Task RegenerateUserAsymmetricKeysAsync(UserAsymmetricKeys userAsymmetricKeys,
-        IEnumerable<DatabaseTransactionAction> updateDataActions);
+    DatabaseTransactionAction RegenerateUserAsymmetricKeys(UserAsymmetricKeys userAsymmetricKeys);
 }
