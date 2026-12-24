@@ -293,10 +293,11 @@ public class LeaseRepositoryTests
         Assert.Null(await accessLeaseRepository.GetByAccessRequestIdAsync(second.Id));
     }
 
-    // Two activations for one cipher at the same instant, on separate connections. Under Serializable the loser can hit
-    // a provider serialization failure at commit, so this pins that the mint's retry still reports the conflict.
+    // Eight requesters activate one item at the same instant, on separate connections. The losers wait for the item
+    // lock and then report the conflict. They do not abort and run again.
     [DatabaseTheory, DatabaseData]
-    public async Task CreateFromApprovedRequestAsync_ConcurrentSameCipherActivations_OneMintsAndTheOtherConflicts(
+    public async Task CreateFromApprovedRequestAsync_ConcurrentSameCipherActivations_OneMintsAndTheOthersConflict(
+        Database database,
         IOrganizationRepository organizationRepository,
         IAccessRequestRepository accessRequestRepository,
         IAccessLeaseRepository accessLeaseRepository)
@@ -304,22 +305,28 @@ public class LeaseRepositoryTests
         var organization = await organizationRepository.CreateTestOrganizationAsync();
         var now = DateTime.UtcNow;
         var cipherId = Guid.NewGuid();
-        var first = await CreateApprovedRequestAsync(
-            accessRequestRepository, organization.Id, now.AddHours(-1), now.AddHours(1), cipherId: cipherId);
-        var second = await CreateApprovedRequestAsync(
-            accessRequestRepository, organization.Id, now.AddHours(-1), now.AddHours(1), cipherId: cipherId);
+        var requests = new List<AccessRequest>();
+        for (var i = 0; i < 8; i++)
+        {
+            requests.Add(await CreateApprovedRequestAsync(
+                accessRequestRepository, organization.Id, now.AddHours(-1), now.AddHours(1), cipherId: cipherId));
+        }
 
-        var outcomes = await Task.WhenAll(
-            accessLeaseRepository.CreateFromApprovedRequestAsync(BuildLeaseFor(first, now), now, true),
-            accessLeaseRepository.CreateFromApprovedRequestAsync(BuildLeaseFor(second, now), now, true));
+        var probes = requests.Select(_ => new PamWriteProbe()).ToArray();
+        var outcomes = await Task.WhenAll(requests.Select((request, i) => probes[i].RunAsync(() =>
+            accessLeaseRepository.CreateFromApprovedRequestAsync(BuildLeaseFor(request, now), now, true))));
 
         Assert.Single(outcomes, outcome => outcome == AccessLeaseMintOutcome.Minted);
-        Assert.Single(outcomes, outcome => outcome == AccessLeaseMintOutcome.SingleActiveLeaseConflict);
+        Assert.Equal(requests.Count - 1,
+            outcomes.Count(outcome => outcome == AccessLeaseMintOutcome.SingleActiveLeaseConflict));
 
-        var minted = outcomes[0] == AccessLeaseMintOutcome.Minted ? first : second;
-        var refused = outcomes[0] == AccessLeaseMintOutcome.Minted ? second : first;
-        Assert.NotNull(await accessLeaseRepository.GetByAccessRequestIdAsync(minted.Id));
-        Assert.Null(await accessLeaseRepository.GetByAccessRequestIdAsync(refused.Id));
+        foreach (var (request, outcome) in requests.Zip(outcomes))
+        {
+            Assert.Equal(outcome == AccessLeaseMintOutcome.Minted,
+                await accessLeaseRepository.GetByAccessRequestIdAsync(request.Id) is not null);
+        }
+
+        PamWriteProbe.AssertOneAttemptEach(database, probes);
     }
 
     [DatabaseTheory, DatabaseData]

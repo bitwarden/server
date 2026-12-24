@@ -50,7 +50,7 @@ public class AccessRequestActivationRaceTests
         await held.CancelAsync(now);
         await held.CommitAsync();
 
-        // PostgreSQL surfaces this as a 40001; the retry yields the same outcome on every provider.
+        // The activation waits on the claim. Then its precondition read sees the cancellation.
         Assert.Equal(AccessLeaseMintOutcome.PreconditionFailed, await mint);
 
         Assert.Null(await accessLeaseRepository.GetByAccessRequestIdAsync(request.Id));
