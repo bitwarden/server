@@ -5,7 +5,7 @@ import { requireEnv } from "../framework/env.ts";
 import { selectScenario } from "../framework/profiles.ts";
 import { thresholdsFor } from "../framework/thresholds.ts";
 
-const env = requireEnv("IDENTITY_URL", "CLIENT_ID", "CLIENT_VERSION", "SEED_CREDENTIALS_FILE");
+const env = requireEnv("IDENTITY_URL", "CLIENT_ID", "CLIENT_VERSION");
 
 const scenarios = selectScenario({
   constant: {
@@ -37,11 +37,11 @@ export const options: Options = {
   thresholds: thresholdsFor("heavy"),
 };
 
-const accounts = loadAccounts(env.SEED_CREDENTIALS_FILE, scenarios);
+const accounts = loadAccounts(scenarios);
 
 export default function (): void {
   passwordLogin(
-    { identityUrl: env.IDENTITY_URL, clientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
+    { identityUrl: env.IDENTITY_URL, rateLimitClientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
     accountForVu(accounts),
   );
 }

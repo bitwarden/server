@@ -13,7 +13,7 @@
 
 You need k6 (tested with 2.4). Run commands from `perf/load`.
 
-A run missing a variable from the scenario's `requireEnv` call fails at startup, naming the variable. The scenarios share these:
+A run missing a variable it needs fails at startup, naming the variable. The scenarios share these:
 
 | Variable                                     | What it is                                                                 |
 | -------------------------------------------- | -------------------------------------------------------------------------- |

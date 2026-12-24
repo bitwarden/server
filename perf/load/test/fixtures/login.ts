@@ -11,7 +11,7 @@ export const options: Options = {
 
 export function setup(): void {
   passwordLogin(
-    { identityUrl: env.STUB_URL, clientId: "test", clientVersion: "2026.9.0" },
+    { identityUrl: env.STUB_URL, rateLimitClientId: "test", clientVersion: "2026.9.0" },
     {
       email: "user@example.com",
       masterPasswordHash: "test-hash",

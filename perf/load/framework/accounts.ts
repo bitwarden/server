@@ -2,6 +2,7 @@ import { sha256 } from "k6/crypto";
 import { SharedArray } from "k6/data";
 import exec from "k6/execution";
 import type { Scenario } from "k6/options";
+import { requireEnv } from "./env.ts";
 
 export interface Account {
   email: string;
@@ -15,9 +16,10 @@ interface SeededUser {
   status: string | null;
 }
 
-export function loadAccounts(path: string, scenarios: Record<string, Scenario>): Account[] {
+export function loadAccounts(scenarios: Record<string, Scenario>): Account[] {
+  const { SEED_CREDENTIALS_FILE } = requireEnv("SEED_CREDENTIALS_FILE");
   const accounts = new SharedArray<Account>("accounts", () =>
-    parseSeededUsers(open(path))
+    parseSeededUsers(open(SEED_CREDENTIALS_FILE))
       .filter(({ status }) => status === "Confirmed")
       .map(({ email, masterPasswordHash }) => ({
         email,
@@ -26,9 +28,9 @@ export function loadAccounts(path: string, scenarios: Record<string, Scenario>):
       })),
   );
 
-  const clients = Object.values(scenarios).reduce((total, scenario) => total + maxClients(scenario), 0);
-  if (accounts.length < clients) {
-    throw new Error(shortfallMessage(accounts.length, clients));
+  const vus = Object.values(scenarios).reduce((total, scenario) => total + vuLimit(scenario), 0);
+  if (accounts.length < vus) {
+    throw new Error(shortfallMessage(accounts.length, vus));
   }
   return accounts;
 }
@@ -45,7 +47,6 @@ function parseSeededUsers(json: string): SeededUser[] {
   try {
     users = JSON.parse(json)?.users;
   } catch {
-    // The parse error can quote the file, so it is dropped rather than rethrown.
     throw new Error("SEED_CREDENTIALS_FILE must be a JSON file");
   }
   if (!Array.isArray(users)) {
@@ -59,7 +60,7 @@ function deviceIdentifierFor(email: string): string {
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join("-");
 }
 
-function maxClients(scenario: Scenario): number {
+function vuLimit(scenario: Scenario): number {
   switch (scenario.executor) {
     case "constant-arrival-rate":
     case "ramping-arrival-rate":
@@ -73,6 +74,6 @@ function maxClients(scenario: Scenario): number {
   }
 }
 
-function shortfallMessage(accounts: number, clients: number): string {
-  return `SEED_CREDENTIALS_FILE has ${accounts} Confirmed accounts for ${clients} clients, ${clients - accounts} too few`;
+function shortfallMessage(accounts: number, vus: number): string {
+  return `SEED_CREDENTIALS_FILE has ${accounts} Confirmed accounts for ${vus} VUs, ${vus - accounts} too few`;
 }

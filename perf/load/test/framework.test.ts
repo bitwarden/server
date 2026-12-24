@@ -218,6 +218,20 @@ function devicesByUsername(logins: URLSearchParams[]): Record<string, string | n
   return Object.fromEntries(logins.map((form) => [form.get("username"), form.get("deviceIdentifier")]));
 }
 
+test("postJson and putJson send a JSON content type", async (t) => {
+  const { url, requests } = await startIdentityStub(t, 200, {});
+
+  const result = await runK6(["run", "--quiet", join(loadDir, "test", "fixtures", "json-requests.ts")], {
+    STUB_URL: url,
+  });
+
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(
+    requests.map(({ headers }) => headers["content-type"]),
+    ["application/json", "application/json"],
+  );
+});
+
 test("a rejected login reports the OAuth error and not the response body", async (t) => {
   const sentinel = "sentinel-two-factor-token-9c1e";
   const { result } = await runLogin(t, 400, {
@@ -264,7 +278,7 @@ test("fewer Confirmed accounts than the profile's clients fails at startup and n
   const result = await inspect({ ...configEnv, SEED_CREDENTIALS_FILE: writeSeededUsers(users) });
 
   assert.notEqual(result.code, 0);
-  assert.match(result.output, /SEED_CREDENTIALS_FILE has 3 Confirmed accounts for 5 clients, 2 too few/);
+  assert.match(result.output, /SEED_CREDENTIALS_FILE has 3 Confirmed accounts for 5 VUs, 2 too few/);
   assert.doesNotMatch(result.output, /@seeded\.example|hash-of-/);
 });
 
@@ -294,6 +308,18 @@ test("a client that runs three iterations logs in once", async (t) => {
   assert.equal(logins.length, 1);
 });
 
+test("two token caches in one scenario each log in once", async (t) => {
+  const { url, requests } = await startIdentityStub(t, 200, { access_token: "stub-access-token" });
+
+  const result = await runK6(["run", "--quiet", join(loadDir, "test", "fixtures", "two-token-caches.ts")], {
+    STUB_URL: url,
+    SEED_CREDENTIALS_FILE: writeSeededUsers(seededUsers(1)),
+  });
+
+  assert.equal(result.code, 0, result.output);
+  assert.equal(requests.length, 2);
+});
+
 for (const [problem, body] of [
   ["has no access token", { token_type: "sentinel-body-5e8c" }],
   ["is not JSON", "<html>sentinel-body-5e8c</html>"],
@@ -316,7 +342,7 @@ test("a --vus override above the account count aborts the run and names the shor
   const { result } = await runClients(t, seededUsers(50), "--vus", "52", "--duration", "5s");
 
   assert.notEqual(result.code, 0);
-  assert.match(result.output, /test aborted: SEED_CREDENTIALS_FILE has 50 Confirmed accounts for 52 clients, 2 too few/);
+  assert.match(result.output, /test aborted: SEED_CREDENTIALS_FILE has 50 Confirmed accounts for 52 VUs, 2 too few/);
   assert.doesNotMatch(result.output, /@seeded\.example|hash-of-/);
 });
 

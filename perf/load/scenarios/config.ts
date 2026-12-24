@@ -1,13 +1,13 @@
 import { check, fail } from "k6";
 import type { Options } from "k6/options";
 import { loadAccounts } from "../framework/accounts.ts";
-import { loginOncePerClient } from "../framework/auth.ts";
+import { createTokenCache } from "../framework/auth.ts";
 import { createClient, isJsonObject } from "../framework/client.ts";
 import { requireEnv } from "../framework/env.ts";
 import { selectScenario } from "../framework/profiles.ts";
 import { thresholdsFor } from "../framework/thresholds.ts";
 
-const env = requireEnv("IDENTITY_URL", "API_URL", "CLIENT_ID", "CLIENT_VERSION", "SEED_CREDENTIALS_FILE");
+const env = requireEnv("IDENTITY_URL", "API_URL", "CLIENT_ID", "CLIENT_VERSION");
 
 const scenarios = selectScenario({
   constant: {
@@ -41,14 +41,14 @@ export const options: Options = {
   thresholds: thresholdsFor("light"),
 };
 
-const accounts = loadAccounts(env.SEED_CREDENTIALS_FILE, scenarios);
+const accounts = loadAccounts(scenarios);
+const accessToken = createTokenCache(
+  { identityUrl: env.IDENTITY_URL, rateLimitClientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
+  accounts,
+);
 
 export default function (): void {
-  const { accessToken } = loginOncePerClient(
-    { identityUrl: env.IDENTITY_URL, clientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
-    accounts,
-  );
-  const api = createClient({ baseUrl: env.API_URL, clientId: env.CLIENT_ID, accessToken });
+  const api = createClient({ baseUrl: env.API_URL, rateLimitClientId: env.CLIENT_ID, accessToken: accessToken() });
 
   const res = api.get("/config", "Config");
   if (

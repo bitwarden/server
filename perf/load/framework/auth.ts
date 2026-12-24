@@ -6,13 +6,9 @@ import { accountForVu } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
 import { createClient, isJsonObject } from "./client.ts";
 
-const deviceIdentifier = "a455f262-3d24-4bcd-b178-39dcd67d5c3f";
-
 export interface IdentityTarget {
   identityUrl: string;
-  clientId: string;
-  // Identity rejects password grants that omit the Bitwarden-Client-Version
-  // header (see ClientVersionValidator).
+  rateLimitClientId: string;
   clientVersion: string;
 }
 
@@ -21,25 +17,7 @@ export interface ClientCredentials {
   clientSecret: string;
 }
 
-export interface KdfSettings {
-  type: number;
-  iterations: number;
-  memory: number | null;
-  parallelism: number | null;
-}
-
-// k6 writes whatever setup() returns into --summary-export files, so scenarios
-// pass only the fields their requests need, never the whole TokenResponse.
-export interface TokenResponse {
-  accessToken: string;
-  tokenType?: string;
-  expiresIn?: number;
-  scope?: string;
-  refreshToken?: string;
-  kdf?: KdfSettings;
-}
-
-export function passwordLogin(target: IdentityTarget, account: Account): TokenResponse {
+export function passwordLogin(target: IdentityTarget, account: Account): string {
   return requestToken(target, {
     deviceIdentifier: account.deviceIdentifier,
     scope: "api offline_access",
@@ -52,17 +30,14 @@ export function passwordLogin(target: IdentityTarget, account: Account): TokenRe
   });
 }
 
-// k6 gives each client its own copy of module state, so clients never share this token.
-let cachedToken: TokenResponse | undefined;
-
-export function loginOncePerClient(target: IdentityTarget, accounts: Account[]): TokenResponse {
-  cachedToken ??= passwordLogin(target, accountForVu(accounts));
-  return cachedToken;
+// Call this at the top of a scenario file. k6 runs that code once per VU, so each VU gets its own cache.
+export function createTokenCache(target: IdentityTarget, accounts: Account[]): () => string {
+  let accessToken: string | undefined;
+  return () => (accessToken ??= passwordLogin(target, accountForVu(accounts)));
 }
 
-export function clientCredentialsLogin(target: IdentityTarget, credentials: ClientCredentials): TokenResponse {
+export function organizationApiKeyLogin(target: IdentityTarget, credentials: ClientCredentials): string {
   return requestToken(target, {
-    deviceIdentifier,
     scope: "api.organization",
     grant_type: "client_credentials",
     client_id: credentials.clientId,
@@ -70,10 +45,10 @@ export function clientCredentialsLogin(target: IdentityTarget, credentials: Clie
   });
 }
 
-function requestToken(target: IdentityTarget, payload: Record<string, string>): TokenResponse {
+function requestToken(target: IdentityTarget, payload: Record<string, string>): string {
   const identity = createClient({
     baseUrl: target.identityUrl,
-    clientId: target.clientId,
+    rateLimitClientId: target.rateLimitClientId,
     clientVersion: target.clientVersion,
   });
   const res = identity.postForm("/connect/token", payload, "Login");
@@ -87,8 +62,7 @@ function requestToken(target: IdentityTarget, payload: Record<string, string>): 
     fail(`login status code was *not* 200, got ${res.status}`);
   }
 
-  const body = tokenBody(res);
-  const accessToken = body.access_token;
+  const accessToken = jsonObjectBody(res)?.access_token;
 
   check(accessToken, {
     "login access token is available": isNonEmptyString,
@@ -99,61 +73,29 @@ function requestToken(target: IdentityTarget, payload: Record<string, string>): 
     fail("login access token was *not* available");
   }
 
-  return {
-    accessToken,
-    tokenType: optionalString(body.token_type),
-    expiresIn: optionalNumber(body.expires_in),
-    scope: optionalString(body.scope),
-    refreshToken: optionalString(body.refresh_token),
-    kdf: kdfSettings(body),
-  };
+  return accessToken;
 }
 
-function tokenBody(res: Response): JSONObject {
+function jsonObjectBody(res: Response): JSONObject | undefined {
   try {
     const json = res.json();
-    return isJsonObject(json) ? json : {};
+    return isJsonObject(json) ? json : undefined;
   } catch {
-    return {};
-  }
-}
-
-// Identity adds the KDF fields only to password-grant responses.
-function kdfSettings(body: JSONObject): KdfSettings | undefined {
-  const type = optionalNumber(body.Kdf);
-  const iterations = optionalNumber(body.KdfIterations);
-  if (type === undefined || iterations === undefined) {
     return undefined;
   }
-  return {
-    type,
-    iterations,
-    memory: optionalNumber(body.KdfMemory) ?? null,
-    parallelism: optionalNumber(body.KdfParallelism) ?? null,
-  };
 }
 
 function isNonEmptyString(value: JSONValue | undefined): value is string {
   return typeof value === "string" && value !== "";
 }
 
-function optionalString(value: JSONValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function optionalNumber(value: JSONValue | undefined): number | undefined {
-  return typeof value === "number" ? value : undefined;
-}
-
 // A rejected grant can carry the user's email and a 2FA session token, so
 // report only the OAuth error fields rather than the whole body.
 function oauthErrorDetail(res: Response): string {
-  let body: JSONValue;
-  try {
-    body = res.json();
-  } catch {
-    return "<non-JSON body omitted>";
+  const body = jsonObjectBody(res);
+  if (!body) {
+    return "<body is not a JSON object>";
   }
-  const detail = isJsonObject(body) ? `${body.error ?? ""} ${body.error_description ?? ""}`.trim() : "";
+  const detail = `${body.error ?? ""} ${body.error_description ?? ""}`.trim();
   return detail || "<no OAuth error fields in body>";
 }
