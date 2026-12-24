@@ -579,6 +579,33 @@ public class PresetValidatorTests
         Assert.Contains(presetCase.Expected, ex.Message);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("vault")]
+    public void Secrets_FreePlanWithMoreThanThreeProjects_Throws(string? fixture)
+    {
+        var reader = new SeederStepTestHelpers.StubSeedReader().Add("secrets.vault", new SeedSecretCatalog
+        {
+            Projects = [.. Enumerable.Range(1, 4).Select(i => new SeedProject { Name = $"project-{i}" })],
+            Secrets = []
+        });
+        var preset = new SeedPreset
+        {
+            Organization = new SeedPresetOrganization
+            {
+                Name = "Acme",
+                Domain = "acme.example",
+                PlanType = "free",
+                SecretsManager = new SeedPresetSecretsManager()
+            },
+            Secrets = new SeedPresetSecrets { Fixture = fixture, Projects = fixture is null ? 4 : 0 }
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "features.vault", reader));
+
+        Assert.Contains("has 4 Secrets Manager projects, but the Free plan allows 3", ex.Message);
+    }
+
     public sealed record SecretsPresetCase
     {
         public bool IsIndividual { get; init; }

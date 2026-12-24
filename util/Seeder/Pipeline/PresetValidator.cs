@@ -450,6 +450,15 @@ internal static class PresetValidator
                 "Add 'organization.secretsManager', or remove 'secrets'.");
         }
 
+        var projectCount = secrets.Fixture is null
+            ? secrets.Projects
+            : reader.Read<SeedSecretCatalog>($"secrets.{secrets.Fixture}").Projects.Count;
+        if (PlanFeatures.Parse(preset.Organization.PlanType) is PlanType.Free && projectCount > 3)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has {projectCount} Secrets Manager projects, but the Free plan allows 3.");
+        }
+
         if (secrets.Fixture is null)
         {
             return;
