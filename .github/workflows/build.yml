@@ -149,8 +149,6 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          cache: "npm"
-          cache-dependency-path: "**/package-lock.json"
           node-version: "24"
 
       - name: Print environment
@@ -158,16 +156,34 @@ jobs:
           whoami
           dotnet --info
           node --version
-          npm --version
           echo "GitHub ref: $GITHUB_REF"
           echo "GitHub event: $GITHUB_EVENT"
+
+      - name: Set up pnpm with Corepack
+        if: ${{ matrix.node }}
+        working-directory: ${{ matrix.base_path }}/${{ matrix.project_name }}
+        run: |
+          npm install --global --ignore-scripts corepack@0.37.0
+          corepack enable
+          corepack prepare --activate
+          pnpm --version
+          echo "PNPM_STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+          echo "PNPM_LOCK_HASH=$(sha256sum pnpm-lock.yaml | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+
+      - name: Cache pnpm store
+        if: ${{ matrix.node }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ matrix.project_name }}-${{ env.PNPM_LOCK_HASH }}
+          restore-keys: ${{ runner.os }}-pnpm-store-${{ matrix.project_name }}-
 
       - name: Build node
         if: ${{ matrix.node }}
         working-directory: ${{ matrix.base_path }}/${{ matrix.project_name }}
         run: |
-          npm ci
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Publish project
         working-directory: ${{ matrix.base_path }}/${{ matrix.project_name }}
