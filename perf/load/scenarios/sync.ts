@@ -1,65 +1,54 @@
 import { check, fail } from "k6";
 import type { Options } from "k6/options";
-import { passwordLogin } from "../framework/auth.ts";
+import { loadAccounts } from "../framework/accounts.ts";
+import { createTokenCache } from "../framework/auth.ts";
 import { createClient, isJsonObject } from "../framework/client.ts";
 import { requireEnv } from "../framework/env.ts";
 import { selectScenario } from "../framework/profiles.ts";
 import { thresholdsFor } from "../framework/thresholds.ts";
 
-const env = requireEnv(
-  "IDENTITY_URL",
-  "API_URL",
-  "CLIENT_ID",
-  "CLIENT_VERSION",
-  "AUTH_USER_EMAIL",
-  "AUTH_USER_PASSWORD_HASH",
-);
+const env = requireEnv("IDENTITY_URL", "API_URL", "CLIENT_ID", "CLIENT_VERSION");
+
+const scenarios = selectScenario({
+  constant: {
+    executor: "constant-arrival-rate",
+    rate: 30,
+    timeUnit: "1m",
+    duration: "10m",
+    preAllocatedVUs: 5,
+  },
+  ramping: {
+    executor: "ramping-arrival-rate",
+    startRate: 30,
+    timeUnit: "1m",
+    stages: [
+      { duration: "30s", target: 30 },
+      { duration: "2m", target: 75 },
+      { duration: "1m", target: 60 },
+      { duration: "2m", target: 100 },
+      { duration: "2m", target: 90 },
+      { duration: "1m", target: 120 },
+      { duration: "30s", target: 150 },
+      { duration: "30s", target: 60 },
+      { duration: "30s", target: 0 },
+    ],
+    preAllocatedVUs: 20,
+  },
+});
 
 export const options: Options = {
-  scenarios: selectScenario({
-    constant: {
-      executor: "constant-arrival-rate",
-      rate: 30,
-      timeUnit: "1m",
-      duration: "10m",
-      preAllocatedVUs: 5,
-    },
-    ramping: {
-      executor: "ramping-arrival-rate",
-      startRate: 30,
-      timeUnit: "1m",
-      stages: [
-        { duration: "30s", target: 30 },
-        { duration: "2m", target: 75 },
-        { duration: "1m", target: 60 },
-        { duration: "2m", target: 100 },
-        { duration: "2m", target: 90 },
-        { duration: "1m", target: 120 },
-        { duration: "30s", target: 150 },
-        { duration: "30s", target: 60 },
-        { duration: "30s", target: 0 },
-      ],
-      preAllocatedVUs: 20,
-    },
-  }),
+  scenarios,
   thresholds: thresholdsFor("heavy"),
 };
 
-export function setup(): { accessToken: string } {
-  const { accessToken } = passwordLogin(
-    { identityUrl: env.IDENTITY_URL, clientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
-    { username: env.AUTH_USER_EMAIL, password: env.AUTH_USER_PASSWORD_HASH },
-  );
-  return { accessToken };
-}
+const accounts = loadAccounts(scenarios);
+const accessToken = createTokenCache(
+  { identityUrl: env.IDENTITY_URL, rateLimitClientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
+  accounts,
+);
 
-export default function (token: { accessToken: string }): void {
-  const api = createClient({
-    baseUrl: env.API_URL,
-    clientId: env.CLIENT_ID,
-    accessToken: token.accessToken,
-    contentType: "application/json",
-  });
+export default function (): void {
+  const api = createClient({ baseUrl: env.API_URL, rateLimitClientId: env.CLIENT_ID, accessToken: accessToken() });
 
   const excludeDomains = Math.random() > 0.5;
 

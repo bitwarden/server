@@ -8,10 +8,9 @@ const serverErrors = new Rate("server_errors");
 
 export interface ClientOptions {
   baseUrl: string;
-  clientId: string;
+  rateLimitClientId: string;
   accessToken?: string;
   clientVersion?: string;
-  contentType?: string;
 }
 
 export interface HttpClient {
@@ -25,7 +24,7 @@ export interface HttpClient {
 export function createClient(options: ClientOptions): HttpClient {
   const headers: Record<string, string> = {
     Accept: "application/json",
-    "X-ClientId": options.clientId,
+    "X-ClientId": options.rateLimitClientId,
   };
   if (options.accessToken) {
     headers["Authorization"] = `Bearer ${options.accessToken}`;
@@ -33,12 +32,13 @@ export function createClient(options: ClientOptions): HttpClient {
   if (options.clientVersion) {
     headers["Bitwarden-Client-Version"] = options.clientVersion;
   }
-  if (options.contentType) {
-    headers["Content-Type"] = options.contentType;
-  }
 
   const url = (path: string): string => `${options.baseUrl}${path}`;
   const params = (name: string): Params => ({ headers, tags: { name } });
+  const jsonParams = (name: string): Params => ({
+    headers: { ...headers, "Content-Type": "application/json" },
+    tags: { name },
+  });
   const record = (res: Response, name: string): Response => {
     rateLimited.add(res.status === 429, { name });
     serverErrors.add(res.status >= 500 && res.status < 600, { name });
@@ -48,8 +48,8 @@ export function createClient(options: ClientOptions): HttpClient {
   return {
     get: (path, name) => record(http.get(url(path), params(name)), name),
     del: (path, name) => record(http.del(url(path), null, params(name)), name),
-    postJson: (path, body, name) => record(http.post(url(path), JSON.stringify(body), params(name)), name),
-    putJson: (path, body, name) => record(http.put(url(path), JSON.stringify(body), params(name)), name),
+    postJson: (path, body, name) => record(http.post(url(path), JSON.stringify(body), jsonParams(name)), name),
+    putJson: (path, body, name) => record(http.put(url(path), JSON.stringify(body), jsonParams(name)), name),
     postForm: (path, body, name) => record(http.post(url(path), body, params(name)), name),
   };
 }
