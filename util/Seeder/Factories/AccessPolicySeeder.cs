@@ -1,23 +1,12 @@
 ﻿using Bit.Core.SecretsManager.Entities;
+using Bit.Core.Utilities;
+using Bit.Seeder.Data.Enums;
 
 namespace Bit.Seeder.Factories;
 
-public static class AccessPolicySeeder
+internal static class AccessPolicySeeder
 {
-    public enum GranteeType
-    {
-        OrganizationUser,
-        Group,
-        ServiceAccount
-    }
-
-    public enum GrantableType
-    {
-        Project,
-        ServiceAccount
-    }
-
-    public static BaseAccessPolicy Create(
+    internal static BaseAccessPolicy Create(
         GranteeType granteeType,
         Guid granteeId,
         GrantableType grantableType,
@@ -28,6 +17,7 @@ public static class AccessPolicySeeder
         {
             (GranteeType.OrganizationUser, GrantableType.Project) => new UserProjectAccessPolicy
             {
+                Id = CombGuid.Generate(),
                 OrganizationUserId = granteeId,
                 GrantedProjectId = grantableId,
                 Read = read,
@@ -35,6 +25,7 @@ public static class AccessPolicySeeder
             },
             (GranteeType.OrganizationUser, GrantableType.ServiceAccount) => new UserServiceAccountAccessPolicy
             {
+                Id = CombGuid.Generate(),
                 OrganizationUserId = granteeId,
                 GrantedServiceAccountId = grantableId,
                 Read = read,
@@ -42,6 +33,7 @@ public static class AccessPolicySeeder
             },
             (GranteeType.Group, GrantableType.Project) => new GroupProjectAccessPolicy
             {
+                Id = CombGuid.Generate(),
                 GroupId = granteeId,
                 GrantedProjectId = grantableId,
                 Read = read,
@@ -49,6 +41,7 @@ public static class AccessPolicySeeder
             },
             (GranteeType.Group, GrantableType.ServiceAccount) => new GroupServiceAccountAccessPolicy
             {
+                Id = CombGuid.Generate(),
                 GroupId = granteeId,
                 GrantedServiceAccountId = grantableId,
                 Read = read,
@@ -56,6 +49,7 @@ public static class AccessPolicySeeder
             },
             (GranteeType.ServiceAccount, GrantableType.Project) => new ServiceAccountProjectAccessPolicy
             {
+                Id = CombGuid.Generate(),
                 ServiceAccountId = granteeId,
                 GrantedProjectId = grantableId,
                 Read = read,

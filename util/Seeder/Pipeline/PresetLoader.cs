@@ -100,7 +100,7 @@ internal static class PresetLoader
     /// Builds a recipe from preset configuration, resolving fixtures and generation counts.
     /// </summary>
     /// <remarks>
-    /// Resolution order: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → Secrets → DefaultCollections → PersonalCiphers
+    /// Resolution order: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (if no roster owner) → Generator → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → Secrets → MachineAccounts → SecretsManagerGrants → DefaultCollections → PersonalCiphers
     /// </remarks>
     private static void BuildRecipe(
         string presetName,
@@ -256,10 +256,16 @@ internal static class PresetLoader
         if (preset.Secrets?.Fixture is not null)
         {
             builder.UseSecrets(preset.Secrets.Fixture);
+            builder.UseMachineAccounts(preset.Secrets.Fixture);
         }
         else if (preset.Secrets is not null)
         {
             builder.AddSecrets(preset.Secrets.Count, preset.Secrets.Projects);
+        }
+
+        if (preset.SecretsManagerGrants is { Count: > 0 })
+        {
+            builder.AddSecretsManagerGrants(preset.SecretsManagerGrants);
         }
 
         if (preset.DefaultCollections is not null)

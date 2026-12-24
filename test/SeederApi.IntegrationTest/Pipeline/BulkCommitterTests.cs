@@ -4,6 +4,8 @@ using Bit.Core.Entities;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
+using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Pipeline;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -115,6 +117,66 @@ public sealed class BulkCommitterTests : IDisposable
         Assert.Equal((written.Value, written.RevisionDate), (version.Value, version.VersionDate));
     }
 
+    [Fact]
+    public void Commit_MachineAccountWithTokenAndPolicies_WritesRowsWithTheirDiscriminators()
+    {
+        var organization = new Organization
+        {
+            Id = CombGuid.Generate(),
+            Name = "Acme",
+            BillingEmail = "billing@acme.example",
+            Plan = "Enterprise"
+        };
+        var member = new OrganizationUser { Id = CombGuid.Generate(), OrganizationId = organization.Id };
+        var group = new Group { Id = CombGuid.Generate(), OrganizationId = organization.Id, Name = "Finance" };
+        var project = new Project { Id = CombGuid.Generate(), OrganizationId = organization.Id, Name = "2.project" };
+        var account = new ServiceAccount { Id = CombGuid.Generate(), OrganizationId = organization.Id, Name = "2.account" };
+        var token = new ApiKey
+        {
+            Id = CombGuid.Generate(),
+            ServiceAccountId = account.Id,
+            Name = "2.token",
+            ClientSecretHash = "hash",
+            Scope = "[\"api.secrets\"]",
+            EncryptedPayload = "2.payload",
+            Key = "2.key"
+        };
+        var context = new SeederContext(_provider);
+        context.Organizations.Add(organization);
+        context.OrganizationUsers.Add(member);
+        context.Groups.Add(group);
+        context.Projects.Add(project);
+        context.ServiceAccounts.Add(account);
+        context.ApiKeys.Add(token);
+        context.AccessPolicies.AddRange(
+        [
+            AccessPolicySeeder.Create(GranteeType.OrganizationUser, member.Id, GrantableType.Project, project.Id, read: true, write: false),
+            AccessPolicySeeder.Create(GranteeType.OrganizationUser, member.Id, GrantableType.ServiceAccount, account.Id, read: true, write: true),
+            AccessPolicySeeder.Create(GranteeType.Group, group.Id, GrantableType.Project, project.Id, read: true, write: true),
+            AccessPolicySeeder.Create(GranteeType.Group, group.Id, GrantableType.ServiceAccount, account.Id, read: true, write: false),
+            AccessPolicySeeder.Create(GranteeType.ServiceAccount, account.Id, GrantableType.Project, project.Id, read: true, write: true)
+        ]);
+
+        Commit(context, disableDataProtection: false);
+
+        var writtenAccount = _db.ServiceAccount.AsNoTracking().Single();
+        Assert.Equal((account.Id, organization.Id, "2.account"), (writtenAccount.Id, writtenAccount.OrganizationId, writtenAccount.Name));
+        var writtenToken = _db.ApiKeys.AsNoTracking().Single();
+        Assert.Equal(
+            (token.Id, account.Id, "2.token", "hash", token.Scope, "2.payload", "2.key"),
+            (writtenToken.Id, writtenToken.ServiceAccountId, writtenToken.Name, writtenToken.ClientSecretHash,
+                writtenToken.Scope, writtenToken.EncryptedPayload, writtenToken.Key));
+        Assert.Equal(
+            [
+                new("group_project", group.Id, project.Id, true, true),
+                new("group_service_account", group.Id, account.Id, true, false),
+                new("service_account_project", account.Id, project.Id, true, true),
+                new("user_project", member.Id, project.Id, true, false),
+                new("user_service_account", member.Id, account.Id, true, true)
+            ],
+            ReadRawAccessPolicies());
+    }
+
     private void Commit(SeederContext context, bool disableDataProtection) =>
         new BulkCommitter(
             _db,
@@ -144,6 +206,20 @@ public sealed class BulkCommitterTests : IDisposable
 
     private string ReadRawMasterPassword() =>
         _db.Database.SqlQueryRaw<string>("SELECT \"MasterPassword\" AS \"Value\" FROM \"User\"").Single();
+
+    private List<AccessPolicyRow> ReadRawAccessPolicies() =>
+        [.. _db.Database.SqlQueryRaw<AccessPolicyRow>(
+            """
+            SELECT "Discriminator",
+                   COALESCE("OrganizationUserId", "GroupId", "ServiceAccountId") AS "GranteeId",
+                   COALESCE("GrantedProjectId", "GrantedServiceAccountId") AS "GrantedId",
+                   "Read",
+                   "Write"
+            FROM "AccessPolicy"
+            ORDER BY "Discriminator"
+            """)];
+
+    private sealed record AccessPolicyRow(string Discriminator, Guid GranteeId, Guid GrantedId, bool Read, bool Write);
 
     private sealed class NonCachingModelCacheKeyFactory : IModelCacheKeyFactory
     {

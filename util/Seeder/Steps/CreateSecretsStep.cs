@@ -26,7 +26,7 @@ internal sealed class CreateSecretsStep : IStep
         var catalog = _resolveCatalog(context);
         var organizationId = context.RequireOrgId();
         var orgKey = context.RequireOrgKey();
-        var projectIds = new Dictionary<string, Guid>();
+        var projectIds = context.Registry.ProjectNameToId;
 
         foreach (var seedProject in catalog.Projects)
         {

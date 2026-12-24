@@ -2,6 +2,7 @@
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
+using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
@@ -33,11 +34,11 @@ public class OrganizationAccessPolicyScene(
     public class Grant
     {
         [Required]
-        public required AccessPolicySeeder.GranteeType GranteeType { get; set; }
+        public required GranteeType GranteeType { get; set; }
         [Required]
         public required Guid GranteeId { get; set; }
         [Required]
-        public required AccessPolicySeeder.GrantableType GrantableType { get; set; }
+        public required GrantableType GrantableType { get; set; }
         [Required]
         public required Guid GrantableId { get; set; }
         public bool Read { get; set; } = true;
@@ -61,12 +62,12 @@ public class OrganizationAccessPolicyScene(
             g => (g.Read, g.Write),
             k => $"Conflicting permissions requested for grantee {k.GranteeId} on {k.GrantableType} {k.GrantableId}.");
 
-        var projectIds = GrantableIds(grants, AccessPolicySeeder.GrantableType.Project);
-        var serviceAccountIds = GrantableIds(grants, AccessPolicySeeder.GrantableType.ServiceAccount)
-            .Concat(GranteeIds(grants, AccessPolicySeeder.GranteeType.ServiceAccount))
+        var projectIds = GrantableIds(grants, GrantableType.Project);
+        var serviceAccountIds = GrantableIds(grants, GrantableType.ServiceAccount)
+            .Concat(GranteeIds(grants, GranteeType.ServiceAccount))
             .Distinct();
-        var groupIds = GranteeIds(grants, AccessPolicySeeder.GranteeType.Group);
-        var organizationUserIds = GranteeIds(grants, AccessPolicySeeder.GranteeType.OrganizationUser);
+        var groupIds = GranteeIds(grants, GranteeType.Group);
+        var organizationUserIds = GranteeIds(grants, GranteeType.OrganizationUser);
 
         await projectRepository.ThrowIfProjectsNotInOrganizationAsync(projectIds, request.OrganizationId);
         await serviceAccountRepository.ThrowIfServiceAccountsNotInOrganizationAsync(serviceAccountIds, request.OrganizationId);
@@ -99,9 +100,9 @@ public class OrganizationAccessPolicyScene(
         }
     }
 
-    private static IEnumerable<Guid> GrantableIds(IEnumerable<Grant> grants, AccessPolicySeeder.GrantableType type) =>
+    private static IEnumerable<Guid> GrantableIds(IEnumerable<Grant> grants, GrantableType type) =>
         grants.Where(g => g.GrantableType == type).Select(g => g.GrantableId).Distinct();
 
-    private static IEnumerable<Guid> GranteeIds(IEnumerable<Grant> grants, AccessPolicySeeder.GranteeType type) =>
+    private static IEnumerable<Guid> GranteeIds(IEnumerable<Grant> grants, GranteeType type) =>
         grants.Where(g => g.GranteeType == type).Select(g => g.GranteeId).Distinct();
 }
