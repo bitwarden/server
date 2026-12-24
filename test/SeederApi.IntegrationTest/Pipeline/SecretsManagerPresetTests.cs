@@ -14,9 +14,6 @@ using static Bit.SeederApi.IntegrationTest.Steps.SeederStepTestHelpers;
 
 namespace Bit.SeederApi.IntegrationTest.Pipeline;
 
-/// <summary>
-/// Runs a small Secrets Manager preset through the loader, the steps and the commit, and checks the seeded rows by name.
-/// </summary>
 public sealed class SecretsManagerPresetTests : IDisposable
 {
     private const string _presetName = "features.vault";
