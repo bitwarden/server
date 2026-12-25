@@ -5,6 +5,7 @@ namespace Bit.Core.Settings;
 public interface IGlobalSettings
 {
     // This interface exists for testing. Add settings here as needed for testing
+    [Obsolete(GlobalSettings.SelfHostedDeprecation, DiagnosticId = "BWP0002")]
     bool SelfHosted { get; set; }
     bool LiteDeployment { get; set; }
     string KnownProxies { get; set; }
