@@ -1,5 +1,13 @@
 ﻿namespace Bit.Core.AdminConsole.Enums;
 
+/// <summary>
+/// The enterprise policies an organization can apply to its members.
+/// Each policy type corresponds to a setting or collection of settings that affect app behavior.
+/// </summary>
+/// <remarks>
+/// The Seeder accepts these member names in its presets and its <c>--policy</c> option. If you rename one, update
+/// the names used under <c>util/Seeder</c> and <c>util/SeederUtility</c>.
+/// </remarks>
 public enum PolicyType : byte
 {
     TwoFactorAuthentication = 0,

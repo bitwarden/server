@@ -78,6 +78,23 @@
         "usePam": {
           "type": "boolean",
           "description": "When true, the organization is subscribed to Privileged Access Management and seeded members are created with PAM access."
+        },
+        "secretsManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Turns on Secrets Manager with seats. Every seeded member gets Secrets Manager access.",
+          "properties": {
+            "seats": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Secrets Manager seats. Defaults to the organization's seats, or 2 on the Free plan."
+            },
+            "machineAccountLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Machine account limit. Defaults to the plan's base: 50 on Enterprise and Teams annual, 20 on Teams monthly and Teams Starter, 3 on Free."
+            }
+          }
         }
       }
     },
@@ -211,6 +228,27 @@
       },
       "required": ["countPerUser"]
     },
+    "secrets": {
+      "type": "object",
+      "description": "Secrets Manager projects and secrets. Use 'fixture' for a named fixture, or 'count' and 'projects' for generated data. Requires 'organization.secretsManager'.",
+      "additionalProperties": false,
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "description": "Name of a secrets fixture file (e.g., 'enterprise-basic'). Wins over 'count' and 'projects'."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of secrets to generate."
+        },
+        "projects": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of projects to generate. With 0, every generated secret is in no project."
+        }
+      }
+    },
     "policies": {
       "type": "object",
       "description": "Organization policy configuration.",
@@ -239,7 +277,7 @@
         "data": {
           "type": "object",
           "additionalProperties": true,
-          "description": "Policy Data JSON keyed by PolicyType name; overrides the built-in default."
+          "description": "Policy Data JSON keyed by PolicyType name. A policy not listed here is stored without settings."
         }
       }
     },

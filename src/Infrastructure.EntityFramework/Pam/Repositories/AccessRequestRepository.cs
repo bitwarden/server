@@ -508,6 +508,16 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Action, r => r.Action));
 
     /// <summary>
+    /// Locks the lease row with a no-op write, the EF stand-in for the extension procedure's UPDLOCK, HOLDLOCK. Same
+    /// rules as <see cref="ClaimRequestRowAsync"/>: call it inside a transaction, and keep the guards in later
+    /// statements so they see the committed state after any wait.
+    /// </summary>
+    private static Task ClaimLeaseRowAsync(DatabaseContext dbContext, Guid? leaseId)
+        => dbContext.AccessLeases
+            .Where(l => l.Id == leaseId)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Action, l => l.Action));
+
+    /// <summary>
     /// Shared by both cancel writes so their guard cannot drift. A request with a produced lease is revoked instead,
     /// a lapsed one is already derived Expired, and an applied extension is undone by revoking its parent lease.
     /// </summary>
@@ -526,7 +536,10 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         return await dbContext.AccessRequests.CountAsync(r => r.ExtensionOfLeaseId == leaseId);
     }
 
-    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    /// <remarks>
+    /// Serialized per lease by a row lock, as the procedure's UPDLOCK, HOLDLOCK does, so extensions of other leases
+    /// never conflict with it. Retried on a fresh transaction if the provider still picks it as a deadlock victim.
+    /// </remarks>
     public Task<AccessLeaseExtendOutcome> CreateApprovedExtensionAsync(CoreEntity request, AccessDecision decision, DateTime now, string? denialComment)
         => SerializableRetry.RunAsync(() => CreateApprovedExtensionCoreAsync(request, decision, now, denialComment));
 
@@ -535,11 +548,13 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Serializable replaces the procedure's per-lease UPDLOCK, HOLDLOCK. A losing concurrent extension may fail at
-        // commit (e.g. PostgreSQL 40001); SerializableRetry replays it, and the replay returns AlreadyExtended.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        // Read Committed plus the lease claim below: a concurrent extension, revoke, or expiry of this lease waits for
+        // the commit, and each guard after the claim reads what it committed.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
 
         var extensionOfLeaseId = request.ExtensionOfLeaseId;
+        await ClaimLeaseRowAsync(dbContext, extensionOfLeaseId);
+
         var lease = await dbContext.AccessLeases
             .Where(l => l.Id == extensionOfLeaseId
                 && l.RequesterId == request.RequesterId

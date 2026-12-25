@@ -66,7 +66,7 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_StatusMix_RecordsEachUsersHashBesideTheirOwnEmail()
+    public void Execute_StatusMix_RecordsEachUsersHashAndKeyBesideTheirOwnEmail()
     {
         var context = ExecuteWithStatusMixAndTwoAdmins();
         var passwordHasher = new PasswordHasher<User>();
@@ -79,6 +79,12 @@ public class CreateUsersStepTests
                 PasswordVerificationResult.Success,
                 passwordHasher.VerifyHashedPassword(user, user.MasterPassword, credentials.MasterPasswordHash));
             Assert.Equal(user.KdfIterations, credentials.KdfIterations);
+        });
+        Assert.All(context.Registry.UserDigests, digest =>
+        {
+            var user = Assert.Single(context.Users, u => u.Id == digest.UserId);
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            Assert.Equal(digest.SymmetricKey, credentials.UserKeyB64);
         });
     }
 
@@ -107,6 +113,12 @@ public class CreateUsersStepTests
         var ex = Assert.Throws<InvalidOperationException>(() => step.Execute(context));
 
         Assert.Contains("'users.adminCount' 11 exceeds the 10 Confirmed members", ex.Message);
+    }
+
+    [Fact]
+    public void CountSeatOccupants_RealisticMix_ExcludesRevoked()
+    {
+        Assert.Equal(19, CreateUsersStep.CountSeatOccupants(20, realisticStatusMix: true));
     }
 
     private static SeederContext ExecuteWithStatusMixAndTwoAdmins()

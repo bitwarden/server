@@ -62,7 +62,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 - **Mix & Match**: Fixtures + generation in one preset
 - **Extensible**: Add entity types via new step implementations
 
-**Phase order (org)**: Org → OrgApiKey → Policies → Roster → Owner (conditional) → Generator (conditional) → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → DefaultCollections → PersonalCiphers
+**Phase order (org)**: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (conditional) → Generator (conditional) → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → Secrets → DefaultCollections → PersonalCiphers
 **Phase order (individual)**: IndividualUser → NamedFolders → Generator → Folders → Ciphers → CipherAttachments → FolderAssignments → FavoriteAssignments
 
 **Files**: `Pipeline/` folder
@@ -125,6 +125,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 - Complete, realistic test scenarios with ID mangling for isolation
 - Receive mangling service via DI — returns a map of original→mangled values for assertions
 - CAN modify database state
+- `PresetScene` runs a Pipeline preset over HTTP. It creates its own mangling service, because its request decides whether to mangle
 
 **Naming:** `{Scenario}Scene` with a `SeedAsync()` method
 

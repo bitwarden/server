@@ -1,7 +1,9 @@
-﻿using Bit.Seeder.Data.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Steps;
+using Bit.SeederApi.IntegrationTest.Steps;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Pipeline;
@@ -108,5 +110,43 @@ public class RecipeOrchestratorTests
         initGenerator.Execute(context);
 
         Assert.Equal("AB 10 11 12 C", context.RequireGenerator().Identity.GenerateByIndex(0).SSN);
+    }
+
+    [Fact]
+    public void RegisterRecipe_WithPolicies_AddsPoliciesStep()
+    {
+        var step = Assert.Single(RegisteredPolicySteps([(PolicyType.SingleOrg, true, null)]));
+        var context = SeederStepTestHelpers.NewContext(new SeederSettings());
+        SeederStepTestHelpers.PreloadOrganization(context);
+
+        step.Execute(context);
+
+        var policy = Assert.Single(context.Policies);
+        Assert.Equal(PolicyType.SingleOrg, policy.Type);
+        Assert.True(policy.Enabled);
+    }
+
+    [Fact]
+    public void RegisterRecipe_WithoutPolicies_AddsNoPoliciesStep() => Assert.Empty(RegisteredPolicySteps([]));
+
+    private static List<CreatePoliciesStep> RegisteredPolicySteps(
+        IReadOnlyList<(PolicyType Type, bool Enabled, string? Data)> policies)
+    {
+        var services = new ServiceCollection();
+        var recipeName = RecipeOrchestrator.RegisterRecipe(
+            new OrganizationVaultOptions
+            {
+                Name = "Policy Org",
+                Domain = "policy.example",
+                Users = 1,
+                Policies = policies
+            },
+            services);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetKeyedServices<OrderedStep>(recipeName)
+            .Select(s => s.Inner)
+            .OfType<CreatePoliciesStep>()
+            .ToList();
     }
 }

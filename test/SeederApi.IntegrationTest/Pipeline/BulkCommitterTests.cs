@@ -1,5 +1,7 @@
 ﻿using AutoMapper;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Entities;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Pipeline;
@@ -71,6 +73,56 @@ public sealed class BulkCommitterTests : IDisposable
         Assert.StartsWith(_dataProtectionPrefix, ReadRawMasterPassword());
     }
 
+    [Fact]
+    public void Commit_SecretInProject_WritesProjectSecretJoinAndVersion()
+    {
+        var organization = new Organization
+        {
+            Id = CombGuid.Generate(),
+            Name = "Acme",
+            BillingEmail = "billing@acme.example",
+            Plan = "Enterprise"
+        };
+        var project = new Project { Id = CombGuid.Generate(), OrganizationId = organization.Id, Name = "2.name" };
+        var secret = new Secret
+        {
+            Id = CombGuid.Generate(),
+            OrganizationId = organization.Id,
+            Key = "2.key",
+            Value = "2.value",
+            Note = "2.note"
+        };
+        var context = new SeederContext(_provider);
+        context.Organizations.Add(organization);
+        context.Projects.Add(project);
+        context.Secrets.Add(secret);
+        context.ProjectSecrets.Add((project.Id, secret.Id));
+        context.SecretVersions.Add(new SecretVersion
+        {
+            Id = CombGuid.Generate(),
+            SecretId = secret.Id,
+            Value = "2.value",
+            VersionDate = secret.RevisionDate
+        });
+
+        Commit(context, disableDataProtection: false);
+
+        var written = _db.Secret.AsNoTracking().Include(s => s.Projects).Include(s => s.SecretVersions).Single();
+        Assert.Equal((secret.Id, "2.key", "2.value", "2.note"), (written.Id, written.Key, written.Value, written.Note));
+        var writtenProject = Assert.Single(written.Projects);
+        Assert.Equal((project.Id, "2.name"), (writtenProject.Id, writtenProject.Name));
+        var version = Assert.Single(written.SecretVersions);
+        Assert.Equal((written.Value, written.RevisionDate), (version.Value, version.VersionDate));
+    }
+
+    private void Commit(SeederContext context, bool disableDataProtection) =>
+        new BulkCommitter(
+            _db,
+            _provider.GetRequiredService<IMapper>(),
+            disableDataProtection,
+            manglingEnabled: true,
+            playId: null).Commit(context);
+
     private void CommitUser(bool disableDataProtection)
     {
         var context = new SeederContext(_provider);
@@ -84,7 +136,7 @@ public sealed class BulkCommitterTests : IDisposable
             MasterPassword = _masterPassword,
         });
 
-        new BulkCommitter(_db, _provider.GetRequiredService<IMapper>(), disableDataProtection).Commit(context);
+        Commit(context, disableDataProtection);
     }
 
     private string ReadRawKey() =>

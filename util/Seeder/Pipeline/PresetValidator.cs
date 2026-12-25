@@ -3,6 +3,9 @@ using Bit.Core.Billing.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Models;
+using Bit.Seeder.Services;
+using Bit.Seeder.Steps;
 
 namespace Bit.Seeder.Pipeline;
 
@@ -12,23 +15,7 @@ namespace Bit.Seeder.Pipeline;
 /// </summary>
 internal static class PresetValidator
 {
-    /// <summary>
-    /// Policies whose server event handlers declare <c>RequiredPolicies => [PolicyType.SingleOrg]</c>:
-    /// RequireSso, ResetPassword, MaximumVaultTimeout, UriMatchDefault, AutomaticUserConfirmation,
-    /// OrganizationUserNotification and FillAssist PolicyEventHandler.
-    /// </summary>
-    private static readonly HashSet<PolicyType> _requiresSingleOrg =
-    [
-        PolicyType.RequireSso,
-        PolicyType.ResetPassword,
-        PolicyType.MaximumVaultTimeout,
-        PolicyType.UriMatchDefaults,
-        PolicyType.AutomaticUserConfirmation,
-        PolicyType.OrganizationUserNotification,
-        PolicyType.FillAssist,
-    ];
-
-    internal static void Validate(Models.SeedPreset preset, string presetName)
+    internal static void Validate(Models.SeedPreset preset, string presetName, ISeedReader reader)
     {
         var hasOrg = preset.Organization is not null;
         var hasUser = preset.User is not null;
@@ -58,7 +45,9 @@ internal static class PresetValidator
             ValidatePolicies(preset, presetName);
             ValidateSso(preset, presetName);
             ValidateUsers(preset, presetName);
+            ValidateSecretsManager(preset, presetName, reader);
             ValidateDefaultCollections(preset, presetName);
+            ValidateSecrets(preset, presetName, reader);
         }
     }
 
@@ -425,6 +414,101 @@ internal static class PresetValidator
         }
     }
 
+    private static void ValidateSecretsManager(Models.SeedPreset preset, string presetName, ISeedReader reader)
+    {
+        if (preset.Organization is not { SecretsManager: { } secretsManager } org)
+        {
+            return;
+        }
+
+        var planType = PlanFeatures.Parse(org.PlanType);
+        if (ResolveOrganizationSeats(org, planType, reader) is not { } seats)
+        {
+            return;
+        }
+
+        PlanFeatures.ValidateSecretsManagerSubscription(
+            $"Preset '{presetName}'",
+            planType,
+            seats,
+            CountOccupiedSeats(preset, reader),
+            secretsManager.Seats,
+            secretsManager.MachineAccountLimit);
+    }
+
+    private static void ValidateSecrets(SeedPreset preset, string presetName, ISeedReader reader)
+    {
+        if (preset.Secrets is not { } secrets)
+        {
+            return;
+        }
+
+        if (preset.Organization is not { SecretsManager: not null })
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has 'secrets' but no 'organization.secretsManager', so nobody could open them. " +
+                "Add 'organization.secretsManager', or remove 'secrets'.");
+        }
+
+        var projectCount = secrets.Fixture is null
+            ? secrets.Projects
+            : reader.Read<SeedSecretCatalog>($"secrets.{secrets.Fixture}").Projects.Count;
+        if (PlanFeatures.Parse(preset.Organization.PlanType) is PlanType.Free && projectCount > 3)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has {projectCount} Secrets Manager projects, but the Free plan allows 3.");
+        }
+
+        if (secrets.Fixture is null)
+        {
+            return;
+        }
+
+        var file = reader.Read<SeedSecretCatalog>($"secrets.{secrets.Fixture}");
+        var repeated = file.Projects.GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => $"'{g.Key}'").ToList();
+        if (repeated.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{secrets.Fixture}', which lists {string.Join(", ", repeated)} " +
+                "more than once in 'projects'. Secrets refer to projects by name, so names must be unique.");
+        }
+
+        var projects = file.Projects.Select(p => p.Name).ToHashSet();
+        var unknown = file.Secrets
+            .Where(s => s.Project is not null && !projects.Contains(s.Project))
+            .Select(s => $"'{s.Key}' in '{s.Project}'")
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{secrets.Fixture}', which puts secrets in projects it " +
+                $"doesn't list: {string.Join(", ", unknown)}. Add the projects to the fixture's 'projects'.");
+        }
+    }
+
+    private static int? ResolveOrganizationSeats(Models.SeedPresetOrganization org, PlanType planType, ISeedReader reader)
+    {
+        var domain = org.Fixture is not null
+            ? reader.Read<Models.SeedOrganization>($"organizations.{org.Fixture}").Domain
+            : org.Domain;
+
+        return domain is null ? org.Seats : CreateOrganizationStep.ResolveSeats(org.Seats, planType, domain);
+    }
+
+    private static int CountOccupiedSeats(Models.SeedPreset preset, ISeedReader reader)
+    {
+        if (preset.Roster?.Fixture is { } rosterFixture)
+        {
+            var roster = reader.Read<Models.SeedRoster>($"rosters.{rosterFixture}");
+            return roster.Users.Count + (roster.HasOwner ? 0 : 1);
+        }
+
+        return 1 + (preset.Users is { } users
+            ? CreateUsersStep.CountSeatOccupants(
+                users.Count, users.RealisticStatusMix, PresetLoader.ParseStatusMix(users.StatusMix))
+            : 0);
+    }
+
     /// <summary>
     /// Rejects weights that would make the normalized distribution invalid: a negative weight gives a negative
     /// bucket count, and an all-zero mix divides by zero.
@@ -488,8 +572,8 @@ internal static class PresetValidator
                 "which is in neither 'policies.enable' nor 'policies.disable'.");
         }
 
-        var missingSingleOrg = enabled.Intersect(_requiresSingleOrg).ToList();
-        if (missingSingleOrg.Count > 0 && !enabled.Contains(PolicyType.SingleOrg))
+        var missingSingleOrg = PolicyRules.FindMissingSingleOrg(enabled);
+        if (missingSingleOrg.Count > 0)
         {
             throw new InvalidOperationException(
                 $"Preset '{presetName}' enables {string.Join(", ", missingSingleOrg)} without singleOrg. " +
@@ -517,21 +601,15 @@ internal static class PresetValidator
     private static List<PolicyType> ParsePolicyTypes(IEnumerable<string>? names, string presetName) =>
         (names ?? []).Select(name => ParsePolicyType(name, presetName)).ToList();
 
-    /// <summary>
-    /// Matches the name case-insensitively against <see cref="PolicyType"/> member names only, so a numeric
-    /// string such as "5" is rejected rather than parsed as a raw value.
-    /// </summary>
     private static PolicyType ParsePolicyType(string name, string presetName)
     {
-        var validNames = Enum.GetNames<PolicyType>();
-        var match = validNames.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-        if (match is null)
+        if (!PolicyRules.TryParseName(name, out var type))
         {
             throw new InvalidOperationException(
-                $"Preset '{presetName}' has unknown policy '{name}'. Valid values: {string.Join(", ", validNames)}.");
+                $"Preset '{presetName}' has unknown policy '{name}'. Valid values: {string.Join(", ", PolicyRules.ValidNames)}.");
         }
 
-        return Enum.Parse<PolicyType>(match);
+        return type;
     }
 
     private static void ValidateIndividualFields(Models.SeedPreset preset, string presetName)
@@ -597,6 +675,11 @@ internal static class PresetValidator
         if (preset.DefaultCollections is not null)
         {
             invalidFields.Add("defaultCollections");
+        }
+
+        if (preset.Secrets is not null)
+        {
+            invalidFields.Add("secrets");
         }
 
         if (invalidFields.Count > 0)

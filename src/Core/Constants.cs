@@ -173,6 +173,12 @@ public static partial class FeatureFlagKeys
     public const string PM44303_EmergencyAccessSdkApi = "pm-44303-emergency-access-sdk-api";
     public const string PM48413_WebAuthnCredentialNotice = "pm-48413-webauthn-credential-notice";
 
+    /// <summary>
+    /// Feature flag that turns on strict matching of claim types in SSO. A URI claim type then matches only the same URI.
+    /// When the flag is off, every claim type matches by letters only.
+    /// </summary>
+    public const string PM43656_EnableStrictClaimTypeMatching = "pm-43656-enable-strict-claim-type-matching";
+
     /* Autofill Team */
     public const string NotificationRefresh = "notification-refresh";
     public const string FillAssistTargetingRules = "fill-assist-targeting-rules";
@@ -243,6 +249,7 @@ public static partial class FeatureFlagKeys
     public const string P384Passkeys = "p384-passkeys";
     public const string P521Passkeys = "p521-passkeys";
     public const string MlDsaPasskeys = "ml-dsa-passkeys";
+    public const string PostQuantumE2eCryptoM1 = "post-quantum-e2e-crypto-m1";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
@@ -308,6 +315,7 @@ public static partial class FeatureFlagKeys
     public const string PM32380_BtnTextAddCreate = "pm-32380-btn-text-add-create";
     public const string PM40201_DeriveSSHKeys = "pm-40201-derive-ssh-keys";
     public const string PM45335_ExtensionWelcomePage = "pm-45335-extension-welcome-page";
+    public const string PM46336_SyncCipherUserFieldsPush = "pm-46336-sync-cipher-user-fields-push";
 
     /* Secrets Manager Team */
     public const string SecretsVersioning = "sm-1587-secrets-versioning";

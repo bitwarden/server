@@ -1,4 +1,8 @@
-﻿using Bit.Seeder.Data.Distributions;
+﻿using System.Text.Json;
+using Bit.Core.AdminConsole.Enums;
+using Bit.Core.AdminConsole.Utilities;
+using Bit.Core.Exceptions;
+using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
@@ -84,6 +88,18 @@ public class OrganizationArgs : IArgumentModel
     [Option("use-pam", Description = "Enable Privileged Access Management for the organization. Seeded members are created with PAM access.")]
     public bool? UsePam { get; set; }
 
+    [Option("policy", Description = "Policy to turn on, with optional JSON settings. Repeat to add multiple, e.g. --policy singleOrg --policy 'resetPassword={\"autoEnrollEnabled\":true}'")]
+    public List<string>? Policies { get; set; }
+
+    [Option("use-sm", Description = "Enable Secrets Manager. Every seeded member gets Secrets Manager access. Not valid on families-annually.")]
+    public bool UseSecretsManager { get; set; }
+
+    [Option("sm-seats", Description = "Secrets Manager seats (default: the organization's seats, or 2 on free). Requires --use-sm.")]
+    public int? SmSeats { get; set; }
+
+    [Option("sm-machine-account-limit", Description = "Secrets Manager machine account limit (default: the plan's base: 50 on enterprise and teams-annually, 20 on teams-monthly and teams-starter, 3 on free). Requires --use-sm.")]
+    public int? SmMachineAccountLimit { get; set; }
+
     [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and subscription for the organization. Requires a sk_test_ key and pricingUri; not valid with --plan-type free.")]
     public bool StripeBilling { get; set; }
 
@@ -128,12 +144,20 @@ public class OrganizationArgs : IArgumentModel
 
         var planType = PlanFeatures.Parse(PlanType);
 
+        ParsePolicies(Policies);
+
         StripeBillingArgs.Validate(StripeBilling, SkipTrial, TrialDays, StripeCard, StripeAddress);
 
         if (StripeBilling && planType == CorePlanType.Free)
         {
             throw new ArgumentException(
                 "The Free plan has no Stripe subscription. Choose a paid --plan-type or drop --stripe-billing.");
+        }
+
+        if (!UseSecretsManager && (SmSeats.HasValue || SmMachineAccountLimit.HasValue))
+        {
+            throw new ArgumentException(
+                "--sm-seats and --sm-machine-account-limit only apply to Secrets Manager. Add --use-sm or drop them.");
         }
 
         if (KdfIterations < 5_000)
@@ -156,6 +180,7 @@ public class OrganizationArgs : IArgumentModel
         Groups = Groups ?? 0,
         Collections = Collections ?? 0,
         ClaimedDomains = ClaimedDomains ?? [],
+        Policies = ParsePolicies(Policies),
         RealisticStatusMix = MixStatuses,
         StructureModel = ParseOrgStructure(Structure),
         Region = ParseGeographicRegion(Region),
@@ -173,8 +198,68 @@ public class OrganizationArgs : IArgumentModel
             LimitCollectionCreation = LimitCollectionCreation,
             LimitCollectionDeletion = LimitCollectionDeletion,
             UsePam = UsePam,
+            SecretsManager = UseSecretsManager
+                ? new SecretsManagerOptions { Seats = SmSeats, MachineAccountLimit = SmMachineAccountLimit }
+                : null,
         },
     };
+
+    private static List<(PolicyType Type, bool Enabled, string? Data)> ParsePolicies(List<string>? policies)
+    {
+        if (policies is not { Count: > 0 })
+        {
+            return [];
+        }
+
+        var parsed = policies.Select(ParsePolicy).ToList();
+        var types = parsed.Select(p => p.Type).ToList();
+
+        var repeated = types.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (repeated.Count > 0)
+        {
+            throw new ArgumentException($"--policy lists {string.Join(", ", repeated)} more than once.");
+        }
+
+        var missingSingleOrg = PolicyRules.FindMissingSingleOrg(types);
+        if (missingSingleOrg.Count > 0)
+        {
+            throw new ArgumentException(
+                $"--policy {string.Join(", ", missingSingleOrg)} requires the SingleOrg policy. Add --policy singleOrg.");
+        }
+
+        return parsed;
+    }
+
+    private static (PolicyType Type, bool Enabled, string? Data) ParsePolicy(string policy)
+    {
+        // The JSON can contain '=' too, so only the first one separates the name from the settings.
+        var parts = policy.Split('=', 2);
+        if (!PolicyRules.TryParseName(parts[0], out var type))
+        {
+            throw new ArgumentException(
+                $"--policy has unknown policy '{parts[0]}'. Valid values: {string.Join(", ", PolicyRules.ValidNames)}.");
+        }
+
+        if (parts.Length == 1)
+        {
+            return (type, true, null);
+        }
+
+        try
+        {
+            var data = JsonSerializer.Deserialize<Dictionary<string, object>>(parts[1])
+                ?? throw new JsonException();
+            return (type, true, PolicyDataValidator.ValidateAndSerialize(data, type));
+        }
+        catch (JsonException)
+        {
+            throw new ArgumentException($"--policy {type} settings must be a JSON object.");
+        }
+        catch (BadRequestException ex)
+        {
+            throw new ArgumentException($"--policy {type} has invalid settings. {ex.Message}");
+        }
+    }
 
     private static OrgStructureModel? ParseOrgStructure(string? structure)
     {

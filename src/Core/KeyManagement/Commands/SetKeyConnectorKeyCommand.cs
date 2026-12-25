@@ -57,18 +57,18 @@ public class SetKeyConnectorKeyCommand : ISetKeyConnectorKeyCommand
 
         var orgUser = await GetOrganizationUserAsync(keyConnectorKeysData.OrgIdentifier, user);
 
-        var updateUserDataTasks = new List<UpdateUserData>
+        var actions = new List<DatabaseTransactionAction>
         {
+            _userRepository.SetV2AccountCryptographicState(user.Id, keyConnectorKeysData.AccountKeys.ToAccountKeysData()),
             _userRepository.SetKeyConnectorUserKey(user.Id, keyConnectorKeysData.KeyConnectorKeyWrappedUserKey)
         };
 
         if (keyConnectorKeysData.ContainedKeyId is not null)
         {
-            updateUserDataTasks.Add(_userRepository.SetUserKeyId(user.Id, keyConnectorKeysData.ContainedKeyId));
+            actions.Add(_userRepository.SetUserKeyId(user.Id, keyConnectorKeysData.ContainedKeyId));
         }
 
-        await _userRepository.SetV2AccountCryptographicStateAsync(user.Id,
-            keyConnectorKeysData.AccountKeys.ToAccountKeysData(), updateUserDataTasks);
+        await _userRepository.ExecuteInTransactionAsync(actions);
 
         await _eventService.LogUserEventAsync(user.Id, EventType.User_MigratedKeyToKeyConnector);
 

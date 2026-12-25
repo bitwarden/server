@@ -30,6 +30,9 @@ dotnet run -- organization -n MyOrgNoCiphers -u 100 -d myorg-no-ciphers.example
 
 # With custom password and plan type
 dotnet run -- organization -n CustomOrg -d custom.example -u 10 -c 100 -g 3 --password "MyTestPassword1" --plan-type teams-annually
+
+# With policies turned on, one of them with settings
+dotnet run -- organization -n PolicyOrg -u 1 -d policy.example --policy singleOrg --policy 'resetPassword={"autoEnrollEnabled":true}'
 ```
 
 Additional flags include `--region`, `--kdf-iterations`, and `--plan-type`. Run `dotnet run -- organization --help` for the full list.
@@ -41,6 +44,16 @@ Add `--use-pam` for an org subscribed to Privileged Access Management. No plan t
 ```bash
 dotnet run -- organization -n "PAM Org" -d pam.example -u 10 --use-pam --mangle
 ```
+
+Add `--policy <name>` to turn on an organization policy, and repeat it for more. Names are `PolicyType` names. Add settings as JSON with camelCase keys: `--policy 'name={...}'`. A policy that needs Single Organization is rejected unless `singleOrg` is listed too. This writes policy rows only: apart from that dependency, it does not apply the server's policy rules or side effects.
+
+Add `--use-sm` for an org with Secrets Manager seats. Every member the run seeds gets Secrets Manager access. Presets can do the same with a `secretsManager` block on the preset's `organization` block; see [presets.md](../Seeder/Seeds/docs/presets.md#organization-blocks).
+
+```bash
+dotnet run -- organization -n "SM Org" -d smorg.example -u 5 --use-sm --mangle
+```
+
+Seats default to the org's seats, or 2 on the Free plan, and the machine account limit defaults to the plan's base. Set them with `--sm-seats` and `--sm-machine-account-limit`. A plan without Secrets Manager, or numbers that don't fit the org or the plan, stop the run with an error that names the problem.
 
 Add `--stripe-billing` for an org whose subscription pages actually work — see [Stripe billing](#stripe-billing) below.
 
@@ -101,7 +114,7 @@ For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
 
 ## Credentials as JSON
 
-`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, KDF iterations and organization status (null for an individual) of every seeded user, plus the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
+`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, decrypted user key (`userKeyB64`), KDF iterations and organization status (null for an individual) of every seeded user, plus the decrypted organization key (`organizationKeyB64`, null for an individual) and the organization API key pair when the organization has API access. A load test uses it to log in as many distinct users.
 
 ## Stripe billing
 
@@ -167,7 +180,7 @@ Cards that simulate issuer declines aren't offered: Stripe refuses to attach the
 
 A personal account takes no tax ID, so `individual --stripe-address de-vat` fails before any write or Stripe call.
 
-Neither flag changes quantities: an organization is billed for the seats, storage, and Secrets Manager seats it was created with, and a premium user is always one seat.
+Neither flag changes quantities: an organization is billed for the seats, storage, and Secrets Manager seats it was created with, plus any machine accounts above the plan's base, and a premium user is always one seat.
 
 ```bash
 # Teams org billed in Germany with a VAT ID, paying by Mastercard
@@ -187,7 +200,7 @@ All three are checked **before any entity is created**, so a misconfigured opt-i
 
 ### Caveats
 
-- Seeded Teams and Enterprise orgs carry `UseSecretsManager = 1` with `SmSeats` NULL. Secrets Manager is included in the subscription only when `SmSeats` has a value, so those orgs have the flag set in the database but no Secrets Manager line items in Stripe.
+- Seeded Teams and Enterprise orgs carry `UseSecretsManager = 1` with `SmSeats` NULL unless they were seeded with `--use-sm` or a preset's `organization.secretsManager`. Secrets Manager is included in the subscription only when `SmSeats` has a value, so those orgs have the flag set in the database but no Secrets Manager line items in Stripe.
 - Organization billing runs **after** the database commit. If Stripe rejects the request at that point (expired key, network failure), the organization is already committed and the command exits non-zero with the Stripe error and whatever gateway IDs made it through — a failure before customer creation leaves both NULL, but a failure during subscription creation leaves a real `GatewayCustomerId` behind. Check the error message for the actual state; cancel any orphaned Stripe customer before re-seeding.
 - Premium billing runs **before** the database commit, as the last step, so the user row is written once with its gateway IDs. If Stripe rejects the request, nothing is committed, and the error names any Stripe customer already created. If the commit fails after billing succeeded, the Stripe customer and subscription exist with no user row: find the customer in the Stripe test dashboard by the seeded email and cancel it.
 - Destroying the local database does not cancel the Stripe-side subscriptions. Test-mode subscriptions auto-cancel after roughly 90 days.

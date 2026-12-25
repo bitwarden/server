@@ -1,4 +1,5 @@
 ﻿using AutoMapper;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using LinqToDB.Data;
 using LinqToDB.EntityFrameworkCore;
@@ -14,7 +15,11 @@ using EfOrganization = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Or
 using EfOrganizationApiKey = Bit.Infrastructure.EntityFramework.Models.OrganizationApiKey;
 using EfOrganizationDomain = Bit.Infrastructure.EntityFramework.Models.OrganizationDomain;
 using EfOrganizationUser = Bit.Infrastructure.EntityFramework.Models.OrganizationUser;
+using EfPlayItem = Bit.Infrastructure.EntityFramework.Models.PlayItem;
 using EfPolicy = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Policy;
+using EfProject = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Project;
+using EfSecret = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Secret;
+using EfSecretVersion = Bit.Infrastructure.EntityFramework.SecretsManager.Models.SecretVersion;
 using EfSsoConfig = Bit.Infrastructure.EntityFramework.Auth.Models.SsoConfig;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
 
@@ -24,25 +29,38 @@ namespace Bit.Seeder.Pipeline;
 /// Flushes accumulated entities from <see cref="SeederContext"/> to the database via BulkCopy.
 /// </summary>
 /// <remarks>
-/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers).
+/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers → Projects → Secrets → ProjectSecrets → SecretVersions).
 /// Most Core entities require AutoMapper conversion to their EF counterparts before insert;
 /// a few (CollectionCipher) share the same type across layers and copy directly.
 /// Cipher uses a seeder-internal <see cref="CipherBulkRow"/> projection — see <see cref="BulkInsertCiphers"/>.
 /// With data protection disabled, User uses <see cref="UserBulkRow"/> — see <see cref="BulkInsertUnprotectedUsers"/>.
 /// Each list is cleared after insert so the context is ready for the next pipeline run.
+/// With a play id, <c>PlayItem</c> rows follow the Organization and User inserts directly, so a later failure in
+/// the same commit still leaves those rows tracked.
 ///
-/// CollectionUser and CollectionGroup require an explicit table name in BulkCopyOptions because
+/// CollectionUser, CollectionGroup and SecretVersion require an explicit table name in BulkCopyOptions because
 /// they lack .ToTable() mappings in DatabaseContext, so LinqToDB cannot resolve their table names
 /// automatically. Table names vary by provider — SQL Server uses singular names while EF Core-managed
 /// providers use pluralized names.
 /// </remarks>
 /// <seealso cref="SeederContext"/>
 /// <seealso cref="RecipeExecutor"/>
-internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool disableDataProtection)
+internal sealed class BulkCommitter(
+    DatabaseContext db,
+    IMapper mapper,
+    bool disableDataProtection,
+    bool manglingEnabled,
+    string? playId)
 {
     internal void Commit(SeederContext context)
     {
+        EnsureUserEmailsUnique(context.Users);
+        var organizationPlayItems = CreatePlayItems(context.Organizations, Core.Entities.PlayItem.Create);
+        var userPlayItems = CreatePlayItems(context.Users, Core.Entities.PlayItem.Create);
+
         MapCopyAndClear<Core.AdminConsole.Entities.Organization, EfOrganization>(context.Organizations);
+
+        MapCopyAndClear<Core.Entities.PlayItem, EfPlayItem>(organizationPlayItems);
 
         MapCopyAndClear<Core.Entities.OrganizationDomain, EfOrganizationDomain>(context.OrganizationDomains);
 
@@ -60,6 +78,8 @@ internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool dis
         {
             MapCopyAndClear<Core.Entities.User, EfUser>(context.Users);
         }
+
+        MapCopyAndClear<Core.Entities.PlayItem, EfPlayItem>(userPlayItems);
 
         MapCopyAndClear<Core.Entities.OrganizationUser, EfOrganizationUser>(context.OrganizationUsers);
 
@@ -80,12 +100,60 @@ internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool dis
         BulkInsertCiphers(context.Ciphers);
 
         CopyAndClear(context.CollectionCiphers);
+
+        MapCopyAndClear<Project, EfProject>(context.Projects);
+
+        MapCopyAndClear<Secret, EfSecret>(context.Secrets);
+
+        CommitProjectSecrets(context.ProjectSecrets);
+
+        MapCopyAndClear<SecretVersion, EfSecretVersion>(context.SecretVersions,
+            GetTableName<EfSecretVersion>());
+    }
+
+    /// <summary>
+    /// Throws when mangling is disabled and any of <paramref name="users"/> has the email of an existing User.
+    /// </summary>
+    private void EnsureUserEmailsUnique(List<Core.Entities.User> users)
+    {
+        if (manglingEnabled || users.Count is 0)
+        {
+            return;
+        }
+
+        var emails = users.Select(u => u.Email).ToList();
+
+        if (db.Users.Any(u => emails.Contains(u.Email)))
+        {
+            throw new InvalidOperationException(
+                "A User with an email from this seed already exists in the database, so no rows were inserted. " +
+                "Without mangling, the same data can be seeded only once per database. To seed it again, turn on " +
+                "mangling: --mangle on the command line, or \"mangle\": true in the scene request.");
+        }
+    }
+
+    /// <summary>
+    /// Creates one PlayItem per entity, or none without a play id.
+    /// </summary>
+    private List<Core.Entities.PlayItem> CreatePlayItems<T>(
+        List<T> entities,
+        Func<T, string, Core.Entities.PlayItem> create)
+    {
+        if (playId is null)
+        {
+            return [];
+        }
+
+        var playItems = entities.Select(entity => create(entity, playId)).ToList();
+        playItems.ForEach(playItem => playItem.SetNewId());
+
+        return playItems;
     }
 
     /// <summary>
     /// Builds BulkCopy options without a timeout. SqlBulkCopy's 30-second default is too short for large
-    /// presets against a remote database. Zero means no limit, which is acceptable for a dev CLI the
-    /// operator can cancel.
+    /// presets against a remote database. Zero means no limit, which is acceptable for a dev tool: the
+    /// operator can cancel the CLI, and a stuck SeederApi seed ends when that process is stopped.
     /// </summary>
     private static BulkCopyOptions WithoutTimeout(string? tableName = null) => new() { TableName = tableName, BulkCopyTimeout = 0 };
 
@@ -159,6 +227,27 @@ internal sealed class BulkCommitter(DatabaseContext db, IMapper mapper, bool dis
 
         db.SaveChanges();
         ssoConfigs.Clear();
+    }
+
+    /// <summary>
+    /// Uses SaveChanges because <c>ProjectSecret</c> is EF's implicit join entity and has no class for BulkCopy to map.
+    /// </summary>
+    private void CommitProjectSecrets(List<(Guid ProjectId, Guid SecretId)> projectSecrets)
+    {
+        if (projectSecrets.Count is 0)
+        {
+            return;
+        }
+
+        db.Set<Dictionary<string, object>>("ProjectSecret").AddRange(projectSecrets.Select(ps =>
+            new Dictionary<string, object>
+            {
+                ["ProjectsId"] = ps.ProjectId,
+                ["SecretsId"] = ps.SecretId
+            }));
+
+        db.SaveChanges();
+        projectSecrets.Clear();
     }
 
     /// <summary>

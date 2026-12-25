@@ -165,6 +165,8 @@ internal record SeedRoster
     public required List<SeedRosterUser> Users { get; init; }
     public List<SeedRosterGroup>? Groups { get; init; }
     public List<SeedRosterCollection>? Collections { get; init; }
+
+    public bool HasOwner => Users.Any(u => string.Equals(u.Role, "owner", StringComparison.OrdinalIgnoreCase));
 }
 
 internal record SeedRosterUser
@@ -206,4 +208,23 @@ internal record SeedRosterCollectionUser
     public bool ReadOnly { get; init; }
     public bool HidePasswords { get; init; }
     public bool Manage { get; init; }
+}
+
+internal record SeedSecretCatalog
+{
+    public required List<SeedProject> Projects { get; init; }
+    public required List<SeedSecret> Secrets { get; init; }
+}
+
+internal record SeedProject
+{
+    public required string Name { get; init; }
+}
+
+internal record SeedSecret
+{
+    public required string Key { get; init; }
+    public required string Value { get; init; }
+    public string? Note { get; init; }
+    public string? Project { get; init; }
 }

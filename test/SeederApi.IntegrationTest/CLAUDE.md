@@ -8,6 +8,15 @@ Put each test in the folder named after the top-level source folder of the code 
 
 Three folders predate this rule and keep their names: `Cli/` holds the `util/SeederUtility` argument tests, `Crypto/` holds the `util/RustSdk` tests, and `DensityModel/` holds the density tests for steps and distributions. Add to them instead of starting a second home.
 
+## Which tests to write
+
+- Test each rule once, at the type that owns it. When several callers share a rule, do not test it again through each caller; test only the logic a caller adds.
+- Call the method that owns the behaviour. Do not build a recipe, options object or preset only to reach it.
+- Pin a computed value with one exact assertion on the method that computes it, not with a pair of pass/fail boundary tests.
+- Do not test that an option maps to a property, that a value is copied to an entity, or that a default stays null, unless no other test fails when that default changes.
+- A Theory row must change an input the code reads. A rejection Theory asserts each row's message, so a method that always throws cannot pass.
+- When a Theory row needs more than two inputs, supply the rows from a `public static TheoryData<T>` member through `[MemberData]`, with a small case record whose properties name each input, instead of positional `[InlineData]`.
+
 ## Scene tests
 
 Scenes are a test harness. Automated test runners call them to set up data. They are not end-user product endpoints, so do not test them like one.

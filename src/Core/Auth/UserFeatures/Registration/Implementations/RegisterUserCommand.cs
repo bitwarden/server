@@ -50,6 +50,7 @@ public class RegisterUserCommand : IRegisterUserCommand
     private readonly IDataProtectorTokenFactory<EmergencyAccessInviteTokenable> _emergencyAccessInviteTokenDataFactory;
     private readonly IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable> _salesAssistedRegistrationTokenDataFactory;
     private readonly IReversePremiumTrialEnrollment _reversePremiumTrialEnrollment;
+    private readonly ICreateUserCommand _createUserCommand;
 
     private readonly string _disabledUserRegistrationExceptionMsg = "Open registration has been disabled by the system administrator.";
 
@@ -70,7 +71,8 @@ public class RegisterUserCommand : IRegisterUserCommand
             IValidateRedemptionTokenCommand validateRedemptionTokenCommand,
             IDataProtectorTokenFactory<EmergencyAccessInviteTokenable> emergencyAccessInviteTokenDataFactory,
             IDataProtectorTokenFactory<SalesAssistedRegistrationTokenable> salesAssistedRegistrationTokenDataFactory,
-            IReversePremiumTrialEnrollment reversePremiumTrialEnrollment)
+            IReversePremiumTrialEnrollment reversePremiumTrialEnrollment,
+            ICreateUserCommand createUserCommand)
     {
         _logger = logger;
         _globalSettings = globalSettings;
@@ -91,6 +93,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         _emergencyAccessInviteTokenDataFactory = emergencyAccessInviteTokenDataFactory;
         _salesAssistedRegistrationTokenDataFactory = salesAssistedRegistrationTokenDataFactory;
         _reversePremiumTrialEnrollment = reversePremiumTrialEnrollment;
+        _createUserCommand = createUserCommand;
 
         _providerServiceDataProtector = dataProtectionProvider.CreateProtector("ProviderServiceDataProtector");
     }
@@ -101,7 +104,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.Other);
 
-        var result = await _userService.CreateUserAsync(user);
+        var result = await _createUserCommand.CreateAsync(user);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -118,7 +121,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SsoProvisioned);
 
-        var result = await _userService.CreateUserAsync(user);
+        var result = await _createUserCommand.CreateAsync(user);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -148,7 +151,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.OrganizationInvite);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         var organization = await GetOrganizationUserOrganization(orgUserId ?? Guid.Empty, orgUser);
         if (result == IdentityResult.Success)
         {
@@ -284,7 +287,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(
             user, RegistrationPath.EmailVerification, tokenable.RegistrationSource);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -318,7 +321,7 @@ public class RegisterUserCommand : IRegisterUserCommand
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(
             user, RegistrationPath.EmailVerificationWithOpenOrganizationInvite);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -365,7 +368,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SponsoredFamilies);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -389,7 +392,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.EmergencyAccessInvite);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -411,7 +414,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.ProviderInvite);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);
@@ -437,7 +440,7 @@ public class RegisterUserCommand : IRegisterUserCommand
 
         var reversePremiumTrialAssignment = _reversePremiumTrialEnrollment.Assign(user, RegistrationPath.SalesAssisted);
 
-        var result = await _userService.CreateUserAsync(user, registerFinishData);
+        var result = await _createUserCommand.CreateAsync(user, registerFinishData);
         if (result == IdentityResult.Success)
         {
             _reversePremiumTrialEnrollment.RecordEnrollment(reversePremiumTrialAssignment);

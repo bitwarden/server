@@ -20,7 +20,7 @@ If it is not, stop: tell the developer to install it (`claude plugin install pla
 - Read the database only through the `exploring-bitwarden-data` skill. Write to it only through the Seeder: the CLI (`preset`, `organization`, `individual`) and SeederApi create scenes. Never reset, clean or delete data by any other path, including the SeederApi `DELETE` endpoints, and never offer to; say what needs clearing and wait.
 - Run the seeds, queries and browser checks yourself. Hand the developer a command only when the permission system blocks it.
 - Pass `--mangle` on every seed, so runs stay additive and a preset can be re-seeded.
-- The CLI prints the org ApiKey row on stdout. Redirect stdout and stderr to separate temp files, read stdout through the step 2 grep, which hides that row and masks any key-length token, and delete both files. Everything else it prints is mock data, including the master password, which is the documented default. With `--output json`, stdout holds every master password hash and the organization `clientSecret`, which the step 2 grep does not reliably mask: send stdout to a file under `$RUN`, read it only through the step 2 `jq` line, which leaves out `masterPasswordHash` and `clientSecret`, and delete it when the checks are done. The token requests in regression.md's `SeedCredentials` row are the one exception: `jq -r` the value into a shell variable and pass it to `curl --data-urlencode` in the same command without echoing it, as in step 5.2, and print only the HTTP status.
+- The CLI prints the org ApiKey row on stdout. Redirect stdout and stderr to separate temp files, read stdout through the step 2 grep, which hides that row and masks any key-length token, and delete both files. Everything else it prints is mock data, including the master password, which is the documented default. With `--output json`, stdout holds every master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`, which the step 2 grep does not reliably mask: send stdout to a file under `$RUN`, read it only through the step 2 `jq` line, which leaves out all four, and delete it when the checks are done. The token requests in regression.md's `SeedCredentials` row are the one exception: `jq -r` the value into a shell variable and pass it to `curl --data-urlencode` in the same command without echoing it, as in step 5.2, and print only the HTTP status.
 - Vault console and network output holds `access_token` URLs from the SignalR hub. Always pass `filename:` under `$RUN` to `browser_console_messages` and `browser_network_requests`, never print either inline, and read the file only through `grep -v 'access_token'`. `.playwright-mcp/*.log` holds the same output; never `Read` or `cat` it, and step 9 deletes it.
 - Files under `dev/` (`.env`, `authsources.php`, `saml20-sp-remote.php`, `secrets.json`) are the developer's and gitignored. Never print values from them to the console. Show the edit; the developer applies it.
 - When reading user-secrets or a connection string, parse the one key you need with `sed -nE`; on a miss print `<not found>`, never the value. Never run `dotnet user-secrets list` unfiltered.
@@ -60,7 +60,7 @@ dotnet run --project util/SeederUtility -- preset --name <name> --mangle > "$RUN
 # text output:
 grep -vi 'apikey' "$RUN/seed-<id>.out" | sed -E 's/[A-Za-z0-9]{30,}/<redacted>/g'
 # --output json, instead of the grep line:
-jq 'del(.users[].masterPasswordHash, .organizationApi.clientSecret)' "$RUN/seed-<id>.out"
+jq 'del(.users[].masterPasswordHash, .users[].userKeyB64, .organizationKeyB64, .organizationApi.clientSecret)' "$RUN/seed-<id>.out"
 grep -v $'\x1b' "$RUN/seed-<id>.err"
 rm "$RUN/seed-<id>".{out,err}   # only after the mangle-map and SSO-wiring reads below
 ```
@@ -102,9 +102,10 @@ Then match the running loop with `pgrep -f "[s]eed.sh"` (the brackets keep the p
    curl -s -u "$u:$p" ...
    ```
 
-3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys.
+3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys. A `PresetScene` response also holds, under `credentials`, every seeded user's master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`: print it only through `jq 'del(.result.credentials)'`, which keeps the IDs, counts and `mangleMap`, and delete the file when the checks are done.
 4. A guard rejection returns 400. Confirm it wrote no row.
-5. Before posting `OrganizationStripeBillingScene` or `UserStripeBillingScene`, follow step 6.1. Each calls Stripe.
+5. `PresetScene` seeds a preset over HTTP. Leave `mangle` at its default of true, and compare its counts with a CLI seed of the same preset. The `PlayItem` check in regression.md is the one exception to step 5.2: send that request with an `X-Play-Id` header, and say in the report that `DeleteOldPlayDataJob` deletes its rows after a day.
+6. Before posting `OrganizationStripeBillingScene` or `UserStripeBillingScene`, follow step 6.1. Each calls Stripe.
 
 ### 6. Stripe canary
 

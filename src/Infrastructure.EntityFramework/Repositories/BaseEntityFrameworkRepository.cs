@@ -1,10 +1,12 @@
 ﻿using System.Data.Common;
 using System.Text.Json;
 using AutoMapper;
+using Bit.Core.Repositories;
 using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
 using Bit.Infrastructure.EntityFramework.Repositories.Queries;
 using LinqToDB.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using User = Bit.Core.Entities.User;
 
@@ -39,6 +41,23 @@ public abstract class BaseEntityFrameworkRepository
         dbContext.Database.SetDbConnection(connection);
         dbContext.Database.UseTransaction(transaction);
         return dbContext;
+    }
+
+    /// <inheritdoc cref="IBaseRepository.ExecuteInTransactionAsync"/>
+    public async Task ExecuteInTransactionAsync(IEnumerable<DatabaseTransactionAction> actions)
+    {
+        await using var scope = ServiceScopeFactory.CreateAsyncScope();
+        var dbContext = GetDatabaseContext(scope);
+
+        // Disposing the uncommitted transaction rolls it back.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        var connection = dbContext.Database.GetDbConnection();
+        foreach (var action in actions)
+        {
+            await action(connection, transaction.GetDbTransaction());
+        }
+
+        await transaction.CommitAsync();
     }
 
     public void ClearChangeTracking()

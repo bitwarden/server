@@ -72,9 +72,15 @@ internal sealed class RecipeExecutor
             context.Ciphers.Count,
             context.Folders.Count,
             context.SsoIdentifier,
-            SeedCredentials.From(context.Organization, context.OrganizationApiKey, context.Registry.UserCredentials),
+            SeedCredentials.From(
+                context.Organization,
+                context.OrganizationApiKey,
+                context.OrgKeys?.Key,
+                context.Registry.UserCredentials),
             context.Owner?.GatewayCustomerId,
-            context.Owner?.GatewaySubscriptionId);
+            context.Owner?.GatewaySubscriptionId,
+            context.Projects.Count,
+            context.Secrets.Count);
 
         var progress = context.Progress;
         progress?.Report(new PhaseStarted(SeederPhases.CommittingToDatabase, null));

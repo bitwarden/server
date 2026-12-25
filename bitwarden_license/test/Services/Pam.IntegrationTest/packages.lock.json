@@ -1971,12 +1971,12 @@
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
           "Bitwarden.Server.Sdk.WebEssentials": "[0.5.0, )",
-          "Commercial.Core": "[2026.11.4, )",
-          "Commercial.Infrastructure.EntityFramework": "[2026.11.4, )",
-          "Core": "[2026.11.4, )",
+          "Commercial.Core": "[2026.12.0, )",
+          "Commercial.Infrastructure.EntityFramework": "[2026.12.0, )",
+          "Core": "[2026.12.0, )",
           "CurrentUser": "[0.0.1, )",
           "GlobalSettingsBridge": "[0.0.1, )",
-          "HttpExtensions": "[2026.11.4, )",
+          "HttpExtensions": "[2026.12.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.19.1, )",
           "OpenTelemetry.Extensions.Hosting": "[1.19.1, )",
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.15.2, )",
@@ -1986,8 +1986,8 @@
           "OpenTelemetry.Instrumentation.SqlClient": "[1.15.2, )",
           "OrganizationAuthorization": "[0.0.1, )",
           "OrganizationKeys": "[0.0.1, )",
-          "Pam": "[2026.11.4, )",
-          "SharedWeb": "[2026.11.4, )",
+          "Pam": "[2026.12.0, )",
+          "SharedWeb": "[2026.12.0, )",
           "Subscriptions.Organization": "[0.0.1, )",
           "Subscriptions.User": "[0.0.1, )",
           "Swashbuckle.AspNetCore": "[10.3.1, 10.3.1]"
@@ -1996,11 +1996,11 @@
       "api.integrationtest": {
         "type": "Project",
         "dependencies": {
-          "Api": "[2026.11.4, )",
-          "IntegrationTestCommon": "[2026.11.4, )",
+          "Api": "[2026.12.0, )",
+          "IntegrationTestCommon": "[2026.12.0, )",
           "Microsoft.Extensions.Diagnostics.Testing": "[9.10.0, 9.10.0]",
           "Microsoft.NET.Test.Sdk": "[18.0.1, )",
-          "Seeder": "[2026.11.4, )",
+          "Seeder": "[2026.12.0, )",
           "xunit": "[2.6.6, )"
         }
       },
@@ -2010,7 +2010,7 @@
       "commercial.core": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "CsvHelper": "[33.1.0, 33.1.0]"
         }
       },
@@ -2018,8 +2018,8 @@
         "type": "Project",
         "dependencies": {
           "AutoMapper": "[14.0.0, 14.0.0]",
-          "Core": "[2026.11.4, )",
-          "Infrastructure.EntityFramework": "[2026.11.4, )"
+          "Core": "[2026.12.0, )",
+          "Infrastructure.EntityFramework": "[2026.12.0, )"
         }
       },
       "common": {
@@ -2027,7 +2027,7 @@
         "dependencies": {
           "AutoFixture.AutoNSubstitute": "[4.18.1, )",
           "AutoFixture.Xunit2": "[4.18.1, )",
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "Kralizek.AutoFixture.Extensions.MockHttp": "[2.2.1, 2.2.1]",
           "Microsoft.Extensions.TimeProvider.Testing": "[10.11.0, 10.11.0]",
           "Microsoft.NET.Test.Sdk": "[18.0.1, )",
@@ -2111,7 +2111,7 @@
       "exceptionhandling": {
         "type": "Project",
         "dependencies": {
-          "HttpExtensions": "[2026.11.4, )"
+          "HttpExtensions": "[2026.12.0, )"
         }
       },
       "globalsettingsbridge": {
@@ -2129,7 +2129,7 @@
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
           "Bitwarden.Server.Sdk.WebEssentials": "[0.5.0, )",
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.19.1, )",
           "OpenTelemetry.Extensions.Hosting": "[1.19.1, )",
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.15.2, )",
@@ -2137,30 +2137,30 @@
           "OpenTelemetry.Instrumentation.Http": "[1.15.1, )",
           "OpenTelemetry.Instrumentation.Runtime": "[1.15.1, )",
           "OpenTelemetry.Instrumentation.SqlClient": "[1.15.2, )",
-          "Pam.Domain": "[2026.11.4, )",
-          "SharedWeb": "[2026.11.4, )",
+          "Pam.Domain": "[2026.12.0, )",
+          "SharedWeb": "[2026.12.0, )",
           "Subscriptions.Organization": "[0.0.1, )"
         }
       },
       "infrastructure.dapper": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "Dapper": "[2.1.66, 2.1.66]",
-          "Pam.Domain": "[2026.11.4, )"
+          "Pam.Domain": "[2026.12.0, )"
         }
       },
       "infrastructure.entityframework": {
         "type": "Project",
         "dependencies": {
           "AutoMapper": "[14.0.0, 14.0.0]",
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "DataMigrations": "[0.0.1, )",
           "Microsoft.EntityFrameworkCore.Relational": "[8.0.11, 8.0.11]",
           "Microsoft.EntityFrameworkCore.SqlServer": "[8.0.11, 8.0.11]",
           "Microsoft.EntityFrameworkCore.Sqlite": "[8.0.11, 8.0.11]",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[8.0.11, 8.0.11]",
-          "Pam.Domain": "[2026.11.4, )",
+          "Pam.Domain": "[2026.12.0, )",
           "Pomelo.EntityFrameworkCore.MySql": "[8.0.2, 8.0.2]",
           "linq2db": "[6.5.1, 6.5.1]",
           "linq2db.EntityFrameworkCore": "[8.9.0, 8.9.0]"
@@ -2169,12 +2169,12 @@
       "integrationtestcommon": {
         "type": "Project",
         "dependencies": {
-          "Common": "[2026.11.4, )",
+          "Common": "[2026.12.0, )",
           "Fido2.Models": "[4.0.1, 4.0.1]",
-          "Identity": "[2026.11.4, )",
+          "Identity": "[2026.12.0, )",
           "Microsoft.AspNetCore.Mvc.Testing": "[10.0.14, 10.0.14]",
-          "Migrator": "[2026.11.4, )",
-          "Seeder": "[2026.11.4, )"
+          "Migrator": "[2026.12.0, )",
+          "Seeder": "[2026.12.0, )"
         }
       },
       "invoicing": {
@@ -2182,7 +2182,7 @@
         "dependencies": {
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "Stripe.net": "[52.1.0, 52.1.0]"
         }
       },
@@ -2197,7 +2197,7 @@
       "migrator": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "Microsoft.Extensions.Logging": "[10.0.14, 10.0.14]",
           "dbup-sqlserver": "[7.2.0, 7.2.0]"
         }
@@ -2205,14 +2205,14 @@
       "organizationauthorization": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "CurrentUser": "[0.0.1, )"
         }
       },
       "organizationkeys": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "CurrentUser": "[0.0.1, )",
           "ExceptionHandling": "[0.0.1, )",
           "OrganizationAuthorization": "[0.0.1, )"
@@ -2221,10 +2221,10 @@
       "pam": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
-          "HttpExtensions": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
+          "HttpExtensions": "[2026.12.0, )",
           "OrganizationAuthorization": "[0.0.1, )",
-          "Pam.Domain": "[2026.11.4, )"
+          "Pam.Domain": "[2026.12.0, )"
         }
       },
       "pam.domain": {
@@ -2244,10 +2244,10 @@
         "type": "Project",
         "dependencies": {
           "Bogus": "[35.6.5, 35.6.5]",
-          "Core": "[2026.11.4, )",
-          "Infrastructure.EntityFramework": "[2026.11.4, )",
-          "RustSdk": "[2026.11.4, )",
-          "SharedWeb": "[2026.11.4, )"
+          "Core": "[2026.12.0, )",
+          "Infrastructure.EntityFramework": "[2026.12.0, )",
+          "RustSdk": "[2026.12.0, )",
+          "SharedWeb": "[2026.12.0, )"
         }
       },
       "serilogfilelogging": {
@@ -2261,9 +2261,9 @@
         "dependencies": {
           "Bitwarden.Server.Sdk.Environment": "[0.1.0, )",
           "Bitwarden.Server.Sdk.Features": "[1.5.0, )",
-          "Core": "[2026.11.4, )",
-          "Infrastructure.Dapper": "[2026.11.4, )",
-          "Infrastructure.EntityFramework": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
+          "Infrastructure.Dapper": "[2026.12.0, )",
+          "Infrastructure.EntityFramework": "[2026.12.0, )",
           "Microsoft.Bot.Builder.Integration.AspNet.Core": "[4.23.0, 4.23.0]",
           "Swashbuckle.AspNetCore.SwaggerGen": "[10.3.1, 10.3.1]"
         }
@@ -2274,7 +2274,7 @@
       "subscriptions.organization": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "ExceptionHandling": "[0.0.1, )",
           "Invoicing": "[0.0.1, )",
           "OrganizationAuthorization": "[0.0.1, )"
@@ -2283,7 +2283,7 @@
       "subscriptions.user": {
         "type": "Project",
         "dependencies": {
-          "Core": "[2026.11.4, )",
+          "Core": "[2026.12.0, )",
           "ExceptionHandling": "[0.0.1, )",
           "Invoicing": "[0.0.1, )"
         }
