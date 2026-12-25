@@ -2365,7 +2365,8 @@ public class CipherServiceTests
         var attachment = new CipherAttachment.MetaData
         {
             Size = 100,
-            FileName = "test.txt"
+            FileName = "test.txt",
+            Validated = false,
         };
 
         sutProvider.GetDependency<ICipherRepository>()
@@ -2377,6 +2378,162 @@ public class CipherServiceTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.UploadFileForExistingAttachmentAsync(stream, cipher, attachment, savingUserId, false));
         Assert.Equal("You do not have permissions to edit this.", exception.Message);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UploadFileForExistingAttachmentAsync_ValidatedAttachment_ThrowsBadRequestAndDoesNotTouchAttachment(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid savingUserId)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        cipher.UserId = null;
+
+        var attachment = new CipherAttachment.MetaData
+        {
+            AttachmentId = "attachment-id",
+            Size = 2 * 1024 * 1024,
+            FileName = "test.txt",
+            Validated = true,
+        };
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetCanEditByIdAsync(savingUserId, cipher.Id)
+            .Returns(true);
+
+        using var stream = new MemoryStream(new byte[1]);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UploadFileForExistingAttachmentAsync(stream, cipher, attachment, savingUserId, false));
+        Assert.Equal("Cipher attachment has already been uploaded.", exception.Message);
+
+        await sutProvider.GetDependency<IAttachmentStorageService>().DidNotReceiveWithAnyArgs()
+            .UploadNewAttachmentAsync(default!, default!, default!);
+        await sutProvider.GetDependency<IAttachmentStorageService>().DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default, default!);
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default, default!);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogCipherEventAsync(default!, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UploadFileForExistingAttachmentAsync_PendingAttachmentSizeMismatch_DeletesAttachment(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid savingUserId)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        cipher.UserId = null;
+
+        var attachment = new CipherAttachment.MetaData
+        {
+            AttachmentId = "attachment-id",
+            Size = 2 * 1024 * 1024,
+            FileName = "test.txt",
+            Validated = false,
+        };
+        cipher.SetAttachments(new Dictionary<string, CipherAttachment.MetaData>
+        {
+            { attachment.AttachmentId, attachment }
+        });
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetCanEditByIdAsync(savingUserId, cipher.Id)
+            .Returns(true);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(cipher.OrganizationId.Value)
+            .Returns(new Organization { Id = cipher.OrganizationId.Value, MaxStorageGb = 1, Storage = 0 });
+        sutProvider.GetDependency<IAttachmentStorageService>()
+            .ValidateFileAsync(cipher, attachment, Arg.Any<long>())
+            .Returns((false, 1L));
+
+        using var stream = new MemoryStream(new byte[1]);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.UploadFileForExistingAttachmentAsync(stream, cipher, attachment, savingUserId, false));
+        Assert.Equal("File received does not match expected file length.", exception.Message);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1)
+            .DeleteAttachmentAsync(cipher.Id, attachment.AttachmentId);
+        await sutProvider.GetDependency<IAttachmentStorageService>().Received(1)
+            .DeleteAttachmentAsync(cipher.Id, attachment);
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateAttachmentAsync_SizeMismatch_DeletesAttachmentRecord(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid savingUserId)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        cipher.UserId = null;
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetCanEditByIdAsync(savingUserId, cipher.Id)
+            .Returns(true);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(cipher.OrganizationId.Value)
+            .Returns(new Organization { Id = cipher.OrganizationId.Value, MaxStorageGb = 1, Storage = 0 });
+        sutProvider.GetDependency<IAttachmentStorageService>()
+            .ValidateFileAsync(cipher, Arg.Any<CipherAttachment.MetaData>(), Arg.Any<long>())
+            .Returns((false, 1L));
+
+        using var stream = new MemoryStream(new byte[100]);
+
+        await Assert.ThrowsAsync<Exception>(
+            () => sutProvider.Sut.CreateAttachmentAsync(cipher, stream, "test.txt", "key", 100, savingUserId));
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1)
+            .DeleteAttachmentAsync(cipher.Id, Arg.Any<string>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateAttachmentAsync_Success_PersistsAttachmentAsValidated(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher, Guid savingUserId)
+    {
+        cipher.OrganizationId = Guid.NewGuid();
+        cipher.UserId = null;
+        cipher.Attachments = null;
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetCanEditByIdAsync(savingUserId, cipher.Id)
+            .Returns(true);
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(cipher.OrganizationId.Value)
+            .Returns(new Organization { Id = cipher.OrganizationId.Value, MaxStorageGb = 1, Storage = 0 });
+        sutProvider.GetDependency<IAttachmentStorageService>()
+            .ValidateFileAsync(cipher, Arg.Any<CipherAttachment.MetaData>(), Arg.Any<long>())
+            .Returns((true, 100L));
+
+        using var stream = new MemoryStream(new byte[100]);
+
+        await sutProvider.Sut.CreateAttachmentAsync(cipher, stream, "test.txt", "key", 100, savingUserId);
+
+        await sutProvider.GetDependency<ICipherRepository>().Received(1)
+            .ReplaceAsync(Arg.Is<CipherDetails>(c =>
+                c.GetAttachments().Count == 1 && c.GetAttachments().Values.All(a => a.Validated)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task ValidateCipherAttachmentFile_ValidatedAttachmentSizeMismatch_ReturnsFalseAndDoesNotDelete(
+        SutProvider<CipherService> sutProvider, CipherDetails cipher)
+    {
+        var attachment = new CipherAttachment.MetaData
+        {
+            AttachmentId = "attachment-id",
+            Size = 2 * 1024 * 1024,
+            FileName = "test.txt",
+            Validated = true,
+        };
+
+        sutProvider.GetDependency<IAttachmentStorageService>()
+            .ValidateFileAsync(cipher, attachment, Arg.Any<long>())
+            .Returns((false, 1L));
+
+        var result = await sutProvider.Sut.ValidateCipherAttachmentFile(cipher, attachment);
+
+        Assert.False(result);
+        await sutProvider.GetDependency<ICipherRepository>().DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default, default!);
+        await sutProvider.GetDependency<IAttachmentStorageService>().DidNotReceiveWithAnyArgs()
+            .DeleteAttachmentAsync(default, default!);
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogCipherEventAsync(default!, default);
     }
 
     [Theory, BitAutoData]
