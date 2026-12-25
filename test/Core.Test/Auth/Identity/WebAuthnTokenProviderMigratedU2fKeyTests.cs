@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Identity.TokenProviders;
 using Bit.Core.Auth.Models;
+using Bit.Core.Auth.Services;
 using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Settings;
@@ -12,6 +13,7 @@ using Fido2NetLib.Objects;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
@@ -359,7 +361,8 @@ public class WebAuthnTokenProviderMigratedU2fKeyTests
         var serviceProvider = Substitute.For<IServiceProvider>();
         serviceProvider.GetService(typeof(IUserService)).Returns(userService);
 
-        var provider = new WebAuthnTokenProvider(serviceProvider, fido2, globalSettings);
+        var algorithmPolicy = new WebAuthnAlgorithmPolicy(globalSettings, NullLogger<WebAuthnAlgorithmPolicy>.Instance);
+        var provider = new WebAuthnTokenProvider(serviceProvider, fido2, globalSettings, algorithmPolicy);
         return new Harness(provider, fido2, globalSettings, user);
     }
 
