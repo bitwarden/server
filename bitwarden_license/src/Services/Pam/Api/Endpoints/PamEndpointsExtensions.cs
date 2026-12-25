@@ -7,6 +7,8 @@ using Bit.Services.Pam.AccessConnector.Api.Endpoints;
 using Bit.Services.Pam.AccessConnector.Api.Endpoints.Filters;
 using Bit.Services.Pam.AccessConnector.Rotation.Api.Endpoints;
 using Bit.Services.Pam.Api.Endpoints.Filters;
+using Bit.Services.Pam.Governance.Api.Endpoints;
+using Bit.Services.Pam.Governance.Api.Endpoints.Filters;
 
 namespace Bit.Services.Pam.Api.Endpoints;
 
@@ -24,6 +26,7 @@ public static class PamEndpointsExtensions
         endpoints.MapGroup("/access-requests").WithPamDefaults().MapAccessRequestEndpoints();
         endpoints.MapGroup("/organizations/{orgId:guid}/access-rules").WithPamDefaults().MapAccessRuleEndpoints();
         endpoints.MapGroup("/leases/ciphers/{id:guid}").WithPamDefaults().MapCipherLeaseEndpoints();
+        endpoints.MapGroup("/organizations/{orgId:guid}/pam/governance").WithPamGovernanceDefaults().MapGovernanceEndpoints();
 
         // Access connectors -- the admin surface. The connector fleet sits at the group root; rotation -- the target
         // systems credentials are rotated on, and the per-credential configs -- hangs beneath it.
@@ -43,6 +46,19 @@ public static class PamEndpointsExtensions
     /// flag.</summary>
     private static RouteGroupBuilder WithPamDefaults(this RouteGroupBuilder group) =>
         group.WithPamDefaults(Policies.Application, FeatureFlagKeys.Pam);
+
+    /// <summary>
+    /// The governance dashboard's reads: behind the governance flag as well as the base PAM flag, and withdrawn for an
+    /// organization that is disabled or lacks the plan. The entitlement filter is added last, so a disabled flag or
+    /// invalid query short-circuits ahead of the ability lookup.
+    /// </summary>
+    private static RouteGroupBuilder WithPamGovernanceDefaults(this RouteGroupBuilder group)
+    {
+        group.WithPamDefaults();
+        group.RequireFeature(FeatureFlagKeys.PamGovernance);
+        group.AddEndpointFilter<GovernanceEntitlementEndpointFilter>();
+        return group;
+    }
 
     /// <summary>
     /// The access connector's admin surface: behind the connector flag rather than the base PAM flag, and authorized

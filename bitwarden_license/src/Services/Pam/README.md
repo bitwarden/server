@@ -54,6 +54,7 @@ the whole authorization story:
 | Leases, access requests, rules, audit        | `Application`                                      | `Pam`                | A member's token                   |
 | `organizations/{orgId}/access-connectors/...` | `Application` + `ManageAccessConnectorRequirement` | `PamAccessConnector` | An Owner or Admin                  |
 | `access-connectors/rotation/...`             | `PamAccessConnector`                               | `PamAccessConnector` | An access connector's machine token |
+| `organizations/{orgId}/pam/governance/...`   | `Application` + `ViewGovernanceRequirement` (Owner, Admin, Custom with AccessReports) | `Pam` + `PamGovernance` | The governance dashboard; read-only, ids and counts only |
 
 Each group shares one cross-cutting chain: authorization, exception translation to
 `ErrorResponseModel`, the feature gate, and request-model validation. Nested groups inherit it, so a
@@ -71,6 +72,11 @@ the row they load). `PamLicenseGuard.RequireLicense` therefore runs inside the c
 placement is also load-bearing: activate checks below its idempotency guard so an already-running lease
 is still returned, and submit checks above rule resolution so the refusal cannot reveal whether the item
 is governed. A group-level policy would run ahead of both and change them.
+
+The governance group (`Governance/`) additionally runs `GovernanceEntitlementEndpointFilter`, which 404s an
+organization that is disabled or lacks `UsePam`. Its queries compose existing repository reads in memory (no stored
+procedures of their own); the item read loads cipher payloads and discards them, which is the known scale limit. The
+figure definitions live in the XML docs of the `Governance/Logic` types.
 
 ## Registration
 
