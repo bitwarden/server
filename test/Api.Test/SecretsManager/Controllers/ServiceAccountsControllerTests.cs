@@ -2,6 +2,7 @@
 using Bit.Api.SecretsManager.Controllers;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -64,6 +65,20 @@ public class ServiceAccountsControllerTests
                 Arg.Any<Guid>(), Arg.Any<AccessClientType>(), Arg.Any<bool>());
         Assert.NotEmpty(result.Data);
         Assert.Single(result.Data);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetServiceAccountsByOrganization_ServiceAccountCaller_Throws(
+        SutProvider<ServiceAccountsController> sutProvider, Guid orgId)
+    {
+        sutProvider.GetDependency<ICurrentContext>().AccessSecretsManager(orgId).Returns(true);
+        sutProvider.GetDependency<ICurrentContext>().IdentityClientType.Returns(IdentityClientType.ServiceAccount);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.ListByOrganizationAsync(orgId));
+
+        await sutProvider.GetDependency<IServiceAccountSecretsDetailsQuery>().DidNotReceiveWithAnyArgs()
+            .GetManyByOrganizationIdAsync(default, default, default, default);
     }
 
     [Theory]
