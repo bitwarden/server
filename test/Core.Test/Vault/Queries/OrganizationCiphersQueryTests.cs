@@ -90,6 +90,72 @@ public class OrganizationCiphersQueryTests
             c.CollectionIds.Any(cId => cId == otherCollectionId));
     }
 
+    [Theory, BitAutoData]
+    public async Task GetOrganizationCiphersForUser_ReturnsOrganizationCiphersWithTheirSharedCollections(
+        Guid organizationId, Guid userId, SutProvider<OrganizationCiphersQuery> sutProvider)
+    {
+        var firstCollectionId = Guid.NewGuid();
+        var secondCollectionId = Guid.NewGuid();
+
+        var cipherInTwoCollections = new CipherDetails { Id = Guid.NewGuid(), OrganizationId = organizationId };
+        var cipherInOneCollection = new CipherDetails { Id = Guid.NewGuid(), OrganizationId = organizationId };
+        // Reached through a collection the shared-collection query does not return (e.g. a default collection).
+        var cipherWithoutSharedCollection = new CipherDetails { Id = Guid.NewGuid(), OrganizationId = organizationId };
+        var otherOrganizationCipher = new CipherDetails { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid() };
+        var personalCipher = new CipherDetails { Id = Guid.NewGuid(), UserId = userId };
+        // Belongs to the organization, but the user has no access to it.
+        var inaccessibleCipherId = Guid.NewGuid();
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyByUserIdAsync(userId, withOrganizations: true)
+            .Returns(
+            [
+                personalCipher,
+                cipherInTwoCollections,
+                otherOrganizationCipher,
+                cipherWithoutSharedCollection,
+                cipherInOneCollection
+            ]);
+
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetManySharedByOrganizationIdAsync(organizationId)
+            .Returns(
+            [
+                new CollectionCipher { CollectionId = firstCollectionId, CipherId = inaccessibleCipherId },
+                new CollectionCipher { CollectionId = firstCollectionId, CipherId = cipherInTwoCollections.Id },
+                new CollectionCipher { CollectionId = secondCollectionId, CipherId = cipherInOneCollection.Id },
+                new CollectionCipher { CollectionId = secondCollectionId, CipherId = cipherInTwoCollections.Id },
+                new CollectionCipher { CollectionId = secondCollectionId, CipherId = inaccessibleCipherId }
+            ]);
+
+        var result = (await sutProvider.Sut.GetOrganizationCiphersForUser(organizationId, userId)).ToList();
+
+        Assert.Equal(
+            [cipherInTwoCollections.Id, cipherWithoutSharedCollection.Id, cipherInOneCollection.Id],
+            result.Select(c => c.Id));
+        Assert.Equal([firstCollectionId, secondCollectionId], result[0].CollectionIds);
+        Assert.Empty(result[1].CollectionIds);
+        Assert.Equal([secondCollectionId], result[2].CollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetOrganizationCiphersByCollectionIds_NoCollectionIds_ReturnsNoCiphers(
+        Guid organizationId, SutProvider<OrganizationCiphersQuery> sutProvider)
+    {
+        var cipher = new CipherOrganizationDetails { Id = Guid.NewGuid(), OrganizationId = organizationId };
+
+        sutProvider.GetDependency<ICipherRepository>()
+            .GetManyOrganizationDetailsByOrganizationIdAsync(organizationId)
+            .Returns([cipher]);
+        sutProvider.GetDependency<ICollectionCipherRepository>()
+            .GetManyByOrganizationIdAsync(organizationId)
+            .Returns([new CollectionCipher { CollectionId = Guid.NewGuid(), CipherId = cipher.Id }]);
+
+        var result = await sutProvider.Sut.GetOrganizationCiphersByCollectionIds(organizationId, []);
+
+        Assert.Empty(result);
+    }
+
 
     [Theory, BitAutoData]
     public async Task GetOrganizationLoginCiphers_ReturnsCiphersFromRepository(
