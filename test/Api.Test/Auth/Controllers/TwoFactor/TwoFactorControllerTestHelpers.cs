@@ -110,7 +110,7 @@ internal static class TwoFactorControllerTestHelpers
     public static void SetupOrganizationAccessToPass(SutProvider<TwoFactorController> sutProvider, Organization organization)
     {
         sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
+            .OrganizationOwner(default)
             .ReturnsForAnyArgs(true);
 
         sutProvider.GetDependency<IOrganizationRepository>()
