@@ -22,7 +22,7 @@ public class OrganizationCiphersQuery : IOrganizationCiphersQuery
     {
         var ciphers = await _cipherRepository.GetManyByUserIdAsync(userId, withOrganizations: true);
         var orgCiphers = ciphers.Where(c => c.OrganizationId == organizationId).ToList();
-        var orgCipherIds = orgCiphers.Select(c => c.Id);
+        var orgCipherIds = orgCiphers.Select(c => c.Id).ToHashSet();
 
         var collectionCiphers = await _collectionCipherRepository.GetManySharedByOrganizationIdAsync(organizationId);
         var collectionCiphersGroupDict = collectionCiphers
@@ -60,7 +60,7 @@ public class OrganizationCiphersQuery : IOrganizationCiphersQuery
     {
         var managedCollectionIds = collectionIds.ToHashSet();
         var allOrganizationCiphers = await GetAllOrganizationCiphers(organizationId);
-        return allOrganizationCiphers.Where(c => c.CollectionIds.Intersect(managedCollectionIds).Any());
+        return allOrganizationCiphers.Where(c => managedCollectionIds.Overlaps(c.CollectionIds));
     }
 
     public async Task<IEnumerable<CipherOrganizationDetailsWithCollections>>
