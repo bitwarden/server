@@ -1,6 +1,8 @@
 ﻿using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Encodings.Web;
+using System.Web;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Data;
@@ -17,6 +19,7 @@ using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -277,7 +280,68 @@ public class DynamicAuthenticationSchemeProviderTests
         Assert.True(oidcOptions.RequireHttpsMetadata);
     }
 
-    private class RecordingHandler : HttpMessageHandler
+    [Theory]
+    [BitAutoData("form_post", """["query","form_post"]""", null)]
+    [BitAutoData("query", """["query","fragment"]""", null)]
+    [BitAutoData("query", """["query","fragment"]""", "acr-1 acr-2")]
+    [BitAutoData("form_post", """["fragment"]""", null)]
+    [BitAutoData("form_post", null, null)]
+    public async Task ChallengeAsync_OidcConfig_SendsExpectedResponseModeAndConfiguredAcrValues(
+        string expectedResponseMode,
+        string? responseModesSupported,
+        string? acrValues,
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        var responseModesField = responseModesSupported == null
+            ? ""
+            : $", \"response_modes_supported\": {responseModesSupported}";
+        var discoveryDocument = $$"""{ "authorization_endpoint": "{{_authority}}/authorize"{{responseModesField}} }""";
+        ArrangeOidcScheme(sutProvider, organizationId, discoveryDocument, acrValues);
+
+        var redirect = await ChallengeOidcSchemeAsync(sutProvider, organizationId);
+
+        var query = HttpUtility.ParseQueryString(redirect.Query);
+        Assert.Equal(expectedResponseMode, query["response_mode"]);
+        Assert.Equal(acrValues, query["acr_values"]);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ChallengeAsync_OidcConfigWithFailingDiscovery_Throws(
+        Guid organizationId,
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider)
+    {
+        ArrangeOidcScheme(sutProvider, organizationId);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ChallengeOidcSchemeAsync(sutProvider, organizationId));
+
+        // The framework's "unable to obtain configuration" error, raised before it builds a redirect.
+        Assert.StartsWith("IDX20803", exception.Message);
+    }
+
+    // Uses the real framework handler, so these tests cover the redirect it sends.
+    private static async Task<Uri> ChallengeOidcSchemeAsync(
+        SutProvider<DynamicAuthenticationSchemeProvider> sutProvider,
+        Guid organizationId)
+    {
+        var scheme = await sutProvider.Sut.GetSchemeAsync(organizationId.ToString());
+        var oidcOptions = Assert.IsType<OpenIdConnectOptions>(((DynamicAuthenticationScheme)scheme).Options);
+        // The real formatter needs a distributed cache, which these tests do not cover.
+        oidcOptions.StateDataFormat = Substitute.For<ISecureDataFormat<AuthenticationProperties>>();
+        var optionsMonitor = Substitute.For<IOptionsMonitor<OpenIdConnectOptions>>();
+        optionsMonitor.Get(scheme.Name).Returns(oidcOptions);
+        var handler = new OpenIdConnectHandler(
+            optionsMonitor, Substitute.For<ILoggerFactory>(), HtmlEncoder.Default, UrlEncoder.Default);
+        var context = new DefaultHttpContext();
+
+        await handler.InitializeAsync(scheme, context);
+        await handler.ChallengeAsync(new AuthenticationProperties());
+
+        return new Uri(context.Response.Headers.Location.ToString());
+    }
+
+    private class RecordingHandler(string? discoveryDocument) : HttpMessageHandler
     {
         public List<Uri> Requests { get; } = [];
 
@@ -286,15 +350,19 @@ public class DynamicAuthenticationSchemeProviderTests
             CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return Task.FromResult(discoveryDocument == null
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(discoveryDocument) });
         }
     }
 
     private static RecordingHandler ArrangeOidcScheme(
         SutProvider<DynamicAuthenticationSchemeProvider> sutProvider,
-        Guid organizationId)
+        Guid organizationId,
+        string? discoveryDocument = null,
+        string? acrValues = null)
     {
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler(discoveryDocument);
         var httpMessageHandlerFactory = Substitute.For<IHttpMessageHandlerFactory>();
         httpMessageHandlerFactory
             .CreateHandler(DynamicAuthenticationSchemeProvider.OidcBackchannelHttpClientName)
@@ -322,6 +390,7 @@ public class DynamicAuthenticationSchemeProviderTests
             Authority = _authority,
             ClientId = "client-id",
             ClientSecret = "client-secret",
+            AcrValues = acrValues,
         });
         sutProvider.GetDependency<ISsoConfigRepository>()
             .GetByOrganizationIdAsync(organizationId)
