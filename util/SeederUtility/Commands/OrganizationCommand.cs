@@ -35,6 +35,9 @@ public class OrganizationCommand
             ConsoleOutput.PrintCountRow("Groups", result.GroupsCount);
             ConsoleOutput.PrintCountRow("Collections", result.CollectionsCount);
             ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
+            ConsoleOutput.PrintCountRow("Projects", result.ProjectsCount);
+            ConsoleOutput.PrintCountRow("Secrets", result.SecretsCount);
+            ConsoleOutput.PrintCountRow("MachineAccounts", result.MachineAccountsCount);
 
             if (args.StripeBilling)
             {

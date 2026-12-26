@@ -90,7 +90,7 @@ public class CreateMachineAccountsStepTests
         context.Registry.ProjectNameToId["ci-runners"] = _runnersId;
         context.Registry.ProjectNameToId["api (staging)"] = _stagingId;
 
-        new CreateMachineAccountsStep("api").Execute(context);
+        CreateMachineAccountsStep.FromFixture("api").Execute(context);
 
         return context;
     }

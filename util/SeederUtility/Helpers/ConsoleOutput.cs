@@ -6,7 +6,7 @@ namespace Bit.SeederUtility.Helpers;
 
 internal static class ConsoleOutput
 {
-    private const int _labelWidth = 14;
+    private const int _labelWidth = 15;
 
     private static readonly JsonSerializerOptions _indentedJson = new() { WriteIndented = true };
 

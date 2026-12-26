@@ -1,5 +1,4 @@
-﻿using Bit.Core.Billing.Enums;
-using Bit.Seeder.Extensions;
+﻿using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Steps;
@@ -45,6 +44,7 @@ internal sealed class SecretsManagerRegistration : IPresetRegistration
         else if (preset.Blocks.Secrets is { } secrets)
         {
             builder.AddSecrets(secrets.Count, secrets.Projects);
+            builder.AddMachineAccounts(secrets.MachineAccounts);
         }
 
         if (preset.Blocks.SecretsManagerGrants is { Count: > 0 } grants)
@@ -106,14 +106,16 @@ internal sealed class SecretsManagerRegistration : IPresetRegistration
         }
 
         var projectCount = catalog?.Projects.Count ?? secrets.Projects;
-        if (preset.PlanType is PlanType.Free && projectCount > 3)
+        var projectLimit = PlanFeatures.ResolveProjectLimit(preset.PlanType);
+        if (projectCount > projectLimit)
         {
             throw preset.Rejected(
-                $"has {projectCount} Secrets Manager projects, but the Free plan allows 3.");
+                $"has {projectCount} Secrets Manager projects, but the Free plan allows {projectLimit}.");
         }
 
         if (catalog is null)
         {
+            ValidateMachineAccountCount(preset, secrets.MachineAccounts, "asks for");
             return;
         }
 
@@ -151,12 +153,17 @@ internal sealed class SecretsManagerRegistration : IPresetRegistration
                 "more than once in 'machineAccounts'. Grants refer to machine accounts by name, so names must be unique.");
         }
 
+        ValidateMachineAccountCount(preset, machineAccounts.Count, $"uses secrets fixture '{fixture}', which has");
+    }
+
+    private static void ValidateMachineAccountCount(OrganizationPreset preset, int count, string source)
+    {
         var limit = PlanFeatures.ResolveMachineAccountLimit(
             preset.PlanType, preset.Organization.SecretsManager?.MachineAccountLimit);
-        if (machineAccounts.Count > limit)
+        if (count > limit)
         {
             throw preset.Rejected(
-                $"uses secrets fixture '{fixture}', which has {machineAccounts.Count} machine accounts, " +
+                $"{source} {count} machine accounts, " +
                 $"but the organization's limit is {limit}. Raise 'organization.secretsManager.machineAccountLimit', " +
                 "or remove machine accounts.");
         }

@@ -142,6 +142,7 @@ internal record SeedPresetSecrets
     public string? Fixture { get; init; }
     public int Count { get; init; }
     public int Projects { get; init; }
+    public int MachineAccounts { get; init; }
 }
 
 internal record SeedCollectionAssignment

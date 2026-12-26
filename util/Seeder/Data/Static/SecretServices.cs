@@ -28,10 +28,24 @@ internal static class SecretServices
 
     internal static string ProjectName(int projectIndex)
     {
-        var service = projectIndex / _environments.Length;
+        var (service, environment) = At(projectIndex);
+
+        return $"{service} ({environment})";
+    }
+
+    internal static string MachineAccountName(int machineAccountIndex)
+    {
+        var (service, environment) = At(machineAccountIndex);
+
+        return $"{service}-{environment}";
+    }
+
+    private static (string Service, string Environment) At(int index)
+    {
+        var service = index / _environments.Length;
         var pass = service / _names.Length;
         var name = _names[service % _names.Length];
 
-        return $"{(pass == 0 ? name : $"{name}-{pass + 1}")} ({_environments[projectIndex % _environments.Length]})";
+        return (pass == 0 ? name : $"{name}-{pass + 1}", _environments[index % _environments.Length]);
     }
 }

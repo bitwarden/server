@@ -96,6 +96,7 @@ Re-measure after changing a shape or the word list.
 - The first nine secrets take one kind each, so a small count still covers every kind.
 - Three consecutive projects are one service in production, staging and development. Their keys mostly match and their values are generated separately.
 - Every 20th secret is in no project, and about 1 in 5 has a note.
+- Generated machine accounts take their names from the same services and environments, such as `payments-api-staging`. `SecretServices` builds both names from an index, so they don't depend on the seed.
 - No value is usable: hosts end in `.example`, tokens have no real vendor's prefix, and PEM blocks hold random bytes under a `FAKE` label.
 
 ### Organizational Structures

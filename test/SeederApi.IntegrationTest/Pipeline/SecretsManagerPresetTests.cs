@@ -105,6 +105,30 @@ public sealed class SecretsManagerPresetTests : IDisposable
     }
 
     [Fact]
+    public async Task Preset_WithAMachineAccountCount_SeedsThatManyWithoutAccessAsync()
+    {
+        var reader = new StubSeedReader().Add($"presets.{_presetName}", new SeedPreset
+        {
+            Organization = new SeedPresetOrganization
+            {
+                Name = "Acme",
+                Domain = "acme.example",
+                Seats = 10,
+                SecretsManager = new SeedPresetSecretsManager()
+            },
+            Secrets = new SeedPresetSecrets { MachineAccounts = 3 }
+        });
+
+        var result = await SeedAsync(reader);
+
+        Assert.Equal(
+            ["payments-api-development", "payments-api-production", "payments-api-staging"],
+            _db.ServiceAccount.AsEnumerable().Select(a => Decrypt(a.Name, result)).Order());
+        Assert.Empty(_db.ApiKeys);
+        Assert.Empty(_db.AccessPolicies);
+    }
+
+    [Fact]
     public void Preset_WithAGrantThatBreaksARule_IsRejectedWithNothingToRun()
     {
         var reader = NewReader(new SeedSecretsManagerGrant { User = "julian.marsh", Project = "ci-runners", Read = false });
@@ -115,9 +139,10 @@ public sealed class SecretsManagerPresetTests : IDisposable
         Assert.Empty(_services);
     }
 
-    private async Task<PipelineExecutionResult> SeedAsync(params SeedSecretsManagerGrant[] grants)
+    private Task<PipelineExecutionResult> SeedAsync(params SeedSecretsManagerGrant[] grants) => SeedAsync(NewReader(grants));
+
+    private async Task<PipelineExecutionResult> SeedAsync(StubSeedReader reader)
     {
-        var reader = NewReader(grants);
         _services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
         _services.AddSingleton<IManglerService>(new NoOpManglerService());
         _services.AddSingleton<ISeedReader>(reader);

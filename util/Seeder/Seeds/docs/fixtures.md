@@ -46,7 +46,7 @@ Secrets Manager projects, secrets and machine accounts, in plaintext. The Seeder
 
 A preset that uses a secrets fixture also needs `organization.secretsManager`.
 
-See: `fixtures/secrets/enterprise-basic.json`
+See: `fixtures/secrets/enterprise-basic.json`, `fixtures/secrets/zero-knowledge-labs.json` (large, with values at each length limit)
 
 ## Naming Conventions
 

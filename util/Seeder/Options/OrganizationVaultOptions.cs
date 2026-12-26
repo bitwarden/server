@@ -42,6 +42,21 @@ public class OrganizationVaultOptions
     public int Ciphers { get; init; } = 0;
 
     /// <summary>
+    /// Number of Secrets Manager projects to create.
+    /// </summary>
+    public int Projects { get; init; }
+
+    /// <summary>
+    /// Number of Secrets Manager secrets to create. When <see cref="Projects"/> is 0, none is in a project.
+    /// </summary>
+    public int Secrets { get; init; }
+
+    /// <summary>
+    /// Number of Secrets Manager machine accounts to create, without access tokens or access policies.
+    /// </summary>
+    public int MachineAccounts { get; init; }
+
+    /// <summary>
     /// Number of groups to create.
     /// </summary>
     public int Groups { get; init; } = 0;

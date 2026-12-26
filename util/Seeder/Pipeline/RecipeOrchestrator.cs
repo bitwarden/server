@@ -134,6 +134,23 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
                 1 + CreateUsersStep.CountSeatOccupants(options.Users, options.RealisticStatusMix),
                 secretsManager.Seats,
                 secretsManager.MachineAccountLimit);
+
+            var projectLimit = PlanFeatures.ResolveProjectLimit(options.PlanType);
+            if (options.Projects > projectLimit)
+            {
+                throw new InvalidOperationException(
+                    $"Organization '{options.Name}' asks for {options.Projects} Secrets Manager projects, but the " +
+                    $"{options.PlanType} plan allows {projectLimit}.");
+            }
+
+            var machineAccountLimit =
+                PlanFeatures.ResolveMachineAccountLimit(options.PlanType, secretsManager.MachineAccountLimit);
+            if (options.MachineAccounts > machineAccountLimit)
+            {
+                throw new InvalidOperationException(
+                    $"Organization '{options.Name}' asks for {options.MachineAccounts} machine accounts, but its limit " +
+                    $"is {machineAccountLimit}. Raise the machine account limit, or ask for fewer.");
+            }
         }
 
         var recipeName = "from-options";
@@ -179,6 +196,16 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         {
             builder.AddFolders(options.Density);
             builder.AddCiphers(options.Ciphers, options.CipherTypeDistribution, options.PasswordDistribution, density: options.Density);
+        }
+
+        if (options.Secrets > 0 || options.Projects > 0)
+        {
+            builder.AddSecrets(options.Secrets, options.Projects);
+        }
+
+        if (options.MachineAccounts > 0)
+        {
+            builder.AddMachineAccounts(options.MachineAccounts);
         }
 
         if (options.StripeBilling is not null)

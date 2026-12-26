@@ -329,6 +329,18 @@ public class OrganizationArgsTests
         Assert.Contains("--use-sm", ex.Message);
     }
 
+    [Fact]
+    public void Validate_SmCountsWithoutSecretsManager_ThrowsNamingEachFlag()
+    {
+        var args = BaseArgs();
+        args.SmProjects = 5;
+        args.SmSecrets = 40;
+        args.SmMachineAccounts = 3;
+
+        var ex = Assert.Throws<ArgumentException>(args.Validate);
+        Assert.Contains("can use --sm-projects, --sm-secrets, --sm-machine-accounts. Add --use-sm", ex.Message);
+    }
+
     /// <summary>
     /// Keeps the arguments CommandDotNet parsed, without seeding.
     /// </summary>

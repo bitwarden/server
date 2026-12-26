@@ -717,6 +717,26 @@ public class PresetValidatorTests
     }
 
     [Fact]
+    public void MachineAccounts_CountAboveTheLimit_Throws()
+    {
+        var preset = new SeedPreset
+        {
+            Organization = new SeedPresetOrganization
+            {
+                Name = "Acme",
+                Domain = "acme.example",
+                Seats = 10,
+                SecretsManager = new SeedPresetSecretsManager { MachineAccountLimit = 60 }
+            },
+            Secrets = new SeedPresetSecrets { MachineAccounts = 61 }
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "features.vault", _reader));
+
+        Assert.Contains("asks for 61 machine accounts, but the organization's limit is 60", ex.Message);
+    }
+
+    [Fact]
     public void IndividualPreset_WithEveryOrganizationOnlyField_ThrowsNamingEachField()
     {
         var preset = new SeedPreset

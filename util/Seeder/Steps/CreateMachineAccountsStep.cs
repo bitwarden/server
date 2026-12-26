@@ -1,19 +1,33 @@
 ﻿using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
 
 namespace Bit.Seeder.Steps;
 
-internal sealed class CreateMachineAccountsStep(string fixtureName) : IStep
+internal sealed class CreateMachineAccountsStep : IStep
 {
+    private readonly Func<SeederContext, IEnumerable<SeedMachineAccount>> _resolveMachineAccounts;
+
+    private CreateMachineAccountsStep(Func<SeederContext, IEnumerable<SeedMachineAccount>> resolveMachineAccounts)
+    {
+        _resolveMachineAccounts = resolveMachineAccounts;
+    }
+
+    internal static CreateMachineAccountsStep FromFixture(string fixtureName) =>
+        new(context => context.SeedReader.Read<SeedSecretCatalog>($"secrets.{fixtureName}").MachineAccounts ?? []);
+
+    internal static CreateMachineAccountsStep FromCount(int count) =>
+        new(_ => Enumerable.Range(0, count)
+            .Select(i => new SeedMachineAccount { Name = SecretServices.MachineAccountName(i) }));
+
     public void Execute(SeederContext context)
     {
-        var catalog = context.SeedReader.Read<SeedSecretCatalog>($"secrets.{fixtureName}");
         var organizationId = context.RequireOrgId();
         var orgKey = context.RequireOrgKey();
 
-        foreach (var machineAccount in catalog.MachineAccounts ?? [])
+        foreach (var machineAccount in _resolveMachineAccounts(context))
         {
             var serviceAccount = ServiceAccountSeeder.Create(organizationId, orgKey, machineAccount.Name);
             context.ServiceAccounts.Add(serviceAccount);

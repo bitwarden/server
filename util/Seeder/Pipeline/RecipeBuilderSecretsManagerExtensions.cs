@@ -27,7 +27,13 @@ internal static class RecipeBuilderSecretsManagerExtensions
 
         internal RecipeBuilder UseMachineAccounts(string fixture)
         {
-            builder.AddStep(_ => new CreateMachineAccountsStep(fixture));
+            builder.AddStep(_ => CreateMachineAccountsStep.FromFixture(fixture));
+            return builder;
+        }
+
+        internal RecipeBuilder AddMachineAccounts(int count)
+        {
+            builder.AddStep(_ => CreateMachineAccountsStep.FromCount(count));
             return builder;
         }
 
