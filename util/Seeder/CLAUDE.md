@@ -58,7 +58,9 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 
 **Fixture/preset separation**: Fixtures (organizations, rosters, ciphers, secrets) are independent and never reference each other. The preset is the only layer that composes fixtures and defines cross-cutting relationships (folder assignments, favorites). See `Seeds/docs/architecture.md`.
 
-**Step order**: steps run in the order the builder registers them. `Pipeline/PresetLoader.cs` sets it for presets, and `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
+**Step order**: steps run in the order the builder registers them. `OrganizationPresetRegistrations.InStepOrder` (`Pipeline/Presets/`) sets it for organization presets, and the order of the builder calls inside each `Register` sets it within a block. `Pipeline/PresetLoader.cs` adds the Stripe step last and sets the order for individual presets. `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
+
+**Preset blocks**: each organization preset block has one class in `Pipeline/Presets/` that implements `IPresetRegistration`. Its rules go in `Validate`, its steps in `Register`, and its JSON keys in `OrganizationOnlyFields`, so an individual preset that sets them is rejected. To add a block, add the class and one line in `OrganizationPresetRegistrations`; don't add block code to `PresetLoader` or `PresetValidator`. A value that two or more registrations need goes on `OrganizationPreset`. A block that needs generated data also goes in the `GeneratorRegistration` condition. Test the rules through `PresetValidator.Validate` in `PresetValidatorTests`.
 
 **Organization opt-ins**: a new organization feature or subscription setting goes on `OrganizationOverrides`, as `UsePam` and `SecretsManager` do. Don't add a parameter to `CreateOrganizationStep` and the builder methods for it.
 
@@ -114,7 +116,7 @@ Density-aware steps accept an optional `DensityProfile` that controls relationsh
 
 A preset with an `accessShape` block (the `scale.*-migrated-cyberdyne*` presets) replaces the density group, collection and
 cipher-assignment algorithms with `CreateShapedGroupsStep` and `CreateShapedCollectionsStep`. Presets without
-`accessShape` are unchanged. `PresetValidator.ValidateAccessShape` rejects density settings the shape would ignore;
+`accessShape` are unchanged. `AccessRegistration` rejects density settings the shape would ignore;
 cipher types, permissions and orphan/archive/delete rates still apply. Shaped loops fail the run if they fall more
 than 1% short of a preset target (`ShapeTargets`).
 
