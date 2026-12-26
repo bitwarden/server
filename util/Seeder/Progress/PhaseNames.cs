@@ -1,6 +1,6 @@
-﻿namespace Bit.Seeder.Pipeline;
+﻿namespace Bit.Seeder.Progress;
 
-internal static class SeederPhases
+internal static class PhaseNames
 {
     internal const string CommittingToDatabase = "Committing to database";
     internal const string CreatingAttachments = "Creating attachments";

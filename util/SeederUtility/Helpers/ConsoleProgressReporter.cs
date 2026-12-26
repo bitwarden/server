@@ -1,28 +1,20 @@
 ﻿using Bit.Seeder.Options;
-using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 using Spectre.Console;
 
 namespace Bit.SeederUtility.Helpers;
 
-/// <summary>
-/// Renders <see cref="SeederProgressEvent"/> into a Spectre.Console <see cref="ProgressContext"/>.
-/// One <see cref="ProgressTask"/> per phase name.
-/// </summary>
-/// <remarks>
-/// Thread-safe: the task dictionary is guarded by a lock because <see cref="PhaseAdvanced"/> events
-/// can arrive from <see cref="Parallel.For"/> worker threads. <see cref="ProgressTask.Increment"/>
-/// itself is safe to call concurrently per Spectre.Console's documentation.
-/// </remarks>
-internal sealed class ConsoleProgressReporter(ProgressContext ctx) : IProgress<SeederProgressEvent>
+internal sealed class ConsoleProgressReporter(ProgressContext ctx) : IProgress<ProgressEvent>
 {
     private readonly Dictionary<string, ProgressTask> _tasks = new();
+    // PhaseAdvancedEvent can arrive from Parallel.For workers. ProgressTask.Increment takes its own lock.
     private readonly object _lock = new();
 
-    public void Report(SeederProgressEvent value)
+    void IProgress<ProgressEvent>.Report(ProgressEvent value)
     {
         switch (value)
         {
-            case PhaseStarted started:
+            case PhaseStartedEvent started:
                 lock (_lock)
                 {
                     if (_tasks.ContainsKey(started.Phase))
@@ -39,7 +31,7 @@ internal sealed class ConsoleProgressReporter(ProgressContext ctx) : IProgress<S
                 }
                 break;
 
-            case PhaseAdvanced advanced:
+            case PhaseAdvancedEvent advanced:
                 ProgressTask? advanceTask;
                 lock (_lock)
                 {
@@ -48,7 +40,7 @@ internal sealed class ConsoleProgressReporter(ProgressContext ctx) : IProgress<S
                 advanceTask?.Increment(advanced.Delta);
                 break;
 
-            case PhaseCompleted completed:
+            case PhaseCompletedEvent completed:
                 ProgressTask? completeTask;
                 lock (_lock)
                 {
@@ -64,20 +56,13 @@ internal sealed class ConsoleProgressReporter(ProgressContext ctx) : IProgress<S
         }
     }
 
-    /// <summary>
-    /// Awaits <paramref name="seed"/> inside a Spectre progress context, wiring a reporter
-    /// into <paramref name="deps"/>. The seeder's emitted events drive the live bars.
-    /// </summary>
-    /// <remarks>
-    /// Progress output is written to stderr so stdout remains clean for downstream consumers
-    /// that pipe the final summary rows (org ID, counts, etc.) into other tools.
-    /// </remarks>
     internal static Task<TResult> RunWithProgressAsync<TResult>(
         SeederDependencies deps,
         Func<SeederDependencies, Task<TResult>> seed)
     {
         var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
+            // Stdout carries only the CLI result.
             Out = new AnsiConsoleOutput(Console.Error),
         });
 

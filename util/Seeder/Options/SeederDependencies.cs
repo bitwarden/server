@@ -3,7 +3,7 @@ using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
-using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
@@ -26,10 +26,9 @@ public sealed record SeederDependencies(
     ILoggerFactory LoggerFactory)
 {
     /// <summary>
-    /// Optional progress reporter. When null, the pipeline runs silently.
-    /// Set via <c>with</c> expression from UI-facing callers (e.g., CLI).
+    /// Receives progress events. When null, the run reports no progress.
     /// </summary>
-    public IProgress<SeederProgressEvent>? Progress { get; init; }
+    public IProgress<ProgressEvent>? Progress { get; init; }
 
     /// <summary>
     /// Optional factory for the organization Stripe billing service. Required only by callers that opt into

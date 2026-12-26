@@ -2,6 +2,7 @@
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -19,8 +20,8 @@ internal sealed class CreateGroupsStep(int count, DensityProfile? density = null
         var groupIds = new List<Guid>(count);
         var groupUsers = new List<GroupUser>(hardenedOrgUserIds.Count);
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingGroups, count));
-        var ticker = new ProgressTicker(progress, SeederPhases.CreatingGroups, count);
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingGroups, count));
+        var ticker = new ProgressTicker(progress, PhaseNames.CreatingGroups, count);
 
         for (var i = 0; i < count; i++)
         {
@@ -69,7 +70,7 @@ internal sealed class CreateGroupsStep(int count, DensityProfile? density = null
 
         context.GroupUsers.AddRange(groupUsers);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingGroups));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingGroups));
     }
 
     internal int[] ComputeUsersPerGroup(int groupCount, int userCount)

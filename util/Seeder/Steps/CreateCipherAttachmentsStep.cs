@@ -3,6 +3,7 @@ using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -54,7 +55,7 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
         var progress = context.Progress;
         var total = itemsWithAttachments.Sum(i => i.Attachments!.Count);
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingAttachments, total));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingAttachments, total));
 
         foreach (var item in itemsWithAttachments)
         {
@@ -87,10 +88,10 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
                 using var stream = new MemoryStream(blob);
                 await storage.UploadNewAttachmentAsync(stream, cipher, meta);
 
-                progress?.Report(new PhaseAdvanced(SeederPhases.CreatingAttachments, 1));
+                progress?.Report(new PhaseAdvancedEvent(PhaseNames.CreatingAttachments, 1));
             }
         }
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingAttachments));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingAttachments));
     }
 }
