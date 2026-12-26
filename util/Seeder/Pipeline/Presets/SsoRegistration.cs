@@ -1,10 +1,19 @@
 ﻿using Bit.Core.AdminConsole.Enums;
 using Bit.Core.Auth.Enums;
+using Bit.Seeder.Models;
 
 namespace Bit.Seeder.Pipeline.Presets;
 
 internal sealed class SsoRegistration : IPresetRegistration
 {
+    IEnumerable<string> IPresetRegistration.OrganizationOnlyFields(SeedPreset preset)
+    {
+        if (preset.Sso is not null)
+        {
+            yield return "sso";
+        }
+    }
+
     void IPresetRegistration.Validate(OrganizationPreset preset)
     {
         var sso = preset.Blocks.Sso;

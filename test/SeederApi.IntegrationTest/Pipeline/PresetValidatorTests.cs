@@ -716,6 +716,38 @@ public class PresetValidatorTests
         Assert.Contains(presetCase.Expected, ex.Message);
     }
 
+    [Fact]
+    public void IndividualPreset_WithEveryOrganizationOnlyField_ThrowsNamingEachField()
+    {
+        var preset = new SeedPreset
+        {
+            User = new SeedPresetIndividualUser { Email = "ada@acme.example", Premium = false, MaxStorageGb = 0 },
+            Policies = new SeedPresetPolicies(),
+            Sso = new SeedPresetSso(),
+            Roster = new SeedPresetRoster(),
+            Users = new SeedPresetUsers(),
+            Groups = new SeedPresetGroups(),
+            Collections = new SeedPresetCollections(),
+            Density = new SeedPresetDensity(),
+            AccessShape = new SeedPresetAccessShape(),
+            CollectionAssignments = [new SeedCollectionAssignment { Cipher = "Payroll", Collection = "Finance" }],
+            Secrets = new SeedPresetSecrets(),
+            SecretsManagerGrants = [new SeedSecretsManagerGrant()],
+            DefaultCollections = new SeedPresetDefaultCollections(),
+            PersonalCiphers = new SeedPresetPersonalCiphers()
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "individual.ada", _reader));
+
+        string[] expected =
+        [
+            "accessShape", "collectionAssignments", "collections", "defaultCollections", "density", "groups",
+            "personalCiphers", "policies", "roster", "secrets", "secretsManagerGrants", "sso", "users"
+        ];
+        var named = ex.Message.Split("organization-only fields: ")[^1].TrimEnd('.').Split(", ");
+        Assert.Equal(expected, named.Order(StringComparer.Ordinal));
+    }
+
     public sealed record MachineAccountsPresetCase
     {
         public bool IsIndividual { get; init; }
