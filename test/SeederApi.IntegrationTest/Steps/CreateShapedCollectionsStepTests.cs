@@ -11,11 +11,11 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 public class CreateShapedCollectionsStepTests
 {
     [Fact]
-    public void Execute_TotalAssignments_SizesSumExactlyToTotal()
+    public async Task Execute_TotalAssignments_SizesSumExactlyToTotal()
     {
         var context = ContextWithMembers(20);
 
-        Run(context, 50, new SeedPresetAccessShape
+        await Run(context, 50, new SeedPresetAccessShape
         {
             Collections = new SeedPresetShapeCollections
             {
@@ -29,11 +29,11 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_HotCollections_TakeTheirExactSizesFirst()
+    public async Task Execute_HotCollections_TakeTheirExactSizesFirst()
     {
         var context = ContextWithMembers(20);
 
-        Run(context, 50, new SeedPresetAccessShape
+        await Run(context, 50, new SeedPresetAccessShape
         {
             Collections = new SeedPresetShapeCollections
             {
@@ -47,18 +47,18 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_CountBelowHotCollections_Throws()
+    public async Task Execute_CountBelowHotCollections_Throws()
     {
         var context = ContextWithMembers(20);
         var shape = new SeedPresetAccessShape { GroupGrants = new SeedPresetShapeGroupGrants { HotCollections = [10, 10, 10] } };
 
-        var ex = Assert.Throws<InvalidOperationException>(() => Run(context, 2, shape));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(context, 2, shape));
 
         Assert.Contains("collections.count (2) is smaller than the 3 hot-pair collections", ex.Message);
     }
 
     [Fact]
-    public void Execute_HotPairs_GrantEachHotGroupExactlyItsListedCollections()
+    public async Task Execute_HotPairs_GrantEachHotGroupExactlyItsListedCollections()
     {
         var shape = new SeedPresetAccessShape
         {
@@ -76,7 +76,7 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(100, 3, shape);
 
-        Run(context, 20, shape);
+        await Run(context, 20, shape);
 
         var hotGroups = context.Registry.HotGroupIds;
         Assert.Equal([0, 1], GrantedCollections(context, hotGroups[0]));
@@ -85,7 +85,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_EveryoneGroupCollections_GrantsEveryoneThatManyCollectionsOfOneOrTwoItems()
+    public async Task Execute_EveryoneGroupCollections_GrantsEveryoneThatManyCollectionsOfOneOrTwoItems()
     {
         var shape = new SeedPresetAccessShape
         {
@@ -103,7 +103,7 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(50, 1, shape);
 
-        Run(context, 40, shape);
+        await Run(context, 40, shape);
 
         var granted = GrantedCollections(context, context.Registry.EveryoneGroupId!.Value);
         Assert.Equal(5, granted.Count);
@@ -113,7 +113,7 @@ public class CreateShapedCollectionsStepTests
     [Theory]
     [InlineData(30, 20, 20)]
     [InlineData(10, 20, 10)]
-    public void Execute_WideGroups_FirstWideGroupGetsMaxGrantsCappedAtBlockSize(int maxGrants, int blockSize, int expected)
+    public async Task Execute_WideGroups_FirstWideGroupGetsMaxGrantsCappedAtBlockSize(int maxGrants, int blockSize, int expected)
     {
         var shape = WideGroupShape(new SeedPresetShapeWideGroups
         {
@@ -125,7 +125,7 @@ public class CreateShapedCollectionsStepTests
         });
         var context = ContextWithGroups(100, 30, shape);
 
-        Run(context, 60, shape);
+        await Run(context, 60, shape);
 
         // No hot, everyone or random grants, so every row is a wide grant. Later wide groups draw at most
         // MaxGrants, so the largest grant count is the first wide group's.
@@ -133,7 +133,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_WideGroups_GrantOnlyCollectionsWithAtMostBlockMaxItems()
+    public async Task Execute_WideGroups_GrantOnlyCollectionsWithAtMostBlockMaxItems()
     {
         var shape = WideGroupShape(new SeedPresetShapeWideGroups
         {
@@ -145,7 +145,7 @@ public class CreateShapedCollectionsStepTests
         });
         var context = ContextWithGroups(100, 30, shape);
 
-        Run(context, 60, shape);
+        await Run(context, 60, shape);
 
         Assert.NotEmpty(context.CollectionGroups);
         var index = CollectionIndex(context);
@@ -154,7 +154,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_WideGroups_PickOnlyGroupsWithAtMostMaxMembers()
+    public async Task Execute_WideGroups_PickOnlyGroupsWithAtMostMaxMembers()
     {
         var shape = WideGroupShape(new SeedPresetShapeWideGroups
         {
@@ -167,7 +167,7 @@ public class CreateShapedCollectionsStepTests
         });
         var context = ContextWithGroups(100, 30, shape);
 
-        Run(context, 60, shape);
+        await Run(context, 60, shape);
 
         var wideGroups = context.CollectionGroups.Select(cg => cg.GroupId).Distinct().ToList();
         Assert.Equal(5, wideGroups.Count);
@@ -175,30 +175,30 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_GroupGrantTotal_CountsEveryGrantKindAndStopsAtTotal()
+    public async Task Execute_GroupGrantTotal_CountsEveryGrantKindAndStopsAtTotal()
     {
         var shape = MixedShape();
         var context = ContextWithGroups(300, 40, shape);
 
-        Run(context, 120, shape);
+        await Run(context, 120, shape);
 
         // The random pass stops as soon as hot, everyone, wide, random and echo grants together reach the total
         Assert.Equal(shape.GroupGrants!.Total, context.CollectionGroups.Count);
     }
 
     [Fact]
-    public void Execute_GroupGrants_HaveNoDuplicateCollectionGroupPairs()
+    public async Task Execute_GroupGrants_HaveNoDuplicateCollectionGroupPairs()
     {
         var shape = MixedShape();
         var context = ContextWithGroups(300, 40, shape);
 
-        Run(context, 120, shape);
+        await Run(context, 120, shape);
 
         Assert.Equal(context.CollectionGroups.Count, context.CollectionGroups.Select(cg => (cg.CollectionId, cg.GroupId)).Distinct().Count());
     }
 
     [Fact]
-    public void Execute_MaxGrantsPerGroup_NoGroupExceedsCap()
+    public async Task Execute_MaxGrantsPerGroup_NoGroupExceedsCap()
     {
         // Only regular groups and no echo, so every row is a capped random grant; hot, everyone and wide grants
         // are excluded by building none
@@ -209,18 +209,18 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(100, 20, shape);
 
-        Run(context, 40, shape);
+        await Run(context, 40, shape);
 
         Assert.All(context.CollectionGroups.GroupBy(cg => cg.GroupId), g => Assert.True(g.Count() <= 3));
     }
 
     [Fact]
-    public void Execute_GrantedGroupRate_GrantsOnlyTheLargestRegularGroups()
+    public async Task Execute_GrantedGroupRate_GrantsOnlyTheLargestRegularGroups()
     {
         var context = ContextWithMembers(20);
         var groups = AddRegisteredGroups(context, [4, 9, 1, 7, 10, 2, 8, 3, 6, 5]);
 
-        Run(context, 20, new SeedPresetAccessShape
+        await Run(context, 20, new SeedPresetAccessShape
         {
             GroupGrants = new SeedPresetShapeGroupGrants { Total = 15, GrantedGroupRate = 0.3 },
         });
@@ -232,7 +232,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_EchoWithNestedChild_CopiesTheSourceGrantToTheChild()
+    public async Task Execute_EchoWithNestedChild_CopiesTheSourceGrantToTheChild()
     {
         var context = ContextWithMembers(20);
         var groups = AddRegisteredGroups(context, [10, 3]);
@@ -240,7 +240,7 @@ public class CreateShapedCollectionsStepTests
 
         // Rate 0.5 of 2 groups leaves only the source in the random pass. EchoRate 1 makes every attempt after the
         // first random grant an echo, so the child gets nothing but echoes.
-        Run(context, 30, new SeedPresetAccessShape
+        await Run(context, 30, new SeedPresetAccessShape
         {
             GroupGrants = new SeedPresetShapeGroupGrants { Total = 2, GrantedGroupRate = 0.5, EchoRate = 1 },
         });
@@ -250,7 +250,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_EchoWithoutChild_CopiesToOverlappingPeersNoBiggerThanTheSource()
+    public async Task Execute_EchoWithoutChild_CopiesToOverlappingPeersNoBiggerThanTheSource()
     {
         var context = ContextWithMembers(20);
         var groups = AddRegisteredGroups(context, [10, 4, 20]);
@@ -266,7 +266,7 @@ public class CreateShapedCollectionsStepTests
             new GroupUser { GroupId = bigPeer, OrganizationUserId = m2 },
         ]);
 
-        Run(context, 60, new SeedPresetAccessShape
+        await Run(context, 60, new SeedPresetAccessShape
         {
             GroupGrants = new SeedPresetShapeGroupGrants { Total = 40, GrantedGroupRate = 0.5, EchoRate = 0.5 },
         });
@@ -278,15 +278,15 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_GroupSizeBias_ShiftsRandomGrantsTowardSmallGroups()
+    public async Task Execute_GroupSizeBias_ShiftsRandomGrantsTowardSmallGroups()
     {
         // Ten 2-member and ten 50-member groups. Weight = members^-bias: bias 0 gives each half 0.5; bias 1 gives the
         // small half 0.5 / (0.5 + 0.02) ≈ 0.96. 200 grants give a standard deviation of 0.035 and 0.014.
-        double SmallGroupShare(double? bias)
+        async Task<double> SmallGroupShare(double? bias)
         {
             var context = ContextWithMembers(20);
             var groups = AddRegisteredGroups(context, [.. Enumerable.Repeat(2, 10), .. Enumerable.Repeat(50, 10)]);
-            Run(context, 100, new SeedPresetAccessShape
+            await Run(context, 100, new SeedPresetAccessShape
             {
                 GroupGrants = new SeedPresetShapeGroupGrants { Total = 200, GroupSizeBias = bias },
             });
@@ -294,18 +294,18 @@ public class CreateShapedCollectionsStepTests
             return (double)context.CollectionGroups.Count(cg => small.Contains(cg.GroupId)) / context.CollectionGroups.Count;
         }
 
-        Assert.InRange(SmallGroupShare(null), 0.38, 0.62);
-        Assert.InRange(SmallGroupShare(1), 0.9, 1.0);
+        Assert.InRange(await SmallGroupShare(null), 0.38, 0.62);
+        Assert.InRange(await SmallGroupShare(1), 0.9, 1.0);
     }
 
     [Fact]
-    public void Execute_LowCollectionPopularityAlpha_ConcentratesGrantsOnFewerCollections()
+    public async Task Execute_LowCollectionPopularityAlpha_ConcentratesGrantsOnFewerCollections()
     {
-        double TopTenthShare(double? alpha)
+        async Task<double> TopTenthShare(double? alpha)
         {
             var context = ContextWithMembers(20);
             AddRegisteredGroups(context, Enumerable.Repeat(5, 100).ToArray());
-            Run(context, 200, new SeedPresetAccessShape
+            await Run(context, 200, new SeedPresetAccessShape
             {
                 GroupGrants = new SeedPresetShapeGroupGrants { Total = 1000, CollectionPopularityAlpha = alpha },
             });
@@ -316,20 +316,20 @@ public class CreateShapedCollectionsStepTests
 
         // Uniform: 5 grants per collection on average, so the busiest 20 of 200 hold about 0.17. Pareto(1) weights put
         // over half of the weight on the top tenth; each collection still caps at the 100 groups.
-        Assert.InRange(TopTenthShare(null), 0.1, 0.25);
-        Assert.InRange(TopTenthShare(1.0), 0.4, 1.0);
+        Assert.InRange(await TopTenthShare(null), 0.1, 0.25);
+        Assert.InRange(await TopTenthShare(1.0), 0.4, 1.0);
     }
 
     [Fact]
-    public void Execute_NegativeCollectionSizeBias_FavorsSmallCollectionsForGroupGrants()
+    public async Task Execute_NegativeCollectionSizeBias_FavorsSmallCollectionsForGroupGrants()
     {
         // Half the collections hold 1 item, half 50. Weight = (items + 1)^bias: bias 0 gives each half 0.5; bias -1
         // gives the small half 0.5 / (0.5 + 1/51) ≈ 0.96. 300 grants give a standard deviation of 0.029 and 0.011.
-        double SmallCollectionShare(double? bias)
+        async Task<double> SmallCollectionShare(double? bias)
         {
             var context = ContextWithMembers(20);
             AddRegisteredGroups(context, Enumerable.Repeat(5, 20).ToArray());
-            Run(context, 100, new SeedPresetAccessShape
+            await Run(context, 100, new SeedPresetAccessShape
             {
                 Collections = new SeedPresetShapeCollections
                 {
@@ -346,19 +346,19 @@ public class CreateShapedCollectionsStepTests
                 / context.CollectionGroups.Count;
         }
 
-        Assert.InRange(SmallCollectionShare(null), 0.4, 0.6);
-        Assert.InRange(SmallCollectionShare(-1), 0.9, 1.0);
+        Assert.InRange(await SmallCollectionShare(null), 0.4, 0.6);
+        Assert.InRange(await SmallCollectionShare(-1), 0.9, 1.0);
     }
 
     [Fact]
-    public void Execute_GroupGrantsBeyondItsDepartment_SpillOverOrgWide()
+    public async Task Execute_GroupGrantsBeyondItsDepartment_SpillOverOrgWide()
     {
         var context = ContextWithMembers(20);
         var group = AddRegisteredGroups(context, [5])[0];
         context.Registry.GroupDepartments[group] = 0;
         context.Registry.DepartmentLocality = 1.0;
 
-        Run(context, 20, new SeedPresetAccessShape
+        await Run(context, 20, new SeedPresetAccessShape
         {
             Departments = new SeedPresetShapeDepartments { Count = 10 },
             GroupGrants = new SeedPresetShapeGroupGrants { Total = 10 },
@@ -371,55 +371,55 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_UngroupedBoost_RaisesUngroupedMembersShareOfDirectGrants()
+    public async Task Execute_UngroupedBoost_RaisesUngroupedMembersShareOfDirectGrants()
     {
         // Half the members are in a group. Equal affinities give the ungrouped half 0.5 of the picks; a boost of 9 gives
         // them 9 / 10 = 0.9. 1,000 grants give a standard deviation of 0.016 and 0.009.
-        double UngroupedShare(double? boost)
+        async Task<double> UngroupedShare(double? boost)
         {
             var context = ContextWithMembers(200);
             var group = AddRegisteredGroups(context, [100])[0];
             var grouped = context.Registry.HardenedOrgUserIds.Take(100).ToHashSet();
             context.GroupUsers.AddRange(grouped.Select(m => new GroupUser { GroupId = group, OrganizationUserId = m }));
-            Run(context, 50, new SeedPresetAccessShape
+            await Run(context, 50, new SeedPresetAccessShape
             {
                 DirectGrants = new SeedPresetShapeDirectGrants { Total = 1000, UserAffinityAlpha = 1000, UngroupedBoost = boost },
             });
             return (double)context.CollectionUsers.Count(cu => !grouped.Contains(cu.OrganizationUserId)) / context.CollectionUsers.Count;
         }
 
-        Assert.InRange(UngroupedShare(null), 0.42, 0.58);
-        Assert.InRange(UngroupedShare(9), 0.85, 0.95);
+        Assert.InRange(await UngroupedShare(null), 0.42, 0.58);
+        Assert.InRange(await UngroupedShare(9), 0.85, 0.95);
     }
 
     [Fact]
-    public void Execute_DirectGrantTotal_CreatesExactlyThatManyRows()
+    public async Task Execute_DirectGrantTotal_CreatesExactlyThatManyRows()
     {
         var context = ContextWithMembers(50);
 
-        Run(context, 30, new SeedPresetAccessShape { DirectGrants = new SeedPresetShapeDirectGrants { Total = 400 } });
+        await Run(context, 30, new SeedPresetAccessShape { DirectGrants = new SeedPresetShapeDirectGrants { Total = 400 } });
 
         Assert.Equal(400, context.CollectionUsers.Count);
     }
 
     [Fact]
-    public void Execute_DirectGrants_HaveNoDuplicateCollectionMemberPairs()
+    public async Task Execute_DirectGrants_HaveNoDuplicateCollectionMemberPairs()
     {
         // 90 of the 100 possible pairs, so duplicate draws are frequent
         var context = ContextWithMembers(10);
 
-        Run(context, 10, new SeedPresetAccessShape { DirectGrants = new SeedPresetShapeDirectGrants { Total = 90 } });
+        await Run(context, 10, new SeedPresetAccessShape { DirectGrants = new SeedPresetShapeDirectGrants { Total = 90 } });
 
         Assert.Equal(90, context.CollectionUsers.Select(cu => (cu.CollectionId, cu.OrganizationUserId)).Distinct().Count());
     }
 
     [Fact]
-    public void Execute_DepartmentLocality_InDepartmentShareOfGroupGrantsIsNearExpected()
+    public async Task Execute_DepartmentLocality_InDepartmentShareOfGroupGrantsIsNearExpected()
     {
         var shape = LocalityShape(new SeedPresetShapeGroupGrants { Total = 2000 }, directGrants: null);
         var context = ContextWithGroups(400, 400, shape);
 
-        Run(context, 400, shape);
+        await Run(context, 400, shape);
 
         var index = CollectionIndex(context);
         var registry = context.Registry;
@@ -431,12 +431,12 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_DepartmentLocality_InDepartmentShareOfDirectGrantsIsNearExpected()
+    public async Task Execute_DepartmentLocality_InDepartmentShareOfDirectGrantsIsNearExpected()
     {
         var shape = LocalityShape(groupGrants: null, new SeedPresetShapeDirectGrants { Total = 2000 });
         var context = ContextWithGroups(400, 10, shape);
 
-        Run(context, 400, shape);
+        await Run(context, 400, shape);
 
         var index = CollectionIndex(context);
         var memberIndex = MemberIndex(context);
@@ -447,11 +447,11 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_InactiveAccessRate_GivesAccessToTheMembersItsOwnStreamPicks()
+    public async Task Execute_InactiveAccessRate_GivesAccessToTheMembersItsOwnStreamPicks()
     {
         var context = ContextWithOneGroupPerMember(confirmed: 40, inactive: 400);
 
-        Run(context, 20, new SeedPresetAccessShape { InactiveAccessRate = 0.25 }, seed: 7);
+        await Run(context, 20, new SeedPresetAccessShape { InactiveAccessRate = 0.25 }, seed: 7);
 
         // Inactive access draws from new Random(seed + 3): one NextDouble per inactive member, plus one Next
         // for the twin when it lands under the rate
@@ -473,7 +473,7 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_InactiveMember_CopiesOneConfirmedMembersNonEveryoneGroupsAndDirectGrants()
+    public async Task Execute_InactiveMember_CopiesOneConfirmedMembersNonEveryoneGroupsAndDirectGrants()
     {
         var shape = new SeedPresetAccessShape
         {
@@ -487,7 +487,7 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(60, 20, shape, inactive: 40);
 
-        Run(context, 30, shape);
+        await Run(context, 30, shape);
 
         var registry = context.Registry;
         var everyone = registry.EveryoneGroupId!.Value;
@@ -504,31 +504,31 @@ public class CreateShapedCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_InactiveAccessRate_LeavesConfirmedMembersShapeUnchanged()
+    public async Task Execute_InactiveAccessRate_LeavesConfirmedMembersShapeUnchanged()
     {
         var members = NewIds(200);
         var inactive = NewIds(50);
         var shape = MixedShape();
 
-        var without = Output(members, inactive, shape with { InactiveAccessRate = 0 }, seed: 3, confirmedOnly: true);
-        var with = Output(members, inactive, shape with { InactiveAccessRate = 0.6 }, seed: 3, confirmedOnly: true);
+        var without = await Output(members, inactive, shape with { InactiveAccessRate = 0 }, seed: 3, confirmedOnly: true);
+        var with = await Output(members, inactive, shape with { InactiveAccessRate = 0.6 }, seed: 3, confirmedOnly: true);
 
         Assert.Equal(without, with);
     }
 
     [Fact]
-    public void Execute_DirectGrantTotalAboveMembersTimesCollections_Throws()
+    public async Task Execute_DirectGrantTotalAboveMembersTimesCollections_Throws()
     {
         var context = ContextWithMembers(5);
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Run(context, 4, new SeedPresetAccessShape { DirectGrants = new SeedPresetShapeDirectGrants { Total = 21 } }));
 
         Assert.Contains("20 direct grants but the preset asks for 21", ex.Message);
     }
 
     [Fact]
-    public void Execute_GroupGrantTotalAboveCaps_Throws()
+    public async Task Execute_GroupGrantTotalAboveCaps_Throws()
     {
         var shape = new SeedPresetAccessShape
         {
@@ -537,13 +537,13 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(50, 10, shape);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => Run(context, 40, shape));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(context, 40, shape));
 
         Assert.Contains("30 group grants but the preset asks for 31", ex.Message);
     }
 
     [Fact]
-    public void Execute_PinnedGrantsAboveGroupGrantTotal_Throws()
+    public async Task Execute_PinnedGrantsAboveGroupGrantTotal_Throws()
     {
         var shape = new SeedPresetAccessShape
         {
@@ -557,38 +557,38 @@ public class CreateShapedCollectionsStepTests
         };
         var context = ContextWithGroups(50, 1, shape);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => Run(context, 10, shape));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Run(context, 10, shape));
 
         Assert.Contains("made 3 hot-pair, everyone-group and wide-group grants, more than groupGrants.total (2)", ex.Message);
     }
 
     [Fact]
-    public void Execute_SameSeed_GivesIdenticalOutput()
+    public async Task Execute_SameSeed_GivesIdenticalOutput()
     {
         var members = NewIds(200);
         var inactive = NewIds(50);
         var shape = MixedShape() with { InactiveAccessRate = 0.5 };
 
-        Assert.Equal(Output(members, inactive, shape, seed: 5), Output(members, inactive, shape, seed: 5));
+        Assert.Equal(await Output(members, inactive, shape, seed: 5), await Output(members, inactive, shape, seed: 5));
     }
 
     [Fact]
-    public void Execute_DifferentSeed_GivesDifferentOutput()
+    public async Task Execute_DifferentSeed_GivesDifferentOutput()
     {
         var members = NewIds(200);
         var inactive = NewIds(50);
         var shape = MixedShape() with { InactiveAccessRate = 0.5 };
 
-        Assert.NotEqual(Output(members, inactive, shape, seed: 5), Output(members, inactive, shape, seed: 6));
+        Assert.NotEqual(await Output(members, inactive, shape, seed: 5), await Output(members, inactive, shape, seed: 6));
     }
 
     [Fact]
-    public void Execute_RegistersAlignedCollectionIdsSizesAndDepartments()
+    public async Task Execute_RegistersAlignedCollectionIdsSizesAndDepartments()
     {
         var shape = MixedShape();
         var context = ContextWithGroups(300, 40, shape);
 
-        Run(context, 120, shape);
+        await Run(context, 120, shape);
 
         var registry = context.Registry;
         Assert.Equal(context.Collections.Select(c => c.Id), registry.CollectionIds);
@@ -599,12 +599,12 @@ public class CreateShapedCollectionsStepTests
     [Theory]
     [InlineData(null, 1)]
     [InlineData(3, 3)]
-    public void Execute_MaxCollectionsPerCipher_IsCopiedToRegistry(int? configured, int expected)
+    public async Task Execute_MaxCollectionsPerCipher_IsCopiedToRegistry(int? configured, int expected)
     {
         var context = ContextWithMembers(10);
         context.Registry.MaxCollectionsPerCipher = 7;
 
-        Run(context, 5, new SeedPresetAccessShape
+        await Run(context, 5, new SeedPresetAccessShape
         {
             Collections = new SeedPresetShapeCollections { MaxCollectionsPerCipher = configured },
         });
@@ -754,7 +754,7 @@ public class CreateShapedCollectionsStepTests
         DirectGrants = directGrants is null ? null : directGrants with { UserAffinityAlpha = 1000 },
     };
 
-    private static List<string> Output(List<Guid> members, List<Guid> inactive, SeedPresetAccessShape shape, int seed, bool confirmedOnly = false)
+    private static async Task<List<string>> Output(List<Guid> members, List<Guid> inactive, SeedPresetAccessShape shape, int seed, bool confirmedOnly = false)
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
@@ -763,7 +763,7 @@ public class CreateShapedCollectionsStepTests
         new CreateShapedGroupsStep(40, shape, seed: 1).Execute(context);
         var groupUserCount = context.GroupUsers.Count;
 
-        Run(context, 120, shape, seed);
+        await Run(context, 120, shape, seed);
 
         var index = CollectionIndex(context);
         var names = context.Groups.ToDictionary(g => g.Id, g => g.Name);
@@ -779,8 +779,8 @@ public class CreateShapedCollectionsStepTests
             .ToList();
     }
 
-    private static void Run(SeederContext context, int count, SeedPresetAccessShape shape, int seed = 1) =>
-        new CreateShapedCollectionsStep(count, shape, PermissionDistributions.Enterprise, seed).Execute(context);
+    private static async Task Run(SeederContext context, int count, SeedPresetAccessShape shape, int seed = 1) =>
+        await new CreateShapedCollectionsStep(count, shape, PermissionDistributions.Enterprise, seed).ExecuteAsync(context);
 
     private static SeederContext ContextWithMembers(int memberCount, int inactive = 0)
     {

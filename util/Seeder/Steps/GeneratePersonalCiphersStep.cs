@@ -108,6 +108,9 @@ internal sealed class GeneratePersonalCiphersStep(
                 var baseOffset = offsets[u];
                 var localCiphers = new Cipher[localCount];
 
+                // Each user has their own keys. Parallel.For has no async body, so the load blocks.
+                using var vaultCryptoClient = VaultCryptoClientFactory.CreateForUserAsync(userDigest).GetAwaiter().GetResult();
+
                 for (var i = 0; i < localCount; i++)
                 {
                     var globalIndex = baseOffset + i;
@@ -115,7 +118,7 @@ internal sealed class GeneratePersonalCiphersStep(
                     var reprompt = repromptEveryNthCipher > 0 && globalIndex % repromptEveryNthCipher == 0
                         ? CipherRepromptType.Password
                         : CipherRepromptType.None;
-                    var cipher = CipherComposer.Compose(globalIndex, loginCount, cipherType, userDigest.SymmetricKey, companies, generator, passwordDistribution, userId: userDigest.UserId, reprompt: reprompt);
+                    var cipher = CipherComposer.Compose(globalIndex, loginCount, cipherType, vaultCryptoClient, companies, generator, passwordDistribution, userId: userDigest.UserId, reprompt: reprompt);
 
                     CipherComposer.AssignFolder(cipher, userDigest.UserId, i, userFolderIds);
 

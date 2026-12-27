@@ -1,18 +1,18 @@
 ﻿using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
-using Bit.RustSDK;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Factories;
 
 internal static class FolderSeeder
 {
-    internal static Folder Create(Guid userId, string userKeyBase64, string name)
+    internal static Folder Create(Guid userId, VaultCryptoClient vaultCryptoClient, string name)
     {
         return new Folder
         {
             Id = CombGuid.Generate(),
             UserId = userId,
-            Name = RustSdkService.EncryptString(name, userKeyBase64)
+            Name = vaultCryptoClient.EncryptFolder(new FolderAddEditRequest(name)).Name
         };
     }
 }

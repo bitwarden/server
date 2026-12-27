@@ -55,13 +55,14 @@ public class OrganizationCardCipherScene(
             ExpYear = request.ExpYear,
             Code = request.Code
         };
-        var cipher = CardCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+            request.OrganizationId, request.OrganizationKeyB64);
+        var cipher = CardCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Card,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            EncryptionKey = request.OrganizationKeyB64,
             OrganizationId = request.OrganizationId,
             UserId = null,
             Card = card

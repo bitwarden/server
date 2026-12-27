@@ -1,12 +1,13 @@
 ﻿using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Factories;
 
 internal static class SecureNoteCipherSeeder
 {
-    internal static Cipher Create(CipherSeed options)
+    internal static Cipher Create(VaultCryptoClient vaultCryptoClient, CipherSeed options)
     {
 
         var cipherView = new CipherViewDto
@@ -20,7 +21,7 @@ internal static class SecureNoteCipherSeeder
             Reprompt = (int)options.Reprompt
         };
 
-        var encrypted = CipherEncryption.Encrypt(cipherView, options.EncryptionKey!, options.CipherEncryption);
+        var encrypted = CipherEncryption.Encrypt(cipherView, vaultCryptoClient, options.CipherEncryption);
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToSecureNoteData(), CipherType.SecureNote, options.OrganizationId, options.UserId);
     }
 

@@ -2,11 +2,11 @@
 using Bit.Core.Settings;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Services;
-using Bit.RustSDK;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Services;
 using Bit.Seeder.Steps;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Microsoft.AspNetCore.DataProtection;
 using Xunit;
 
@@ -27,10 +27,9 @@ public sealed class CreateCipherAttachmentsStepTests : IDisposable
     public async Task Execute_SeedsAttachmentsAcrossAllVersionsAsync()
     {
         var context = BuildContext(out var baseDir);
-        var userKey = RustSdkService.GenerateUserKeys("attach-test@example.com", "asdfasdfasdf").Key;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, userKey));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
-        CreateCiphersStep.ForPersonalVault(_fixture).Execute(context);
+        await CreateCiphersStep.ForPersonalVault(_fixture).ExecuteAsync(context);
         await CreateCipherAttachmentsStep.ForPersonalVault(_fixture).ExecuteAsync(context);
 
         // v0 — one attachment with no attachment key; blob decryptable with the vault key.
@@ -87,7 +86,7 @@ public sealed class CreateCipherAttachmentsStepTests : IDisposable
         var cipher = new Cipher { Id = Guid.NewGuid(), Key = "2.fake|fake|fake" };
         context.Ciphers.Add(cipher);
         context.Registry.FixtureCipherNameToId["BadCombo"] = cipher.Id;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, "unused-vault-key"));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateCipherAttachmentsStep.ForPersonalVault("bad").ExecuteAsync(context));
@@ -121,7 +120,7 @@ public sealed class CreateCipherAttachmentsStepTests : IDisposable
         var cipher = new Cipher { Id = Guid.NewGuid(), Key = "2.fake|fake|fake" };
         context.Ciphers.Add(cipher);
         context.Registry.FixtureCipherNameToId["BadCombo"] = cipher.Id;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, "unused-vault-key"));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateCipherAttachmentsStep.ForPersonalVault("bad").ExecuteAsync(context));
@@ -145,10 +144,9 @@ public sealed class CreateCipherAttachmentsStepTests : IDisposable
         // A fixture that declares attachments but resolves to Noop storage would commit attachment
         // metadata with no blob written — the step must fail fast instead of silently succeeding.
         var context = BuildNoopContext(new SeedReader());
-        var userKey = RustSdkService.GenerateUserKeys("noop-test@example.com", "asdfasdfasdf").Key;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, userKey));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
-        CreateCiphersStep.ForPersonalVault(_fixture).Execute(context);
+        await CreateCiphersStep.ForPersonalVault(_fixture).ExecuteAsync(context);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateCipherAttachmentsStep.ForPersonalVault(_fixture).ExecuteAsync(context));
@@ -173,7 +171,7 @@ public sealed class CreateCipherAttachmentsStepTests : IDisposable
             ]
         };
         var context = BuildNoopContext(new SeederStepTestHelpers.StubSeedReader().Add("ciphers.none", seedFile));
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, "unused-vault-key"));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
         await CreateCipherAttachmentsStep.ForPersonalVault("none").ExecuteAsync(context); // must not throw
     }

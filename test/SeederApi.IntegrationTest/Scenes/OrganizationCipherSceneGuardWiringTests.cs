@@ -4,9 +4,9 @@ using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using NSubstitute;
 using Xunit;
 
@@ -14,9 +14,8 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 public class OrganizationCipherSceneGuardWiringTests
 {
-    private static readonly string _organizationKey = RustSdkService.GenerateOrganizationKeys().Key;
-
-    private readonly Organization _organization = new() { Id = Guid.NewGuid() };
+    private readonly Organization _organization;
+    private readonly string _organizationKey;
     private readonly Guid _memberUserId = Guid.NewGuid();
     private readonly IOrganizationRepository _organizationRepository = Substitute.For<IOrganizationRepository>();
     private readonly ICipherRepository _cipherRepository = Substitute.For<ICipherRepository>();
@@ -27,6 +26,7 @@ public class OrganizationCipherSceneGuardWiringTests
 
     public OrganizationCipherSceneGuardWiringTests()
     {
+        (_organization, _organizationKey) = TestKeys.NewOrganization();
         _organizationRepository.GetByIdAsync(_organization.Id).Returns(_organization);
         _organizationUserRepository.GetManyByManyUsersAsync(Arg.Any<IEnumerable<Guid>>()).Returns(
         [

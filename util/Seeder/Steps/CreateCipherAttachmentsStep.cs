@@ -42,13 +42,13 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
             return;
         }
 
-        var vaultKey = _personal
-            ? context.Registry.UserDigests[0].SymmetricKey
-            : context.RequireOrgKey();
-
         var reader = context.SeedReader;
         var storage = context.AttachmentStorageService;
         storage.ThrowIfNoAttachmentStore();
+        using var vaultCryptoClient = _personal
+            ? await VaultCryptoClientFactory.CreateForUserAsync(context.Registry.UserDigests[0])
+            : await VaultCryptoClientFactory.CreateForOrganizationAsync(
+                context.RequireOrganization(), context.RequireOrgKey());
         var cipherLookup = context.Ciphers.ToDictionary(c => c.Id);
         var nameToId = context.Registry.FixtureCipherNameToId;
 
@@ -77,7 +77,8 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
                 var (id, meta, blob) = AttachmentSeeder.Create(
                     fileBytes,
-                    vaultKey: vaultKey,
+                    vaultCryptoClient: vaultCryptoClient,
+                    organizationId: cipher.OrganizationId,
                     wrappedCipherKey: wrappedCipherKey,
                     fileName: displayName,
                     version: version);

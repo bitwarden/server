@@ -31,7 +31,8 @@ public class UserFolderScene(IUserRepository userRepository, IFolderRepository f
             throw new Exception($"User with ID {request.UserId} not found.");
         }
 
-        var folder = FolderSeeder.Create(request.UserId, request.UserKeyB64, request.FolderName);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var folder = FolderSeeder.Create(request.UserId, vaultCryptoClient, request.FolderName);
         await folderRepository.CreateAsync(folder);
 
         return new SceneResult<Result>(

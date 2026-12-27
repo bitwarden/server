@@ -1,38 +1,45 @@
 ﻿using Bit.Core.Utilities;
 using Bit.Core.Vault.Models.Data;
-using Bit.RustSDK;
 using Bit.Seeder.Enums;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Factories;
 
 /// <summary>
-/// Encrypts a single attachment (via the Rust FFI) and produces the server-side metadata plus the
+/// Encrypts a single attachment and produces the server-side metadata plus the
 /// EncArrayBuffer blob to be written to attachment storage.
 /// </summary>
 internal static class AttachmentSeeder
 {
     internal static (string Id, CipherAttachment.MetaData Meta, byte[] Blob) Create(
         byte[] fileBytes,
-        string vaultKey,
+        VaultCryptoClient vaultCryptoClient,
+        Guid? organizationId,
         string? wrappedCipherKey,
         string fileName,
         AttachmentSchemeType version)
     {
-        var encrypted = RustSdkService.EncryptAttachment(fileBytes, vaultKey, wrappedCipherKey, fileName, (uint)version);
-
         // Matches the production attachment id (see CipherService.CreateAttachmentAsync).
         var id = CoreHelpers.SecureRandomString(32, upper: false, special: false);
+
+        var encrypted = vaultCryptoClient.EncryptAttachment(
+            new AttachmentEncryptRequest(
+                organizationId?.ToString(),
+                wrappedCipherKey,
+                new AttachmentView(id, Url: null, Size: null, SizeName: null, FileName: fileName, Key: null),
+                fileBytes),
+            useAttachmentKey: version != AttachmentSchemeType.V0);
 
         var meta = new CipherAttachment.MetaData
         {
             // Set explicitly: AddAttachment does not populate it, and the storage service uses it for the blob path.
             AttachmentId = id,
-            FileName = encrypted.FileName,
-            Key = encrypted.Key,
-            Size = encrypted.Size,
+            FileName = encrypted.Attachment.FileName,
+            Key = encrypted.Attachment.Key,
+            Size = encrypted.Contents.Length,
         };
 
-        return (id, meta, encrypted.Data);
+        return (id, meta, encrypted.Contents);
     }
 
     internal static AttachmentSchemeType ParseVersion(string cipherName, string value) => value switch

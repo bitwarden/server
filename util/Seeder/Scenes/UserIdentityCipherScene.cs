@@ -80,12 +80,12 @@ public class UserIdentityCipherScene(IUserRepository userRepository, ICipherRepo
             PostalCode = request.PostalCode,
             Country = request.Country,
         };
-        var cipher = IdentityCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var cipher = IdentityCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Identity,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
             UserId = request.UserId,
             Identity = identity
         });

@@ -7,6 +7,7 @@ using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
+using Bit.Seeder.Factories;
 
 namespace Bit.Seeder.Extensions;
 
@@ -156,6 +157,14 @@ internal static class SeederRepositoryGuardExtensions
                 collectionRepository, organizationId, collectionIds))
             .Select(c => c.Id)
             .ToList();
+
+    internal static async Task<Sdk.VaultCryptoClient> CreateVaultCryptoClientOrThrowAsync(
+        this IOrganizationRepository organizationRepository, Guid organizationId, string organizationKey)
+    {
+        var organization = await organizationRepository.GetByIdAsync(organizationId)
+            ?? throw new InvalidOperationException($"Organization {organizationId} not found.");
+        return await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+    }
 
     public static async Task<List<Collection>> GetDistinctCollectionsOrThrowAsync(
         this IOrganizationRepository organizationRepository,

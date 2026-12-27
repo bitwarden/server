@@ -162,29 +162,31 @@ The Seeder uses the Rust SDK via FFI because it must behave like a real Bitwarde
 ### Pipeline path (fixture → entity)
 
 ```text
-SeedVaultItem → CipherSeed.FromSeedItem() → CipherSeed → {Type}CipherSeeder.Create(options) → CipherViewDto → core encryption (below)
+SeedVaultItem → CipherSeed.FromSeedItem() → CipherSeed → {Type}CipherSeeder.Create(vaultCryptoClient, options) → CipherViewDto → core encryption (below)
 ```
 
 ### Core encryption (shared by all paths)
 
 ```text
-CipherViewDto → JSON + [EncryptProperty] field paths → encrypt_fields, or encrypt_fields_with_cipher_key for cipherKey ciphers (Rust FFI, bitwarden_crypto) → EncryptedCipherDto → EncryptedCipherDtoExtensions → Server Cipher Entity
+CipherViewDto → JSON → VaultCryptoClient.EncryptCipher (bitwarden-seeder-server) → EncryptedCipherDto → EncryptedCipherDtoExtensions → Server Cipher Entity
 ```
 
 Shared logic: `Factories/CipherEncryption.cs`, `Models/EncryptedCipherDtoExtensions.cs`
 
-Every login URI must carry `uriChecksum` (set in `LoginCipherSeeder`): the SDK silently drops URIs without a valid checksum from items that have their own key.
+`Factories/VaultCryptoClientFactory.cs` loads the keys of an organization or an account and returns the `VaultCryptoClient`. Create one client for each key owner and reuse it for all items of that owner.
+
+The JSON of `CipherViewDto` must match the SDK's `CipherView`, which rejects unknown properties. Dates of driver's licenses and passports are calendar dates (`yyyy-MM-dd`).
 
 ## Rust Crypto Dependency
 
 The Seeder uses two native libraries:
 
-- `util/Seeder/rust` builds the sdk-internal crate `bitwarden-seeder-server`. It makes, loads and shares the keys of accounts, organizations and providers, and creates auth requests, KDF changes and organization invites. Call it through `SeederClient` in the generated bindings (`Sdk/`). After a change of its rev in `Cargo.toml`, run `util/Seeder/rust/generate-bindings.sh` and commit the result.
-- `util/RustSdk` encrypts vault and Secrets Manager data.
+- `util/Seeder/rust` builds the sdk-internal crate `bitwarden-seeder-server`. It makes, loads and shares the keys of accounts, organizations and providers, creates auth requests, KDF changes and organization invites, and encrypts folders, collections, ciphers and attachments. Call it through `SeederClient` in the generated bindings (`Sdk/`). After a change of its rev in `Cargo.toml`, run `util/Seeder/rust/generate-bindings.sh` and commit the result.
+- `util/RustSdk` encrypts Secrets Manager data.
 
-The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto`, plus `bitwarden_organization_crypto`. Pin both crates to the same sdk-internal rev. It does **not** depend on `bitwarden_vault`, because the seeder drives field selection via `[EncryptProperty]` attributes, not SDK cipher types.
+The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto`, plus `bitwarden_organization_crypto`. Pin both crates to the same sdk-internal rev.
 
-Before modifying encryption integration, run `RustSdkCipherTests` to validate roundtrip encryption.
+Before modifying encryption integration, run `VaultCryptoTests` and `CrossLibraryKeyTests` in `test/SeederApi.IntegrationTest`.
 
 ## Encryption Schemes (crypto taxonomy)
 
@@ -194,8 +196,6 @@ Seeded data spans two orthogonal encryption axes, defined in `Enums/CipherEncryp
 - **Attachment scheme version** (`attachmentVersion`): `v0` (no attachment key), `v1` (attachment key wrapped by the vault key), `v2` (attachment key wrapped by the cipher key).
 
 **Invariant:** a cipher and its attachments use the same strategy: `v2` requires a `cipherKey` host. `AttachmentSeeder.WrappedCipherKeyFor` (used by `CreateCipherAttachmentsStep` and `CipherAttachmentScene`) and `Seeds/schemas/cipher.schema.json` both enforce this; keep them in sync.
-
-**Wire mapping:** `AttachmentSchemeType.{V0,V1,V2}` casts to `u32 {0,1,2}` and is matched verbatim in `util/RustSdk/rust/src/attachment.rs`. The value *is* the version number. Do not reintroduce an offset.
 
 **Do not conflate with account Encryption V1/V2.** Attachment `v0/v1/v2` is key-wrapping only. Every symmetric `EncString` the seeder emits is Encryption-V1 type 2 (AES-256-CBC-HMAC). Org keys shared to members are RSA type 4, and no COSE/type-7 path exists. A future V2/COSE capability is a **separate** axis (a new enum), never a new attachment version.
 

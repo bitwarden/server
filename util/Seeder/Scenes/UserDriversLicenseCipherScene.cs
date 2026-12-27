@@ -23,13 +23,13 @@ public class UserDriversLicenseCipherScene(IUserRepository userRepository, ICiph
         public string? FirstName { get; set; }
         public string? MiddleName { get; set; }
         public string? LastName { get; set; }
-        public string? DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         public string? LicenseNumber { get; set; }
         public string? IssuingCountry { get; set; }
         public string? IssuingState { get; set; }
-        public string? IssueDate { get; set; }
+        public DateOnly? IssueDate { get; set; }
         public string? IssuingAuthority { get; set; }
-        public string? ExpirationDate { get; set; }
+        public DateOnly? ExpirationDate { get; set; }
         public string? LicenseClass { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
@@ -66,12 +66,12 @@ public class UserDriversLicenseCipherScene(IUserRepository userRepository, ICiph
             ExpirationDate = request.ExpirationDate,
             LicenseClass = request.LicenseClass
         };
-        var cipher = DriversLicenseCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var cipher = DriversLicenseCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
             UserId = request.UserId,
             DriversLicense = driversLicense
         });

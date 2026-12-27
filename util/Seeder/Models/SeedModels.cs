@@ -119,13 +119,13 @@ internal record SeedDriversLicense
     public string? FirstName { get; init; }
     public string? MiddleName { get; init; }
     public string? LastName { get; init; }
-    public string? DateOfBirth { get; init; }
+    public DateOnly? DateOfBirth { get; init; }
     public string? LicenseNumber { get; init; }
     public string? IssuingCountry { get; init; }
     public string? IssuingState { get; init; }
-    public string? IssueDate { get; init; }
+    public DateOnly? IssueDate { get; init; }
     public string? IssuingAuthority { get; init; }
-    public string? ExpirationDate { get; init; }
+    public DateOnly? ExpirationDate { get; init; }
     public string? LicenseClass { get; init; }
 }
 
@@ -133,7 +133,7 @@ internal record SeedPassport
 {
     public string? Surname { get; init; }
     public string? GivenName { get; init; }
-    public string? DateOfBirth { get; init; }
+    public DateOnly? DateOfBirth { get; init; }
     public string? Sex { get; init; }
     public string? BirthPlace { get; init; }
     public string? Nationality { get; init; }
@@ -141,8 +141,8 @@ internal record SeedPassport
     public string? PassportType { get; init; }
     public string? IssuingCountry { get; init; }
     public string? IssuingAuthority { get; init; }
-    public string? IssueDate { get; init; }
-    public string? ExpirationDate { get; init; }
+    public DateOnly? IssueDate { get; init; }
+    public DateOnly? ExpirationDate { get; init; }
     public string? NationalIdentificationNumber { get; init; }
 }
 

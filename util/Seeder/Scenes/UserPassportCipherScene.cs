@@ -22,7 +22,7 @@ public class UserPassportCipherScene(IUserRepository userRepository, ICipherRepo
         public required string Name { get; set; }
         public string? Surname { get; set; }
         public string? GivenName { get; set; }
-        public string? DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         public string? Sex { get; set; }
         public string? BirthPlace { get; set; }
         public string? Nationality { get; set; }
@@ -30,8 +30,8 @@ public class UserPassportCipherScene(IUserRepository userRepository, ICipherRepo
         public string? PassportType { get; set; }
         public string? IssuingCountry { get; set; }
         public string? IssuingAuthority { get; set; }
-        public string? IssueDate { get; set; }
-        public string? ExpirationDate { get; set; }
+        public DateOnly? IssueDate { get; set; }
+        public DateOnly? ExpirationDate { get; set; }
         public string? NationalIdentificationNumber { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
@@ -70,12 +70,12 @@ public class UserPassportCipherScene(IUserRepository userRepository, ICipherRepo
             ExpirationDate = request.ExpirationDate,
             NationalIdentificationNumber = request.NationalIdentificationNumber
         };
-        var cipher = PassportCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var cipher = PassportCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Passport,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
             UserId = request.UserId,
             Passport = passport
         });

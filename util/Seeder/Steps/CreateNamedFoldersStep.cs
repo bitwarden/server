@@ -6,9 +6,9 @@ namespace Bit.Seeder.Steps;
 /// <summary>
 /// Creates folders with explicit names for the first user, registering them as named folders for preset-driven assignments.
 /// </summary>
-internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IStep
+internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var userDigest = context.Registry.UserDigests[0];
         var emailPrefix = context.Registry.UserEmailPrefixToUserId
@@ -16,6 +16,8 @@ internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IStep
 
         var namedFolders = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var folderIds = new List<Guid>(folderNames.Count);
+
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(userDigest);
 
         foreach (var folderName in folderNames)
         {
@@ -25,7 +27,7 @@ internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IStep
                     $"Duplicate folder name '{folderName}' in folderNames list.");
             }
 
-            var folder = FolderSeeder.Create(userDigest.UserId, userDigest.SymmetricKey, folderName);
+            var folder = FolderSeeder.Create(userDigest.UserId, vaultCryptoClient, folderName);
             context.Folders.Add(folder);
             namedFolders[folderName] = folder.Id;
             folderIds.Add(folder.Id);

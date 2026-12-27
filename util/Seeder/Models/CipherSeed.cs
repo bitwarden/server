@@ -25,11 +25,6 @@ internal record CipherSeed
     public required string Name { get; init; }
 
     /// <summary>
-    /// Symmetric key (org key or user key) used for Rust FFI encryption.
-    /// </summary>
-    public string? EncryptionKey { get; init; }
-
-    /// <summary>
     /// How the cipher's fields are encrypted (user key vs. per-cipher key). Defaults to user key.
     /// </summary>
     public CipherEncryptionType CipherEncryption { get; init; } = CipherEncryptionType.UserKey;
@@ -63,6 +58,11 @@ internal record CipherSeed
     /// Plaintext login data (username, password, URIs). Non-null when Type is Login.
     /// </summary>
     public LoginViewDto? Login { get; init; }
+
+    /// <summary>
+    /// Plaintext former passwords of a login.
+    /// </summary>
+    public List<PasswordHistoryViewDto>? PasswordHistory { get; init; }
 
     /// <summary>
     /// Plaintext card data (cardholder, number, expiry). Non-null when Type is Card.
@@ -101,18 +101,9 @@ internal record CipherSeed
     public PassportViewDto? Passport { get; init; }
 
     /// <summary>
-    /// Validates that required fields are set before factory consumption.
-    /// Call after populating EncryptionKey via <c>with</c>.
-    /// </summary>
-    internal void Validate()
-    {
-        ArgumentException.ThrowIfNullOrEmpty(EncryptionKey);
-    }
-
-    /// <summary>
     /// Maps a deserialized <see cref="SeedVaultItem"/> into a <see cref="CipherSeed"/>,
     /// converting Seed* models to their ViewDto counterparts.
-    /// EncryptionKey, OrganizationId, and UserId are left null — callers set them via <c>with</c>.
+    /// OrganizationId and UserId are left null — callers set them via <c>with</c>.
     /// </summary>
     internal static CipherSeed FromSeedItem(SeedVaultItem item) => new()
     {
@@ -123,6 +114,7 @@ internal record CipherSeed
         Reprompt = item.Reprompt == 1 ? CipherRepromptType.Password : CipherRepromptType.None,
         Fields = MapFields(item.Fields),
         Login = MapLogin(item.Login),
+        PasswordHistory = MapPasswordHistory(item.Login?.PasswordHistory),
         Card = MapCard(item.Card),
         Identity = MapIdentity(item.Identity),
         SecureNote = item.Type == "secureNote" ? new SecureNoteViewDto { Type = 0 } : null,
@@ -185,8 +177,7 @@ internal record CipherSeed
             Fido2Credentials = login.Fido2Credentials?.Select(f => LoginCipherSeeder.CreateFido2Credential(
                 f.RpId ?? "example.com",
                 f.RpName ?? f.RpId ?? "Example",
-                f.UserName ?? login.Username ?? "user")).ToList(),
-            PasswordHistory = MapPasswordHistory(login.PasswordHistory)
+                f.UserName ?? login.Username ?? "user")).ToList()
         };
 
     private static List<PasswordHistoryViewDto>? MapPasswordHistory(List<SeedPasswordHistory>? history) =>
@@ -195,7 +186,8 @@ internal record CipherSeed
             var dto = new PasswordHistoryViewDto { Password = p.Password };
             if (p.LastUsedDate is not null)
             {
-                dto.LastUsedDate = DateTime.Parse(p.LastUsedDate, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+                dto.LastUsedDate = DateTime.Parse(p.LastUsedDate, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
             }
             return dto;
         }).ToList();

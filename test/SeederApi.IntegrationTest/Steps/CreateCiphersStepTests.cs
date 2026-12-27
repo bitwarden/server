@@ -1,11 +1,11 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
-using Bit.RustSDK;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Services;
 using Bit.Seeder.Steps;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Steps;
@@ -13,7 +13,7 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 public sealed class CreateCiphersStepTests
 {
     [Fact]
-    public void Execute_PersonalArchivedAndDeletedFlags_StampLifecycleState()
+    public async Task Execute_PersonalArchivedAndDeletedFlags_StampLifecycleState()
     {
         var seedFile = new SeedFile
         {
@@ -31,11 +31,11 @@ public sealed class CreateCiphersStepTests
 
         var reader = new SeederStepTestHelpers.StubSeedReader().Add("ciphers.lifecycle", seedFile);
         var context = NewContext(reader);
-        var userId = Guid.NewGuid();
-        var userKey = RustSdkService.GenerateUserKeys("lifecycle@example.com", "asdfasdfasdf").Key;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(userId, Guid.Empty, userKey));
+        var user = TestKeys.NewUserDigest();
+        var userId = user.UserId;
+        context.Registry.UserDigests.Add(user);
 
-        CreateCiphersStep.ForPersonalVault("lifecycle").Execute(context);
+        await CreateCiphersStep.ForPersonalVault("lifecycle").ExecuteAsync(context);
 
         var archived = ByName(context, "Archived");
         Assert.Contains(userId.ToString().ToUpperInvariant(), archived.Archives);
@@ -57,7 +57,7 @@ public sealed class CreateCiphersStepTests
     }
 
     [Fact]
-    public void Execute_OrgArchived_AttributesArchiveToOwner()
+    public async Task Execute_OrgArchived_AttributesArchiveToOwner()
     {
         var seedFile = new SeedFile { Items = [Login("OrgArchived") with { Archived = true }] };
         var reader = new SeederStepTestHelpers.StubSeedReader().Add("ciphers.orglifecycle", seedFile);
@@ -67,7 +67,7 @@ public sealed class CreateCiphersStepTests
         var ownerId = Guid.NewGuid();
         context.Owner = new User { Id = ownerId };
 
-        CreateCiphersStep.ForOrganization("orglifecycle").Execute(context);
+        await CreateCiphersStep.ForOrganization("orglifecycle").ExecuteAsync(context);
 
         var cipher = ByName(context, "OrgArchived");
         Assert.Contains(ownerId.ToString().ToUpperInvariant(), cipher.Archives);
@@ -77,7 +77,7 @@ public sealed class CreateCiphersStepTests
     [InlineData("bankAccount", CipherType.BankAccount)]
     [InlineData("driversLicense", CipherType.DriversLicense)]
     [InlineData("passport", CipherType.Passport)]
-    public void Execute_NewCipherType_CipherKey_DispatchesAndWrapsCipherKey(string type, CipherType expected)
+    public async Task Execute_NewCipherType_CipherKey_DispatchesAndWrapsCipherKey(string type, CipherType expected)
     {
         // Proves the dispatch arm exists for the type AND that the factory forwards cipherEncryption:
         // a cipherKey request must populate Cipher.Key (the per-cipher key wrapped by the vault key).
@@ -93,10 +93,9 @@ public sealed class CreateCiphersStepTests
 
         var reader = new SeederStepTestHelpers.StubSeedReader().Add("ciphers.newtype", new SeedFile { Items = [item] });
         var context = NewContext(reader);
-        var userKey = RustSdkService.GenerateUserKeys("newtype@example.com", "asdfasdfasdf").Key;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, userKey));
+        context.Registry.UserDigests.Add(TestKeys.NewUserDigest());
 
-        CreateCiphersStep.ForPersonalVault("newtype").Execute(context);
+        await CreateCiphersStep.ForPersonalVault("newtype").ExecuteAsync(context);
 
         var cipher = ByName(context, "NewType");
         Assert.Equal(expected, cipher.Type);

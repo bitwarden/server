@@ -7,6 +7,7 @@ using Bit.Core.Vault.Repositories;
 using Bit.RustSDK;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using NSubstitute;
 using Xunit;
 
@@ -14,9 +15,8 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 public class UserLoginCipherScenePasskeyTests
 {
-    private static readonly string _userKey = RustSdkService.GenerateUserKeys("passkey@example.com", "asdfasdfasdf").Key;
-
-    private readonly User _user = new() { Id = Guid.NewGuid(), Email = "passkey@example.com" };
+    private readonly User _user;
+    private readonly string _userKey;
     private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
     private readonly ICipherRepository _cipherRepository = Substitute.For<ICipherRepository>();
     private readonly IFolderRepository _folderRepository = Substitute.For<IFolderRepository>();
@@ -24,6 +24,7 @@ public class UserLoginCipherScenePasskeyTests
 
     public UserLoginCipherScenePasskeyTests()
     {
+        (_user, _userKey) = TestKeys.NewUser();
         _userRepository.GetByIdAsync(_user.Id).Returns(_user);
         _folderRepository.GetManyByUserIdAsync(_user.Id).Returns([]);
         _manglerService.GetMangleMap().Returns([]);
@@ -66,5 +67,5 @@ public class UserLoginCipherScenePasskeyTests
         Assert.Equal("display-name", Decrypt(passkey.UserDisplayName));
     }
 
-    private static string Decrypt(string encString) => RustSdkService.DecryptString(encString, _userKey);
+    private string Decrypt(string encString) => RustSdkService.DecryptString(encString, _userKey);
 }

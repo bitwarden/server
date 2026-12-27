@@ -10,6 +10,7 @@ using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Steps;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Steps;
@@ -33,13 +34,13 @@ public sealed class GeneratedLoginPasswordStrengthTests
         (CipherType.SecureNote, 0.40));
 
     [Fact]
-    public void GenerateCiphersStep_LoginsLeadTheTypeMix_LoginsCoverAllFiveStrengths()
+    public async Task GenerateCiphersStep_LoginsLeadTheTypeMix_LoginsCoverAllFiveStrengths()
     {
         var context = SeederStepTestHelpers.NewContext(new SeederSettings());
         SeederStepTestHelpers.PreloadOrganization(context);
         InitGeneratorStep.FromDomain(SeederStepTestHelpers.TestDomain).Execute(context);
 
-        new GenerateCiphersStep(_cipherCount, _loginsLeadTheMix).Execute(context);
+        await new GenerateCiphersStep(_cipherCount, _loginsLeadTheMix).ExecuteAsync(context);
 
         AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, context.RequireOrgKey());
     }
@@ -49,12 +50,12 @@ public sealed class GeneratedLoginPasswordStrengthTests
     {
         var context = SeederStepTestHelpers.NewContext(new SeederSettings());
         InitGeneratorStep.FromDomain(SeederStepTestHelpers.TestDomain).Execute(context);
-        var userKey = RustSdkService.GenerateUserKeys("personal-logins@example.com", "asdfasdfasdf").Key;
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.Empty, userKey));
+        var user = TestKeys.NewUserDigest();
+        context.Registry.UserDigests.Add(user);
 
         new GeneratePersonalCiphersStep(_cipherCount, _loginsLeadTheMix).Execute(context);
 
-        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, userKey);
+        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, user.SymmetricKey);
     }
 
     private static void AssertLoginsCoverAllFiveStrengths(

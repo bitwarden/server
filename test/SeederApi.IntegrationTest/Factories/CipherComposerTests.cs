@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
@@ -11,6 +12,7 @@ using Bit.Seeder.Data.Generators;
 using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Factories;
@@ -247,7 +249,7 @@ public class CipherComposerTests
     {
         // Every stride is coprime with 100 and the total is a multiple of 100, so each count is exact
         const int total = 1_000;
-        var logins = ComposeItems(CipherType.Login, total, RustSdkService.GenerateOrganizationKeys().Key)
+        var logins = ComposeItems(CipherType.Login, total, TestKeys.NewOrganization())
             .Select(cipher => JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!)
             .ToList();
 
@@ -263,7 +265,7 @@ public class CipherComposerTests
     [Fact]
     public void Compose_Login_StoresUrisWithoutTheLegacyTopLevelUri()
     {
-        var withUris = ComposeItems(CipherType.Login, 100, RustSdkService.GenerateOrganizationKeys().Key)
+        var withUris = ComposeItems(CipherType.Login, 100, TestKeys.NewOrganization())
             .Select(cipher => JsonNode.Parse(cipher.Data)!.AsObject())
             .Where(data => data.ContainsKey(nameof(CipherLoginData.Uris)))
             .ToList();
@@ -280,7 +282,7 @@ public class CipherComposerTests
     [InlineData(CipherType.Passport, 100)]
     public void Compose_Items_ItemKeyShareMatchesTheConstant(CipherType cipherType, int total)
     {
-        var items = ComposeItems(cipherType, total, RustSdkService.GenerateOrganizationKeys().Key);
+        var items = ComposeItems(cipherType, total, TestKeys.NewOrganization());
 
         Assert.Equal(CipherComposer.ItemKeysPer100 * total / 100, items.Count(cipher => cipher.Key is not null));
     }
@@ -296,7 +298,7 @@ public class CipherComposerTests
     [InlineData(CipherType.Passport)]
     public void Compose_EachType_ReturnsACipherOfThatType(CipherType cipherType)
     {
-        var cipher = Assert.Single(ComposeItems(cipherType, 1, RustSdkService.GenerateOrganizationKeys().Key));
+        var cipher = Assert.Single(ComposeItems(cipherType, 1, TestKeys.NewOrganization()));
 
         Assert.Equal(cipherType, cipher.Type);
     }
@@ -332,7 +334,7 @@ public class CipherComposerTests
         var total = OnePassLoginLimit;
         var companies = Companies.All;
 
-        var companiesWithUris = ComposeItems(CipherType.Login, total, RustSdkService.GenerateOrganizationKeys().Key)
+        var companiesWithUris = ComposeItems(CipherType.Login, total, TestKeys.NewOrganization())
             .Select((cipher, index) => (cipher, index))
             .Where(login => JsonNode.Parse(login.cipher.Data)!.AsObject().ContainsKey(nameof(CipherLoginData.Uris)))
             .Select(login => login.index % companies.Length)
@@ -346,13 +348,13 @@ public class CipherComposerTests
     public void Compose_LargeVault_SpreadsLoginsOverMoreSitesThanTheCompanyList()
     {
         const int total = 20_000;
-        var orgKey = RustSdkService.GenerateOrganizationKeys().Key;
+        var organization = TestKeys.NewOrganization();
 
-        var hosts = ComposeItems(CipherType.Login, total, orgKey)
+        var hosts = ComposeItems(CipherType.Login, total, organization)
             .Where(cipher => cipher.Key is null)
             .Select(cipher => JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris?.FirstOrDefault()?.Uri)
             .OfType<string>()
-            .Select(encrypted => new Uri(RustSdkService.DecryptString(encrypted, orgKey)).Host)
+            .Select(encrypted => new Uri(RustSdkService.DecryptString(encrypted, organization.OrganizationKey)).Host)
             .Distinct()
             .Count();
 
@@ -504,17 +506,18 @@ public class CipherComposerTests
     // Logins with their own key are skipped: the org key alone cannot decrypt them
     private static List<(PasswordStrength Strength, string Password)> DecryptUserKeyPasswordsByDrawnStrength(int total)
     {
-        var orgKey = RustSdkService.GenerateOrganizationKeys().Key;
-        return ComposeItems(CipherType.Login, total, orgKey)
+        var organization = TestKeys.NewOrganization();
+        return ComposeItems(CipherType.Login, total, organization)
             .Select((cipher, index) => (cipher, index))
             .Where(login => login.cipher.Key is null)
             .Select(login => (
                 PasswordDistributions.Realistic.Select(login.index, total),
-                RustSdkService.DecryptString(JsonSerializer.Deserialize<CipherLoginData>(login.cipher.Data)!.Password!, orgKey)))
+                RustSdkService.DecryptString(JsonSerializer.Deserialize<CipherLoginData>(login.cipher.Data)!.Password!, organization.OrganizationKey)))
             .ToList();
     }
 
-    private static List<Cipher> ComposeItems(CipherType cipherType, int total, string orgKey)
+    private static List<Cipher> ComposeItems(
+        CipherType cipherType, int total, (Organization Organization, string OrganizationKey) owner)
     {
         var generator = GeneratorContext.FromOptions(new OrganizationVaultOptions
         {
@@ -522,12 +525,13 @@ public class CipherComposerTests
             Domain = "composer.example",
             Users = 0
         });
-        var organizationId = Guid.NewGuid();
+        using var vaultCryptoClient = VaultCryptoClientFactory
+            .CreateForOrganizationAsync(owner.Organization, owner.OrganizationKey).GetAwaiter().GetResult();
 
         return Enumerable.Range(0, total)
             .Select(index => CipherComposer.Compose(
-                index, total, cipherType, orgKey, Companies.All, generator, PasswordDistributions.Realistic,
-                organizationId: organizationId))
+                index, total, cipherType, vaultCryptoClient, Companies.All, generator, PasswordDistributions.Realistic,
+                organizationId: owner.Organization.Id))
             .ToList();
     }
 

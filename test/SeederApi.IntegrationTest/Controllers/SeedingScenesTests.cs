@@ -64,6 +64,25 @@ public class SeedingScenesTests : IClassFixture<SeederApiApplicationFactory>, IA
     }
 
     [Fact]
+    public async Task SeedEndpoint_PassportDateNotIsoFormatted_ReturnsBadRequestNamingTheField()
+    {
+        var response = await _client.PostAsJsonAsync("/seed", new SeedRequestModel
+        {
+            Template = "UserPassportCipherScene",
+            Arguments = JsonSerializer.SerializeToElement(new
+            {
+                userId = Guid.NewGuid(),
+                userKeyB64 = "unused",
+                name = "Passport",
+                dateOfBirth = "01/31/1990"
+            })
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("$.dateOfBirth", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task SeedEndpoint_WithMissingRequiredField_ReturnsBadRequest()
     {
         // SingleUserScene requires 'email' field

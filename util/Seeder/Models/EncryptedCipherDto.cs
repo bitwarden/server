@@ -2,16 +2,22 @@
 
 namespace Bit.Seeder.Models;
 
+/// <summary>
+/// The encrypted cipher in the JSON format of the request that a client sends to the server.
+/// </summary>
 public class EncryptedCipherDto
 {
-    [JsonPropertyName("id")]
-    public Guid? Id { get; set; }
-
     [JsonPropertyName("organizationId")]
     public Guid? OrganizationId { get; set; }
 
     [JsonPropertyName("folderId")]
     public Guid? FolderId { get; set; }
+
+    /// <summary>
+    /// The whole content of a blob-encrypted cipher. Null for a cipher with field-level encryption.
+    /// </summary>
+    [JsonPropertyName("data")]
+    public string? Data { get; set; }
 
     [JsonPropertyName("name")]
     public string? Name { get; set; }
@@ -37,23 +43,20 @@ public class EncryptedCipherDto
     [JsonPropertyName("sshKey")]
     public EncryptedSshKeyDto? SshKey { get; set; }
 
-    // TODO: Remove JsonIgnore condition when Rust SDK supports BankAccount cipher type
     [JsonPropertyName("bankAccount")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EncryptedBankAccountDto? BankAccount { get; set; }
 
-    // TODO: Remove JsonIgnore condition when Rust SDK supports DriversLicense cipher type
     [JsonPropertyName("driversLicense")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EncryptedDriversLicenseDto? DriversLicense { get; set; }
 
-    // TODO: Remove JsonIgnore condition when Rust SDK supports Passport cipher type
     [JsonPropertyName("passport")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EncryptedPassportDto? Passport { get; set; }
 
     [JsonPropertyName("fields")]
     public List<EncryptedFieldDto>? Fields { get; set; }
+
+    [JsonPropertyName("passwordHistory")]
+    public List<EncryptedPasswordHistoryDto>? PasswordHistory { get; set; }
 
     [JsonPropertyName("favorite")]
     public bool Favorite { get; set; }
@@ -63,15 +66,6 @@ public class EncryptedCipherDto
 
     [JsonPropertyName("key")]
     public string? Key { get; set; }
-
-    [JsonPropertyName("creationDate")]
-    public DateTime CreationDate { get; set; }
-
-    [JsonPropertyName("revisionDate")]
-    public DateTime RevisionDate { get; set; }
-
-    [JsonPropertyName("deletedDate")]
-    public DateTime? DeletedDate { get; set; }
 }
 
 public class EncryptedLoginDto
@@ -93,9 +87,6 @@ public class EncryptedLoginDto
 
     [JsonPropertyName("fido2Credentials")]
     public List<EncryptedFido2CredentialDto>? Fido2Credentials { get; set; }
-
-    [JsonPropertyName("passwordHistory")]
-    public List<EncryptedPasswordHistoryDto>? PasswordHistory { get; set; }
 }
 
 public class EncryptedPasswordHistoryDto
@@ -256,8 +247,8 @@ public class EncryptedSshKeyDto
     [JsonPropertyName("publicKey")]
     public string? PublicKey { get; set; }
 
-    [JsonPropertyName("fingerprint")]
-    public string? Fingerprint { get; set; }
+    [JsonPropertyName("keyFingerprint")]
+    public string? KeyFingerprint { get; set; }
 }
 
 public class EncryptedBankAccountDto

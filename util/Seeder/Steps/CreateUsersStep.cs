@@ -143,7 +143,7 @@ internal sealed class CreateUsersStep(
             if (r.IsConfirmed)
             {
                 hardenedOrgUserIds.Add(r.OrgUser.Id);
-                userDigests.Add(new EntityRegistry.UserDigest(r.User.Id, r.OrgUser.Id, r.Keys.UserKey));
+                userDigests.Add(new EntityRegistry.UserDigest(r.User.Id, r.OrgUser.Id, r.Keys.UserKey, r.User.PrivateKey!));
             }
             else
             {

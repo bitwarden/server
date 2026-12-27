@@ -5,6 +5,7 @@ using Bit.Core.Vault.Enums;
 using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -63,11 +64,11 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
         public required Guid CipherId { get; init; }
     }
 
-    /// <summary>Owner resolution result: which key encrypts the cipher and which owner id it carries.</summary>
-    protected record CipherOwner(string EncryptionKey, Guid? OrganizationId, Guid? UserId);
+    /// <summary>Owner resolution result: which client encrypts the cipher and which owner id it carries.</summary>
+    private protected record CipherOwner(VaultCryptoClient VaultCryptoClient, Guid? OrganizationId, Guid? UserId);
 
-    /// <summary>Look up + validate the owner, returning the encryption key and owner ids.</summary>
-    protected abstract Task<CipherOwner> ResolveOwnerAsync(TRequest request);
+    /// <summary>Look up + validate the owner, returning the client with its keys and the owner ids.</summary>
+    private protected abstract Task<CipherOwner> ResolveOwnerAsync(TRequest request);
 
     /// <summary>Persist the cipher (with or without collection links).</summary>
     protected abstract Task PersistAsync(Cipher cipher, TRequest request);
@@ -75,13 +76,13 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
     public async Task<SceneResult<Result>> SeedAsync(TRequest request)
     {
         var owner = await ResolveOwnerAsync(request);
+        using var vaultCryptoClient = owner.VaultCryptoClient;
 
-        var cipher = LoginCipherSeeder.Create(new CipherSeed
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Login,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = owner.EncryptionKey,
             CipherEncryption = request.UseCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey,
             OrganizationId = owner.OrganizationId,
             UserId = owner.UserId,

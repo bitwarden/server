@@ -64,12 +64,12 @@ public class UserBankAccountCipherScene(IUserRepository userRepository, ICipherR
             Iban = request.Iban,
             BankContactPhone = request.BankContactPhone
         };
-        var cipher = BankAccountCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var cipher = BankAccountCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.BankAccount,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
             UserId = request.UserId,
             BankAccount = bankAccount
         });

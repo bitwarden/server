@@ -54,12 +54,12 @@ public class UserCardCipherScene(IUserRepository userRepository, ICipherReposito
             ExpYear = request.ExpYear,
             Code = request.Code
         };
-        var cipher = CardCipherSeeder.Create(new CipherSeed
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        var cipher = CardCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Card,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
             UserId = request.UserId,
             Card = card
         });
