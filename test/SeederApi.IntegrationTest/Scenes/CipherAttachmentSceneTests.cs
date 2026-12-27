@@ -196,11 +196,10 @@ public class CipherAttachmentSceneTests
 
     private static Cipher CreateCipher(
         VaultCryptoClient vaultCryptoClient, CipherEncryptionType encryption, Guid? userId = null, Guid? organizationId = null) =>
-        LoginCipherSeeder.Create(new CipherSeed
+        LoginCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Login,
             Name = "Host",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = encryption,
             UserId = userId,
             OrganizationId = organizationId,

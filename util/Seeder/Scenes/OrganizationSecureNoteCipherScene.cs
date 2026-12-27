@@ -42,13 +42,12 @@ public class OrganizationSecureNoteCipherScene(
 
         using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
             request.OrganizationId, request.OrganizationKeyB64);
-        var cipher = SecureNoteCipherSeeder.Create(new CipherSeed
+        var cipher = SecureNoteCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = request.OrganizationId,
             UserId = null
         });

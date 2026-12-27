@@ -67,12 +67,11 @@ public class UserDriversLicenseCipherScene(IUserRepository userRepository, ICiph
             LicenseClass = request.LicenseClass
         };
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
-        var cipher = DriversLicenseCipherSeeder.Create(new CipherSeed
+        var cipher = DriversLicenseCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCryptoClient = vaultCryptoClient,
             UserId = request.UserId,
             DriversLicense = driversLicense
         });

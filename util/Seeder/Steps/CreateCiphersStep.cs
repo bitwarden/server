@@ -80,21 +80,19 @@ internal sealed class CreateCiphersStep : IAsyncStep
             var item = seedFile.Items[i];
             var options = CipherSeed.FromSeedItem(item) with
             {
-                VaultCryptoClient = vaultCryptoClient,
                 OrganizationId = organizationId,
                 UserId = userId
             };
-            options.Validate();
             var cipher = options.Type switch
             {
-                CipherType.Login => LoginCipherSeeder.Create(options),
-                CipherType.Card => CardCipherSeeder.Create(options),
-                CipherType.Identity => IdentityCipherSeeder.Create(options),
-                CipherType.SecureNote => SecureNoteCipherSeeder.Create(options),
-                CipherType.SSHKey => SshKeyCipherSeeder.Create(options),
-                CipherType.BankAccount => BankAccountCipherSeeder.Create(options),
-                CipherType.DriversLicense => DriversLicenseCipherSeeder.Create(options),
-                CipherType.Passport => PassportCipherSeeder.Create(options),
+                CipherType.Login => LoginCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.Card => CardCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.Identity => IdentityCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.SecureNote => SecureNoteCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.SSHKey => SshKeyCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.BankAccount => BankAccountCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.DriversLicense => DriversLicenseCipherSeeder.Create(vaultCryptoClient, options),
+                CipherType.Passport => PassportCipherSeeder.Create(vaultCryptoClient, options),
                 _ => throw new ArgumentOutOfRangeException(nameof(options), $"Unsupported cipher type: {options.Type}")
             };
 

@@ -78,12 +78,11 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
         var owner = await ResolveOwnerAsync(request);
         using var vaultCryptoClient = owner.VaultCryptoClient;
 
-        var cipher = LoginCipherSeeder.Create(new CipherSeed
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Login,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = request.UseCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey,
             OrganizationId = owner.OrganizationId,
             UserId = owner.UserId,

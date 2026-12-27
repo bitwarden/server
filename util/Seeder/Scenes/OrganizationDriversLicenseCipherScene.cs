@@ -67,13 +67,12 @@ public class OrganizationDriversLicenseCipherScene(
         };
         using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
             request.OrganizationId, request.OrganizationKeyB64);
-        var cipher = DriversLicenseCipherSeeder.Create(new CipherSeed
+        var cipher = DriversLicenseCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = request.OrganizationId,
             UserId = null,
             DriversLicense = driversLicense

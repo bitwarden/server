@@ -1,12 +1,13 @@
 ﻿using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Factories;
 
 internal static class SshKeyCipherSeeder
 {
-    internal static Cipher Create(CipherSeed options)
+    internal static Cipher Create(VaultCryptoClient vaultCryptoClient, CipherSeed options)
     {
 
         var cipherView = new CipherViewDto
@@ -26,7 +27,7 @@ internal static class SshKeyCipherSeeder
             Reprompt = (int)options.Reprompt
         };
 
-        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCryptoClient!, options.CipherEncryption);
+        var encrypted = CipherEncryption.Encrypt(cipherView, vaultCryptoClient, options.CipherEncryption);
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToSshKeyData(), CipherType.SSHKey, options.OrganizationId, options.UserId);
     }
 

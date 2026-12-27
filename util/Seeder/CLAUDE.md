@@ -162,7 +162,7 @@ The Seeder uses the Rust SDK via FFI because it must behave like a real Bitwarde
 ### Pipeline path (fixture → entity)
 
 ```text
-SeedVaultItem → CipherSeed.FromSeedItem() → CipherSeed → {Type}CipherSeeder.Create(options) → CipherViewDto → core encryption (below)
+SeedVaultItem → CipherSeed.FromSeedItem() → CipherSeed → {Type}CipherSeeder.Create(vaultCryptoClient, options) → CipherViewDto → core encryption (below)
 ```
 
 ### Core encryption (shared by all paths)

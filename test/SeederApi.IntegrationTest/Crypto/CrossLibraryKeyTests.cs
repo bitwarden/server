@@ -104,11 +104,10 @@ public class CrossLibraryKeyTests
         var (user, userKey) = TestKeys.NewUser();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
 
-        var cipher = SecureNoteCipherSeeder.Create(new CipherSeed
+        var cipher = SecureNoteCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = _plaintext,
-            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id
         });
 

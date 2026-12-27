@@ -197,7 +197,7 @@ internal static class CipherComposer
         };
 
         var noteRank = Spread(index, 13, 5);
-        return LoginCipherSeeder.Create(new CipherSeed
+        return LoginCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Login,
             Name = $"{company.Name} ({company.Category})",
@@ -205,7 +205,6 @@ internal static class CipherComposer
                 ? generator.LoginNotes.GenerateByIndex(index, noteRank, NotesPer100Logins, company.Category.ToString())
                 : null,
             Fields = Spread(index, 17, 7) < FieldsPer100Logins ? generator.CustomField.GenerateByIndex(index) : null,
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -313,11 +312,10 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var card = generator.Card.GenerateByIndex(index);
-        return CardCipherSeeder.Create(new CipherSeed
+        return CardCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Card,
             Name = $"{card.CardholderName}'s {card.Brand}",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -340,11 +338,10 @@ internal static class CipherComposer
         {
             name += $" ({identity.Company})";
         }
-        return IdentityCipherSeeder.Create(new CipherSeed
+        return IdentityCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Identity,
             Name = name,
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -362,12 +359,11 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var (name, notes) = generator.SecureNote.GenerateByIndex(index);
-        return SecureNoteCipherSeeder.Create(new CipherSeed
+        return SecureNoteCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = name,
             Notes = notes,
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -383,11 +379,10 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var sshKey = SshKeyDataGenerator.GenerateByIndex(index);
-        return SshKeyCipherSeeder.Create(new CipherSeed
+        return SshKeyCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SSHKey,
             Name = $"SSH Key {index + 1}",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -405,11 +400,10 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var bankAccount = generator.BankAccount.GenerateByIndex(index);
-        return BankAccountCipherSeeder.Create(new CipherSeed
+        return BankAccountCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.BankAccount,
             Name = $"{bankAccount.BankName} ({bankAccount.NameOnAccount})",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -427,11 +421,10 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var driversLicense = generator.DriversLicense.GenerateByIndex(index);
-        return DriversLicenseCipherSeeder.Create(new CipherSeed
+        return DriversLicenseCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = $"{driversLicense.FirstName} {driversLicense.LastName}'s Driver's License",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -449,11 +442,10 @@ internal static class CipherComposer
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
         var passport = generator.Passport.GenerateByIndex(index);
-        return PassportCipherSeeder.Create(new CipherSeed
+        return PassportCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Passport,
             Name = $"{passport.GivenName} {passport.Surname}'s Passport",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,

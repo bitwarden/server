@@ -40,12 +40,11 @@ public class VaultCryptoTests
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
         var seed = NewSeed(type) with
         {
-            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = organization.Id,
             CipherEncryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey
         };
 
-        var cipher = Create(seed);
+        var cipher = Create(vaultCryptoClient, seed);
 
         Assert.Equal(type, cipher.Type);
         Assert.Equal(organization.Id, cipher.OrganizationId);
@@ -71,11 +70,10 @@ public class VaultCryptoTests
         var passkey = LoginCipherSeeder.CreateFido2Credential("example.com", "Example", "user@example.com");
         var lastUsed = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        var cipher = LoginCipherSeeder.Create(new CipherSeed
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Login,
             Name = "Login",
-            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = CipherEncryptionType.CipherKey,
             UserId = user.Id,
             Login = new LoginViewDto
@@ -131,9 +129,8 @@ public class VaultCryptoTests
     {
         var (user, userKey) = TestKeys.NewUser();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
-        var cipher = Create(NewSeed(CipherType.SecureNote) with
+        var cipher = Create(vaultCryptoClient, NewSeed(CipherType.SecureNote) with
         {
-            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id,
             CipherEncryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey
         });
@@ -211,11 +208,10 @@ public class VaultCryptoTests
         var (user, userKey) = TestKeys.NewUser();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
 
-        var cipher = SshKeyCipherSeeder.Create(new CipherSeed
+        var cipher = SshKeyCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SSHKey,
             Name = "Empty key",
-            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id,
             SshKey = new SshKeyViewDto()
         });
@@ -293,16 +289,16 @@ public class VaultCryptoTests
         return instance;
     }
 
-    private static Cipher Create(CipherSeed seed) => seed.Type switch
+    private static Cipher Create(VaultCryptoClient vaultCryptoClient, CipherSeed seed) => seed.Type switch
     {
-        CipherType.Login => LoginCipherSeeder.Create(seed),
-        CipherType.SecureNote => SecureNoteCipherSeeder.Create(seed),
-        CipherType.Card => CardCipherSeeder.Create(seed),
-        CipherType.Identity => IdentityCipherSeeder.Create(seed),
-        CipherType.SSHKey => SshKeyCipherSeeder.Create(seed),
-        CipherType.BankAccount => BankAccountCipherSeeder.Create(seed),
-        CipherType.DriversLicense => DriversLicenseCipherSeeder.Create(seed),
-        CipherType.Passport => PassportCipherSeeder.Create(seed),
+        CipherType.Login => LoginCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.SecureNote => SecureNoteCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.Card => CardCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.Identity => IdentityCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.SSHKey => SshKeyCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.BankAccount => BankAccountCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.DriversLicense => DriversLicenseCipherSeeder.Create(vaultCryptoClient, seed),
+        CipherType.Passport => PassportCipherSeeder.Create(vaultCryptoClient, seed),
         _ => throw new ArgumentOutOfRangeException(nameof(seed), seed.Type, null)
     };
 }

@@ -71,12 +71,11 @@ public class UserPassportCipherScene(IUserRepository userRepository, ICipherRepo
             NationalIdentificationNumber = request.NationalIdentificationNumber
         };
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
-        var cipher = PassportCipherSeeder.Create(new CipherSeed
+        var cipher = PassportCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.Passport,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCryptoClient = vaultCryptoClient,
             UserId = request.UserId,
             Passport = passport
         });

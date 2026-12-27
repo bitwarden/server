@@ -5,7 +5,6 @@ using Bit.RustSDK;
 using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
-using Bit.Seeder.Sdk;
 using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 
@@ -16,11 +15,10 @@ public class LoginCipherSeederTests
     // The SDK's own test vector for https://example.com.
     private const string _exampleDotComChecksum = "EAaArVRs5qV39C9S3zO0z9ynVoWeZkuNfeMpsVDQnOk=";
 
-    private static CipherSeed NewSeed(Guid organizationId, VaultCryptoClient vaultCryptoClient) => new()
+    private static CipherSeed NewSeed(Guid organizationId) => new()
     {
         Type = CipherType.Login,
         Name = "Example Login",
-        VaultCryptoClient = vaultCryptoClient,
         OrganizationId = organizationId,
         Login = new LoginViewDto { Uris = [new LoginUriViewDto { Uri = "https://example.com" }] }
     };
@@ -31,7 +29,7 @@ public class LoginCipherSeederTests
         var (organization, orgKey) = TestKeys.NewOrganization();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
 
-        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCryptoClient));
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, NewSeed(organization.Id));
 
         var checksum = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum;
         Assert.StartsWith("2.", checksum);
@@ -44,7 +42,7 @@ public class LoginCipherSeederTests
         var (organization, orgKey) = TestKeys.NewOrganization();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
 
-        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCryptoClient) with { CipherEncryption = CipherEncryptionType.CipherKey });
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, NewSeed(organization.Id) with { CipherEncryption = CipherEncryptionType.CipherKey });
 
         Assert.StartsWith("2.", cipher.Key);
         Assert.StartsWith("2.", JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum);

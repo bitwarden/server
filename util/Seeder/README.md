@@ -82,7 +82,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 
 **Naming:** `{Entity}Seeder` with `Create()` methods
 
-**Pipeline cipher path:** Each cipher factory accepts a single `CipherSeed` parameter. `CipherSeed.FromSeedItem()` converts a deserialized `SeedVaultItem` into a `CipherSeed` for the pipeline path.
+**Pipeline cipher path:** Each cipher factory accepts the `VaultCryptoClient` of the cipher owner and a `CipherSeed`. `CipherSeed.FromSeedItem()` converts a deserialized `SeedVaultItem` into a `CipherSeed` for the pipeline path.
 
 #### Recipes
 
