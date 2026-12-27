@@ -93,7 +93,7 @@ When reviewing upstream commits, prioritize checking for changes to:
 - Changes to `HashPurpose::ServerAuthorization`
 - Changes to `MasterKey::derive()` or key derivation behavior
 - Changes to `UnsignedSharedKey::encapsulate_key_unsigned()` signature
-- Changes to the `Invite` wire format or `InviteSecret` string encoding (seeded invite links stop opening)
+- Changes to the `Invite` wire format or `InviteSecret` string encoding (checked by `OrganizationInviteCryptoTests`)
 
 **Medium (deprecation warnings):**
 
