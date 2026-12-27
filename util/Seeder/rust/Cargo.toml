@@ -1,0 +1,20 @@
+[package]
+name = "seeder-sdk"
+publish = false
+
+version = "0.1.0"
+authors = ["Bitwarden Inc"]
+edition = "2024"
+homepage = "https://bitwarden.com"
+repository = "https://github.com/bitwarden/server"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "89026ee19933e021d1d5647f86eb5969a498bdb7" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3

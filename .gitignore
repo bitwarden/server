@@ -224,6 +224,8 @@ src/Core/MailTemplates/Mjml/out
 src/Core/MailTemplates/Mjml/out-hbs
 NativeMethods.g.cs
 util/RustSdk/rust/target
+util/Seeder/rust/target
+util/Seeder/rust/.tools
 
 src/Admin/Admin.zip
 src/Api/Api.zip

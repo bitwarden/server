@@ -9,6 +9,8 @@
     <Description>Core library for generating and managing test data for Bitwarden</Description>
     <OutputType>library</OutputType>
     <IsPackable>false</IsPackable>
+    <!-- The generated SDK bindings pass pointers to the native library -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,6 +37,26 @@
   <ItemGroup>
     <EmbeddedResource Include="Seeds\attachments\**\*.*" />
   </ItemGroup>
+
+  <!--
+    Builds the SDK in rust/ and copies the native library next to the assemblies, where .NET looks for it.
+    To build for another platform, set SeederSdkRustTarget to its Rust target.
+  -->
+  <PropertyGroup>
+    <SeederSdkTargetDir>$(MSBuildProjectDirectory)/rust/target</SeederSdkTargetDir>
+    <SeederSdkLibraryDir Condition="'$(SeederSdkRustTarget)' == ''">$(SeederSdkTargetDir)/release</SeederSdkLibraryDir>
+    <SeederSdkLibraryDir Condition="'$(SeederSdkRustTarget)' != ''">$(SeederSdkTargetDir)/$(SeederSdkRustTarget)/release</SeederSdkLibraryDir>
+    <SeederSdkCargoArgs>--release --locked --target-dir "$(SeederSdkTargetDir)"</SeederSdkCargoArgs>
+    <SeederSdkCargoArgs Condition="'$(SeederSdkRustTarget)' != ''">$(SeederSdkCargoArgs) --target $(SeederSdkRustTarget)</SeederSdkCargoArgs>
+  </PropertyGroup>
+
+  <Target Name="BuildSeederSdk" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="cargo build $(SeederSdkCargoArgs)" WorkingDirectory="$(MSBuildProjectDirectory)/rust" />
+    <ItemGroup>
+      <SeederSdkLibrary Include="$(SeederSdkLibraryDir)/libseeder_sdk.so;$(SeederSdkLibraryDir)/libseeder_sdk.dylib;$(SeederSdkLibraryDir)/seeder_sdk.dll" />
+      <Content Include="@(SeederSdkLibrary->Exists())" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <!-- Allow integration tests to access internal seeders for validation -->
   <ItemGroup>
