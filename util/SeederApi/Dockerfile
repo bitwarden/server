@@ -70,6 +70,12 @@ COPY . ./
 WORKDIR /source/util/SeederApi
 RUN . /etc/build-env && dotnet restore -r ${RID}
 
+# The Seeder SDK pins its own Rust toolchain, which needs the target platform too
+WORKDIR /source/util/Seeder/rust
+RUN . /etc/build-env \
+    && rustup toolchain install --profile minimal \
+    && rustup target add ${RUST_TARGET}
+
 # Build the project with Rust support
 WORKDIR /source/util/SeederApi
 RUN . /etc/build-env \
@@ -83,6 +89,7 @@ RUN . /etc/build-env \
     --no-restore \
     --self-contained \
     /p:PublishSingleFile=true \
+    /p:SeederSdkRustTarget=${RUST_TARGET} \
     -r ${RID} \
     -o /app/out
 
