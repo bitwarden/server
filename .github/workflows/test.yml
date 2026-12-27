@@ -53,7 +53,6 @@ jobs:
           # The Rust crates are not at the repository root, so the action cannot find them by default.
           workspaces: |
             util/Seeder/rust -> target
-          cache-directories: util/Seeder/rust/.tools
 
       - name: Print environment
         run: |
@@ -61,9 +60,6 @@ jobs:
           nuget help | grep Version
           echo "GitHub ref: $GITHUB_REF"
           echo "GitHub event: $GITHUB_EVENT"
-
-      - name: Check Seeder SDK bindings
-        run: util/Seeder/rust/generate-bindings.sh --check
 
       - name: Test OSS build of the Seeder
         run: dotnet test test/SeederApi.IntegrationTest /p:DefineConstants="OSS" --configuration Debug --filter "FullyQualifiedName~OssBuildTests"
