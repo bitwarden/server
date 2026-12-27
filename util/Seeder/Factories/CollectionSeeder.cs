@@ -7,13 +7,13 @@ namespace Bit.Seeder.Factories;
 
 internal static class CollectionSeeder
 {
-    internal static Collection Create(Guid organizationId, VaultCryptoClient vaultCrypto, string name)
+    internal static Collection Create(Guid organizationId, VaultCryptoClient vaultCryptoClient, string name)
     {
         return new Collection
         {
             Id = CombGuid.Generate(),
             OrganizationId = organizationId,
-            Name = EncryptName(organizationId, vaultCrypto, name),
+            Name = EncryptName(organizationId, vaultCryptoClient, name),
             CreationDate = DateTime.UtcNow,
             RevisionDate = DateTime.UtcNow
         };
@@ -21,11 +21,11 @@ internal static class CollectionSeeder
 
     internal static string EncryptName(
         Guid organizationId,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         string name,
         CollectionType type = CollectionType.SharedCollection)
     {
-        return vaultCrypto.EncryptCollection(new CollectionView(
+        return vaultCryptoClient.EncryptCollection(new CollectionView(
             Id: null,
             OrganizationId: organizationId.ToString(),
             Name: name,

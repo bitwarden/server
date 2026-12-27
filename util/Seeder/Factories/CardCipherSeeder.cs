@@ -20,7 +20,7 @@ internal static class CardCipherSeeder
             Reprompt = (int)options.Reprompt
         };
 
-        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCrypto!, options.CipherEncryption);
+        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCryptoClient!, options.CipherEncryption);
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToCardData(), CipherType.Card, options.OrganizationId, options.UserId);
     }
 

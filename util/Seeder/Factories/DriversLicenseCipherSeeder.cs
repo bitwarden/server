@@ -19,7 +19,7 @@ internal static class DriversLicenseCipherSeeder
             Reprompt = (int)options.Reprompt
         };
 
-        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCrypto!, options.CipherEncryption);
+        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCryptoClient!, options.CipherEncryption);
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToDriversLicenseData(), CipherType.DriversLicense, options.OrganizationId, options.UserId);
     }
 }

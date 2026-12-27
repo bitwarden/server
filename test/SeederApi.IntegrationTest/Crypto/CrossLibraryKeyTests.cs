@@ -29,8 +29,8 @@ public class CrossLibraryKeyTests
 
         await client.LoadUserKeysAsync(new User { Id = Guid.NewGuid(), PrivateKey = keys.PrivateKey }, keys.Key);
 
-        using var vaultCrypto = client.VaultCrypto();
-        var folder = vaultCrypto.DecryptFolder(JsonSerializer.Serialize(new
+        using var vaultCryptoClient = client.VaultCrypto();
+        var folder = vaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(new
         {
             id = Guid.NewGuid(),
             name = RustSdkService.EncryptString(_plaintext, keys.Key),
@@ -47,8 +47,8 @@ public class CrossLibraryKeyTests
         using var client = new SeederClient();
         await client.LoadUserKeysAsync(user, keys.UserKey);
 
-        using var vaultCrypto = client.VaultCrypto();
-        var folder = vaultCrypto.EncryptFolder(new FolderAddEditRequest(_plaintext));
+        using var vaultCryptoClient = client.VaultCrypto();
+        var folder = vaultCryptoClient.EncryptFolder(new FolderAddEditRequest(_plaintext));
 
         Assert.Equal(_plaintext, RustSdkService.DecryptString(folder.Name, keys.UserKey));
     }
@@ -86,13 +86,13 @@ public class CrossLibraryKeyTests
     public async Task RustSdkCipherWithCipherKey_DecryptsInSeederSdk()
     {
         var (user, userKey) = TestKeys.NewUser();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
         var encrypted = JsonNode.Parse(RustSdkService.EncryptFieldsWithCipherKey(
             """{ "type": 2, "name": "Work", "secureNote": { "type": 0 } }""", """["name"]""", userKey))!;
         encrypted["creationDate"] = DateTime.UtcNow;
         encrypted["revisionDate"] = DateTime.UtcNow;
 
-        var cipher = JsonNode.Parse(vaultCrypto.DecryptCipher(encrypted.ToJsonString()))!;
+        var cipher = JsonNode.Parse(vaultCryptoClient.DecryptCipher(encrypted.ToJsonString()))!;
 
         Assert.NotNull(encrypted["key"]);
         Assert.Equal(_plaintext, (string?)cipher["name"]);
@@ -102,13 +102,13 @@ public class CrossLibraryKeyTests
     public async Task SeederSdkCipherWithoutCipherKey_DecryptsInRustSdk()
     {
         var (user, userKey) = TestKeys.NewUser();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
 
         var cipher = SecureNoteCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = _plaintext,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id
         });
 

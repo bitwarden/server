@@ -106,7 +106,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
         using var client = new SeederClient();
         await client.LoadOrganizationKeysAsync(org, orgKey);
         using var keySharing = client.KeySharing();
-        using var vaultCrypto = client.VaultCrypto();
+        using var vaultCryptoClient = client.VaultCrypto();
 
         // Phase 1c: Record users in roster order and build the emailPrefix → orgUserId lookup
         var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
@@ -139,7 +139,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
             // Create named folders declared on this user
             if (rosterUser.Folders is { Count: > 0 })
             {
-                using var userVaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(
+                using var userVaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(
                     context.Registry.UserDigests[^1]);
                 var namedFolders = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
@@ -151,7 +151,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
                             $"Duplicate folder name '{folderName}' for user '{emailPrefix}' in roster '{fixtureName}'.");
                     }
 
-                    var folder = FolderSeeder.Create(user.Id, userVaultCrypto, folderName);
+                    var folder = FolderSeeder.Create(user.Id, userVaultCryptoClient, folderName);
                     context.Folders.Add(folder);
                     namedFolders[folderName] = folder.Id;
 
@@ -196,7 +196,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
 
         foreach (var rosterCollection in roster.Collections)
         {
-            var collection = CollectionSeeder.Create(orgId, vaultCrypto, rosterCollection.Name);
+            var collection = CollectionSeeder.Create(orgId, vaultCryptoClient, rosterCollection.Name);
             context.Collections.Add(collection);
             context.Registry.CollectionIds.Add(collection.Id);
             context.Registry.FixtureCollectionNameToId[rosterCollection.Name] = collection.Id;

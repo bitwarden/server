@@ -26,11 +26,11 @@ internal static class CipherEncryption
 
     internal static EncryptedCipherDto Encrypt(
         CipherViewDto cipherView,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         CipherEncryptionType mode = CipherEncryptionType.UserKey)
     {
         var viewJson = JsonSerializer.Serialize(cipherView, _sdkJsonOptions);
-        var encryptedJson = vaultCrypto.EncryptCipher(viewJson, useCipherKey: mode == CipherEncryptionType.CipherKey);
+        var encryptedJson = vaultCryptoClient.EncryptCipher(viewJson, useCipherKey: mode == CipherEncryptionType.CipherKey);
         return JsonSerializer.Deserialize<EncryptedCipherDto>(encryptedJson, _sdkJsonOptions)
             ?? throw new InvalidOperationException("Failed to parse encrypted cipher");
     }
@@ -42,7 +42,9 @@ internal static class CipherEncryption
         Guid? organizationId,
         Guid? userId)
     {
-        var dataJson = data is CipherLoginData ? SerializeLoginData(data) : JsonSerializer.Serialize(data, _serverJsonOptions);
+        // Blob-encrypted data is stored as the client sends it, as CipherRequestModel does
+        var dataJson = encrypted.Data
+            ?? (data is CipherLoginData ? SerializeLoginData(data) : JsonSerializer.Serialize(data, _serverJsonOptions));
 
         return new Cipher
         {

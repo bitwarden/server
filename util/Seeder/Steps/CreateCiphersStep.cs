@@ -46,7 +46,7 @@ internal sealed class CreateCiphersStep : IAsyncStep
             organizationId = context.RequireOrgId();
         }
 
-        using var vaultCrypto = _personal
+        using var vaultCryptoClient = _personal
             ? await VaultCryptoClientFactory.CreateForUserAsync(context.Registry.UserDigests[0])
             : await VaultCryptoClientFactory.CreateForOrganizationAsync(
                 context.RequireOrganization(), context.RequireOrgKey());
@@ -80,7 +80,7 @@ internal sealed class CreateCiphersStep : IAsyncStep
             var item = seedFile.Items[i];
             var options = CipherSeed.FromSeedItem(item) with
             {
-                VaultCrypto = vaultCrypto,
+                VaultCryptoClient = vaultCryptoClient,
                 OrganizationId = organizationId,
                 UserId = userId
             };

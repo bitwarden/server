@@ -69,13 +69,13 @@ public class CipherAttachmentScene(
         attachmentStorageService.ThrowIfNoAttachmentStore();
         var cipher = await cipherRepository.GetCipherOrThrowAsync(request.CipherId);
 
-        using var vaultCrypto = await CreateVaultCryptoClientAsync(cipher, RequireVaultKey(cipher, request));
+        using var vaultCryptoClient = await CreateVaultCryptoClientAsync(cipher, RequireVaultKey(cipher, request));
         if (string.IsNullOrEmpty(cipher.Key))
         {
-            ThrowIfKeyDoesNotOpenCipher(cipher, vaultCrypto);
+            ThrowIfKeyDoesNotOpenCipher(cipher, vaultCryptoClient);
         }
 
-        var prepared = request.Attachments.Select(a => Prepare(cipher, a, vaultCrypto)).ToList();
+        var prepared = request.Attachments.Select(a => Prepare(cipher, a, vaultCryptoClient)).ToList();
         foreach (var attachment in prepared)
         {
             await SaveAsync(cipher, attachment);
@@ -117,7 +117,7 @@ public class CipherAttachmentScene(
         return await VaultCryptoClientFactory.CreateForUserAsync(user, vaultKey);
     }
 
-    private static PreparedAttachment Prepare(Cipher cipher, Request.AttachmentRequest attachment, VaultCryptoClient vaultCrypto)
+    private static PreparedAttachment Prepare(Cipher cipher, Request.AttachmentRequest attachment, VaultCryptoClient vaultCryptoClient)
     {
         var cipherName = cipher.Id.ToString();
         var version = attachment.AttachmentVersion is null
@@ -130,7 +130,7 @@ public class CipherAttachmentScene(
         try
         {
             var (id, meta, blob) = AttachmentSeeder.Create(
-                fileBytes, vaultCrypto, cipher.OrganizationId, wrappedCipherKey, displayName, version);
+                fileBytes, vaultCryptoClient, cipher.OrganizationId, wrappedCipherKey, displayName, version);
             return new PreparedAttachment(id, meta, blob, displayName);
         }
         catch (VaultCryptoException ex)
@@ -204,7 +204,7 @@ public class CipherAttachmentScene(
         await cipherRepository.ReplaceAsync(current);
     }
 
-    private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, VaultCryptoClient vaultCrypto)
+    private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, VaultCryptoClient vaultCryptoClient)
     {
         var encryptedName = (string.IsNullOrEmpty(cipher.Data)
                 ? null
@@ -215,7 +215,7 @@ public class CipherAttachmentScene(
         try
         {
             // The name is enough to check the key, so the cipher is sent as a secure note without its other fields.
-            vaultCrypto.DecryptCipher(JsonSerializer.Serialize(new
+            vaultCryptoClient.DecryptCipher(JsonSerializer.Serialize(new
             {
                 organizationId = cipher.OrganizationId,
                 type = (int)CipherType.SecureNote,

@@ -40,7 +40,7 @@ internal sealed class CreateDefaultCollectionsStep(
     public async Task ExecuteAsync(SeederContext context)
     {
         var orgId = context.RequireOrgId();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(
             context.RequireOrganization(), context.RequireOrgKey());
         var generator = context.RequireGenerator();
         var progress = context.Progress;
@@ -61,7 +61,7 @@ internal sealed class CreateDefaultCollectionsStep(
         var total = itemCounts.Sum();
 
         var encryptedName = CollectionSeeder.EncryptName(
-            orgId, vaultCrypto, options.Name ?? _defaultName, Sdk.CollectionType.DefaultUserCollection);
+            orgId, vaultCryptoClient, options.Name ?? _defaultName, Sdk.CollectionType.DefaultUserCollection);
         var collections = new Collection[members.Count];
         var collectionUsers = new CollectionUser[members.Count];
 
@@ -86,7 +86,7 @@ internal sealed class CreateDefaultCollectionsStep(
 
         if (total > 0)
         {
-            AddMigratedItems(context, collections, activeCounts, itemCounts, total, orgId, vaultCrypto, generator, progress);
+            AddMigratedItems(context, collections, activeCounts, itemCounts, total, orgId, vaultCryptoClient, generator, progress);
         }
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingDefaultCollections));
@@ -99,7 +99,7 @@ internal sealed class CreateDefaultCollectionsStep(
         int[] itemCounts,
         int total,
         Guid orgId,
-        Sdk.VaultCryptoClient vaultCrypto,
+        Sdk.VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         IProgress<SeederProgressEvent>? progress)
     {
@@ -142,7 +142,7 @@ internal sealed class CreateDefaultCollectionsStep(
                 {
                     var localIndex = offsets[u] + i;
                     var cipherType = typeDistribution.Select(localIndex, total);
-                    var cipher = CipherComposer.Compose(indexBase + localIndex, loginCount, cipherType, vaultCrypto, companies, generator,
+                    var cipher = CipherComposer.Compose(indexBase + localIndex, loginCount, cipherType, vaultCryptoClient, companies, generator,
                         passwordDistribution, organizationId: orgId);
                     cipher.CreationDate = policyEnabledDate.AddDays(-localRandom.Next(1, 1501));
                     cipher.RevisionDate = migratedAt;

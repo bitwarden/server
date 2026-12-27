@@ -17,7 +17,7 @@ internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IAsyncS
         var namedFolders = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         var folderIds = new List<Guid>(folderNames.Count);
 
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(userDigest);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(userDigest);
 
         foreach (var folderName in folderNames)
         {
@@ -27,7 +27,7 @@ internal sealed class CreateNamedFoldersStep(List<string> folderNames) : IAsyncS
                     $"Duplicate folder name '{folderName}' in folderNames list.");
             }
 
-            var folder = FolderSeeder.Create(userDigest.UserId, vaultCrypto, folderName);
+            var folder = FolderSeeder.Create(userDigest.UserId, vaultCryptoClient, folderName);
             context.Folders.Add(folder);
             namedFolders[folderName] = folder.Id;
             folderIds.Add(folder.Id);

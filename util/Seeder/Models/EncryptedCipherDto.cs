@@ -13,6 +13,12 @@ public class EncryptedCipherDto
     [JsonPropertyName("folderId")]
     public Guid? FolderId { get; set; }
 
+    /// <summary>
+    /// The whole content of a blob-encrypted cipher. Null for a cipher with field-level encryption.
+    /// </summary>
+    [JsonPropertyName("data")]
+    public string? Data { get; set; }
+
     [JsonPropertyName("name")]
     public string? Name { get; set; }
 

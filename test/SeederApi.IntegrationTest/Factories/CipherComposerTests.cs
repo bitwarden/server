@@ -525,12 +525,12 @@ public class CipherComposerTests
             Domain = "composer.example",
             Users = 0
         });
-        using var vaultCrypto = VaultCryptoClientFactory
+        using var vaultCryptoClient = VaultCryptoClientFactory
             .CreateForOrganizationAsync(owner.Organization, owner.OrganizationKey).GetAwaiter().GetResult();
 
         return Enumerable.Range(0, total)
             .Select(index => CipherComposer.Compose(
-                index, total, cipherType, vaultCrypto, Companies.All, generator, PasswordDistributions.Realistic,
+                index, total, cipherType, vaultCryptoClient, Companies.All, generator, PasswordDistributions.Realistic,
                 organizationId: owner.Organization.Id))
             .ToList();
     }

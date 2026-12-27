@@ -16,11 +16,11 @@ public class LoginCipherSeederTests
     // The SDK's own test vector for https://example.com.
     private const string _exampleDotComChecksum = "EAaArVRs5qV39C9S3zO0z9ynVoWeZkuNfeMpsVDQnOk=";
 
-    private static CipherSeed NewSeed(Guid organizationId, VaultCryptoClient vaultCrypto) => new()
+    private static CipherSeed NewSeed(Guid organizationId, VaultCryptoClient vaultCryptoClient) => new()
     {
         Type = CipherType.Login,
         Name = "Example Login",
-        VaultCrypto = vaultCrypto,
+        VaultCryptoClient = vaultCryptoClient,
         OrganizationId = organizationId,
         Login = new LoginViewDto { Uris = [new LoginUriViewDto { Uri = "https://example.com" }] }
     };
@@ -29,9 +29,9 @@ public class LoginCipherSeederTests
     public async Task Create_UserKeyLoginWithUri_ChecksumDecryptsToSha256OfUri()
     {
         var (organization, orgKey) = TestKeys.NewOrganization();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
 
-        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCrypto));
+        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCryptoClient));
 
         var checksum = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum;
         Assert.StartsWith("2.", checksum);
@@ -42,9 +42,9 @@ public class LoginCipherSeederTests
     public async Task Create_CipherKeyLoginWithUri_ChecksumIsEncrypted()
     {
         var (organization, orgKey) = TestKeys.NewOrganization();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
 
-        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCrypto) with { CipherEncryption = CipherEncryptionType.CipherKey });
+        var cipher = LoginCipherSeeder.Create(NewSeed(organization.Id, vaultCryptoClient) with { CipherEncryption = CipherEncryptionType.CipherKey });
 
         Assert.StartsWith("2.", cipher.Key);
         Assert.StartsWith("2.", JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum);

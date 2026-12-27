@@ -23,12 +23,12 @@ internal sealed class GenerateFoldersStep(DensityProfile? density = null) : IAsy
             var count = range.Min + (index % Math.Max(range.Max - range.Min + 1, 1));
             var folderIds = new List<Guid>(count);
 
-            using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(digest);
+            using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(digest);
             for (var i = 0; i < count; i++)
             {
                 var folder = FolderSeeder.Create(
                     digest.UserId,
-                    vaultCrypto,
+                    vaultCryptoClient,
                     generator.Folder.GetFolderName(i));
                 context.Folders.Add(folder);
                 folderIds.Add(folder.Id);

@@ -37,10 +37,10 @@ public class VaultCryptoTests
     public async Task Cipher_OfOrganization_DecryptsToTheSeededValues(CipherType type, bool useCipherKey)
     {
         var (organization, organizationKey) = TestKeys.NewOrganization();
-        using var seederCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+        using var seederVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
         var seed = NewSeed(type) with
         {
-            VaultCrypto = seederCrypto,
+            VaultCryptoClient = seederVaultCryptoClient,
             OrganizationId = organization.Id,
             CipherEncryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey
         };
@@ -53,8 +53,8 @@ public class VaultCryptoTests
         Assert.Equal(useCipherKey, cipher.Key is not null);
         Assert.DoesNotContain("plain", cipher.Data);
 
-        using var clientCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
-        var decrypted = Decrypt(clientCrypto, cipher);
+        using var clientVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+        var decrypted = Decrypt(clientVaultCryptoClient, cipher);
         Assert.Equal("plain name", (string?)decrypted["name"]);
         Assert.Equal("plain notes", (string?)decrypted["notes"]);
         var fields = decrypted["fields"]!.AsArray();
@@ -68,7 +68,7 @@ public class VaultCryptoTests
     public async Task Login_WithUriPasskeyAndPasswordHistory_DecryptsToTheSeededValues()
     {
         var (user, userKey) = TestKeys.NewUser();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
         var passkey = LoginCipherSeeder.CreateFido2Credential("example.com", "Example", "user@example.com");
         var lastUsed = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -76,7 +76,7 @@ public class VaultCryptoTests
         {
             Type = CipherType.Login,
             Name = "Login",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = CipherEncryptionType.CipherKey,
             UserId = user.Id,
             Login = new LoginViewDto
@@ -88,7 +88,7 @@ public class VaultCryptoTests
         });
 
         Assert.Equal(user.Id, cipher.UserId);
-        var decrypted = Decrypt(vaultCrypto, cipher);
+        var decrypted = Decrypt(vaultCryptoClient, cipher);
         // The decryption removes URIs without a valid checksum.
         var uri = Assert.Single(decrypted["login"]!["uris"]!.AsArray())!;
         Assert.Equal("https://example.com", (string?)uri["uri"]);
@@ -119,9 +119,9 @@ public class VaultCryptoTests
 
         await CreateCiphersStep.ForPersonalVault(fixture).ExecuteAsync(context);
 
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user);
         var items = reader.Read<SeedFile>($"ciphers.{fixture}").Items;
-        Assert.Equal(items.Select(i => i.Name), context.Ciphers.Select(c => (string?)Decrypt(vaultCrypto, c)["name"]));
+        Assert.Equal(items.Select(i => i.Name), context.Ciphers.Select(c => (string?)Decrypt(vaultCryptoClient, c)["name"]));
     }
 
     [Theory]
@@ -131,23 +131,23 @@ public class VaultCryptoTests
     public async Task Attachment_EachScheme_DecryptsToTheFile(string version, bool useCipherKey)
     {
         var (user, userKey) = TestKeys.NewUser();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
         var cipher = Create(NewSeed(CipherType.SecureNote) with
         {
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id,
             CipherEncryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey
         });
         byte[] contents = [1, 2, 3];
 
         var (id, meta, blob) = AttachmentSeeder.Create(
-            contents, vaultCrypto, organizationId: null, cipher.Key, "file.txt", AttachmentSeeder.ParseVersion("note", version));
+            contents, vaultCryptoClient, organizationId: null, cipher.Key, "file.txt", AttachmentSeeder.ParseVersion("note", version));
         cipher.AddAttachment(id, meta);
 
         Assert.Equal(blob.Length, meta.Size);
         Assert.Equal(version == "v0", meta.Key is null);
-        Assert.Equal("file.txt", (string?)Decrypt(vaultCrypto, cipher)["attachments"]![0]!["fileName"]);
-        Assert.Equal(contents, vaultCrypto.DecryptAttachment(ServerResponses.ForCipher(cipher), id, blob));
+        Assert.Equal("file.txt", (string?)Decrypt(vaultCryptoClient, cipher)["attachments"]![0]!["fileName"]);
+        Assert.Equal(contents, vaultCryptoClient.DecryptAttachment(ServerResponses.ForCipher(cipher), id, blob));
     }
 
     [Fact]
@@ -155,14 +155,14 @@ public class VaultCryptoTests
     {
         var (user, userKey) = TestKeys.NewUser();
         var (organization, organizationKey) = TestKeys.NewOrganization();
-        using var userCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
-        using var organizationCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+        using var userVaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var organizationVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
 
-        var folder = FolderSeeder.Create(user.Id, userCrypto, "Folder");
-        var collection = CollectionSeeder.Create(organization.Id, organizationCrypto, "Collection");
+        var folder = FolderSeeder.Create(user.Id, userVaultCryptoClient, "Folder");
+        var collection = CollectionSeeder.Create(organization.Id, organizationVaultCryptoClient, "Collection");
 
-        Assert.Equal("Folder", userCrypto.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
-        Assert.Equal("Collection", organizationCrypto.DecryptCollection(JsonSerializer.Serialize(new
+        Assert.Equal("Folder", userVaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
+        Assert.Equal("Collection", organizationVaultCryptoClient.DecryptCollection(JsonSerializer.Serialize(new
         {
             id = collection.Id,
             organizationId = collection.OrganizationId,
@@ -178,8 +178,8 @@ public class VaultCryptoTests
         var folderReader = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
         user.PrivateKey = TestKeys.NewUser().User.PrivateKey;
 
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
-        var folder = FolderSeeder.Create(user.Id, vaultCrypto, "Folder");
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        var folder = FolderSeeder.Create(user.Id, vaultCryptoClient, "Folder");
 
         using (folderReader)
         {
@@ -203,22 +203,22 @@ public class VaultCryptoTests
     public async Task SshKey_WithoutKeyMaterial_StaysDecryptable()
     {
         var (user, userKey) = TestKeys.NewUser();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
 
         var cipher = SshKeyCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.SSHKey,
             Name = "Empty key",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             UserId = user.Id,
             SshKey = new SshKeyViewDto()
         });
 
-        Assert.Equal("", (string?)Decrypt(vaultCrypto, cipher)["sshKey"]!["privateKey"]);
+        Assert.Equal("", (string?)Decrypt(vaultCryptoClient, cipher)["sshKey"]!["privateKey"]);
     }
 
-    private static JsonNode Decrypt(VaultCryptoClient vaultCrypto, Cipher cipher) =>
-        JsonNode.Parse(vaultCrypto.DecryptCipher(ServerResponses.ForCipher(cipher)))!;
+    private static JsonNode Decrypt(VaultCryptoClient vaultCryptoClient, Cipher cipher) =>
+        JsonNode.Parse(vaultCryptoClient.DecryptCipher(ServerResponses.ForCipher(cipher)))!;
 
     /// <summary>
     /// The seeded data of the type. Every text and date property has a value, so a property that is lost fails the comparison.

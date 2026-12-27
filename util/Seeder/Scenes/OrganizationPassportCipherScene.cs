@@ -69,7 +69,7 @@ public class OrganizationPassportCipherScene(
             ExpirationDate = request.ExpirationDate,
             NationalIdentificationNumber = request.NationalIdentificationNumber
         };
-        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+        using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
             request.OrganizationId, request.OrganizationKeyB64);
         var cipher = PassportCipherSeeder.Create(new CipherSeed
         {
@@ -77,7 +77,7 @@ public class OrganizationPassportCipherScene(
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = request.OrganizationId,
             UserId = null,
             Passport = passport

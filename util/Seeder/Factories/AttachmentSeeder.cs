@@ -13,7 +13,7 @@ internal static class AttachmentSeeder
 {
     internal static (string Id, CipherAttachment.MetaData Meta, byte[] Blob) Create(
         byte[] fileBytes,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         Guid? organizationId,
         string? wrappedCipherKey,
         string fileName,
@@ -22,7 +22,7 @@ internal static class AttachmentSeeder
         // Matches the production attachment id (see CipherService.CreateAttachmentAsync).
         var id = CoreHelpers.SecureRandomString(32, upper: false, special: false);
 
-        var encrypted = vaultCrypto.EncryptAttachment(
+        var encrypted = vaultCryptoClient.EncryptAttachment(
             new AttachmentEncryptRequest(
                 organizationId?.ToString(),
                 wrappedCipherKey,

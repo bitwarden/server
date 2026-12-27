@@ -92,8 +92,9 @@ internal static class CipherComposer
     /// The type to compose: Login, Card, Identity, SecureNote, SSHKey, BankAccount, DriversLicense or Passport. Any
     /// other type throws.
     /// </param>
-    /// <param name="vaultCrypto">
-    /// The org key or user key that encrypts the cipher. For a cipher with its own item key, it wraps that key.
+    /// <param name="vaultCryptoClient">
+    /// The client that encrypts the cipher, with the keys of the owning organization or user loaded. The caller
+    /// disposes it.
     /// </param>
     /// <param name="companies">
     /// The company pool. A login takes the company at <c>index % companies.Length</c> for its name, category and
@@ -120,7 +121,7 @@ internal static class CipherComposer
         int index,
         int total,
         CipherType cipherType,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         Company[] companies,
         GeneratorContext generator,
         Distribution<PasswordStrength> passwordDistribution,
@@ -132,14 +133,14 @@ internal static class CipherComposer
 
         return cipherType switch
         {
-            CipherType.Login => ComposeLogin(index, total, vaultCrypto, companies, generator, passwordDistribution, organizationId, userId, reprompt),
-            CipherType.Card => ComposeCard(index, vaultCrypto, generator, organizationId, userId, reprompt),
-            CipherType.Identity => ComposeIdentity(index, vaultCrypto, generator, organizationId, userId, reprompt),
-            CipherType.SecureNote => ComposeSecureNote(index, vaultCrypto, generator, organizationId, userId, reprompt),
-            CipherType.SSHKey => ComposeSshKey(index, vaultCrypto, organizationId, userId, reprompt),
-            CipherType.BankAccount => ComposeBankAccount(index, vaultCrypto, generator, organizationId, userId, reprompt),
-            CipherType.DriversLicense => ComposeDriversLicense(index, vaultCrypto, generator, organizationId, userId, reprompt),
-            CipherType.Passport => ComposePassport(index, vaultCrypto, generator, organizationId, userId, reprompt),
+            CipherType.Login => ComposeLogin(index, total, vaultCryptoClient, companies, generator, passwordDistribution, organizationId, userId, reprompt),
+            CipherType.Card => ComposeCard(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
+            CipherType.Identity => ComposeIdentity(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
+            CipherType.SecureNote => ComposeSecureNote(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
+            CipherType.SSHKey => ComposeSshKey(index, vaultCryptoClient, organizationId, userId, reprompt),
+            CipherType.BankAccount => ComposeBankAccount(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
+            CipherType.DriversLicense => ComposeDriversLicense(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
+            CipherType.Passport => ComposePassport(index, vaultCryptoClient, generator, organizationId, userId, reprompt),
             _ => throw new ArgumentException($"Unsupported cipher type: {cipherType}")
         };
     }
@@ -163,7 +164,7 @@ internal static class CipherComposer
     private static Cipher ComposeLogin(
         int index,
         int total,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         Company[] companies,
         GeneratorContext generator,
         Distribution<PasswordStrength> passwordDistribution,
@@ -204,7 +205,7 @@ internal static class CipherComposer
                 ? generator.LoginNotes.GenerateByIndex(index, noteRank, NotesPer100Logins, company.Category.ToString())
                 : null,
             Fields = Spread(index, 17, 7) < FieldsPer100Logins ? generator.CustomField.GenerateByIndex(index) : null,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -305,7 +306,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeCard(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -316,7 +317,7 @@ internal static class CipherComposer
         {
             Type = CipherType.Card,
             Name = $"{card.CardholderName}'s {card.Brand}",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -327,7 +328,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeIdentity(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -343,7 +344,7 @@ internal static class CipherComposer
         {
             Type = CipherType.Identity,
             Name = name,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -354,7 +355,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeSecureNote(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -366,7 +367,7 @@ internal static class CipherComposer
             Type = CipherType.SecureNote,
             Name = name,
             Notes = notes,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -376,7 +377,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeSshKey(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         Guid? organizationId = null,
         Guid? userId = null,
         CipherRepromptType reprompt = CipherRepromptType.None)
@@ -386,7 +387,7 @@ internal static class CipherComposer
         {
             Type = CipherType.SSHKey,
             Name = $"SSH Key {index + 1}",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -397,7 +398,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeBankAccount(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -408,7 +409,7 @@ internal static class CipherComposer
         {
             Type = CipherType.BankAccount,
             Name = $"{bankAccount.BankName} ({bankAccount.NameOnAccount})",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -419,7 +420,7 @@ internal static class CipherComposer
 
     private static Cipher ComposeDriversLicense(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -430,7 +431,7 @@ internal static class CipherComposer
         {
             Type = CipherType.DriversLicense,
             Name = $"{driversLicense.FirstName} {driversLicense.LastName}'s Driver's License",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,
@@ -441,7 +442,7 @@ internal static class CipherComposer
 
     private static Cipher ComposePassport(
         int index,
-        VaultCryptoClient vaultCrypto,
+        VaultCryptoClient vaultCryptoClient,
         GeneratorContext generator,
         Guid? organizationId = null,
         Guid? userId = null,
@@ -452,7 +453,7 @@ internal static class CipherComposer
         {
             Type = CipherType.Passport,
             Name = $"{passport.GivenName} {passport.Surname}'s Passport",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = EncryptionFor(index),
             OrganizationId = organizationId,
             UserId = userId,

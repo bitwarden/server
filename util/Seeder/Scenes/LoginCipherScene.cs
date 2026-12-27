@@ -65,7 +65,7 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
     }
 
     /// <summary>Owner resolution result: which client encrypts the cipher and which owner id it carries.</summary>
-    private protected record CipherOwner(VaultCryptoClient VaultCrypto, Guid? OrganizationId, Guid? UserId);
+    private protected record CipherOwner(VaultCryptoClient VaultCryptoClient, Guid? OrganizationId, Guid? UserId);
 
     /// <summary>Look up + validate the owner, returning the client with its keys and the owner ids.</summary>
     private protected abstract Task<CipherOwner> ResolveOwnerAsync(TRequest request);
@@ -76,14 +76,14 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
     public async Task<SceneResult<Result>> SeedAsync(TRequest request)
     {
         var owner = await ResolveOwnerAsync(request);
-        using var vaultCrypto = owner.VaultCrypto;
+        using var vaultCryptoClient = owner.VaultCryptoClient;
 
         var cipher = LoginCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.Login,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = request.UseCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey,
             OrganizationId = owner.OrganizationId,
             UserId = owner.UserId,

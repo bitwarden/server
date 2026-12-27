@@ -153,9 +153,6 @@ public class LoginUriViewDto
 
     [JsonPropertyName("match")]
     public int? Match { get; set; }
-
-    [JsonPropertyName("uriChecksum")]
-    public string? UriChecksum { get; set; }
 }
 
 public class FieldViewDto

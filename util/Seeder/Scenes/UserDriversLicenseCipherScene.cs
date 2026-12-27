@@ -66,13 +66,13 @@ public class UserDriversLicenseCipherScene(IUserRepository userRepository, ICiph
             ExpirationDate = request.ExpirationDate,
             LicenseClass = request.LicenseClass
         };
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
         var cipher = DriversLicenseCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             UserId = request.UserId,
             DriversLicense = driversLicense
         });

@@ -66,14 +66,14 @@ public class SeederSdkTests
 
     private static string EncryptFolder(SeederClient client)
     {
-        using var vaultCrypto = client.VaultCrypto();
-        return vaultCrypto.EncryptFolder(new FolderAddEditRequest(FolderName)).Name;
+        using var vaultCryptoClient = client.VaultCrypto();
+        return vaultCryptoClient.EncryptFolder(new FolderAddEditRequest(FolderName)).Name;
     }
 
     private static FolderView DecryptFolder(SeederClient client, string encryptedName)
     {
-        using var vaultCrypto = client.VaultCrypto();
-        return vaultCrypto.DecryptFolder(JsonSerializer.Serialize(new
+        using var vaultCryptoClient = client.VaultCrypto();
+        return vaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(new
         {
             id = Guid.NewGuid(),
             name = encryptedName,

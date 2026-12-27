@@ -20,7 +20,7 @@ internal static class IdentityCipherSeeder
             Reprompt = (int)options.Reprompt
         };
 
-        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCrypto!, options.CipherEncryption);
+        var encrypted = CipherEncryption.Encrypt(cipherView, options.VaultCryptoClient!, options.CipherEncryption);
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToIdentityData(), CipherType.Identity, options.OrganizationId, options.UserId);
     }
 

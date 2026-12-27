@@ -63,7 +63,7 @@ public class OrganizationBankAccountCipherScene(
             Iban = request.Iban,
             BankContactPhone = request.BankContactPhone
         };
-        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+        using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
             request.OrganizationId, request.OrganizationKeyB64);
         var cipher = BankAccountCipherSeeder.Create(new CipherSeed
         {
@@ -71,7 +71,7 @@ public class OrganizationBankAccountCipherScene(
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = request.OrganizationId,
             UserId = null,
             BankAccount = bankAccount

@@ -79,7 +79,7 @@ public class OrganizationIdentityCipherScene(
             PostalCode = request.PostalCode,
             Country = request.Country,
         };
-        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+        using var vaultCryptoClient = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
             request.OrganizationId, request.OrganizationKeyB64);
         var cipher = IdentityCipherSeeder.Create(new CipherSeed
         {
@@ -87,7 +87,7 @@ public class OrganizationIdentityCipherScene(
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = request.OrganizationId,
             UserId = null,
             Identity = identity

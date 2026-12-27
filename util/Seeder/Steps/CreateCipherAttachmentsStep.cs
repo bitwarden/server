@@ -45,7 +45,7 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
         var reader = context.SeedReader;
         var storage = context.AttachmentStorageService;
         storage.ThrowIfNoAttachmentStore();
-        using var vaultCrypto = _personal
+        using var vaultCryptoClient = _personal
             ? await VaultCryptoClientFactory.CreateForUserAsync(context.Registry.UserDigests[0])
             : await VaultCryptoClientFactory.CreateForOrganizationAsync(
                 context.RequireOrganization(), context.RequireOrgKey());
@@ -77,7 +77,7 @@ internal sealed class CreateCipherAttachmentsStep : IAsyncStep
 
                 var (id, meta, blob) = AttachmentSeeder.Create(
                     fileBytes,
-                    vaultCrypto: vaultCrypto,
+                    vaultCryptoClient: vaultCryptoClient,
                     organizationId: cipher.OrganizationId,
                     wrappedCipherKey: wrappedCipherKey,
                     fileName: displayName,

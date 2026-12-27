@@ -184,23 +184,23 @@ public class CipherAttachmentSceneTests
 
     private async Task<Cipher> CreatePersonalCipherAsync(CipherEncryptionType encryption)
     {
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey);
-        return CreateCipher(vaultCrypto, encryption, userId: _user.Id);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey);
+        return CreateCipher(vaultCryptoClient, encryption, userId: _user.Id);
     }
 
     private async Task<Cipher> CreateOrganizationCipherAsync()
     {
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(_organization, _orgKey);
-        return CreateCipher(vaultCrypto, CipherEncryptionType.UserKey, organizationId: _organization.Id);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(_organization, _orgKey);
+        return CreateCipher(vaultCryptoClient, CipherEncryptionType.UserKey, organizationId: _organization.Id);
     }
 
     private static Cipher CreateCipher(
-        VaultCryptoClient vaultCrypto, CipherEncryptionType encryption, Guid? userId = null, Guid? organizationId = null) =>
+        VaultCryptoClient vaultCryptoClient, CipherEncryptionType encryption, Guid? userId = null, Guid? organizationId = null) =>
         LoginCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.Login,
             Name = "Host",
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             CipherEncryption = encryption,
             UserId = userId,
             OrganizationId = organizationId,

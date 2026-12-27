@@ -67,9 +67,9 @@ public class OrganizationCollectionScene(
         var users = MapAccessSelections(request.Users).DistinctOrThrowIfConflicting("organization user");
         var groups = MapAccessSelections(request.Groups).DistinctOrThrowIfConflicting("group");
 
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(
             organization, request.OrganizationKeyB64);
-        var collection = CollectionSeeder.Create(organization.Id, vaultCrypto, request.Name);
+        var collection = CollectionSeeder.Create(organization.Id, vaultCryptoClient, request.Name);
 
         await collectionRepository.CreateAsync(collection, groups: groups, users: users);
 

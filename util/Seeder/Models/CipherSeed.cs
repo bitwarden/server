@@ -26,9 +26,10 @@ internal record CipherSeed
     public required string Name { get; init; }
 
     /// <summary>
-    /// Encrypts the cipher with the keys of its owner.
+    /// The client that encrypts the cipher, with the keys of the owning organization or user loaded. The caller
+    /// that creates the client disposes it.
     /// </summary>
-    public VaultCryptoClient? VaultCrypto { get; init; }
+    public VaultCryptoClient? VaultCryptoClient { get; init; }
 
     /// <summary>
     /// How the cipher's fields are encrypted (user key vs. per-cipher key). Defaults to user key.
@@ -108,17 +109,17 @@ internal record CipherSeed
 
     /// <summary>
     /// Validates that required fields are set before factory consumption.
-    /// Call after populating VaultCrypto via <c>with</c>.
+    /// Call after populating VaultCryptoClient via <c>with</c>.
     /// </summary>
     internal void Validate()
     {
-        ArgumentNullException.ThrowIfNull(VaultCrypto);
+        ArgumentNullException.ThrowIfNull(VaultCryptoClient);
     }
 
     /// <summary>
     /// Maps a deserialized <see cref="SeedVaultItem"/> into a <see cref="CipherSeed"/>,
     /// converting Seed* models to their ViewDto counterparts.
-    /// VaultCrypto, OrganizationId, and UserId are left null — callers set them via <c>with</c>.
+    /// VaultCryptoClient, OrganizationId, and UserId are left null — callers set them via <c>with</c>.
     /// </summary>
     internal static CipherSeed FromSeedItem(SeedVaultItem item) => new()
     {

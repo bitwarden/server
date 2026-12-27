@@ -41,13 +41,13 @@ public class UserSecureNoteCipherScene(IUserRepository userRepository, ICipherRe
 
         await folderRepository.ThrowIfFolderNotOwnedByUserAsync(request.FolderId, request.UserId);
 
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
         var cipher = SecureNoteCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = request.Name,
             Notes = request.Notes,
-            VaultCrypto = vaultCrypto,
+            VaultCryptoClient = vaultCryptoClient,
             UserId = request.UserId
         });
         if (request.Reprompt)

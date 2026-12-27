@@ -36,7 +36,7 @@ internal sealed class CreateShapedCollectionsStep(
     public async Task ExecuteAsync(SeederContext context)
     {
         var orgId = context.RequireOrgId();
-        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(
             context.RequireOrganization(), context.RequireOrgKey());
         var progress = context.Progress;
         var random = new Random(seed + 1);
@@ -48,7 +48,7 @@ internal sealed class CreateShapedCollectionsStep(
         var sizes = DrawSizes(hotCollections, collectionShape, random);
 
         progress?.Report(new PhaseStarted(SeederPhases.CreatingCollections, count));
-        var collectionIds = AddCollections(context, orgId, vaultCrypto, progress, sizes, collectionShape.MaxCollectionsPerCipher ?? 1);
+        var collectionIds = AddCollections(context, orgId, vaultCryptoClient, progress, sizes, collectionShape.MaxCollectionsPerCipher ?? 1);
 
         var build = new ShapedCollectionBuild(
             context.Registry, context.GroupUsers, collectionIds, sizes, hotCollectionGroups, shape.Departments, permissions, random);
@@ -142,7 +142,7 @@ internal sealed class CreateShapedCollectionsStep(
     private List<Guid> AddCollections(
         SeederContext context,
         Guid orgId,
-        Sdk.VaultCryptoClient vaultCrypto,
+        Sdk.VaultCryptoClient vaultCryptoClient,
         IProgress<SeederProgressEvent>? progress,
         int[] sizes,
         int maxCollectionsPerCipher)
@@ -151,7 +151,7 @@ internal sealed class CreateShapedCollectionsStep(
         var collections = new List<Collection>(count);
         for (var i = 0; i < count; i++)
         {
-            collections.Add(CollectionSeeder.Create(orgId, vaultCrypto, $"Collection {i + 1}"));
+            collections.Add(CollectionSeeder.Create(orgId, vaultCryptoClient, $"Collection {i + 1}"));
             ticker.Tick();
         }
         ticker.Flush();
