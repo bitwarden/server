@@ -2,7 +2,7 @@
 using System.Text;
 using Bogus;
 
-namespace Bit.Seeder.Data.Generators;
+namespace Bit.Seeder.SecretsManager.Data;
 
 internal static class SecretDocumentGenerator
 {

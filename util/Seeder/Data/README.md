@@ -79,6 +79,8 @@ Re-measure after changing a shape or the word list.
 
 ### Secrets Manager Secrets
 
+This code is in `../SecretsManager/`, which the [OSS build](../README.md#builds) leaves out.
+
 `SecretComposer` composes projects and secrets from a seed and two counts, in plaintext. `SecretTextGenerator` builds the single-line kinds and `SecretDocumentGenerator` the multi-line ones.
 
 | Kind               | Share | Example key            | Value                                                        |

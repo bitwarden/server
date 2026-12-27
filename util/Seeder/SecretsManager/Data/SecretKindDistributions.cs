@@ -1,6 +1,6 @@
-﻿using Bit.Seeder.Data.Enums;
+﻿using Bit.Seeder.Data.Distributions;
 
-namespace Bit.Seeder.Data.Distributions;
+namespace Bit.Seeder.SecretsManager.Data;
 
 internal static class SecretKindDistributions
 {

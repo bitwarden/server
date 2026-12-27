@@ -1,4 +1,4 @@
-﻿namespace Bit.Seeder.Data.Enums;
+﻿namespace Bit.Seeder.SecretsManager.Data;
 
 internal enum SecretKind
 {

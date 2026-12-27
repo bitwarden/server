@@ -3,8 +3,10 @@ using System.Text.Json;
 using Bit.Core.Billing.Enums;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
 using Bit.RustSDK;
-using Bit.Seeder.Factories;
 using Bit.Seeder.Scenes;
+using Bit.Seeder.SecretsManager.Factories;
+using Bit.Seeder.SecretsManager.Scenes;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
@@ -12,7 +14,7 @@ using Bit.Test.Common.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace Bit.SeederApi.IntegrationTest.Scenes;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Scenes;
 
 /// <summary>
 /// Exercises the Secrets Manager seeder scenes end-to-end through POST /seed: seed an SM-enabled org,
@@ -102,22 +104,29 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         Assert.Equal(2, accessPolicyResult.GetProperty("count").GetInt32());
         Assert.Equal(2, accessPolicyResult.GetProperty("accessPolicyIds").EnumerateArray().Count());
 
+        var organization = await _factory.Data.ReadAsync(db => db.Organizations.SingleAsync(o => o.Id == organizationId));
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, organizationKeyB64);
+
         var project = await _factory.Data.ReadAsync(db => db.Project.SingleAsync(p => p.Id == projectId));
         Assert.Equal(organizationId, project.OrganizationId);
-        Assert.Equal("Production", RustSdkService.DecryptString(project.Name!, organizationKeyB64));
+        Assert.Equal("Production", secretsManagerCryptoClient.DecryptProject(ServerResponses.ForProject(project)).Name);
 
         var secret = await _factory.Data.ReadAsync(db =>
             db.Secret.Include(s => s.Projects).SingleAsync(s => s.Id == secretId));
         Assert.Equal(organizationId, secret.OrganizationId);
-        Assert.Equal("DB_PASSWORD", RustSdkService.DecryptString(secret.Key!, organizationKeyB64));
-        Assert.Equal("s3cret", RustSdkService.DecryptString(secret.Value!, organizationKeyB64));
-        Assert.Equal("primary database", RustSdkService.DecryptString(secret.Note!, organizationKeyB64));
+        var decryptedSecret = secretsManagerCryptoClient.DecryptSecret(ServerResponses.ForSecret(secret));
+        Assert.Equal(
+            ("DB_PASSWORD", "s3cret", "primary database"),
+            (decryptedSecret.Key, decryptedSecret.Value, decryptedSecret.Note));
         Assert.Contains(secret.Projects!, p => p.Id == projectId);
 
         var serviceAccount = await _factory.Data.ReadAsync(db =>
             db.ServiceAccount.SingleAsync(sa => sa.Id == serviceAccountId));
         Assert.Equal(organizationId, serviceAccount.OrganizationId);
-        Assert.Equal("CI Runner", RustSdkService.DecryptString(serviceAccount.Name!, organizationKeyB64));
+        Assert.Equal(
+            "CI Runner",
+            secretsManagerCryptoClient.DecryptServiceAccount(ServerResponses.ForServiceAccount(serviceAccount)).Name);
 
         var userPolicy = await GetUserProjectAccessPolicyAsync(orgUserId, projectId);
         Assert.True(userPolicy.Read);

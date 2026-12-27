@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 
@@ -40,6 +41,35 @@ internal static class ServerResponses
         response[TypeProperty(cipher.Type)] = data;
         return response.ToJsonString();
     }
+
+    internal static string ForProject(Project project) => JsonSerializer.Serialize(new
+    {
+        id = project.Id,
+        organizationId = project.OrganizationId,
+        name = project.Name,
+        creationDate = project.CreationDate,
+        revisionDate = project.RevisionDate
+    });
+
+    internal static string ForSecret(Secret secret) => JsonSerializer.Serialize(new
+    {
+        id = secret.Id,
+        organizationId = secret.OrganizationId,
+        key = secret.Key,
+        value = secret.Value,
+        note = secret.Note,
+        creationDate = secret.CreationDate,
+        revisionDate = secret.RevisionDate
+    });
+
+    internal static string ForServiceAccount(ServiceAccount serviceAccount) => JsonSerializer.Serialize(new
+    {
+        id = serviceAccount.Id,
+        organizationId = serviceAccount.OrganizationId,
+        name = serviceAccount.Name,
+        creationDate = serviceAccount.CreationDate,
+        revisionDate = serviceAccount.RevisionDate
+    });
 
     internal static string TypeProperty(CipherType type) => type switch
     {

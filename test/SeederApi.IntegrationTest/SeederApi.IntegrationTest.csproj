@@ -3,6 +3,14 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <ItemGroup Condition="!$(DefineConstants.Contains('OSS'))">
+    <Compile Remove="Pipeline\OssBuildTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(DefineConstants.Contains('OSS'))">
+    <Compile Remove="SecretsManager\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNetTestSdkVersion)" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="[10.0.14]" />

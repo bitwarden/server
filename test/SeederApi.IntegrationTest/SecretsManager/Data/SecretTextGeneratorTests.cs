@@ -1,8 +1,8 @@
-﻿using Bit.Seeder.Data.Generators;
+﻿using Bit.Seeder.SecretsManager.Data;
 using Bogus;
 using Xunit;
 
-namespace Bit.SeederApi.IntegrationTest.Data;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Data;
 
 public class SecretTextGeneratorTests
 {

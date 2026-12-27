@@ -1,11 +1,10 @@
 ﻿using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Utilities;
-using Bit.RustSDK;
+using Bit.Seeder.Sdk;
 
-namespace Bit.Seeder.Factories;
+namespace Bit.Seeder.SecretsManager.Factories;
 
 internal static class AccessTokenSeeder
 {
@@ -18,37 +17,27 @@ internal static class AccessTokenSeeder
     /// persistence, because the repository regenerates the Id on create.
     /// </summary>
     internal static (ApiKey ApiKey, string ClientSecret, string EncryptionKeyB64) Create(
-        string organizationKeyB64, Guid serviceAccountId, string name)
+        Guid organizationId, SecretsManagerCryptoClient secretsManagerCryptoClient, Guid serviceAccountId, string name)
     {
-        var encryptionKeyB64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-        var derivedKeyB64 = RustSdkService.DeriveAccessTokenKey(encryptionKeyB64);
-
+        var accessToken = secretsManagerCryptoClient.MakeAccessToken(organizationId.ToString(), name);
         var clientSecret = CoreHelpers.SecureRandomString(_clientSecretLength);
-
-        var payload = JsonSerializer.Serialize(new AccessTokenPayload { EncryptionKey = organizationKeyB64 });
 
         var apiKey = new ApiKey
         {
             Id = CombGuid.Generate(),
             ServiceAccountId = serviceAccountId,
-            Name = RustSdkService.EncryptString(name, organizationKeyB64),
+            Name = accessToken.Request.Name,
             ClientSecretHash = HashClientSecret(clientSecret),
             Scope = "[\"api.secrets\"]",
-            EncryptedPayload = RustSdkService.EncryptString(payload, derivedKeyB64),
-            Key = RustSdkService.EncryptString(derivedKeyB64, organizationKeyB64)
+            EncryptedPayload = accessToken.Request.EncryptedPayload,
+            Key = accessToken.Request.Key
         };
 
-        return (apiKey, clientSecret, encryptionKeyB64);
+        return (apiKey, clientSecret, accessToken.EncryptionKey);
     }
 
     private static string HashClientSecret(string clientSecret)
     {
         return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(clientSecret)));
-    }
-
-    private sealed class AccessTokenPayload
-    {
-        [System.Text.Json.Serialization.JsonPropertyName("encryptionKey")]
-        public required string EncryptionKey { get; init; }
     }
 }

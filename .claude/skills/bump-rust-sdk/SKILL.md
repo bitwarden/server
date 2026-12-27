@@ -10,11 +10,9 @@ when_to_use: When asked to bump the Rust SDK, sdk-internal, bitwarden-crypto, or
 
 `util/RustSdk/rust/Cargo.toml` pins `bitwarden-crypto` and `bitwarden-organization-crypto` from
 `bitwarden/sdk-internal` at the same git rev; bump both together periodically to track a `bitwarden/clients` release. RustSdk is Seeder **test** infrastructure
-(`util/`, not `src/` production): the C# Seeder calls `encrypt_string` and `derive_access_token_key` to produce
-cryptographically correct Protected Data of Secrets Manager, and the tests call `decrypt_string` to check it. The Seeder
-no longer calls the other exports, such as `encrypt_fields*`, `encrypt_attachment` and `generate_user_keys`, but they are
-still compiled and a bump must keep them building. `util/Seeder/rust` creates keys and encrypts vault data, and has its
-own rev.
+(`util/`, not `src/` production): the tests in `test/SeederApi.IntegrationTest` use it to check the keys and the data
+that the Seeder creates with `util/Seeder/rust`. The Seeder does not call it. The exports that no test calls are still
+compiled, and a bump must keep them building. `util/Seeder/rust` has its own rev.
 
 ## NPM → git-rev mapping
 
@@ -71,22 +69,12 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    dotnet test test/SeederApi.IntegrationTest/
    ```
    Review the `Cargo.lock` diff for unexpected transitive crypto crates (`rsa`, `aes`, `sha2`).
-6. **Human verification (human only — present these, do not run them)** — the human seeds Secrets Manager data and
-   confirms that it is decryptable in the web client. The preset has attachments, so Azurite must be running:
-   ```bash
-   cd util/SeederUtility
-   dotnet run -- preset --name features.secrets-manager-enterprise --mangle
-   ```
-   Pass = the owner logs in with the fake master password (see `util/SeederUtility/README.md`), the project
-   names and the secret names, values and notes are decryptable in Secrets Manager, and there are no Seeder errors.
-   The preset does not create access tokens; `AccessTokenCryptoTests` and `SecretsManagerSceneTests` in step 5 cover
-   them. Logins and vault items come from `util/Seeder/rust`, so they do not test the bump.
 
 ## Security notes
 
 - RustSdk is `util/` test infrastructure, not `src/` production; the server never decrypts Vault Data,
   so the zero-knowledge invariant is unaffected.
-- Matching the production client release makes the Seeder produce Protected Data with the same
+- Matching the production client release makes the tests check the seeded Protected Data with the same
   cryptographic primitives real clients use.
 
 ## Keeping api-surface.md current

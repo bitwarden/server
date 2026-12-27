@@ -2,10 +2,10 @@
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
-using Bit.Seeder.Factories;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.Services;
 
-namespace Bit.Seeder.Scenes;
+namespace Bit.Seeder.SecretsManager.Scenes;
 
 /// <summary>
 /// Mints a Secrets Manager access token (an <see cref="Bit.Core.SecretsManager.Entities.ApiKey"/>) for an
@@ -39,12 +39,15 @@ public class OrganizationAccessTokenScene(
 
     public async Task<SceneResult<Result>> SeedAsync(Request request)
     {
-        await organizationRepository.GetSecretsManagerOrganizationOrThrowAsync(request.OrganizationId);
+        var organization = await organizationRepository.GetSecretsManagerOrganizationOrThrowAsync(request.OrganizationId);
         await serviceAccountRepository.ThrowIfServiceAccountsNotInOrganizationAsync(
             [request.ServiceAccountId], request.OrganizationId);
 
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, request.OrganizationKeyB64);
+
         var (apiKey, clientSecret, encryptionKeyB64) = AccessTokenSeeder.Create(
-            request.OrganizationKeyB64, request.ServiceAccountId, request.Name);
+            organization.Id, secretsManagerCryptoClient, request.ServiceAccountId, request.Name);
 
         var created = await apiKeyRepository.CreateAsync(apiKey);
 

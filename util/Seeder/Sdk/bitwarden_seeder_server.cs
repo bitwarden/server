@@ -40,23 +40,33 @@ using FfiConverterTypeFolderResponseModel = FfiConverterString;
 using FfiConverterTypeKeyId = FfiConverterString;
 using FfiConverterTypeNonZeroU32 = FfiConverterUInt32;
 using FfiConverterTypeOrganizationId = FfiConverterString;
+using FfiConverterTypeProjectResponseModel = FfiConverterString;
 using FfiConverterTypePublicKey = FfiConverterString;
+using FfiConverterTypeSecretCreateRequestModel = FfiConverterString;
+using FfiConverterTypeSecretResponseModel = FfiConverterString;
+using FfiConverterTypeServiceAccountResponseModel = FfiConverterString;
 using FfiConverterTypeSignedPublicKey = FfiConverterString;
 using FfiConverterTypeSignedSecurityState = FfiConverterString;
 using FfiConverterTypeSymmetricCryptoKey = FfiConverterString;
 using FfiConverterTypeUnsignedSharedKey = FfiConverterString;
 using FfiConverterTypeUserId = FfiConverterString;
+using FfiConverterTypeUuid = FfiConverterString;
 using FolderId = String;
 using FolderResponseModel = String;
 using KeyId = String;
 using NonZeroU32 = UInt32;
 using OrganizationId = String;
+using ProjectResponseModel = String;
 using PublicKey = String;
+using SecretCreateRequestModel = String;
+using SecretResponseModel = String;
+using ServiceAccountResponseModel = String;
 using SignedPublicKey = String;
 using SignedSecurityState = String;
 using SymmetricCryptoKey = String;
 using UnsignedSharedKey = String;
 using UserId = String;
+using Uuid = String;
 
 
 
@@ -941,6 +951,24 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -1231,6 +1259,105 @@ static class _UniFFILib {
     [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_bitwarden_seeder_server_fn_clone_secretsmanagercryptoclient(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_bitwarden_seeder_server_fn_free_secretsmanagercryptoclient(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_project(ulong @ptr,RustBuffer @response,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_secret(ulong @ptr,RustBuffer @response,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_service_account(ulong @ptr,RustBuffer @response,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_project(ulong @ptr,RustBuffer @request,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_secret(ulong @ptr,RustBuffer @request,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_service_account(ulong @ptr,RustBuffer @request,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_make_access_token(ulong @ptr,RustBuffer @organizationId,RustBuffer @name,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_bitwarden_seeder_server_fn_clone_seederclient(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -1320,6 +1447,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_bitwarden_seeder_server_fn_method_seederclient_provider(ulong @ptr,RustBuffer @providerKey,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_bitwarden_seeder_server_fn_method_seederclient_secrets_manager_crypto(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -2210,6 +2348,83 @@ static class _UniFFILib {
     [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_project(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_secret(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_service_account(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_project(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_secret(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_service_account(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_make_access_token(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_bitwarden_seeder_server_checksum_method_seederclient_key_creation(
     );
 
@@ -2266,6 +2481,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_bitwarden_seeder_server_checksum_method_seederclient_provider(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_seederclient_secrets_manager_crypto(
     );
 
     #if NET8_0_OR_GREATER
@@ -2499,6 +2725,48 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_project();
+            if (checksum != 28267) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_project` checksum `28267`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_secret();
+            if (checksum != 55694) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_secret` checksum `55694`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_service_account();
+            if (checksum != 12126) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_decrypt_service_account` checksum `12126`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_project();
+            if (checksum != 30889) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_project` checksum `30889`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_secret();
+            if (checksum != 30599) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_secret` checksum `30599`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_service_account();
+            if (checksum != 10674) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_encrypt_service_account` checksum `10674`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_make_access_token();
+            if (checksum != 52194) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_secretsmanagercryptoclient_make_access_token` checksum `52194`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_seederclient_key_creation();
             if (checksum != 6120) {
                 throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_seederclient_key_creation` checksum `6120`, library returned `{checksum}`");
@@ -2532,6 +2800,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_seederclient_provider();
             if (checksum != 9591) {
                 throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_seederclient_provider` checksum `9591`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_seederclient_secrets_manager_crypto();
+            if (checksum != 45376) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_seederclient_secrets_manager_crypto` checksum `45376`, library returned `{checksum}`");
             }
         }
         {
@@ -3850,6 +4124,256 @@ class FfiConverterTypeProviderClient: FfiConverter<ProviderClient, ulong> {
 
 
 /// <summary>
+/// Encrypts and decrypts Secrets Manager data with the key of its organization.
+///
+/// The decryption takes the response that the server sends to a client.
+/// </summary>
+internal interface ISecretsManagerCryptoClient {
+    /// <summary>
+    /// Decrypts a project.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    ProjectResponse DecryptProject(ProjectResponseModel @response);
+    /// <summary>
+    /// Decrypts a secret.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    SecretResponse DecryptSecret(SecretResponseModel @response);
+    /// <summary>
+    /// Decrypts a service account.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    ServiceAccountResponse DecryptServiceAccount(ServiceAccountResponseModel @response);
+    /// <summary>
+    /// Encrypts a request to create a project.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    ProjectCreateRequestModel EncryptProject(ProjectCreateRequest @request);
+    /// <summary>
+    /// Encrypts a request to create a secret.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    SecretCreateRequestModel EncryptSecret(SecretCreateRequest @request);
+    /// <summary>
+    /// Encrypts a request to create a service account.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    ServiceAccountCreateRequestModel EncryptServiceAccount(ServiceAccountCreateRequest @request);
+    /// <summary>
+    /// Makes an access token that gives a service account access to the organization key.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    AccessTokenResponse MakeAccessToken(OrganizationId @organizationId, string @name);
+}
+/// <summary>
+/// Encrypts and decrypts Secrets Manager data with the key of its organization.
+///
+/// The decryption takes the response that the server sends to a client.
+/// </summary>
+internal class SecretsManagerCryptoClient : ISecretsManagerCryptoClient, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public SecretsManagerCryptoClient(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~SecretsManagerCryptoClient() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_bitwarden_seeder_server_fn_free_secretsmanagercryptoclient(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_clone_secretsmanagercryptoclient(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    /// <summary>
+    /// Decrypts a project.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public ProjectResponse DecryptProject(ProjectResponseModel @response) {
+        return CallWithPointer(thisPtr => FfiConverterTypeProjectResponse.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_project(thisPtr, FfiConverterTypeProjectResponseModel.INSTANCE.Lower(@response), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Decrypts a secret.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public SecretResponse DecryptSecret(SecretResponseModel @response) {
+        return CallWithPointer(thisPtr => FfiConverterTypeSecretResponse.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_secret(thisPtr, FfiConverterTypeSecretResponseModel.INSTANCE.Lower(@response), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Decrypts a service account.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public ServiceAccountResponse DecryptServiceAccount(ServiceAccountResponseModel @response) {
+        return CallWithPointer(thisPtr => FfiConverterTypeServiceAccountResponse.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_decrypt_service_account(thisPtr, FfiConverterTypeServiceAccountResponseModel.INSTANCE.Lower(@response), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Encrypts a request to create a project.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public ProjectCreateRequestModel EncryptProject(ProjectCreateRequest @request) {
+        return CallWithPointer(thisPtr => FfiConverterTypeProjectCreateRequestModel.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_project(thisPtr, FfiConverterTypeProjectCreateRequest.INSTANCE.Lower(@request), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Encrypts a request to create a secret.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public SecretCreateRequestModel EncryptSecret(SecretCreateRequest @request) {
+        return CallWithPointer(thisPtr => FfiConverterTypeSecretCreateRequestModel.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_secret(thisPtr, FfiConverterTypeSecretCreateRequest.INSTANCE.Lower(@request), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Encrypts a request to create a service account.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public ServiceAccountCreateRequestModel EncryptServiceAccount(ServiceAccountCreateRequest @request) {
+        return CallWithPointer(thisPtr => FfiConverterTypeServiceAccountCreateRequestModel.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_encrypt_service_account(thisPtr, FfiConverterTypeServiceAccountCreateRequest.INSTANCE.Lower(@request), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Makes an access token that gives a service account access to the organization key.
+    /// </summary>
+    /// <exception cref="SecretsManagerCryptoException"></exception>
+    public AccessTokenResponse MakeAccessToken(OrganizationId @organizationId, string @name) {
+        return CallWithPointer(thisPtr => FfiConverterTypeAccessTokenResponse.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSecretsManagerCryptoError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_secretsmanagercryptoclient_make_access_token(thisPtr, FfiConverterTypeOrganizationId.INSTANCE.Lower(@organizationId), FfiConverterString.INSTANCE.Lower(@name), ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeSecretsManagerCryptoClient: FfiConverter<SecretsManagerCryptoClient, ulong> {
+    public static FfiConverterTypeSecretsManagerCryptoClient INSTANCE = new FfiConverterTypeSecretsManagerCryptoClient();
+
+
+    public override ulong Lower(SecretsManagerCryptoClient value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override SecretsManagerCryptoClient Lift(ulong value) {
+        return new SecretsManagerCryptoClient(value);
+    }
+
+    public override SecretsManagerCryptoClient Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(SecretsManagerCryptoClient value) {
+        return 8;
+    }
+
+    public override void Write(SecretsManagerCryptoClient value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+/// <summary>
 /// The SDK client of one seeded user.
 /// </summary>
 internal interface ISeederClient {
@@ -3878,6 +4402,11 @@ internal interface ISeederClient {
     /// </summary>
     /// <exception cref="ProviderException"></exception>
     ProviderClient Provider(string @providerKey);
+    /// <summary>
+    /// Secrets Manager encryption and decryption operations. The keys of the organization must be
+    /// loaded.
+    /// </summary>
+    SecretsManagerCryptoClient SecretsManagerCrypto();
     /// <summary>
     /// SSH key operations. No keys have to be loaded.
     /// </summary>
@@ -4050,6 +4579,18 @@ internal class SeederClient : ISeederClient, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypeProviderClient.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeProviderError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_seederclient_provider(thisPtr, FfiConverterString.INSTANCE.Lower(@providerKey), ref _status)
+)));
+    }
+    
+    
+    /// <summary>
+    /// Secrets Manager encryption and decryption operations. The keys of the organization must be
+    /// loaded.
+    /// </summary>
+    public SecretsManagerCryptoClient SecretsManagerCrypto() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSecretsManagerCryptoClient.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_seederclient_secrets_manager_crypto(thisPtr,  ref _status)
 )));
     }
     
@@ -4540,6 +5081,91 @@ class FfiConverterTypeVaultCryptoClient: FfiConverter<VaultCryptoClient, ulong> 
 
     public override void Write(VaultCryptoClient value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+internal record AccessTokenCreateRequestModel (
+    string Name, 
+    string EncryptedPayload, 
+    string Key, 
+    string? ExpireAt
+) {
+}
+
+class FfiConverterTypeAccessTokenCreateRequestModel: FfiConverterRustBuffer<AccessTokenCreateRequestModel> {
+    public static FfiConverterTypeAccessTokenCreateRequestModel INSTANCE = new FfiConverterTypeAccessTokenCreateRequestModel();
+
+    public override AccessTokenCreateRequestModel Read(BigEndianStream stream) {
+        return new AccessTokenCreateRequestModel(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            EncryptedPayload: FfiConverterString.INSTANCE.Read(stream),
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            ExpireAt: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(AccessTokenCreateRequestModel value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.EncryptedPayload)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ExpireAt);
+    }
+
+    public override void Write(AccessTokenCreateRequestModel value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.EncryptedPayload, stream);
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.ExpireAt, stream);
+    }
+}
+
+
+
+/// <summary>
+/// A new Secrets Manager access token.
+/// </summary>
+/// <param name="Request">
+/// The request that creates the access token on the server.
+/// </param>
+/// <param name="EncryptionKey">
+/// The encryption key of the access token, which is the last part of the token string
+/// `0.<api key id>.<client secret>:<encryption key>`. The server must not store it.
+/// </param>
+internal record AccessTokenResponse (
+    /// <summary>
+    /// The request that creates the access token on the server.
+    /// </summary>
+    AccessTokenCreateRequestModel Request, 
+    /// <summary>
+    /// The encryption key of the access token, which is the last part of the token string
+    /// `0.<api key id>.<client secret>:<encryption key>`. The server must not store it.
+    /// </summary>
+    B64 EncryptionKey
+) {
+}
+
+class FfiConverterTypeAccessTokenResponse: FfiConverterRustBuffer<AccessTokenResponse> {
+    public static FfiConverterTypeAccessTokenResponse INSTANCE = new FfiConverterTypeAccessTokenResponse();
+
+    public override AccessTokenResponse Read(BigEndianStream stream) {
+        return new AccessTokenResponse(
+            Request: FfiConverterTypeAccessTokenCreateRequestModel.INSTANCE.Read(stream),
+            EncryptionKey: FfiConverterTypeB64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(AccessTokenResponse value) {
+        return 0
+            + FfiConverterTypeAccessTokenCreateRequestModel.INSTANCE.AllocationSize(value.Request)
+            + FfiConverterTypeB64.INSTANCE.AllocationSize(value.EncryptionKey);
+    }
+
+    public override void Write(AccessTokenResponse value, BigEndianStream stream) {
+            FfiConverterTypeAccessTokenCreateRequestModel.INSTANCE.Write(value.Request, stream);
+            FfiConverterTypeB64.INSTANCE.Write(value.EncryptionKey, stream);
     }
 }
 
@@ -5267,6 +5893,298 @@ class FfiConverterTypeOrganizationKeysResponse: FfiConverterRustBuffer<Organizat
             FfiConverterTypeUnsignedSharedKey.INSTANCE.Write(value.EncapsulatedOrganizationKey, stream);
             FfiConverterTypeOrganizationKeyPair.INSTANCE.Write(value.KeyPair, stream);
             FfiConverterString.INSTANCE.Write(value.OrganizationKey, stream);
+    }
+}
+
+
+
+internal record ProjectCreateRequest (
+    Uuid OrganizationId, 
+    string Name
+) {
+}
+
+class FfiConverterTypeProjectCreateRequest: FfiConverterRustBuffer<ProjectCreateRequest> {
+    public static FfiConverterTypeProjectCreateRequest INSTANCE = new FfiConverterTypeProjectCreateRequest();
+
+    public override ProjectCreateRequest Read(BigEndianStream stream) {
+        return new ProjectCreateRequest(
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ProjectCreateRequest value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name);
+    }
+
+    public override void Write(ProjectCreateRequest value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+    }
+}
+
+
+
+internal record ProjectCreateRequestModel (
+    string Name
+) {
+}
+
+class FfiConverterTypeProjectCreateRequestModel: FfiConverterRustBuffer<ProjectCreateRequestModel> {
+    public static FfiConverterTypeProjectCreateRequestModel INSTANCE = new FfiConverterTypeProjectCreateRequestModel();
+
+    public override ProjectCreateRequestModel Read(BigEndianStream stream) {
+        return new ProjectCreateRequestModel(
+            Name: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ProjectCreateRequestModel value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name);
+    }
+
+    public override void Write(ProjectCreateRequestModel value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+    }
+}
+
+
+
+internal record ProjectResponse (
+    Uuid Id, 
+    Uuid OrganizationId, 
+    string Name, 
+    DateTime CreationDate, 
+    DateTime RevisionDate
+) {
+}
+
+class FfiConverterTypeProjectResponse: FfiConverterRustBuffer<ProjectResponse> {
+    public static FfiConverterTypeProjectResponse INSTANCE = new FfiConverterTypeProjectResponse();
+
+    public override ProjectResponse Read(BigEndianStream stream) {
+        return new ProjectResponse(
+            Id: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            CreationDate: FfiConverterTypeDateTime.INSTANCE.Read(stream),
+            RevisionDate: FfiConverterTypeDateTime.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ProjectResponse value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.CreationDate)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.RevisionDate);
+    }
+
+    public override void Write(ProjectResponse value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.Id, stream);
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.CreationDate, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.RevisionDate, stream);
+    }
+}
+
+
+
+internal record SecretCreateRequest (
+    Uuid OrganizationId, 
+    string Key, 
+    string Value, 
+    string Note, 
+    Uuid[]? ProjectIds
+) {
+}
+
+class FfiConverterTypeSecretCreateRequest: FfiConverterRustBuffer<SecretCreateRequest> {
+    public static FfiConverterTypeSecretCreateRequest INSTANCE = new FfiConverterTypeSecretCreateRequest();
+
+    public override SecretCreateRequest Read(BigEndianStream stream) {
+        return new SecretCreateRequest(
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            Value: FfiConverterString.INSTANCE.Read(stream),
+            Note: FfiConverterString.INSTANCE.Read(stream),
+            ProjectIds: FfiConverterOptionalSequenceTypeUuid.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(SecretCreateRequest value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Value)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Note)
+            + FfiConverterOptionalSequenceTypeUuid.INSTANCE.AllocationSize(value.ProjectIds);
+    }
+
+    public override void Write(SecretCreateRequest value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterString.INSTANCE.Write(value.Value, stream);
+            FfiConverterString.INSTANCE.Write(value.Note, stream);
+            FfiConverterOptionalSequenceTypeUuid.INSTANCE.Write(value.ProjectIds, stream);
+    }
+}
+
+
+
+internal record SecretResponse (
+    Uuid Id, 
+    Uuid OrganizationId, 
+    Uuid? ProjectId, 
+    string Key, 
+    string Value, 
+    string Note, 
+    DateTime CreationDate, 
+    DateTime RevisionDate
+) {
+}
+
+class FfiConverterTypeSecretResponse: FfiConverterRustBuffer<SecretResponse> {
+    public static FfiConverterTypeSecretResponse INSTANCE = new FfiConverterTypeSecretResponse();
+
+    public override SecretResponse Read(BigEndianStream stream) {
+        return new SecretResponse(
+            Id: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            ProjectId: FfiConverterOptionalTypeUuid.INSTANCE.Read(stream),
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            Value: FfiConverterString.INSTANCE.Read(stream),
+            Note: FfiConverterString.INSTANCE.Read(stream),
+            CreationDate: FfiConverterTypeDateTime.INSTANCE.Read(stream),
+            RevisionDate: FfiConverterTypeDateTime.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(SecretResponse value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterOptionalTypeUuid.INSTANCE.AllocationSize(value.ProjectId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Value)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Note)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.CreationDate)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.RevisionDate);
+    }
+
+    public override void Write(SecretResponse value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.Id, stream);
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterOptionalTypeUuid.INSTANCE.Write(value.ProjectId, stream);
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterString.INSTANCE.Write(value.Value, stream);
+            FfiConverterString.INSTANCE.Write(value.Note, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.CreationDate, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.RevisionDate, stream);
+    }
+}
+
+
+
+internal record ServiceAccountCreateRequest (
+    Uuid OrganizationId, 
+    string Name
+) {
+}
+
+class FfiConverterTypeServiceAccountCreateRequest: FfiConverterRustBuffer<ServiceAccountCreateRequest> {
+    public static FfiConverterTypeServiceAccountCreateRequest INSTANCE = new FfiConverterTypeServiceAccountCreateRequest();
+
+    public override ServiceAccountCreateRequest Read(BigEndianStream stream) {
+        return new ServiceAccountCreateRequest(
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ServiceAccountCreateRequest value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name);
+    }
+
+    public override void Write(ServiceAccountCreateRequest value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+    }
+}
+
+
+
+internal record ServiceAccountCreateRequestModel (
+    string Name
+) {
+}
+
+class FfiConverterTypeServiceAccountCreateRequestModel: FfiConverterRustBuffer<ServiceAccountCreateRequestModel> {
+    public static FfiConverterTypeServiceAccountCreateRequestModel INSTANCE = new FfiConverterTypeServiceAccountCreateRequestModel();
+
+    public override ServiceAccountCreateRequestModel Read(BigEndianStream stream) {
+        return new ServiceAccountCreateRequestModel(
+            Name: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ServiceAccountCreateRequestModel value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name);
+    }
+
+    public override void Write(ServiceAccountCreateRequestModel value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+    }
+}
+
+
+
+internal record ServiceAccountResponse (
+    Uuid Id, 
+    Uuid OrganizationId, 
+    string Name, 
+    DateTime CreationDate, 
+    DateTime RevisionDate
+) {
+}
+
+class FfiConverterTypeServiceAccountResponse: FfiConverterRustBuffer<ServiceAccountResponse> {
+    public static FfiConverterTypeServiceAccountResponse INSTANCE = new FfiConverterTypeServiceAccountResponse();
+
+    public override ServiceAccountResponse Read(BigEndianStream stream) {
+        return new ServiceAccountResponse(
+            Id: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            OrganizationId: FfiConverterTypeUuid.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            CreationDate: FfiConverterTypeDateTime.INSTANCE.Read(stream),
+            RevisionDate: FfiConverterTypeDateTime.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ServiceAccountResponse value) {
+        return 0
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterTypeUuid.INSTANCE.AllocationSize(value.OrganizationId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.CreationDate)
+            + FfiConverterTypeDateTime.INSTANCE.AllocationSize(value.RevisionDate);
+    }
+
+    public override void Write(ServiceAccountResponse value, BigEndianStream stream) {
+            FfiConverterTypeUuid.INSTANCE.Write(value.Id, stream);
+            FfiConverterTypeUuid.INSTANCE.Write(value.OrganizationId, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.CreationDate, stream);
+            FfiConverterTypeDateTime.INSTANCE.Write(value.RevisionDate, stream);
     }
 }
 
@@ -6028,6 +6946,88 @@ class FfiConverterTypeProviderError : FfiConverterRustBuffer<ProviderException>,
 
 
 /// <summary>
+/// Errors that can occur when encrypting or decrypting Secrets Manager data.
+/// </summary>
+internal class SecretsManagerCryptoException: UniffiException {
+    SecretsManagerCryptoException(string message): base(message) {}
+
+    // Each variant is a nested class
+    // Flat enums carries a string error message, so no special implementation is necessary.
+    
+    /// <summary>
+    /// The client has no key for the organization.
+    /// </summary>
+    public class MissingOrganizationKey: SecretsManagerCryptoException {
+        public MissingOrganizationKey(string message): base(message) {}
+    }
+    
+    /// <summary>
+    /// The SDK could not encrypt the data with the loaded key.
+    /// </summary>
+    public class EncryptionFailed: SecretsManagerCryptoException {
+        public EncryptionFailed(string message): base(message) {}
+    }
+    
+    /// <summary>
+    /// The server response has missing or malformed fields.
+    /// </summary>
+    public class InvalidResponse: SecretsManagerCryptoException {
+        public InvalidResponse(string message): base(message) {}
+    }
+    
+    /// <summary>
+    /// The loaded keys do not decrypt the data.
+    /// </summary>
+    public class DecryptionFailed: SecretsManagerCryptoException {
+        public DecryptionFailed(string message): base(message) {}
+    }
+    
+}
+
+class FfiConverterTypeSecretsManagerCryptoError : FfiConverterRustBuffer<SecretsManagerCryptoException>, CallStatusErrorHandler<SecretsManagerCryptoException> {
+    public static FfiConverterTypeSecretsManagerCryptoError INSTANCE = new FfiConverterTypeSecretsManagerCryptoError();
+
+    public override SecretsManagerCryptoException Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return new SecretsManagerCryptoException.MissingOrganizationKey(FfiConverterString.INSTANCE.Read(stream));
+            case 2: return new SecretsManagerCryptoException.EncryptionFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 3: return new SecretsManagerCryptoException.InvalidResponse(FfiConverterString.INSTANCE.Read(stream));
+            case 4: return new SecretsManagerCryptoException.DecryptionFailed(FfiConverterString.INSTANCE.Read(stream));
+            default:
+                throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeSecretsManagerCryptoError.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SecretsManagerCryptoException value) {
+        return 4 + FfiConverterString.INSTANCE.AllocationSize(value.Message);
+    }
+
+    public override void Write(SecretsManagerCryptoException value, BigEndianStream stream) {
+        switch (value) {
+            case SecretsManagerCryptoException.MissingOrganizationKey:
+                stream.WriteInt(1);
+                break;
+            case SecretsManagerCryptoException.EncryptionFailed:
+                stream.WriteInt(2);
+                break;
+            case SecretsManagerCryptoException.InvalidResponse:
+                stream.WriteInt(3);
+                break;
+            case SecretsManagerCryptoException.DecryptionFailed:
+                stream.WriteInt(4);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeSecretsManagerCryptoError.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+/// <summary>
 /// The type of an SSH key.
 /// </summary>
 internal enum SshKeyAlgorithm: int {
@@ -6463,6 +7463,37 @@ class FfiConverterOptionalString: FfiConverterRustBuffer<string?> {
 
 
 
+class FfiConverterOptionalSequenceTypeUuid: FfiConverterRustBuffer<Uuid[]?> {
+    public static FfiConverterOptionalSequenceTypeUuid INSTANCE = new FfiConverterOptionalSequenceTypeUuid();
+
+    public override Uuid[]? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterSequenceTypeUuid.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(Uuid[]? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterSequenceTypeUuid.INSTANCE.AllocationSize((Uuid[])value);
+        }
+    }
+
+    public override void Write(Uuid[]? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterSequenceTypeUuid.INSTANCE.Write((Uuid[])value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeCollectionId: FfiConverterRustBuffer<CollectionId?> {
     public static FfiConverterOptionalTypeCollectionId INSTANCE = new FfiConverterOptionalTypeCollectionId();
 
@@ -6645,6 +7676,133 @@ class FfiConverterOptionalTypeSymmetricCryptoKey: FfiConverterRustBuffer<Symmetr
         }
     }
 }
+
+
+
+
+class FfiConverterOptionalTypeUuid: FfiConverterRustBuffer<Uuid?> {
+    public static FfiConverterOptionalTypeUuid INSTANCE = new FfiConverterOptionalTypeUuid();
+
+    public override Uuid? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeUuid.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(Uuid? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeUuid.INSTANCE.AllocationSize((Uuid)value);
+        }
+    }
+
+    public override void Write(Uuid? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeUuid.INSTANCE.Write((Uuid)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeUuid: FfiConverterRustBuffer<Uuid[]> {
+    public static FfiConverterSequenceTypeUuid INSTANCE = new FfiConverterSequenceTypeUuid();
+
+    public override Uuid[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new Uuid[length];
+        var readFn = FfiConverterTypeUuid.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(Uuid[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeUuid.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(Uuid[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeUuid.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
 
 
 

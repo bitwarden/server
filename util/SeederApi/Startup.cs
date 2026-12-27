@@ -1,5 +1,4 @@
 ﻿using System.Globalization;
-using Bit.Commercial.Infrastructure.EntityFramework.SecretsManager;
 using Bit.Core.Billing.Licenses.Extensions;
 using Bit.Core.Billing.Services;
 using Bit.Core.Services;
@@ -12,6 +11,10 @@ using Bit.SeederApi.Utilities;
 using Bit.SharedWeb.Utilities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+
+#if !OSS
+using Bit.Commercial.Infrastructure.EntityFramework.SecretsManager;
+#endif
 
 namespace Bit.SeederApi;
 
@@ -39,7 +42,9 @@ public class Startup
 
         services.AddTokenizers();
         services.AddDatabaseRepositories(globalSettings);
+#if !OSS
         services.AddSecretsManagerEfRepositories();
+#endif
         services.AddTestPlayIdTracking(globalSettings);
         services.AddManglerService(globalSettings);
 

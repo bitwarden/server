@@ -2,19 +2,19 @@
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
-using Bit.Seeder.Factories;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.Services;
 
-namespace Bit.Seeder.Scenes;
+namespace Bit.Seeder.SecretsManager.Scenes;
 
 /// <summary>
-/// Creates a Secrets Manager service account (name encrypted with the organization's symmetric key)
-/// for an existing Secrets Manager-enabled organization.
+/// Creates a Secrets Manager project (name encrypted with the organization's symmetric key) for an
+/// existing Secrets Manager-enabled organization.
 /// </summary>
-public class OrganizationServiceAccountScene(
+public class OrganizationProjectScene(
     IOrganizationRepository organizationRepository,
-    IServiceAccountRepository serviceAccountRepository,
-    IManglerService manglerService) : IScene<OrganizationServiceAccountScene.Request, OrganizationServiceAccountScene.Result>
+    IProjectRepository projectRepository,
+    IManglerService manglerService) : IScene<OrganizationProjectScene.Request, OrganizationProjectScene.Result>
 {
     public class Request
     {
@@ -28,21 +28,24 @@ public class OrganizationServiceAccountScene(
 
     public class Result
     {
-        public required Guid ServiceAccountId { get; init; }
+        public required Guid ProjectId { get; init; }
     }
 
     public async Task<SceneResult<Result>> SeedAsync(Request request)
     {
         var organization = await organizationRepository.GetSecretsManagerOrganizationOrThrowAsync(request.OrganizationId);
 
-        var serviceAccount = ServiceAccountSeeder.Create(organization.Id, request.OrganizationKeyB64, request.Name);
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, request.OrganizationKeyB64);
 
-        var created = await serviceAccountRepository.CreateAsync(serviceAccount);
+        var project = ProjectSeeder.Create(organization.Id, secretsManagerCryptoClient, request.Name);
+
+        var created = await projectRepository.CreateAsync(project);
 
         return new SceneResult<Result>(
             result: new Result
             {
-                ServiceAccountId = created.Id
+                ProjectId = created.Id
             },
             mangleMap: manglerService.GetMangleMap());
     }
