@@ -4,7 +4,6 @@ using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
@@ -91,12 +90,7 @@ public class SingleUserScene(
 
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
-        if (request.KdfIterations is { } kdfIterations &&
-            (kdfIterations < SeederKdfIterations.Min || kdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max))
-        {
-            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
-                $"KdfIterations must be between {SeederKdfIterations.Min:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
-        }
+        SeederKdfIterations.EnsureInRange(request.KdfIterations, nameof(request.KdfIterations));
 
         if (request.AccountAgeDays < 0)
         {

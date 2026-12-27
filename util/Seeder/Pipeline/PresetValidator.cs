@@ -4,6 +4,7 @@ using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Services;
 using Bit.Seeder.Steps;
 
@@ -32,6 +33,13 @@ internal static class PresetValidator
             throw new InvalidOperationException(
                 $"Preset '{presetName}' has neither 'organization' nor 'user'. " +
                 "Every preset must specify exactly one.");
+        }
+
+        if (preset.KdfIterations < SeederKdfIterations.Min || preset.KdfIterations > SeederKdfIterations.Max)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has 'kdfIterations' {preset.KdfIterations}; " +
+                $"it must be between {SeederKdfIterations.Min} and {SeederKdfIterations.Max}.");
         }
 
         if (hasUser)

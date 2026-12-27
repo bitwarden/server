@@ -677,7 +677,7 @@
     "kdfIterations": {
       "type": "integer",
       "minimum": 5000,
-      "maximum": 1000000,
+      "maximum": 2000000,
       "default": 600000,
       "description": "KDF iteration count for all seeded users. A lower count, such as 5,000, seeds faster."
     },

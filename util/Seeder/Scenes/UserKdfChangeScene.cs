@@ -1,7 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Options;
@@ -38,11 +37,7 @@ public class UserKdfChangeScene(
 
     public async Task<SceneResult<Result>> SeedAsync(Request request)
     {
-        if (request.KdfIterations < SeederKdfIterations.Min || request.KdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max)
-        {
-            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), request.KdfIterations,
-                $"KdfIterations must be between {SeederKdfIterations.Min:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
-        }
+        SeederKdfIterations.EnsureInRange(request.KdfIterations, nameof(request.KdfIterations));
 
         var user = await userRepository.GetUserOrThrowAsync(request.UserId);
         if (!user.HasMasterPassword() || string.IsNullOrEmpty(user.Key))
