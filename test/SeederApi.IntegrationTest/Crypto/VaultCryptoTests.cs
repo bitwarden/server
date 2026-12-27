@@ -37,10 +37,10 @@ public class VaultCryptoTests
     public async Task Cipher_OfOrganization_DecryptsToTheSeededValues(CipherType type, bool useCipherKey)
     {
         var (organization, organizationKey) = TestKeys.NewOrganization();
-        using var seederVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
         var seed = NewSeed(type) with
         {
-            VaultCryptoClient = seederVaultCryptoClient,
+            VaultCryptoClient = vaultCryptoClient,
             OrganizationId = organization.Id,
             CipherEncryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey
         };
@@ -53,8 +53,7 @@ public class VaultCryptoTests
         Assert.Equal(useCipherKey, cipher.Key is not null);
         Assert.DoesNotContain("plain", cipher.Data);
 
-        using var clientVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
-        var decrypted = Decrypt(clientVaultCryptoClient, cipher);
+        var decrypted = Decrypt(vaultCryptoClient, cipher);
         Assert.Equal("plain name", (string?)decrypted["name"]);
         Assert.Equal("plain notes", (string?)decrypted["notes"]);
         var fields = decrypted["fields"]!.AsArray();
@@ -151,18 +150,25 @@ public class VaultCryptoTests
     }
 
     [Fact]
-    public async Task FolderAndCollection_DecryptToTheirNames()
+    public async Task Folder_DecryptsToItsName()
     {
         var (user, userKey) = TestKeys.NewUser();
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
+
+        var folder = FolderSeeder.Create(user.Id, vaultCryptoClient, "Folder");
+
+        Assert.Equal("Folder", vaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
+    }
+
+    [Fact]
+    public async Task Collection_DecryptsToItsName()
+    {
         var (organization, organizationKey) = TestKeys.NewOrganization();
-        using var userVaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user, userKey);
-        using var organizationVaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, organizationKey);
 
-        var folder = FolderSeeder.Create(user.Id, userVaultCryptoClient, "Folder");
-        var collection = CollectionSeeder.Create(organization.Id, organizationVaultCryptoClient, "Collection");
+        var collection = CollectionSeeder.Create(organization.Id, vaultCryptoClient, "Collection");
 
-        Assert.Equal("Folder", userVaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
-        Assert.Equal("Collection", organizationVaultCryptoClient.DecryptCollection(JsonSerializer.Serialize(new
+        Assert.Equal("Collection", vaultCryptoClient.DecryptCollection(JsonSerializer.Serialize(new
         {
             id = collection.Id,
             organizationId = collection.OrganizationId,
