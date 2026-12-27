@@ -81,7 +81,7 @@ Use the `X-Play-Id` header value to later destroy the seeded data.
 | `scale.md-balanced-sterling-cooper`   | 3 s              |
 | Slowest `scale.xl` preset measured    | 42 s             |
 
-- The default of 600,000 KDF iterations adds about 7 ms per user on a 12-core machine that uses every core. A preset with 10,000 users takes about 75 s longer, so pass `kdfIterations: 5000` when the test doesn't depend on the KDF.
+- The default of 600,000 KDF iterations adds about 11 ms per user on a 12-core machine that also runs the other server services. At that rate, a preset with 10,000 users takes about 110 s longer, so pass `kdfIterations: 5000` when the test doesn't depend on the KDF.
 - Two `scale.xl` seeds at once took up to 55 s each. The SeederApi doesn't limit concurrent seeds, and each one uses every core while it generates keys and encrypts.
 - The first request to a new process takes one to two seconds longer.
 - The SeederApi spends its first 5 to 6 seconds generating the SSH keys that seeded ciphers use. A `scale` seed sent during that time waits for the keys it needs: `scale.md-balanced-sterling-cooper` took 9 s.
