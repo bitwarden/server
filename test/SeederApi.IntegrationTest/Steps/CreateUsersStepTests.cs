@@ -19,9 +19,9 @@ public class CreateUsersStepTests
         (OrganizationUserStatusType.Revoked, 0.25));
 
     [Fact]
-    public void Execute_StatusMix_AssignsExactStatusCounts()
+    public async Task Execute_StatusMix_AssignsExactStatusCounts()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
 
         var byStatus = context.OrganizationUsers.GroupBy(ou => ou.Status).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(10, byStatus[OrganizationUserStatusType.Confirmed]);
@@ -31,9 +31,9 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_AdminCount_MakesThatManyConfirmedMembersAdmins()
+    public async Task Execute_AdminCount_MakesThatManyConfirmedMembersAdmins()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
 
         var admins = context.OrganizationUsers.Where(ou => ou.Type == OrganizationUserType.Admin).ToList();
         Assert.Equal(2, admins.Count);
@@ -44,9 +44,9 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_StatusMix_RegistersOnlyConfirmedMembersAsDigests()
+    public async Task Execute_StatusMix_RegistersOnlyConfirmedMembersAsDigests()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
 
         var confirmedIds = context.OrganizationUsers
             .Where(ou => ou.Status == OrganizationUserStatusType.Confirmed)
@@ -55,9 +55,9 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_StatusMix_RegistersNonConfirmedMembersAsInactive()
+    public async Task Execute_StatusMix_RegistersNonConfirmedMembersAsInactive()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
 
         var nonConfirmedIds = context.OrganizationUsers
             .Where(ou => ou.Status != OrganizationUserStatusType.Confirmed)
@@ -66,9 +66,9 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_StatusMix_RecordsEachUsersHashAndKeyBesideTheirOwnEmail()
+    public async Task Execute_StatusMix_RecordsEachUsersHashAndKeyBesideTheirOwnEmail()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
         var passwordHasher = new PasswordHasher<User>();
 
         Assert.All(context.Users, user =>
@@ -89,9 +89,9 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_StatusMix_RecordsEachUsersOwnMembershipStatus()
+    public async Task Execute_StatusMix_RecordsEachUsersOwnMembershipStatus()
     {
-        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var context = await ExecuteWithStatusMixAndTwoAdmins();
 
         Assert.All(context.Users, user =>
         {
@@ -104,13 +104,13 @@ public class CreateUsersStepTests
     }
 
     [Fact]
-    public void Execute_AdminCountAboveConfirmedCount_Throws()
+    public async Task Execute_AdminCountAboveConfirmedCount_Throws()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
         var step = new CreateUsersStep(20, statusMix: _statusMix, adminCount: 11);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => step.Execute(context));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => step.ExecuteAsync(context));
 
         Assert.Contains("'users.adminCount' 11 exceeds the 10 Confirmed members", ex.Message);
     }
@@ -121,12 +121,12 @@ public class CreateUsersStepTests
         Assert.Equal(19, CreateUsersStep.CountSeatOccupants(20, realisticStatusMix: true));
     }
 
-    private static SeederContext ExecuteWithStatusMixAndTwoAdmins()
+    private static async Task<SeederContext> ExecuteWithStatusMixAndTwoAdmins()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
 
-        new CreateUsersStep(20, statusMix: _statusMix, adminCount: 2).Execute(context);
+        await new CreateUsersStep(20, statusMix: _statusMix, adminCount: 2).ExecuteAsync(context);
 
         return context;
     }

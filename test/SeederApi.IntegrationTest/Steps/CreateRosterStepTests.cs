@@ -11,26 +11,26 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 public class CreateRosterStepTests
 {
     [Fact]
-    public void NoOverride_OwnerRoleUserGetsPrefixAtDomain()
+    public async Task NoOverride_OwnerRoleUserGetsPrefixAtDomain()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.NotNull(context.Owner);
         Assert.Equal($"the.owner@{TestDomain}", context.Owner!.Email);
     }
 
     [Fact]
-    public void EveryRosterUserIsRecordedInCredentials()
+    public async Task EveryRosterUserIsRecordedInCredentials()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var credentials = context.Registry.UserCredentials.OrderBy(c => c.Email).ToList();
         var users = context.Users.OrderBy(u => u.Email).ToList();
@@ -41,7 +41,7 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void RosterUsersAreRecordedInRosterOrder()
+    public async Task RosterUsersAreRecordedInRosterOrder()
     {
         var roster = new SeedRoster
         {
@@ -51,7 +51,7 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var rosterEmails = Enumerable.Range(0, 40).Select(i => $"user{i}.roster@{TestDomain}").ToList();
         Assert.Equal(rosterEmails, context.Users.Select(u => u.Email));
@@ -60,45 +60,45 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void RosterUsersGetFirstAndLastNameAsDisplayName()
+    public async Task RosterUsersGetFirstAndLastNameAsDisplayName()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var names = context.Users.Select(u => u.Name).OrderBy(n => n).ToList();
         Assert.Equal(["Member One", "The Owner"], names);
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_FirstOwnerRoleUserGetsOverride()
+    public async Task WithOwnerEmailOverride_FirstOwnerRoleUserGetsOverride()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "owner-override@bw.example"), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.Equal("owner-override@bw.example", context.Owner!.Email);
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_NonOwnerUsersKeepPrefixAtDomain()
+    public async Task WithOwnerEmailOverride_NonOwnerUsersKeepPrefixAtDomain()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "owner-override@bw.example"), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var nonOwner = context.Users.Single(u => u.Email != "owner-override@bw.example");
         Assert.Equal($"member.one@{TestDomain}", nonOwner.Email);
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_GroupMembershipResolvedByPrefix()
+    public async Task WithOwnerEmailOverride_GroupMembershipResolvedByPrefix()
     {
         // Group "Everyone" references both users by FirstName.LastName prefix, NOT by email.
         // Override changes the stored email but not the lookup key, so membership must remain intact.
@@ -106,7 +106,7 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "owner-override@bw.example"), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.Single(context.Groups);
         Assert.Equal(2, context.GroupUsers.Count);
@@ -115,7 +115,7 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_AndManglingEnabled_OverrideIsMangled()
+    public async Task WithOwnerEmailOverride_AndManglingEnabled_OverrideIsMangled()
     {
         var mangler = new ManglerService();
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
@@ -125,7 +125,7 @@ public class CreateRosterStepTests
             reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
         Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
@@ -136,7 +136,7 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_OnlyFirstOwnerRoleUserGetsOverride()
+    public async Task WithOwnerEmailOverride_OnlyFirstOwnerRoleUserGetsOverride()
     {
         // If a roster declares two owner-role users, only the first one receives the override.
         // Second owner falls back to firstname.lastname@domain.
@@ -152,7 +152,7 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "override@bw.example"), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var emails = context.Users.Select(u => u.Email).OrderBy(e => e).ToList();
         Assert.Contains("override@bw.example", emails);
@@ -161,7 +161,7 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void RosterEmailOverride_StoresOverride_AndResolvesReferencesByPrefix()
+    public async Task RosterEmailOverride_StoresOverride_AndResolvesReferencesByPrefix()
     {
         // Group "Everyone" references both users by FirstName.LastName prefix; the override only
         // changes the stored email, so membership must remain intact.
@@ -181,7 +181,7 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         var emails = context.Users.Select(u => u.Email).OrderBy(e => e).ToList();
         Assert.Equal(["owner@bw.example", "user@bw.example"], emails);
@@ -189,7 +189,7 @@ public class CreateRosterStepTests
     }
 
     [Fact]
-    public void RosterEmailOverride_CliOwnerEmailOverrideStillWins()
+    public async Task RosterEmailOverride_CliOwnerEmailOverrideStillWins()
     {
         var roster = new SeedRoster
         {
@@ -199,13 +199,13 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "cli-owner@bw.example"), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.Equal("cli-owner@bw.example", context.Owner!.Email);
     }
 
     [Fact]
-    public void RosterEmailOverride_DuplicateEmails_Throw()
+    public async Task RosterEmailOverride_DuplicateEmails_Throw()
     {
         var roster = new SeedRoster
         {
@@ -219,14 +219,15 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => new CreateRosterStep("test").Execute(context));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new CreateRosterStep("test").ExecuteAsync(context));
         Assert.Contains("Duplicate email 'same@bw.example'", ex.Message);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void RosterEmailOverride_BlankOverride_FallsBackToDerivedEmail(string blankOverride)
+    public async Task RosterEmailOverride_BlankOverride_FallsBackToDerivedEmail(string blankOverride)
     {
         var roster = new SeedRoster
         {
@@ -236,9 +237,29 @@ public class CreateRosterStepTests
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        new CreateRosterStep("test").Execute(context);
+        await new CreateRosterStep("test").ExecuteAsync(context);
 
         Assert.Equal($"owen.owner@{TestDomain}", context.Owner!.Email);
+    }
+
+    [Fact]
+    public async Task RosterWithoutOwner_SharesOneOrganizationKeyWithTheOwnerAddedLater()
+    {
+        var roster = new SeedRoster
+        {
+            Users = [new SeedRosterUser { FirstName = "Uma", LastName = "User", Role = "user" }]
+        };
+        var context = NewContext(new SeederSettings(), new StubSeedReader().Add("rosters.test", roster));
+        CreateOrganizationStep.FromParams(TestOrgName, TestDomain).Execute(context);
+
+        await new CreateRosterStep("test").ExecuteAsync(context);
+        var organizationKey = context.OrgKey;
+        await new CreateOwnerStep().ExecuteAsync(context);
+
+        Assert.NotNull(organizationKey);
+        Assert.Equal(organizationKey, context.OrgKey);
+        Assert.Equal(2, context.OrganizationUsers.Count);
+        Assert.All(context.OrganizationUsers, member => Assert.NotNull(member.Key));
     }
 
     private static SeedRoster TwoUserRoster() => new()

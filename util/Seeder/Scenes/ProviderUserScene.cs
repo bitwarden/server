@@ -3,7 +3,6 @@ using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Services;
@@ -66,7 +65,7 @@ public class ProviderUserScene(
         }
 
         var encryptedProviderKey = requiresKey
-            ? RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, request.ProviderKeyB64)
+            ? ProviderUserSeeder.ShareProviderKey(user.PublicKey!, request.ProviderKeyB64)
             : null;
 
         var providerUser = ProviderUserSeeder.CreateProviderUser(

@@ -1,21 +1,21 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Steps;
 
 /// <summary>
 /// Loads a roster fixture and creates users, groups, and collections with permissions.
 /// </summary>
-internal sealed class CreateRosterStep(string fixtureName) : IStep
+internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var org = context.RequireOrganization();
-        var orgKey = context.RequireOrgKey();
         var orgId = context.RequireOrgId();
         var domain = context.RequireDomain();
         var roster = context.SeedReader.Read<SeedRoster>($"rosters.{fixtureName}");
@@ -75,7 +75,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
         }
 
         // Phase 1b: Generate keys and users in parallel
-        var results = new (User User, UserKeys Keys, string UserOrgKey)[members.Length];
+        var results = new (User User, V1MasterPasswordRegistrationResponse Keys)[members.Length];
 
         Parallel.For(
             0,
@@ -85,7 +85,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             {
                 var rosterUser = roster.Users[i];
                 var mangledEmail = members[i].MangledEmail;
-                var userKeys = RustSdkService.GenerateUserKeys(mangledEmail, password, kdfIterations, (uint)i);
+                var userKeys = UserSeeder.MakeKeys(mangledEmail, password, kdfIterations);
                 var (user, _) = UserSeeder.Create(
                     new UserSeed
                     {
@@ -97,10 +97,15 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
                     },
                     passwordHasher,
                     mangler);
-                var userOrgKey = RustSdkService.GenerateUserOrganizationKey(userKeys.PublicKey, orgKey);
 
-                results[i] = (user, userKeys, userOrgKey);
+                results[i] = (user, userKeys);
             });
+
+        // A roster without an owner runs before CreateOwnerStep, so its first member stands in for the owner here.
+        var orgKey = context.EnsureOrgKey(results[ownerIndex ?? 0].Keys.PublicKey);
+        using var client = new SeederClient();
+        await client.LoadOrganizationKeysAsync(org, orgKey);
+        using var keySharing = client.KeySharing();
 
         // Phase 1c: Record users in roster order and build the emailPrefix → orgUserId lookup
         var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
@@ -109,7 +114,8 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
         {
             var rosterUser = roster.Users[i];
             var (emailPrefix, _, orgUserType) = members[i];
-            var (user, userKeys, userOrgKey) = results[i];
+            var (user, userKeys) = results[i];
+            var userOrgKey = keySharing.ShareOrganizationKeyWithMember(orgId.ToString(), userKeys.PublicKey);
             var orgUser = org.CreateOrganizationUserWithKey(
                 user, orgUserType, OrganizationUserStatusType.Confirmed, userOrgKey);
 
@@ -125,7 +131,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             context.OrganizationUsers.Add(orgUser);
             context.Registry.HardenedOrgUserIds.Add(orgUser.Id);
             context.Registry.UserDigests.Add(
-                new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.Key));
+                new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.UserKey));
             context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(user, orgUser, userKeys));
             context.Registry.UserEmailPrefixToUserId[emailPrefix] = user.Id;
 
@@ -142,7 +148,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
                             $"Duplicate folder name '{folderName}' for user '{emailPrefix}' in roster '{fixtureName}'.");
                     }
 
-                    var folder = FolderSeeder.Create(user.Id, userKeys.Key, folderName);
+                    var folder = FolderSeeder.Create(user.Id, userKeys.UserKey, folderName);
                     context.Folders.Add(folder);
                     namedFolders[folderName] = folder.Id;
 

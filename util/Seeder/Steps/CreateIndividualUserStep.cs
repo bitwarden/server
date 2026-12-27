@@ -34,7 +34,7 @@ internal sealed class CreateIndividualUserStep(
         context.Domain = email.Split('@')[1];
 
         context.Registry.UserDigests.Add(
-            new EntityRegistry.UserDigest(userEntity.Id, Guid.Empty, keys.Key));
+            new EntityRegistry.UserDigest(userEntity.Id, Guid.Empty, keys.UserKey));
         context.Registry.UserCredentials.Add(SeededUserCredentials.ForIndividual(userEntity, keys));
         context.Registry.UserEmailPrefixToUserId[email.Split('@')[0]] = userEntity.Id;
     }

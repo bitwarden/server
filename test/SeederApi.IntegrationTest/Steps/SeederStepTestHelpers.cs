@@ -51,7 +51,7 @@ internal static class SeederStepTestHelpers
             },
             context.Mangler);
         context.Organization = org;
-        context.OrgKeys = orgKeys;
+        context.OrgKey = orgKeys.Key;
         context.Domain = domain;
         context.Organizations.Add(org);
     }

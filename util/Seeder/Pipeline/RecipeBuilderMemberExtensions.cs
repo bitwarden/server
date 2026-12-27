@@ -67,7 +67,7 @@ public static class RecipeBuilderMemberExtensions
                 builder.HasRosterOwner = true;
             }
 
-            builder.AddStep(_ => new CreateRosterStep(fixture));
+            builder.AddAsyncStep(_ => new CreateRosterStep(fixture));
             return builder;
         }
 
@@ -93,7 +93,7 @@ public static class RecipeBuilderMemberExtensions
             }
 
             builder.HasGeneratedUsers = true;
-            builder.AddStep(_ => new CreateUsersStep(count, realisticStatusMix, statusMix, adminCount));
+            builder.AddAsyncStep(_ => new CreateUsersStep(count, realisticStatusMix, statusMix, adminCount));
             return builder;
         }
 

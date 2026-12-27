@@ -2,9 +2,9 @@
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -50,14 +50,16 @@ public class OrganizationInviteLinkScene(
             throw new InvalidOperationException("At least one allowed domain is required.");
         }
 
-        var invite = RustSdkService.MakeOrganizationInvite(
-            request.OrganizationKeyB64, organization.PrivateKey!, request.SupportsConfirmation);
+        using var client = new SeederClient();
+        await client.LoadOrganizationKeysAsync(organization, request.OrganizationKeyB64);
+        using var organizationInvite = client.OrganizationInvite();
+        var invite = organizationInvite.MakeInvite(organization.Id.ToString(), request.SupportsConfirmation);
 
         var inviteLink = OrganizationInviteLinkSeeder.Create(
             organization.Id, allowedDomains, invite.Invite, request.SupportsConfirmation);
         await organizationInviteLinkRepository.CreateAsync(inviteLink);
 
-        var fragment = $"#/join/{organization.Id}/{inviteLink.Code}?key={invite.Secret}";
+        var fragment = $"#/join/{organization.Id}/{inviteLink.Code}?key={invite.InviteSecret}";
 
         return new SceneResult<OrganizationInviteLinkSceneResult>(
             result: new OrganizationInviteLinkSceneResult

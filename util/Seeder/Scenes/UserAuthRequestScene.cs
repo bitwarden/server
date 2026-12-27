@@ -2,9 +2,9 @@
 using Bit.Core.Auth.Enums;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -56,7 +56,9 @@ public class UserAuthRequestScene(
             throw new ArgumentException($"OrganizationId is only valid for the AdminApproval type, not {request.Type}.");
         }
 
-        var requestKeyPair = RustSdkService.GenerateOrganizationKeys();
+        using var client = new SeederClient();
+        using var keyCreation = client.KeyCreation();
+        var requestKeys = await keyCreation.MakeAuthRequest(user.Email);
 
         var authRequest = AuthRequestSeeder.CreatePending(
             user.Id,
@@ -66,7 +68,8 @@ public class UserAuthRequestScene(
             request.RequestDeviceIdentifier,
             request.RequestIpAddress,
             request.RequestCountryName,
-            requestKeyPair.PublicKey);
+            requestKeys.PublicKey,
+            requestKeys.AccessCode);
 
         await authRequestRepository.CreateAsync(authRequest);
 

@@ -2,8 +2,9 @@
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
-using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -95,9 +96,23 @@ public class OrganizationUserScene(
             }
         }
 
-        var encryptedOrgKey = requiresKey
-            ? RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, request.OrganizationKeyB64)
-            : null;
+        using var client = new SeederClient();
+        using var keySharing = client.KeySharing();
+
+        // The user keys load first. Loading organization keys gives the client a generated user ID.
+        string? accountRecoveryKey = null;
+        if (enrollInAccountRecovery)
+        {
+            await client.LoadUserKeysAsync(user, request.UserKeyB64!);
+            accountRecoveryKey = keySharing.ShareUserKeyForAccountRecovery(organization.PublicKey!);
+        }
+
+        string? encryptedOrgKey = null;
+        if (requiresKey)
+        {
+            await client.LoadOrganizationKeysAsync(organization, request.OrganizationKeyB64);
+            encryptedOrgKey = keySharing.ShareOrganizationKeyWithMember(organization.Id.ToString(), user.PublicKey!);
+        }
 
         var organizationUser = organization.CreateOrganizationUserWithKey(
             user,
@@ -116,11 +131,7 @@ public class OrganizationUserScene(
             organizationUser.AccessPam = accessPam;
         }
 
-        if (enrollInAccountRecovery)
-        {
-            organizationUser.ResetPasswordKey = RustSdkService.GenerateUserOrganizationKey(
-                organization.PublicKey!, request.UserKeyB64!);
-        }
+        organizationUser.ResetPasswordKey = accountRecoveryKey;
 
         await organizationUserRepository.CreateAsync(organizationUser);
 

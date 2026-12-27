@@ -2,7 +2,7 @@
 using Bit.Core.Auth.Models;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.RustSDK;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Models;
 
@@ -55,15 +55,9 @@ internal record UserSeed
     public const int DefaultKdfIterations = 5_000;
 
     /// <summary>
-    /// Spreads bulk callers across the SDK's pre-generated RSA keypair pool.
-    /// Ignored when <see cref="Keys"/> is supplied.
-    /// </summary>
-    public uint PoolIndex { get; init; }
-
-    /// <summary>
     /// Pre-generated key material. When set, the factory skips both key generation and email mangling.
     /// </summary>
-    public UserKeys? Keys { get; init; }
+    public V1MasterPasswordRegistrationResponse? Keys { get; init; }
 
     /// <summary>
     /// Null seeds an account with no billing relationship.

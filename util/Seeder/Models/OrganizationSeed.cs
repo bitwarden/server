@@ -32,7 +32,7 @@ internal record OrganizationSeed
     public PlanType PlanType { get; init; } = PlanType.EnterpriseAnnually;
 
     /// <summary>
-    /// From <c>RustSdkService.GenerateOrganizationKeys()</c>. Null seeds an org that cannot share ciphers.
+    /// From <see cref="Factories.OrganizationSeeder.MakeKeys"/>. Null seeds an org that cannot share ciphers.
     /// </summary>
     public string? PublicKey { get; init; }
 

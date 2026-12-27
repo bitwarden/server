@@ -41,7 +41,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
 
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: seats);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: seats);
 
         var orgUserIds = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).ToList();
         collectionsSeeder.Seed(orgId, 10, orgUserIds);
@@ -79,7 +79,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var groupsSeeder = new GroupsRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: seats);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: seats);
 
         var orgUserIds = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).ToList();
         collectionsSeeder.Seed(orgId, 10, orgUserIds);
@@ -115,7 +115,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var groupsSeeder = new GroupsRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: 1);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: 1);
 
         var orgUserId = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).FirstOrDefault();
         groupsSeeder.Seed(orgId, 2, [orgUserId]);
@@ -149,7 +149,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: 1);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: 1);
 
         var orgUserId = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).FirstOrDefault();
 
@@ -185,7 +185,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: userCount,
@@ -236,7 +236,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: userCount);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: userCount);
 
         await PerformanceTestHelpers.AuthenticateClientAsync(factory, client, $"owner@{domain}");
 
@@ -283,7 +283,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: userCount,
@@ -330,7 +330,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: userCount,
@@ -379,7 +379,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
 
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: userCount,
@@ -431,7 +431,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var groupsSeeder = new GroupsRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: 1);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: 1);
 
         var orgUserIds = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).ToList();
         var collectionIds = collectionsSeeder.Seed(orgId, 3, orgUserIds, 0);
@@ -482,7 +482,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: userCount);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: userCount);
 
         await PerformanceTestHelpers.AuthenticateClientAsync(factory, client, $"owner@{domain}");
 
@@ -523,7 +523,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var domainSeeder = new OrganizationDomainRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: 2,
@@ -567,7 +567,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var collectionsSeeder = new CollectionsRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: 1);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: 1);
 
         var orgUserIds = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).ToList();
         var collectionIds = collectionsSeeder.Seed(orgId, 2, orgUserIds, 0);
@@ -617,7 +617,7 @@ public class OrganizationUsersControllerPerformanceTests(ITestOutputHelper testO
         var orgSeeder = new OrganizationWithUsersRecipe(db, mapper, passwordHasher, manglerService);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(
+        var orgId = await orgSeeder.SeedAsync(
             name: "Org",
             domain: domain,
             users: userCount,

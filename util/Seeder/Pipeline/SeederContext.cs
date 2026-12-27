@@ -3,8 +3,8 @@ using Bit.Core.Auth.Entities;
 using Bit.Core.Entities;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Vault.Entities;
-using Bit.RustSDK;
 using Bit.Seeder.Data;
+using Bit.Seeder.Factories;
 
 namespace Bit.Seeder.Pipeline;
 
@@ -47,7 +47,10 @@ public sealed class SeederContext(IServiceProvider services)
 
     internal Organization? Organization { get; set; }
 
-    internal OrganizationKeys? OrgKeys { get; set; }
+    /// <summary>
+    /// The raw organization key, base64 encoded.
+    /// </summary>
+    internal string? OrgKey { get; set; }
 
     internal string? Domain { get; set; }
 
@@ -103,7 +106,24 @@ public sealed class SeederContext(IServiceProvider services)
         Organization ?? throw new InvalidOperationException("Organization not set. Run CreateOrganizationStep first.");
 
     internal string RequireOrgKey() =>
-        OrgKeys?.Key ?? throw new InvalidOperationException("Organization keys not set. Run CreateOrganizationStep first.");
+        OrgKey ?? throw new InvalidOperationException("Organization key not set. Run CreateOwnerStep or CreateRosterStep first.");
+
+    /// <summary>
+    /// Makes the organization's keys for its first member, if they do not exist yet, and returns the organization key.
+    /// </summary>
+    internal string EnsureOrgKey(string memberPublicKey)
+    {
+        if (OrgKey is null)
+        {
+            var organization = RequireOrganization();
+            var keys = OrganizationSeeder.MakeKeys(memberPublicKey);
+            organization.PublicKey = keys.KeyPair.PublicKey;
+            organization.PrivateKey = keys.KeyPair.WrappedPrivateKey;
+            OrgKey = keys.OrganizationKey;
+        }
+
+        return OrgKey;
+    }
 
     internal Guid RequireOrgId() =>
         Organization?.Id ?? throw new InvalidOperationException("Organization not set. Run CreateOrganizationStep first.");

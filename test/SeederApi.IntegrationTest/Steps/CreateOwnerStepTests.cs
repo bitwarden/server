@@ -11,30 +11,30 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 public class CreateOwnerStepTests
 {
     [Fact]
-    public void NoOverride_OwnerEmailIsOwnerAtDomain()
+    public async Task NoOverride_OwnerEmailIsOwnerAtDomain()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
 
-        new CreateOwnerStep().Execute(context);
+        await new CreateOwnerStep().ExecuteAsync(context);
 
         Assert.NotNull(context.Owner);
         Assert.Equal($"owner@{TestDomain}", context.Owner!.Email);
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_OwnerEmailIsOverride()
+    public async Task WithOwnerEmailOverride_OwnerEmailIsOverride()
     {
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "jared@bw.example"));
         PreloadOrganization(context);
 
-        new CreateOwnerStep().Execute(context);
+        await new CreateOwnerStep().ExecuteAsync(context);
 
         Assert.Equal("jared@bw.example", context.Owner!.Email);
     }
 
     [Fact]
-    public void WithOwnerEmailOverride_AndManglingEnabled_OverrideIsMangledNotLiteral()
+    public async Task WithOwnerEmailOverride_AndManglingEnabled_OverrideIsMangledNotLiteral()
     {
         var mangler = new ManglerService();
         var context = NewContextWithMangler(
@@ -42,14 +42,14 @@ public class CreateOwnerStepTests
             mangler);
         PreloadOrganization(context);
 
-        new CreateOwnerStep().Execute(context);
+        await new CreateOwnerStep().ExecuteAsync(context);
 
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
         Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
     }
 
     [Fact]
-    public void NoOverride_AndManglingEnabled_DefaultOwnerEmailIsMangled()
+    public async Task NoOverride_AndManglingEnabled_DefaultOwnerEmailIsMangled()
     {
         // Sanity baseline: without an override, the default owner@<domain> still gets mangled
         // when mangling is enabled. Asserts our mangle interaction logic isn't override-specific.
@@ -57,18 +57,18 @@ public class CreateOwnerStepTests
         var context = NewContextWithMangler(new SeederSettings(), mangler);
         PreloadOrganization(context);
 
-        new CreateOwnerStep().Execute(context);
+        await new CreateOwnerStep().ExecuteAsync(context);
 
         Assert.Matches(new Regex($@"^owner\+[a-f0-9]{{8}}@{Regex.Escape(TestDomain)}$"), context.Owner!.Email);
     }
 
     [Fact]
-    public void LinksOwnerOrgUserToOrganizationAsConfirmedOwner()
+    public async Task LinksOwnerOrgUserToOrganizationAsConfirmedOwner()
     {
         var context = NewContext(new SeederSettings(OwnerEmailOverride: "jared@bw.example"));
         PreloadOrganization(context);
 
-        new CreateOwnerStep().Execute(context);
+        await new CreateOwnerStep().ExecuteAsync(context);
 
         Assert.NotNull(context.OwnerOrgUser);
         Assert.Equal(context.Organization!.Id, context.OwnerOrgUser!.OrganizationId);

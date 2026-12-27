@@ -3,8 +3,8 @@ using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
-using Bit.RustSDK;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 
@@ -14,7 +14,7 @@ internal static class UserSeeder
 {
     internal const string DefaultPassword = "asdfasdfasdf";
 
-    internal static (User user, UserKeys keys) Create(
+    internal static (User user, V1MasterPasswordRegistrationResponse keys) Create(
         UserSeed seed,
         IPasswordHasher<User> passwordHasher,
         IManglerService manglerService)
@@ -30,8 +30,7 @@ internal static class UserSeeder
         var keys = seed.Keys;
         var mangledEmail = keys == null ? manglerService.Mangle(seed.Email) : seed.Email;
 
-        keys ??= RustSdkService.GenerateUserKeys(
-            mangledEmail, seed.Password ?? DefaultPassword, seed.KdfIterations, seed.PoolIndex);
+        keys ??= MakeKeys(mangledEmail, seed.Password ?? DefaultPassword, seed.KdfIterations);
 
         var user = new User
         {
@@ -42,9 +41,9 @@ internal static class UserSeeder
             MasterPassword = null,
             MasterPasswordHint = seed.MasterPasswordHint,
             SecurityStamp = Guid.NewGuid().ToString(),
-            Key = seed.UsesSsoAuth ? null : keys.EncryptedUserKey,
+            Key = seed.UsesSsoAuth ? null : keys.MasterPasswordUnlock.MasterKeyWrappedUserKey,
             PublicKey = keys.PublicKey,
-            PrivateKey = keys.PrivateKey,
+            PrivateKey = ((WrappedAccountCryptographicState.V1)keys.AccountCryptographicState).PrivateKey,
             Premium = seed.Premium,
             PremiumExpirationDate = seed.Premium ? DateTime.UtcNow.AddYears(1) : null,
             MaxStorageGb = seed.MaxStorageGb,
@@ -77,10 +76,22 @@ internal static class UserSeeder
 
         if (!seed.UsesSsoAuth)
         {
-            user.MasterPassword = passwordHasher.HashPassword(user, keys.MasterPasswordHash);
+            user.MasterPassword = passwordHasher.HashPassword(
+                user, keys.MasterPasswordAuthentication.MasterPasswordAuthenticationHash);
         }
 
         return (user, keys);
+    }
+
+    /// <summary>
+    /// Registers a master password account with user encryption V1, as a client does.
+    /// </summary>
+    internal static V1MasterPasswordRegistrationResponse MakeKeys(string email, string password, int kdfIterations)
+    {
+        using var client = new SeederClient();
+        using var keyCreation = client.KeyCreation();
+        return keyCreation.MakeV1MasterPasswordRegistration(
+            new MasterPasswordRegistrationRequest(email, password), new Kdf.Pbkdf2((uint)kdfIterations));
     }
 
     /// <summary>

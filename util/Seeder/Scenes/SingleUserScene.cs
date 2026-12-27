@@ -167,7 +167,7 @@ public class SingleUserScene(
                 PublicKey = user.PublicKey!,
                 PrivateKey = user.PrivateKey!,
                 ApiKey = user.ApiKey!,
-                DecryptedKeyB64 = keys.Key
+                DecryptedKeyB64 = keys.UserKey
             },
             mangleMap: manglerService.GetMangleMap());
     }

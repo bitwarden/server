@@ -1,10 +1,11 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.RustSDK;
 using Bit.Seeder.Data.Distributions;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Steps;
 
@@ -19,10 +20,8 @@ internal sealed class CreateUsersStep(
     int count,
     bool realisticStatusMix = false,
     Distribution<OrganizationUserStatusType>? statusMix = null,
-    int adminCount = 0) : IStep
+    int adminCount = 0) : IAsyncStep
 {
-    private const int _rsaPoolSize = 100;
-
     /// <summary>
     /// Invited, Accepted and Confirmed members, as <c>OrganizationUser_ReadOccupiedSmSeatCountByOrganizationId</c>
     /// counts them. Revoked members don't.
@@ -38,7 +37,7 @@ internal sealed class CreateUsersStep(
                 or OrganizationUserStatusType.Confirmed)
             .Sum(c => c.Count);
 
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var org = context.RequireOrganization();
         var orgKey = context.RequireOrgKey();
@@ -73,7 +72,12 @@ internal sealed class CreateUsersStep(
                 $"gives {count} users. Lower adminCount or raise the Confirmed weight.");
         }
 
-        var results = new (User User, OrganizationUser OrgUser, UserKeys Keys, bool IsConfirmed)[count];
+        var results = new (User User, OrganizationUser OrgUser, V1MasterPasswordRegistrationResponse Keys, bool IsConfirmed)[count];
+
+        using var client = new SeederClient();
+        await client.LoadOrganizationKeysAsync(org, orgKey);
+        using var keySharing = client.KeySharing();
+        var orgId = org.Id.ToString();
 
         progress?.Report(new PhaseStarted(SeederPhases.CreatingUsers, count));
         var batchSize = Math.Max(1, count / 100);
@@ -85,7 +89,7 @@ internal sealed class CreateUsersStep(
             localInit: () => 0,
             body: (i, _, localTicked) =>
             {
-                var userKeys = RustSdkService.GenerateUserKeys(mangledEmails[i], password, kdfIterations, (uint)(i % _rsaPoolSize));
+                var userKeys = UserSeeder.MakeKeys(mangledEmails[i], password, kdfIterations);
                 var (user, _) = UserSeeder.Create(
                     new UserSeed
                     {
@@ -98,7 +102,7 @@ internal sealed class CreateUsersStep(
                     mangler);
 
                 var memberOrgKey = StatusRequiresOrgKey(statuses[i])
-                    ? RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, orgKey)
+                    ? keySharing.ShareOrganizationKeyWithMember(orgId, userKeys.PublicKey)
                     : null;
 
                 var orgUser = org.CreateOrganizationUserWithKey(
@@ -139,7 +143,7 @@ internal sealed class CreateUsersStep(
             if (r.IsConfirmed)
             {
                 hardenedOrgUserIds.Add(r.OrgUser.Id);
-                userDigests.Add(new EntityRegistry.UserDigest(r.User.Id, r.OrgUser.Id, r.Keys.Key));
+                userDigests.Add(new EntityRegistry.UserDigest(r.User.Id, r.OrgUser.Id, r.Keys.UserKey));
             }
             else
             {

@@ -75,7 +75,7 @@ internal sealed class RecipeExecutor
             SeedCredentials.From(
                 context.Organization,
                 context.OrganizationApiKey,
-                context.OrgKeys?.Key,
+                context.OrgKey,
                 context.Registry.UserCredentials),
             context.Owner?.GatewayCustomerId,
             context.Owner?.GatewaySubscriptionId,

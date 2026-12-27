@@ -4,7 +4,6 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Premium.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.RustSDK;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Services;
@@ -32,7 +31,7 @@ public class UserSeederTests
     public void Create_WithKeys_DoesNotMangleEmail()
     {
         // The caller pre-mangles and pre-generates keys; a second mangle would desync email from key material.
-        var keys = RustSdkService.GenerateUserKeys(_email, UserSeeder.DefaultPassword);
+        var keys = UserSeeder.MakeKeys(_email, UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
 
         var (user, returnedKeys) = UserSeeder.Create(
             new UserSeed { Email = _email, Keys = keys }, _passwordHasher, new ManglerService());
