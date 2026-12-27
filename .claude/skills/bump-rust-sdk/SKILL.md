@@ -63,7 +63,8 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    | `SecretCreateRequestModel` | `bitwarden-api-api/src/models` | `SecretSeeder` |
    | `*ResponseModel` | `bitwarden-api-api/src/models` | `CipherAttachmentScene`, and `ServerResponses` and `SeederSdkTests` in `test/SeederApi.IntegrationTest` |
 
-   `src/uniffi_support.rs` in the crate has the full list: the `custom_type!` entries that use `serde_json`.
+   `crates/bitwarden-seeder-server/src/uniffi_support.rs` in sdk-internal has the full list: the `custom_type!` entries
+   that use `serde_json`.
 4. **Apply** —
    - Update the `rev` in `util/Seeder/rust/Cargo.toml`.
    - **MSRV check:** compare the target's workspace `rust-version` against `util/Seeder/rust/rust-toolchain.toml`.
@@ -84,6 +85,8 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    ```
    Run the two test commands one after the other, because both builds write to the same output folders. `VaultCryptoTests`
    and `SecretsManagerSceneTests` decrypt the seeded data and compare it with the seeded values.
+   If the fixes changed `Data/`, `Factories/`, `Pipeline/`, `Steps/`, `Scenes/` or `Recipes/` in `util/Seeder`, also run
+   the `live-testing-seeder-changes` skill.
    Review the `Cargo.lock` diff for unexpected transitive crypto crates (`rsa`, `aes`, `sha2`).
 
 ## Security notes
@@ -98,6 +101,6 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
 | `util/Seeder/rust/Cargo.toml` | `bitwarden-seeder-server` rev |
 | `util/Seeder/rust/Cargo.lock` | re-resolved (`cargo update -p bitwarden-seeder-server`) |
 | `util/Seeder/Sdk/bitwarden_seeder_server.cs`, `bitwarden_seeder_server.oss.cs` | regenerated |
-| `util/Seeder/**/*.cs` | breaking-change fixes |
+| `util/Seeder/**/*.cs`, `test/SeederApi.IntegrationTest/**/*.cs` | breaking-change fixes |
 | `util/Seeder/rust/rust-toolchain.toml`, `.github/workflows/test.yml` | Rust version, only if the MSRV rose |
 | `util/Seeder/rust/generate-bindings.sh` | `UNIFFI_BINDGEN_CS_TAG`, only if the UniFFI version changed |
