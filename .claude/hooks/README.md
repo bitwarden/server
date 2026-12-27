@@ -41,23 +41,3 @@ Register hooks in `.claude/settings.local.json` — not `settings.json`. Local s
 3. The reminder lists all `.md` files in the affected projects (discovered dynamically)
 4. On the next stop, `stop_hook_active` is true, so the hook allows through
 5. Result: one reminder per stop, then the developer decides
-
----
-
-## rust-sdk-surface-check.sh
-
-**Event:** Stop
-
-**Purpose:** Ensures the RustSdk API surface reference stays current when the
-sdk-internal dependency rev is bumped. Prevents `.claude/skills/bump-rust-sdk/references/api-surface.md`
-from going stale.
-
-**How it works:**
-
-1. Runs `git diff` to detect all changed files
-2. If `util/RustSdk/rust/Cargo.toml` was modified BUT
-   `.claude/skills/bump-rust-sdk/references/api-surface.md` was NOT, blocks the
-   stop with a reminder to regenerate the API surface inventory
-3. On the next stop, `stop_hook_active` is true, so the hook allows through
-4. Result: one reminder per stop — Claude reads the `.rs` source files and
-   regenerates the reference

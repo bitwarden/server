@@ -1,0 +1,45 @@
+name: Seeder SDK bindings
+
+# No paths filter, because a required check stays pending when the filter skips the workflow.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check Seeder SDK bindings
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, to compare the pull request with its base branch.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Find changes to the SDK or its bindings
+        id: changes
+        run: |
+          FILES=$(git diff --name-only HEAD^1 HEAD -- util/Seeder/rust util/Seeder/Sdk .github/workflows/seeder-sdk-bindings.yml)
+          echo "${FILES:-No changes, the check is skipped.}"
+          if [ -n "$FILES" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the Rust version from rust-toolchain.toml
+        if: steps.changes.outputs.found == 'true'
+        working-directory: util/Seeder/rust
+        run: rustup toolchain install --profile minimal
+
+      - name: Cache cargo registry
+        if: steps.changes.outputs.found == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: util/Seeder/rust -> target
+          cache-directories: util/Seeder/rust/.tools
+
+      - name: Check that the committed bindings match the SDK
+        if: steps.changes.outputs.found == 'true'
+        run: util/Seeder/rust/generate-bindings.sh --check

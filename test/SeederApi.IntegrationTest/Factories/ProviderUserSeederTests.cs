@@ -1,9 +1,9 @@
 ﻿using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Entities;
 using Bit.Core.Utilities;
-using Bit.RustSDK;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using Xunit;
 
@@ -14,7 +14,9 @@ public class ProviderUserSeederTests
     [Fact]
     public void CreateConfirmedAdmin_ProducesConfirmedProviderAdminWithWrappedKey()
     {
-        var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
+        using var client = new SeederClient();
+        using var keyCreation = client.KeyCreation();
+        var providerKey = keyCreation.MakeProviderKey();
         var ownerKeys = UserSeeder.MakeKeys("owner@provider.test", UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
         var owner = new User { Id = CombGuid.Generate(), PublicKey = ownerKeys.PublicKey };
         var provider = ProviderSeeder.Create(

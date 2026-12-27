@@ -1,14 +1,12 @@
-﻿using System.Text.Json;
-using Bit.Core.Vault.Entities;
+﻿using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
-using Bit.Core.Vault.Models.Data;
-using Bit.RustSDK;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Data.Generators;
 using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Steps;
 using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
@@ -19,12 +17,11 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 /// Verifies that the cipher generation steps spread login passwords over every strength of the default
 /// password distribution when logins lead the cipher type mix, as they do in the default mix. The generator
 /// comes from <see cref="InitGeneratorStep"/>, which builds it without a cipher count, as the preset path does.
-/// Each login's password must be the pooled or the unique password of the strength its position selects. Logins
-/// with their own key are skipped: the org or user key cannot decrypt them.
+/// Each login's password must be the pooled or the unique password of the strength its position selects.
 /// </summary>
 public sealed class GeneratedLoginPasswordStrengthTests
 {
-    // 300 ciphers leave 4 keyless logins in the rarest strength (VeryStrong) and 12 or more in the others; 250 leave 2
+    // 300 ciphers give 180 logins, of which 9 have the rarest strength (VeryStrong)
     private const int _cipherCount = 300;
 
     // The default mix's 60% login share and position, without SSH keys: composing the first SSH key cipher
@@ -42,11 +39,13 @@ public sealed class GeneratedLoginPasswordStrengthTests
 
         await new GenerateCiphersStep(_cipherCount, _loginsLeadTheMix).ExecuteAsync(context);
 
-        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, context.RequireOrgKey());
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
+        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, vaultCryptoClient);
     }
 
     [Fact]
-    public void GeneratePersonalCiphersStep_LoginsLeadTheTypeMix_LoginsCoverAllFiveStrengths()
+    public async Task GeneratePersonalCiphersStep_LoginsLeadTheTypeMix_LoginsCoverAllFiveStrengths()
     {
         var context = SeederStepTestHelpers.NewContext(new SeederSettings());
         InitGeneratorStep.FromDomain(SeederStepTestHelpers.TestDomain).Execute(context);
@@ -55,13 +54,14 @@ public sealed class GeneratedLoginPasswordStrengthTests
 
         new GeneratePersonalCiphersStep(_cipherCount, _loginsLeadTheMix).Execute(context);
 
-        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, user.SymmetricKey);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user);
+        AssertLoginsCoverAllFiveStrengths(context, context.Ciphers, vaultCryptoClient);
     }
 
     private static void AssertLoginsCoverAllFiveStrengths(
         SeederContext context,
         IReadOnlyList<Cipher> ciphers,
-        string encryptionKey)
+        VaultCryptoClient vaultCryptoClient)
     {
         // Logins lead the mix, so a login's position in the cipher list is its login index
         var loginCount = CipherComposer.CountLogins(_loginsLeadTheMix, _cipherCount);
@@ -70,15 +70,13 @@ public sealed class GeneratedLoginPasswordStrengthTests
 
         foreach (var (cipher, index) in ciphers.Select((cipher, index) => (cipher, index)))
         {
-            // An item with its own key needs that key unwrapped first; the org or user key alone cannot decrypt it
-            if (cipher.Type != CipherType.Login || cipher.Key is not null)
+            if (cipher.Type != CipherType.Login)
             {
                 continue;
             }
 
             var strength = PasswordDistributions.Realistic.Select(index, loginCount);
-            var encrypted = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Password!;
-            var password = RustSdkService.DecryptString(encrypted, encryptionKey);
+            var password = (string?)vaultCryptoClient.Decrypt(cipher)["login"]!["password"];
 
             var isPooled = password == Passwords.GetPassword(index, strength);
             var isUnique = UniquePasswordGenerator.Supports(strength)

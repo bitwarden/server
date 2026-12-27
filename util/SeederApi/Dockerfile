@@ -79,7 +79,6 @@ RUN . /etc/build-env \
 # Build the project with Rust support
 WORKDIR /source/util/SeederApi
 RUN . /etc/build-env \
-    && export CARGO_TARGET_DIR=/tmp/cargo_target \
     && export NoWarn="CA1305;CS1591" \
     && rustc --version \
     && cargo --version \

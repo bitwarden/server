@@ -5,11 +5,12 @@ using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Vault.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -294,9 +295,11 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         Assert.Equal($"organization.{committedApiKey.OrganizationId}", organizationApi.ClientId);
         Assert.Equal(committedApiKey.ApiKey, organizationApi.ClientSecret);
         Assert.NotNull(result.Credentials.OrganizationKeyB64);
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            _db.Organizations.Single(), result.Credentials.OrganizationKeyB64);
         Assert.Equal(
             "Collection 1",
-            RustSdkService.DecryptString(_db.Collections.Single().Name, result.Credentials.OrganizationKeyB64));
+            vaultCryptoClient.DecryptCollection(ServerResponses.ForCollection(_db.Collections.Single())).Name);
     }
 
     [Fact]

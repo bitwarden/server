@@ -1,7 +1,6 @@
 ﻿using System.Text.Json;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
-using Bit.RustSDK;
 using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -33,7 +32,7 @@ public class LoginCipherSeederTests
 
         var checksum = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum;
         Assert.StartsWith("2.", checksum);
-        Assert.Equal(_exampleDotComChecksum, RustSdkService.DecryptString(checksum, orgKey));
+        Assert.Equal(_exampleDotComChecksum, (string?)vaultCryptoClient.Decrypt(cipher)["login"]!["uris"]![0]!["uriChecksum"]);
     }
 
     [Fact]

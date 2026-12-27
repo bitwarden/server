@@ -181,14 +181,9 @@ The JSON of `CipherViewDto` must match the SDK's `CipherView`, which rejects unk
 
 ## Rust Crypto Dependency
 
-There are two native libraries:
+`util/Seeder/rust` builds the sdk-internal crate `bitwarden-seeder-server`. It makes, loads and shares the keys of accounts, organizations and providers, creates auth requests, KDF changes and organization invites, and encrypts folders, collections, ciphers and attachments. In the licensed build, it also encrypts Secrets Manager data and makes access tokens. Call it through `SeederClient` in the generated bindings (`Sdk/`). After a change of its rev in `Cargo.toml`, run `util/Seeder/rust/generate-bindings.sh` and commit the result. The script writes one bindings file for each build. The `seeder-sdk-bindings.yml` workflow fails when the committed bindings do not match the crate.
 
-- `util/Seeder/rust` builds the sdk-internal crate `bitwarden-seeder-server`. It makes, loads and shares the keys of accounts, organizations and providers, creates auth requests, KDF changes and organization invites, and encrypts folders, collections, ciphers and attachments. In the licensed build, it also encrypts Secrets Manager data and makes access tokens. Call it through `SeederClient` in the generated bindings (`Sdk/`). After a change of its rev in `Cargo.toml`, run `util/Seeder/rust/generate-bindings.sh` and commit the result. The script writes one bindings file for each build.
-- `util/RustSdk` is used by the tests only, to check the data of the first library.
-
-The Rust shim (`util/RustSdk/rust/`) uses `bitwarden_crypto`, plus `bitwarden_organization_crypto`. Pin both crates to the same sdk-internal rev.
-
-Before modifying encryption integration, run `VaultCryptoTests`, `SecretsManagerSceneTests` and `CrossLibraryKeyTests` in `test/SeederApi.IntegrationTest`.
+Before modifying encryption integration, run `SeederSdkTests`, `VaultCryptoTests` and `SecretsManagerSceneTests` in `test/SeederApi.IntegrationTest`.
 
 ## Encryption Schemes (crypto taxonomy)
 

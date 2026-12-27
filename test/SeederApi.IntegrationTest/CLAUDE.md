@@ -1,12 +1,12 @@
 # SeederApi Integration Tests - Claude Code Configuration
 
-Tests for `util/Seeder`, `util/SeederApi`, `util/SeederUtility` and `util/RustSdk`. Read `test/INTEGRATION_TEST.md` before adding or changing a test that starts the SeederApi host. `util/Seeder/CLAUDE.md` describes the code under test.
+Tests for `util/Seeder`, `util/SeederApi` and `util/SeederUtility`. Read `test/INTEGRATION_TEST.md` before adding or changing a test that starts the SeederApi host. `util/Seeder/CLAUDE.md` describes the code under test.
 
 ## Where a test goes
 
 Put each test in the folder named after the top-level source folder of the code it tests (a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`). Only shared test infrastructure belongs at the project root.
 
-Three folders predate this rule and keep their names: `Cli/` holds the `util/SeederUtility` argument tests, `Crypto/` holds the `util/RustSdk` tests and the tests of the SDK bindings in `util/Seeder/Sdk`, and `DensityModel/` holds the density tests for steps and distributions. Add to them instead of starting a second home.
+Three folders predate this rule and keep their names: `Cli/` holds the `util/SeederUtility` argument tests, `Crypto/` holds the tests of the SDK bindings in `util/Seeder/Sdk`, and `DensityModel/` holds the density tests for steps and distributions. Add to them instead of starting a second home.
 
 ## Which tests to write
 

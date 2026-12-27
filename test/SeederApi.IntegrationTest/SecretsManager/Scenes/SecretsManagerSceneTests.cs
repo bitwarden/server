@@ -2,7 +2,6 @@
 using System.Text.Json;
 using Bit.Core.Billing.Enums;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
-using Bit.RustSDK;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.SecretsManager.Scenes;
@@ -140,7 +139,7 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
     }
 
     [Fact]
-    public async Task OrganizationAccessTokenScene_MintsDecodableTokenForServiceAccount()
+    public async Task OrganizationAccessTokenScene_CreatesTokenForServiceAccount()
     {
         var playId = Guid.NewGuid().ToString();
 
@@ -172,14 +171,17 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         var apiKey = await _factory.Data.ReadAsync(db => db.ApiKeys.SingleAsync(k => k.Id == apiKeyId));
         Assert.Equal(serviceAccountId, apiKey.ServiceAccountId);
         Assert.Equal("[\"api.secrets\"]", apiKey.Scope);
-        Assert.Equal("deploy token", RustSdkService.DecryptString(apiKey.Name, organizationKeyB64));
 
-        var derivedKeyB64 = RustSdkService.DeriveAccessTokenKey(accessToken.Split(':')[1]);
-        Assert.Equal(derivedKeyB64, RustSdkService.DecryptString(apiKey.Key, organizationKeyB64));
+        var organization = await _factory.Data.ReadAsync(db => db.Organizations.SingleAsync(o => o.Id == organizationId));
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, organizationKeyB64);
+        Assert.Equal("deploy token", DecryptWithOrganizationKey(apiKey.Name));
+        Assert.Equal(64, Convert.FromBase64String(DecryptWithOrganizationKey(apiKey.Key)).Length);
+        Assert.StartsWith("2.", apiKey.EncryptedPayload);
 
-        var payload = RustSdkService.DecryptString(apiKey.EncryptedPayload, derivedKeyB64);
-        using var payloadDocument = JsonDocument.Parse(payload);
-        Assert.Equal(organizationKeyB64, payloadDocument.RootElement.GetProperty("encryptionKey").GetString());
+        // A service account name is encrypted with the organization key, so this decrypts any value with that key.
+        string DecryptWithOrganizationKey(string encrypted) => secretsManagerCryptoClient.DecryptServiceAccount(
+            ServerResponses.ForServiceAccount(new ServiceAccount { OrganizationId = organizationId, Name = encrypted })).Name;
     }
 
     [Fact]

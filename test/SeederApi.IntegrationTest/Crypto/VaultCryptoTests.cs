@@ -18,8 +18,6 @@ namespace Bit.SeederApi.IntegrationTest.Crypto;
 /// </summary>
 public class VaultCryptoTests
 {
-    private static readonly JsonSerializerOptions _camelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
     public static TheoryData<CipherType, bool> CipherTypesAndEncryption()
     {
         var data = new TheoryData<CipherType, bool>();
@@ -52,7 +50,7 @@ public class VaultCryptoTests
         Assert.Equal(useCipherKey, cipher.Key is not null);
         Assert.DoesNotContain("plain", cipher.Data);
 
-        var decrypted = Decrypt(vaultCryptoClient, cipher);
+        var decrypted = vaultCryptoClient.Decrypt(cipher);
         Assert.Equal("plain name", (string?)decrypted["name"]);
         Assert.Equal("plain notes", (string?)decrypted["notes"]);
         var fields = decrypted["fields"]!.AsArray();
@@ -85,7 +83,7 @@ public class VaultCryptoTests
         });
 
         Assert.Equal(user.Id, cipher.UserId);
-        var decrypted = Decrypt(vaultCryptoClient, cipher);
+        var decrypted = vaultCryptoClient.Decrypt(cipher);
         // The decryption removes URIs without a valid checksum.
         var uri = Assert.Single(decrypted["login"]!["uris"]!.AsArray())!;
         Assert.Equal("https://example.com", (string?)uri["uri"]);
@@ -118,7 +116,7 @@ public class VaultCryptoTests
 
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user);
         var items = reader.Read<SeedFile>($"ciphers.{fixture}").Items;
-        Assert.Equal(items.Select(i => i.Name), context.Ciphers.Select(c => (string?)Decrypt(vaultCryptoClient, c)["name"]));
+        Assert.Equal(items.Select(i => i.Name), context.Ciphers.Select(c => (string?)vaultCryptoClient.Decrypt(c)["name"]));
     }
 
     [Theory]
@@ -142,7 +140,7 @@ public class VaultCryptoTests
 
         Assert.Equal(blob.Length, meta.Size);
         Assert.Equal(version == "v0", meta.Key is null);
-        Assert.Equal("file.txt", (string?)Decrypt(vaultCryptoClient, cipher)["attachments"]![0]!["fileName"]);
+        Assert.Equal("file.txt", (string?)vaultCryptoClient.Decrypt(cipher)["attachments"]![0]!["fileName"]);
         Assert.Equal(contents, vaultCryptoClient.DecryptAttachment(ServerResponses.ForCipher(cipher), id, blob));
     }
 
@@ -154,7 +152,7 @@ public class VaultCryptoTests
 
         var folder = FolderSeeder.Create(user.Id, vaultCryptoClient, "Folder");
 
-        Assert.Equal("Folder", vaultCryptoClient.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
+        Assert.Equal("Folder", vaultCryptoClient.DecryptFolder(ServerResponses.ForFolder(folder)).Name);
     }
 
     [Fact]
@@ -165,13 +163,7 @@ public class VaultCryptoTests
 
         var collection = CollectionSeeder.Create(organization.Id, vaultCryptoClient, "Collection");
 
-        Assert.Equal("Collection", vaultCryptoClient.DecryptCollection(JsonSerializer.Serialize(new
-        {
-            id = collection.Id,
-            organizationId = collection.OrganizationId,
-            name = collection.Name,
-            type = 0
-        })).Name);
+        Assert.Equal("Collection", vaultCryptoClient.DecryptCollection(ServerResponses.ForCollection(collection)).Name);
     }
 
     [Fact]
@@ -186,7 +178,7 @@ public class VaultCryptoTests
 
         using (folderReader)
         {
-            Assert.Equal("Folder", folderReader.DecryptFolder(JsonSerializer.Serialize(folder, _camelCase)).Name);
+            Assert.Equal("Folder", folderReader.DecryptFolder(ServerResponses.ForFolder(folder)).Name);
         }
     }
 
@@ -216,11 +208,8 @@ public class VaultCryptoTests
             SshKey = new SshKeyViewDto()
         });
 
-        Assert.Equal("", (string?)Decrypt(vaultCryptoClient, cipher)["sshKey"]!["privateKey"]);
+        Assert.Equal("", (string?)vaultCryptoClient.Decrypt(cipher)["sshKey"]!["privateKey"]);
     }
-
-    private static JsonNode Decrypt(VaultCryptoClient vaultCryptoClient, Cipher cipher) =>
-        JsonNode.Parse(vaultCryptoClient.DecryptCipher(ServerResponses.ForCipher(cipher)))!;
 
     /// <summary>
     /// The seeded data of the type. Every text and date property has a value, so a property that is lost fails the comparison.
