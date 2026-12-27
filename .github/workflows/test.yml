@@ -52,7 +52,6 @@ jobs:
         with:
           # The Rust crates are not at the repository root, so the action cannot find them by default.
           workspaces: |
-            util/RustSdk/rust -> target
             util/Seeder/rust -> target
           cache-directories: util/Seeder/rust/.tools
 

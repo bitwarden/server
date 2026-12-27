@@ -1579,9 +1579,6 @@
       "push.infrastructure": {
         "type": "Project"
       },
-      "rustsdk": {
-        "type": "Project"
-      },
       "scim": {
         "type": "Project",
         "dependencies": {
@@ -1607,7 +1604,6 @@
           "Bogus": "[35.6.5, 35.6.5]",
           "Core": "[2026.12.0, )",
           "Infrastructure.EntityFramework": "[2026.12.0, )",
-          "RustSdk": "[2026.12.0, )",
           "SharedWeb": "[2026.12.0, )"
         }
       },

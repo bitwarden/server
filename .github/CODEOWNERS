@@ -127,7 +127,6 @@ src/Core/Platform/Push/PushType.cs
 src/Sql/dbo/Pam @bitwarden/dept-dbops
 
 # SDK
-util/RustSdk @bitwarden/team-sdk-sme @bitwarden/dept-architecture # joint ownership
 util/Seeder/rust @bitwarden/team-key-management-dev @bitwarden/team-sdk-sme @bitwarden/dept-architecture # joint ownership
 
 ## Docker-related files

@@ -4,7 +4,6 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
-using Bit.RustSDK;
 using Bit.Seeder.Data;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
@@ -12,6 +11,7 @@ using Bit.Seeder.Data.Generators;
 using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
+using Bit.Seeder.Sdk;
 using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 
@@ -349,12 +349,12 @@ public class CipherComposerTests
     {
         const int total = 20_000;
         var organization = TestKeys.NewOrganization();
+        using var vaultCryptoClient = CreateVaultCryptoClient(organization);
 
         var hosts = ComposeItems(CipherType.Login, total, organization)
-            .Where(cipher => cipher.Key is null)
-            .Select(cipher => JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris?.FirstOrDefault()?.Uri)
+            .Select(cipher => (string?)vaultCryptoClient.Decrypt(cipher)["login"]!["uris"]?.AsArray().FirstOrDefault()?["uri"])
             .OfType<string>()
-            .Select(encrypted => new Uri(RustSdkService.DecryptString(encrypted, organization.OrganizationKey)).Host)
+            .Select(uri => new Uri(uri).Host)
             .Distinct()
             .Count();
 
@@ -364,7 +364,7 @@ public class CipherComposerTests
     [Fact]
     public void Compose_Logins_VeryWeakAndWeakDrawsUseThePool()
     {
-        var passwords = DecryptUserKeyPasswordsByDrawnStrength(1_000)
+        var passwords = DecryptPasswordsByDrawnStrength(1_000)
             .Where(login => login.Strength is PasswordStrength.VeryWeak or PasswordStrength.Weak)
             .ToList();
 
@@ -375,7 +375,7 @@ public class CipherComposerTests
     [Fact]
     public void Compose_Logins_MostFairOrStrongerPasswordsAreUnique()
     {
-        var passwords = DecryptUserKeyPasswordsByDrawnStrength(1_000)
+        var passwords = DecryptPasswordsByDrawnStrength(1_000)
             .Where(login => login.Strength is not (PasswordStrength.VeryWeak or PasswordStrength.Weak))
             .Select(login => login.Password)
             .ToList();
@@ -503,18 +503,20 @@ public class CipherComposerTests
     // The largest login count whose site target, total * AppsPer100Logins / 100 rounded down, still fits in one pass
     private static int OnePassLoginLimit => ((Companies.All.Length + 1) * 100 - 1) / CipherComposer.AppsPer100Logins;
 
-    // Logins with their own key are skipped: the org key alone cannot decrypt them
-    private static List<(PasswordStrength Strength, string Password)> DecryptUserKeyPasswordsByDrawnStrength(int total)
+    private static List<(PasswordStrength Strength, string Password)> DecryptPasswordsByDrawnStrength(int total)
     {
         var organization = TestKeys.NewOrganization();
+        using var vaultCryptoClient = CreateVaultCryptoClient(organization);
         return ComposeItems(CipherType.Login, total, organization)
             .Select((cipher, index) => (cipher, index))
-            .Where(login => login.cipher.Key is null)
             .Select(login => (
                 PasswordDistributions.Realistic.Select(login.index, total),
-                RustSdkService.DecryptString(JsonSerializer.Deserialize<CipherLoginData>(login.cipher.Data)!.Password!, organization.OrganizationKey)))
+                (string)vaultCryptoClient.Decrypt(login.cipher)["login"]!["password"]!))
             .ToList();
     }
+
+    private static VaultCryptoClient CreateVaultCryptoClient((Organization Organization, string OrganizationKey) owner) =>
+        VaultCryptoClientFactory.CreateForOrganizationAsync(owner.Organization, owner.OrganizationKey).GetAwaiter().GetResult();
 
     private static List<Cipher> ComposeItems(
         CipherType cipherType, int total, (Organization Organization, string OrganizationKey) owner)
@@ -525,8 +527,7 @@ public class CipherComposerTests
             Domain = "composer.example",
             Users = 0
         });
-        using var vaultCryptoClient = VaultCryptoClientFactory
-            .CreateForOrganizationAsync(owner.Organization, owner.OrganizationKey).GetAwaiter().GetResult();
+        using var vaultCryptoClient = CreateVaultCryptoClient(owner);
 
         return Enumerable.Range(0, total)
             .Select(index => CipherComposer.Compose(

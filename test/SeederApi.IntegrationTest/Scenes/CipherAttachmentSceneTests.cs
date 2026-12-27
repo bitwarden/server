@@ -8,7 +8,6 @@ using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -68,7 +67,7 @@ public class CipherAttachmentSceneTests
 
         var saved = Assert.Single(_savedAttachments);
         var meta = JsonSerializer.Deserialize<CipherAttachment.MetaData>(saved.AttachmentData)!;
-        Assert.Equal("recovery-codes.txt", RustSdkService.DecryptString(meta.FileName, _userKey));
+        Assert.Equal(["recovery-codes.txt"], await DecryptFileNamesAsync(cipher.Id));
         Assert.StartsWith("2.", meta.Key);
         await _storage.Received(1).UploadNewAttachmentAsync(
             Arg.Any<Stream>(), Arg.Any<Cipher>(), Arg.Is<CipherAttachment.MetaData>(m => m.AttachmentId == saved.AttachmentId));
@@ -90,7 +89,11 @@ public class CipherAttachmentSceneTests
 
         var meta = JsonSerializer.Deserialize<CipherAttachment.MetaData>(Assert.Single(_savedAttachments).AttachmentData)!;
         Assert.StartsWith("2.", meta.Key);
-        Assert.Throws<RustSdkException>(() => RustSdkService.DecryptString(meta.FileName, _userKey));
+        Assert.Equal([_sampleTxt], await DecryptFileNamesAsync(cipher.Id));
+        // A folder name is encrypted with the user key, so this decrypts the file name with the user key.
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey);
+        Assert.Throws<VaultCryptoException.DecryptionFailed>(() =>
+            vaultCryptoClient.DecryptFolder(ServerResponses.ForFolder(new Folder { Name = meta.FileName })));
     }
 
     [Fact]
@@ -107,7 +110,7 @@ public class CipherAttachmentSceneTests
 
         var meta = JsonSerializer.Deserialize<CipherAttachment.MetaData>(Assert.Single(_savedAttachments).AttachmentData)!;
         Assert.Null(meta.Key);
-        Assert.Equal(_sampleTxt, RustSdkService.DecryptString(meta.FileName, _userKey));
+        Assert.Equal([_sampleTxt], await DecryptFileNamesAsync(cipher.Id));
     }
 
     [Fact]
@@ -122,10 +125,7 @@ public class CipherAttachmentSceneTests
             Attachments = [new() { File = _sampleTxt }, new() { File = _samplePdf }]
         });
 
-        var names = _savedAttachments
-            .Select(a => JsonSerializer.Deserialize<CipherAttachment.MetaData>(a.AttachmentData)!)
-            .Select(m => RustSdkService.DecryptString(m.FileName, _orgKey));
-        Assert.Equal([_sampleTxt, _samplePdf], names);
+        Assert.Equal([_sampleTxt, _samplePdf], await DecryptFileNamesAsync(cipher.Id));
         await _cipherRepository.Received(1).ReplaceAsync(Arg.Is<Cipher>(c => c.GetAttachments()!.Count == 2));
     }
 
@@ -174,6 +174,20 @@ public class CipherAttachmentSceneTests
 
     private CipherAttachmentScene Scene() => new(
         _cipherRepository, _userRepository, _organizationRepository, _storage, _manglerService);
+
+    /// <summary>
+    /// Returns the file names in the order in which the scene saved the attachments.
+    /// </summary>
+    private async Task<IEnumerable<string?>> DecryptFileNamesAsync(Guid cipherId)
+    {
+        var cipher = _stored[cipherId];
+        using var vaultCryptoClient = cipher.OrganizationId is null
+            ? await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey)
+            : await VaultCryptoClientFactory.CreateForOrganizationAsync(_organization, _orgKey);
+        var fileNames = vaultCryptoClient.Decrypt(cipher)["attachments"]!.AsArray()
+            .ToDictionary(attachment => (string)attachment!["id"]!, attachment => (string?)attachment!["fileName"]);
+        return _savedAttachments.Select(attachment => fileNames[attachment.AttachmentId]);
+    }
 
     private Cipher StubCipher(Cipher cipher)
     {

@@ -1,18 +1,17 @@
 ---
 name: bump-rust-sdk
-description: Bump the server's util/RustSdk `bitwarden-crypto` and `bitwarden-organization-crypto` git-rev pins (kept in lockstep) to a bitwarden/clients release — map the client's sdk-internal version to a commit, fix breaking changes, then verify.
-when_to_use: When asked to bump the Rust SDK, sdk-internal, bitwarden-crypto, or bitwarden-organization-crypto, update RustSdk dependencies, or align the server SDK with clients. Not client-side @bitwarden/sdk-internal npm/package.json bumps.
+description: Bump the `bitwarden-seeder-server` git-rev pin in util/Seeder/rust to a bitwarden/clients release — map the client's sdk-internal version to a commit, regenerate the C# bindings, fix breaking changes, then verify.
+when_to_use: When asked to bump the Rust SDK, the Seeder SDK, sdk-internal, or bitwarden-seeder-server, or to align the server SDK with clients. Not client-side @bitwarden/sdk-internal npm/package.json bumps.
 ---
 
-# Bump sdk-internal Rust crate dependencies
+# Bump the Seeder SDK
 
 ## Overview
 
-`util/RustSdk/rust/Cargo.toml` pins `bitwarden-crypto` and `bitwarden-organization-crypto` from
-`bitwarden/sdk-internal` at the same git rev; bump both together periodically to track a `bitwarden/clients` release. RustSdk is Seeder **test** infrastructure
-(`util/`, not `src/` production): the tests in `test/SeederApi.IntegrationTest` use it to check the keys and the data
-that the Seeder creates with `util/Seeder/rust`. The Seeder does not call it. The exports that no test calls are still
-compiled, and a bump must keep them building. `util/Seeder/rust` has its own rev.
+`util/Seeder/rust/Cargo.toml` pins `bitwarden-seeder-server` from `bitwarden/sdk-internal` at a git rev. Bump it
+periodically to track a `bitwarden/clients` release, so that the Seeder encrypts test data with the SDK code that
+clients run. The C# bindings in `util/Seeder/Sdk` are generated from the crate and committed, one file for each Seeder
+build. CI fails when they do not match the crate.
 
 ## NPM → git-rev mapping
 
@@ -41,60 +40,55 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    gh release list --repo bitwarden/clients --limit 5 | grep web-v
    git -C /path/to/clients show <tag>:package.json | grep sdk-internal   # -> 0.2.0-main.841
    ```
-2. **Map npm → git SHA** — the mapping section above.
-3. **Analyze breaking changes** — cross-ref each commit against `references/api-surface.md`; watch for
-   type renames, removed/deprecated functions, changed signatures, and trait changes:
+2. **Map npm → git SHA** — the mapping section above. Then check that the commit has the crate and is newer than the
+   current pin. If a check fails, stop and report it, because the release is too old for the Seeder:
    ```bash
    cd /path/to/sdk-internal
-   git log --oneline <old-rev>..<new-rev> -- crates/bitwarden-crypto crates/bitwarden-organization-crypto
-   git diff <old-rev>..<new-rev> -- crates/bitwarden-crypto/src/keys/mod.rs crates/bitwarden-crypto/src/lib.rs
-   git diff <old-rev>..<new-rev> -- crates/bitwarden-organization-crypto/src/invite.rs crates/bitwarden-organization-crypto/src/lib.rs
+   git cat-file -e <new-rev>:crates/bitwarden-seeder-server/Cargo.toml
+   git merge-base --is-ancestor <old-rev> <new-rev>
    ```
-4. **Apply** —
-   - Update the `bitwarden-crypto` **and** `bitwarden-organization-crypto` `rev` pins in
-     `Cargo.toml`. Both must be the same rev, or Cargo resolves two copies of `bitwarden-crypto`
-     and the types stop unifying.
-   - **MSRV check:** compare the target's workspace `rust-version` against `util/RustSdk/rust-toolchain.toml`;
-     if the MSRV rose above our channel, bump the channel to the **MSRV** (not sdk-internal's dev
-     toolchain), else the build fails "requires rustc X or newer".
-   - `cargo update -p bitwarden-crypto -p bitwarden-organization-crypto` (targeted — re-resolves only what the new rev needs; a bare
-     `cargo update` churns the lockfile).
-   - Fix compile errors; add `#[allow(deprecated)]` + a why-comment for newly-deprecated APIs.
-5. **Build & verify (Claude)** —
+3. **Review the changes** — the crate's public functions and types become the C# API:
    ```bash
-   cd util/RustSdk/rust
-   cargo build && cargo test        # roundtrip test is the gate: encrypt_string_decrypt_string_roundtrip
-   cargo fmt --check
-   git diff ../NativeMethods.g.cs   # must be unchanged
-   dotnet test test/SeederApi.IntegrationTest/
+   cd /path/to/sdk-internal
+   git log --oneline <old-rev>..<new-rev> -- crates/bitwarden-seeder-server crates/bitwarden-vault/src/cipher
+   git diff <old-rev>..<new-rev> -- crates/bitwarden-seeder-server crates/bitwarden-vault/src/cipher
    ```
+   Ciphers cross the bindings as JSON, so a changed property of `CipherView` does not change the bindings. Update
+   `CipherViewDto` in `util/Seeder/Models` to match it.
+4. **Apply** —
+   - Update the `rev` in `util/Seeder/rust/Cargo.toml`.
+   - **MSRV check:** compare the target's workspace `rust-version` against `util/Seeder/rust/rust-toolchain.toml`.
+     If the MSRV rose above our channel, bump the channel to the **MSRV** (not sdk-internal's dev toolchain), and set
+     the same version in the "Install rust" step of `.github/workflows/test.yml`. Otherwise the build fails with
+     "requires rustc X or newer".
+   - **UniFFI check:** if the crate's `uniffi` pin changed, update `UNIFFI_BINDGEN_CS_TAG` in
+     `util/Seeder/rust/generate-bindings.sh`. The suffix of the tag is the UniFFI version.
+   - Run `cargo update -p bitwarden-seeder-server` in `util/Seeder/rust` (targeted — re-resolves only what the new rev
+     needs; a bare `cargo update` churns the lockfile). Run it before the next step, which builds with `--locked`.
+   - Run `util/Seeder/rust/generate-bindings.sh`. Do not edit the generated files.
+   - Fix the C# compile errors in `util/Seeder` and `test/SeederApi.IntegrationTest`.
+5. **Build & verify** — from the repository root:
+   ```bash
+   util/Seeder/rust/generate-bindings.sh --check
+   dotnet test test/SeederApi.IntegrationTest
+   dotnet test test/SeederApi.IntegrationTest /p:DefineConstants="OSS"
+   ```
+   Run the two test commands one after the other, because both builds write to the same output folders. `VaultCryptoTests`
+   and `SecretsManagerSceneTests` decrypt the seeded data and compare it with the seeded values.
    Review the `Cargo.lock` diff for unexpected transitive crypto crates (`rsa`, `aes`, `sha2`).
 
 ## Security notes
 
-- RustSdk is `util/` test infrastructure, not `src/` production; the server never decrypts Vault Data,
-  so the zero-knowledge invariant is unaffected.
-- Matching the production client release makes the tests check the seeded Protected Data with the same
-  cryptographic primitives real clients use.
-
-## Keeping api-surface.md current
-
-`references/api-surface.md` must mirror the actual code. After a bump, regenerate it: read every `.rs`
-in `util/RustSdk/rust/src/`, extract the `bitwarden_crypto` and `bitwarden_organization_crypto` `use` statements, and rewrite the file.
-A Stop hook (`.claude/hooks/rust-sdk-surface-check.sh`) blocks if `Cargo.toml` changed but
-`api-surface.md` did not.
+- The Seeder is `util/` test tooling, not `src/` production; the server never decrypts Vault Data, so the
+  zero-knowledge invariant is unaffected.
 
 ## Files typically modified
 
 | File | Change |
 | --- | --- |
-| `util/RustSdk/rust/Cargo.toml` | `bitwarden-crypto` and `bitwarden-organization-crypto` rev pins (same rev) |
-| `util/RustSdk/rust-toolchain.toml` | bump `channel` only if the MSRV rose |
-| `util/RustSdk/rust/src/*.rs` | breaking-change fixes |
-| `util/RustSdk/rust/Cargo.lock` | re-resolved (`cargo update -p bitwarden-crypto -p bitwarden-organization-crypto`) |
-| `util/RustSdk/NativeMethods.g.cs` | should NOT change — verify |
-
-## References
-
-- `references/api-surface.md` — types, traits, and functions imported from `bitwarden-crypto` and `bitwarden-organization-crypto`.
-- `references/examples/2026-06-bump.md` — the June 2026 bump, worked end-to-end.
+| `util/Seeder/rust/Cargo.toml` | `bitwarden-seeder-server` rev |
+| `util/Seeder/rust/Cargo.lock` | re-resolved (`cargo update -p bitwarden-seeder-server`) |
+| `util/Seeder/Sdk/bitwarden_seeder_server.cs`, `bitwarden_seeder_server.oss.cs` | regenerated |
+| `util/Seeder/**/*.cs` | breaking-change fixes |
+| `util/Seeder/rust/rust-toolchain.toml`, `.github/workflows/test.yml` | Rust version, only if the MSRV rose |
+| `util/Seeder/rust/generate-bindings.sh` | `UNIFFI_BINDGEN_CS_TAG`, only if the UniFFI version changed |

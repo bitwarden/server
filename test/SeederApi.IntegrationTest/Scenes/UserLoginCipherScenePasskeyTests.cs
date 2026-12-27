@@ -1,10 +1,8 @@
-﻿using System.Text.Json;
-using Bit.Core.Entities;
+﻿using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
-using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
-using Bit.RustSDK;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.Services;
 using Bit.SeederApi.IntegrationTest.Crypto;
@@ -57,15 +55,14 @@ public class UserLoginCipherScenePasskeyTests
                 ]
             });
 
-        var passkey = JsonSerializer.Deserialize<CipherLoginData>(saved!.Data)!.Fido2Credentials.Single();
-        Assert.Equal("rp.example", Decrypt(passkey.RpId));
-        Assert.Equal("RP Name", Decrypt(passkey.RpName));
-        Assert.Equal("user-name", Decrypt(passkey.UserName));
-        Assert.Equal("5096ee6c-448c-47a6-bfad-28dd9e14d4c6", Decrypt(passkey.CredentialId));
-        Assert.Equal("key-value", Decrypt(passkey.KeyValue));
-        Assert.Equal("user-handle", Decrypt(passkey.UserHandle));
-        Assert.Equal("display-name", Decrypt(passkey.UserDisplayName));
+        using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey);
+        var passkey = Assert.Single(vaultCryptoClient.Decrypt(saved!)["login"]!["fido2Credentials"]!.AsArray())!;
+        Assert.Equal("rp.example", (string?)passkey["rpId"]);
+        Assert.Equal("RP Name", (string?)passkey["rpName"]);
+        Assert.Equal("user-name", (string?)passkey["userName"]);
+        Assert.Equal("5096ee6c-448c-47a6-bfad-28dd9e14d4c6", (string?)passkey["credentialId"]);
+        Assert.Equal("key-value", (string?)passkey["keyValue"]);
+        Assert.Equal("user-handle", (string?)passkey["userHandle"]);
+        Assert.Equal("display-name", (string?)passkey["userDisplayName"]);
     }
-
-    private string Decrypt(string encString) => RustSdkService.DecryptString(encString, _userKey);
 }
