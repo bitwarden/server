@@ -12,7 +12,7 @@ repository = "https://github.com/bitwarden/server"
 crate-type = ["cdylib"]
 
 [dependencies]
-bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "89026ee19933e021d1d5647f86eb5969a498bdb7" }
+bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "392f940e901316bd314344e95551588bb6bcea3e" }
 
 [profile.release]
 codegen-units = 1

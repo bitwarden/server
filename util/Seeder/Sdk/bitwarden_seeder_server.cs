@@ -45,6 +45,7 @@ using FfiConverterTypeSignedPublicKey = FfiConverterString;
 using FfiConverterTypeSignedSecurityState = FfiConverterString;
 using FfiConverterTypeSymmetricCryptoKey = FfiConverterString;
 using FfiConverterTypeUnsignedSharedKey = FfiConverterString;
+using FfiConverterTypeUserId = FfiConverterString;
 using FolderId = String;
 using FolderResponseModel = String;
 using KeyId = String;
@@ -55,6 +56,7 @@ using SignedPublicKey = String;
 using SignedSecurityState = String;
 using SymmetricCryptoKey = String;
 using UnsignedSharedKey = String;
+using UserId = String;
 
 
 
@@ -981,7 +983,7 @@ static class _UniFFILib {
     [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_bitwarden_seeder_server_fn_method_keycreationclient_make_organization_keys(ulong @ptr
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_keycreationclient_make_organization_keys(ulong @ptr,RustBuffer @ownerPublicKey,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -2354,8 +2356,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_keycreationclient_make_organization_keys();
-            if (checksum != 46610) {
-                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keycreationclient_make_organization_keys` checksum `46610`, library returned `{checksum}`");
+            if (checksum != 40579) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keycreationclient_make_organization_keys` checksum `40579`, library returned `{checksum}`");
             }
         }
         {
@@ -2372,14 +2374,14 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_organization_keys();
-            if (checksum != 43140) {
-                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_organization_keys` checksum `43140`, library returned `{checksum}`");
+            if (checksum != 25353) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_organization_keys` checksum `25353`, library returned `{checksum}`");
             }
         }
         {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_user_keys();
-            if (checksum != 52917) {
-                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_user_keys` checksum `52917`, library returned `{checksum}`");
+            if (checksum != 58940) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_keyloadingclient_load_user_keys` checksum `58940`, library returned `{checksum}`");
             }
         }
         {
@@ -2408,8 +2410,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_organizationinviteclient_make_invite();
-            if (checksum != 25942) {
-                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_organizationinviteclient_make_invite` checksum `25942`, library returned `{checksum}`");
+            if (checksum != 15544) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_organizationinviteclient_make_invite` checksum `15544`, library returned `{checksum}`");
             }
         }
         {
@@ -2713,10 +2715,11 @@ internal interface IKeyCreationClient {
     /// <exception cref="KeyCreationException"></exception>
     Task<AuthRequestResponse> MakeAuthRequest(string @email);
     /// <summary>
-    /// Makes the keys of a new organization for the loaded user.
+    /// Makes the keys of a new organization: an AES-256-CBC-HMAC organization key and an RSA-2048
+    /// key pair. The keys of the owner do not have to be loaded.
     /// </summary>
     /// <exception cref="KeyCreationException"></exception>
-    Task<OrganizationKeysResponse> MakeOrganizationKeys();
+    OrganizationKeysResponse MakeOrganizationKeys(PublicKey @ownerPublicKey);
     /// <summary>
     /// Makes the key of a new provider. Returns the raw key, base64 encoded. A client never sends
     /// it to the server. The Seeder API returns it, and its callers pass it back to seed more data
@@ -2849,29 +2852,17 @@ internal class KeyCreationClient : IKeyCreationClient, IDisposable {
     }
     
     /// <summary>
-    /// Makes the keys of a new organization for the loaded user.
+    /// Makes the keys of a new organization: an AES-256-CBC-HMAC organization key and an RSA-2048
+    /// key pair. The keys of the owner do not have to be loaded.
     /// </summary>
     /// <exception cref="KeyCreationException"></exception>
-    public async Task<OrganizationKeysResponse> MakeOrganizationKeys() {
-    return await _UniFFIAsync.UniffiRustCallAsync(
-        // Get rust future
-        CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keycreationclient_make_organization_keys(thisPtr);
-        }),
-        // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_bitwarden_seeder_server_rust_future_poll_rust_buffer(future, continuation, data),
-        // Complete
-        (ulong future, ref UniffiRustCallStatus status) => {
-            return _UniFFILib.ffi_bitwarden_seeder_server_rust_future_complete_rust_buffer(future, ref status);
-        },
-        // Free
-        (ulong future) => _UniFFILib.ffi_bitwarden_seeder_server_rust_future_free_rust_buffer(future),
-        // Lift
-        (result) => FfiConverterTypeOrganizationKeysResponse.INSTANCE.Lift(result),
-        // Error
-        FfiConverterTypeKeyCreationError.INSTANCE
-    );
+    public OrganizationKeysResponse MakeOrganizationKeys(PublicKey @ownerPublicKey) {
+        return CallWithPointer(thisPtr => FfiConverterTypeOrganizationKeysResponse.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeKeyCreationError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keycreationclient_make_organization_keys(thisPtr, FfiConverterTypePublicKey.INSTANCE.Lower(@ownerPublicKey), ref _status)
+)));
     }
+    
     
     /// <summary>
     /// Makes the key of a new provider. Returns the raw key, base64 encoded. A client never sends
@@ -2942,7 +2933,7 @@ internal interface IKeyLoadingClient {
     /// generated user id. Loading user keys fails after that.
     /// </summary>
     /// <exception cref="KeyLoadingException"></exception>
-    Task LoadOrganizationKeys(string @organizationId, string @organizationKey, OrganizationAccountKeys @accountKeys);
+    Task LoadOrganizationKeys(OrganizationId @organizationId, string @organizationKey, OrganizationAccountKeys @accountKeys);
     /// <summary>
     /// Loads the raw user key, base64 encoded, with the account cryptographic state of the user,
     /// and sets the user of the client.
@@ -2954,7 +2945,7 @@ internal interface IKeyLoadingClient {
     /// was seeded with a corrupted private key. The client then has no private key.
     /// </summary>
     /// <exception cref="KeyLoadingException"></exception>
-    Task LoadUserKeys(string @userId, string @userKey, WrappedAccountCryptographicState @accountCryptographicState, bool @allowUnreadablePrivateKey = false);
+    Task LoadUserKeys(UserId @userId, string @userKey, WrappedAccountCryptographicState @accountCryptographicState, bool @allowUnreadablePrivateKey = false);
 }
 /// <summary>
 /// Loads existing keys into the client. The other operations use the loaded keys.
@@ -3058,10 +3049,10 @@ internal class KeyLoadingClient : IKeyLoadingClient, IDisposable {
     /// generated user id. Loading user keys fails after that.
     /// </summary>
     /// <exception cref="KeyLoadingException"></exception>
-    public async Task LoadOrganizationKeys(string @organizationId, string @organizationKey, OrganizationAccountKeys @accountKeys) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task LoadOrganizationKeys(OrganizationId @organizationId, string @organizationKey, OrganizationAccountKeys @accountKeys) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keyloadingclient_load_organization_keys(thisPtr, FfiConverterString.INSTANCE.Lower(@organizationId), FfiConverterString.INSTANCE.Lower(@organizationKey), FfiConverterTypeOrganizationAccountKeys.INSTANCE.Lower(@accountKeys));
+            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keyloadingclient_load_organization_keys(thisPtr, FfiConverterTypeOrganizationId.INSTANCE.Lower(@organizationId), FfiConverterString.INSTANCE.Lower(@organizationKey), FfiConverterTypeOrganizationAccountKeys.INSTANCE.Lower(@accountKeys));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_bitwarden_seeder_server_rust_future_poll_void(future, continuation, data),
@@ -3086,10 +3077,10 @@ internal class KeyLoadingClient : IKeyLoadingClient, IDisposable {
     /// was seeded with a corrupted private key. The client then has no private key.
     /// </summary>
     /// <exception cref="KeyLoadingException"></exception>
-    public async Task LoadUserKeys(string @userId, string @userKey, WrappedAccountCryptographicState @accountCryptographicState, bool @allowUnreadablePrivateKey = false) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task LoadUserKeys(UserId @userId, string @userKey, WrappedAccountCryptographicState @accountCryptographicState, bool @allowUnreadablePrivateKey = false) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keyloadingclient_load_user_keys(thisPtr, FfiConverterString.INSTANCE.Lower(@userId), FfiConverterString.INSTANCE.Lower(@userKey), FfiConverterTypeWrappedAccountCryptographicState.INSTANCE.Lower(@accountCryptographicState), FfiConverterBoolean.INSTANCE.Lower(@allowUnreadablePrivateKey));
+            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_keyloadingclient_load_user_keys(thisPtr, FfiConverterTypeUserId.INSTANCE.Lower(@userId), FfiConverterString.INSTANCE.Lower(@userKey), FfiConverterTypeWrappedAccountCryptographicState.INSTANCE.Lower(@accountCryptographicState), FfiConverterBoolean.INSTANCE.Lower(@allowUnreadablePrivateKey));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_bitwarden_seeder_server_rust_future_poll_void(future, continuation, data),
@@ -3474,7 +3465,7 @@ internal interface IOrganizationInviteClient {
     /// and confirm their own membership. Otherwise an administrator has to confirm the invitee.
     /// </summary>
     /// <exception cref="OrganizationInviteException"></exception>
-    OrganizationInviteResponse MakeInvite(string @organizationId, bool @supportsConfirmation);
+    OrganizationInviteResponse MakeInvite(OrganizationId @organizationId, bool @supportsConfirmation);
 }
 /// <summary>
 /// Creates organization invite links.
@@ -3575,10 +3566,10 @@ internal class OrganizationInviteClient : IOrganizationInviteClient, IDisposable
     /// and confirm their own membership. Otherwise an administrator has to confirm the invitee.
     /// </summary>
     /// <exception cref="OrganizationInviteException"></exception>
-    public OrganizationInviteResponse MakeInvite(string @organizationId, bool @supportsConfirmation) {
+    public OrganizationInviteResponse MakeInvite(OrganizationId @organizationId, bool @supportsConfirmation) {
         return CallWithPointer(thisPtr => FfiConverterTypeOrganizationInviteResponse.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeOrganizationInviteError.INSTANCE, (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_organizationinviteclient_make_invite(thisPtr, FfiConverterString.INSTANCE.Lower(@organizationId), FfiConverterBoolean.INSTANCE.Lower(@supportsConfirmation), ref _status)
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_organizationinviteclient_make_invite(thisPtr, FfiConverterTypeOrganizationId.INSTANCE.Lower(@organizationId), FfiConverterBoolean.INSTANCE.Lower(@supportsConfirmation), ref _status)
 )));
     }
     
@@ -4985,7 +4976,7 @@ class FfiConverterTypeOrganizationKeyPair: FfiConverterRustBuffer<OrganizationKe
 /// The keys of a new organization.
 /// </summary>
 /// <param name="EncapsulatedOrganizationKey">
-/// The organization key, encapsulated to the public key of the loaded user.
+/// The organization key, encapsulated to the public key of the owner.
 /// </param>
 /// <param name="KeyPair">
 /// The key pair of the organization.
@@ -4996,7 +4987,7 @@ class FfiConverterTypeOrganizationKeyPair: FfiConverterRustBuffer<OrganizationKe
 /// </param>
 internal record OrganizationKeysResponse (
     /// <summary>
-    /// The organization key, encapsulated to the public key of the loaded user.
+    /// The organization key, encapsulated to the public key of the owner.
     /// </summary>
     UnsignedSharedKey EncapsulatedOrganizationKey, 
     /// <summary>
@@ -5331,20 +5322,6 @@ internal class KeyCreationException: UniffiException {
         public UserKeyUnwrapFailed(string message): base(message) {}
     }
     
-    /// <summary>
-    /// The client has no user keys.
-    /// </summary>
-    public class MissingUserKeys: KeyCreationException {
-        public MissingUserKeys(string message): base(message) {}
-    }
-    
-    /// <summary>
-    /// The new organization key could not be decapsulated with the private key of the user.
-    /// </summary>
-    public class OrganizationKeyDecapsulationFailed: KeyCreationException {
-        public OrganizationKeyDecapsulationFailed(string message): base(message) {}
-    }
-    
 }
 
 class FfiConverterTypeKeyCreationError : FfiConverterRustBuffer<KeyCreationException>, CallStatusErrorHandler<KeyCreationException> {
@@ -5356,8 +5333,6 @@ class FfiConverterTypeKeyCreationError : FfiConverterRustBuffer<KeyCreationExcep
             case 1: return new KeyCreationException.InsufficientKdf(FfiConverterString.INSTANCE.Read(stream));
             case 2: return new KeyCreationException.KeyCreationFailed(FfiConverterString.INSTANCE.Read(stream));
             case 3: return new KeyCreationException.UserKeyUnwrapFailed(FfiConverterString.INSTANCE.Read(stream));
-            case 4: return new KeyCreationException.MissingUserKeys(FfiConverterString.INSTANCE.Read(stream));
-            case 5: return new KeyCreationException.OrganizationKeyDecapsulationFailed(FfiConverterString.INSTANCE.Read(stream));
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeKeyCreationError.Read()", value));
         }
@@ -5378,12 +5353,6 @@ class FfiConverterTypeKeyCreationError : FfiConverterRustBuffer<KeyCreationExcep
             case KeyCreationException.UserKeyUnwrapFailed:
                 stream.WriteInt(3);
                 break;
-            case KeyCreationException.MissingUserKeys:
-                stream.WriteInt(4);
-                break;
-            case KeyCreationException.OrganizationKeyDecapsulationFailed:
-                stream.WriteInt(5);
-                break;
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeKeyCreationError.Write()", value));
         }
@@ -5402,20 +5371,6 @@ internal class KeyLoadingException: UniffiException {
 
     // Each variant is a nested class
     // Flat enums carries a string error message, so no special implementation is necessary.
-    
-    /// <summary>
-    /// The user id is not a valid UUID.
-    /// </summary>
-    public class InvalidUserId: KeyLoadingException {
-        public InvalidUserId(string message): base(message) {}
-    }
-    
-    /// <summary>
-    /// The organization id is not a valid UUID.
-    /// </summary>
-    public class InvalidOrganizationId: KeyLoadingException {
-        public InvalidOrganizationId(string message): base(message) {}
-    }
     
     /// <summary>
     /// The user key is not a valid base64-encoded symmetric key.
@@ -5474,15 +5429,13 @@ class FfiConverterTypeKeyLoadingError : FfiConverterRustBuffer<KeyLoadingExcepti
     public override KeyLoadingException Read(BigEndianStream stream) {
         var value = stream.ReadInt();
         switch (value) {
-            case 1: return new KeyLoadingException.InvalidUserId(FfiConverterString.INSTANCE.Read(stream));
-            case 2: return new KeyLoadingException.InvalidOrganizationId(FfiConverterString.INSTANCE.Read(stream));
-            case 3: return new KeyLoadingException.InvalidUserKey(FfiConverterString.INSTANCE.Read(stream));
-            case 4: return new KeyLoadingException.InvalidOrganizationKey(FfiConverterString.INSTANCE.Read(stream));
-            case 5: return new KeyLoadingException.InvalidWrappedPrivateKey(FfiConverterString.INSTANCE.Read(stream));
-            case 6: return new KeyLoadingException.ClientBelongsToAnotherUser(FfiConverterString.INSTANCE.Read(stream));
-            case 7: return new KeyLoadingException.UserKeysLoadFailed(FfiConverterString.INSTANCE.Read(stream));
-            case 8: return new KeyLoadingException.UserPrivateKeyUnwrapFailed(FfiConverterString.INSTANCE.Read(stream));
-            case 9: return new KeyLoadingException.OrganizationAccountKeysUnwrapFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 1: return new KeyLoadingException.InvalidUserKey(FfiConverterString.INSTANCE.Read(stream));
+            case 2: return new KeyLoadingException.InvalidOrganizationKey(FfiConverterString.INSTANCE.Read(stream));
+            case 3: return new KeyLoadingException.InvalidWrappedPrivateKey(FfiConverterString.INSTANCE.Read(stream));
+            case 4: return new KeyLoadingException.ClientBelongsToAnotherUser(FfiConverterString.INSTANCE.Read(stream));
+            case 5: return new KeyLoadingException.UserKeysLoadFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 6: return new KeyLoadingException.UserPrivateKeyUnwrapFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 7: return new KeyLoadingException.OrganizationAccountKeysUnwrapFailed(FfiConverterString.INSTANCE.Read(stream));
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeKeyLoadingError.Read()", value));
         }
@@ -5494,32 +5447,26 @@ class FfiConverterTypeKeyLoadingError : FfiConverterRustBuffer<KeyLoadingExcepti
 
     public override void Write(KeyLoadingException value, BigEndianStream stream) {
         switch (value) {
-            case KeyLoadingException.InvalidUserId:
+            case KeyLoadingException.InvalidUserKey:
                 stream.WriteInt(1);
                 break;
-            case KeyLoadingException.InvalidOrganizationId:
+            case KeyLoadingException.InvalidOrganizationKey:
                 stream.WriteInt(2);
                 break;
-            case KeyLoadingException.InvalidUserKey:
+            case KeyLoadingException.InvalidWrappedPrivateKey:
                 stream.WriteInt(3);
                 break;
-            case KeyLoadingException.InvalidOrganizationKey:
+            case KeyLoadingException.ClientBelongsToAnotherUser:
                 stream.WriteInt(4);
                 break;
-            case KeyLoadingException.InvalidWrappedPrivateKey:
+            case KeyLoadingException.UserKeysLoadFailed:
                 stream.WriteInt(5);
                 break;
-            case KeyLoadingException.ClientBelongsToAnotherUser:
+            case KeyLoadingException.UserPrivateKeyUnwrapFailed:
                 stream.WriteInt(6);
                 break;
-            case KeyLoadingException.UserKeysLoadFailed:
-                stream.WriteInt(7);
-                break;
-            case KeyLoadingException.UserPrivateKeyUnwrapFailed:
-                stream.WriteInt(8);
-                break;
             case KeyLoadingException.OrganizationAccountKeysUnwrapFailed:
-                stream.WriteInt(9);
+                stream.WriteInt(7);
                 break;
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeKeyLoadingError.Write()", value));
@@ -5671,13 +5618,6 @@ internal class OrganizationInviteException: UniffiException {
     // Flat enums carries a string error message, so no special implementation is necessary.
     
     /// <summary>
-    /// The organization id is not a valid UUID.
-    /// </summary>
-    public class InvalidOrganizationId: OrganizationInviteException {
-        public InvalidOrganizationId(string message): base(message) {}
-    }
-    
-    /// <summary>
     /// The keys of the organization are not loaded.
     /// </summary>
     public class MissingOrganizationKeys: OrganizationInviteException {
@@ -5699,9 +5639,8 @@ class FfiConverterTypeOrganizationInviteError : FfiConverterRustBuffer<Organizat
     public override OrganizationInviteException Read(BigEndianStream stream) {
         var value = stream.ReadInt();
         switch (value) {
-            case 1: return new OrganizationInviteException.InvalidOrganizationId(FfiConverterString.INSTANCE.Read(stream));
-            case 2: return new OrganizationInviteException.MissingOrganizationKeys(FfiConverterString.INSTANCE.Read(stream));
-            case 3: return new OrganizationInviteException.InviteCreationFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 1: return new OrganizationInviteException.MissingOrganizationKeys(FfiConverterString.INSTANCE.Read(stream));
+            case 2: return new OrganizationInviteException.InviteCreationFailed(FfiConverterString.INSTANCE.Read(stream));
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeOrganizationInviteError.Read()", value));
         }
@@ -5713,14 +5652,11 @@ class FfiConverterTypeOrganizationInviteError : FfiConverterRustBuffer<Organizat
 
     public override void Write(OrganizationInviteException value, BigEndianStream stream) {
         switch (value) {
-            case OrganizationInviteException.InvalidOrganizationId:
+            case OrganizationInviteException.MissingOrganizationKeys:
                 stream.WriteInt(1);
                 break;
-            case OrganizationInviteException.MissingOrganizationKeys:
-                stream.WriteInt(2);
-                break;
             case OrganizationInviteException.InviteCreationFailed:
-                stream.WriteInt(3);
+                stream.WriteInt(2);
                 break;
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeOrganizationInviteError.Write()", value));
@@ -5880,7 +5816,7 @@ internal class VaultCryptoException: UniffiException {
     }
     
     /// <summary>
-    /// The cipher has no attachment with the id.
+    /// The cipher has no readable attachment with the id.
     /// </summary>
     public class AttachmentNotFound: VaultCryptoException {
         public AttachmentNotFound(string message): base(message) {}
@@ -6285,6 +6221,16 @@ class FfiConverterOptionalTypeSymmetricCryptoKey: FfiConverterRustBuffer<Symmetr
         }
     }
 }
+
+
+
+/**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ * It's also what we have an external type that references a custom type.
+ */
+
+
 
 
 
