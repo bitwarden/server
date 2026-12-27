@@ -67,8 +67,8 @@ public class OrganizationArgs : IArgumentModel
     [Option("plan-type", Description = "Billing plan type: free, teams-monthly, teams-annually, enterprise-monthly, enterprise-annually, teams-starter, families-annually. Defaults to enterprise-annually.")]
     public string PlanType { get; set; } = "enterprise-annually";
 
-    [Option("kdf-iterations", Description = "KDF iteration count for all seeded users (default: 5000). Use 600000 for production-realistic e2e testing.")]
-    public int KdfIterations { get; set; } = 5_000;
+    [Option("kdf-iterations", Description = "KDF iteration count for all seeded users (default: 600000). Use 5000 to seed faster. The maximum is 2000000.")]
+    public int KdfIterations { get; set; } = SeederKdfIterations.Default;
 
     [Option("auto-confirm-users", Description = "Automatically confirm invited users without manual approval")]
     public bool? UseAutomaticUserConfirmation { get; set; }
@@ -160,10 +160,7 @@ public class OrganizationArgs : IArgumentModel
                 "--sm-seats and --sm-machine-account-limit only apply to Secrets Manager. Add --use-sm or drop them.");
         }
 
-        if (KdfIterations < 5_000)
-        {
-            throw new ArgumentException("KDF iterations must be at least 5,000.");
-        }
+        SeederKdfIterations.EnsureInRange(KdfIterations, "--kdf-iterations");
 
         if (!string.IsNullOrWhiteSpace(OwnerEmail) && !OwnerEmail.Contains('@'))
         {

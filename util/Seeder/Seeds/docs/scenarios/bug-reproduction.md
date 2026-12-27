@@ -25,4 +25,4 @@ Any engineer reproducing a customer-reported issue.
 | Match a specific plan type                 | Add `--plan-type teams-annually` or `--plan-type enterprise-annually` |
 | No vault data (just users + org structure) | Omit `-c` — e.g., `-n BugRepro -d repro.example -u 200 -g 8`          |
 | Specific org structure                     | Add `-o Traditional`, `-o Spotify`, or `-o Modern`                    |
-| Production-realistic auth for e2e          | Add `--kdf-iterations 600000`                                         |
+| Faster seeding                             | Add `--kdf-iterations 5000`                                           |

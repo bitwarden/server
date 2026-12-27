@@ -8,6 +8,27 @@ namespace Bit.SeederApi.IntegrationTest.Cli;
 public class PresetArgsTests
 {
     [Theory]
+    [InlineData(4_999)]
+    [InlineData(2_000_001)]
+    public void Validate_KdfIterationsOutsideRange_Throws(int kdfIterations)
+    {
+        var args = new PresetArgs { Name = "any" };
+        args.KdfIterations = kdfIterations;
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(args.Validate);
+        Assert.Equal("--kdf-iterations", ex.ParamName);
+    }
+
+    [Theory]
+    [InlineData(5_000)]
+    [InlineData(2_000_000)]
+    public void Validate_KdfIterationsAtLimit_Passes(int kdfIterations)
+    {
+        var args = new PresetArgs { Name = "any" };
+        args.KdfIterations = kdfIterations;
+        args.Validate();
+    }
+
+    [Theory]
     [InlineData("noatsign.example")]
     [InlineData("just-text")]
     public void Validate_OwnerEmailWithoutAtSign_Throws(string badEmail)

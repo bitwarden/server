@@ -19,3 +19,9 @@ internal enum CipherEncryptionType
     /// </summary>
     CipherKey,
 }
+
+internal static class CipherEncryptionTypes
+{
+    internal static CipherEncryptionType For(bool useCipherKey) =>
+        useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey;
+}

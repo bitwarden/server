@@ -77,15 +77,14 @@ public sealed class CreateCiphersStepTests
     [InlineData("bankAccount", CipherType.BankAccount)]
     [InlineData("driversLicense", CipherType.DriversLicense)]
     [InlineData("passport", CipherType.Passport)]
-    public async Task Execute_NewCipherType_CipherKey_DispatchesAndWrapsCipherKey(string type, CipherType expected)
+    public async Task Execute_NewCipherType_UserKey_DispatchesWithoutCipherKey(string type, CipherType expected)
     {
-        // Proves the dispatch arm exists for the type AND that the factory forwards cipherEncryption:
-        // a cipherKey request must populate Cipher.Key (the per-cipher key wrapped by the vault key).
+        // userKey differs from the default, so an empty Cipher.Key proves that the factory forwards cipherEncryption.
         var item = new SeedVaultItem
         {
             Type = type,
             Name = "NewType",
-            CipherEncryption = "cipherKey",
+            CipherEncryption = "userKey",
             BankAccount = type == "bankAccount" ? new SeedBankAccount { BankName = "Example Bank", AccountNumber = "000000000" } : null,
             DriversLicense = type == "driversLicense" ? new SeedDriversLicense { LicenseNumber = "D0000000" } : null,
             Passport = type == "passport" ? new SeedPassport { PassportNumber = "X0000000" } : null
@@ -99,7 +98,7 @@ public sealed class CreateCiphersStepTests
 
         var cipher = ByName(context, "NewType");
         Assert.Equal(expected, cipher.Type);
-        Assert.StartsWith("2.", cipher.Key);
+        Assert.Null(cipher.Key);
     }
 
     private static SeedVaultItem Login(string name) => new()

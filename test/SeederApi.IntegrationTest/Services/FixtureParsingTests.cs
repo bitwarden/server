@@ -60,9 +60,8 @@ public sealed class FixtureParsingTests
             new HashSet<string> { "login", "card", "identity", "secureNote", "sshKey", "bankAccount", "driversLicense", "passport" },
             types);
 
-        // Both cipher-encryption modes are exercised — cipherKey explicitly, userKey by omission (schema default).
         Assert.Contains(ciphers.Items, i => i.CipherEncryption == "cipherKey");
-        Assert.Contains(ciphers.Items, i => i.CipherEncryption is null or "userKey");
+        Assert.Contains(ciphers.Items, i => i.CipherEncryption == "userKey");
     }
 
     [Fact]

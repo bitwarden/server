@@ -2,7 +2,6 @@
 using AutoMapper;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
-using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Models;
@@ -65,16 +64,9 @@ public class PresetScene(
         public int? KdfIterations { get; set; }
     }
 
-    private const int _minKdfIterations = 5_000;
-
     public async Task<SceneResult<PresetSceneResult>> SeedAsync(Request request)
     {
-        if (request.KdfIterations is { } kdfIterations &&
-            (kdfIterations < _minKdfIterations || kdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max))
-        {
-            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
-                $"KdfIterations must be between {_minKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
-        }
+        SeederKdfIterations.EnsureInRange(request.KdfIterations, nameof(request.KdfIterations));
 
         // Not the host's mangler: that one is a no-op unless Play ID tracking is on, which would let host config
         // override the request. An unmangled preset seeds once per database; the commit rejects a repeat before

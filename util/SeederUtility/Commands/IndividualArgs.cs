@@ -27,8 +27,8 @@ public class IndividualArgs : IArgumentModel
     [Option("password", Description = "Password for the seeded account (default: asdfasdfasdf)")]
     public string? Password { get; set; }
 
-    [Option("kdf-iterations", Description = "KDF iteration count (default: 5000). Use 600000 for production-realistic e2e testing.")]
-    public int KdfIterations { get; set; } = 5_000;
+    [Option("kdf-iterations", Description = "KDF iteration count (default: 600000). Use 5000 to seed faster. The maximum is 2000000.")]
+    public int KdfIterations { get; set; } = SeederKdfIterations.Default;
 
     [Option("self-hosted", Description = "Write a user license file to LicenseDirectory after seeding (required for self-hosted premium validation)")]
     public bool SelfHosted { get; set; }
@@ -74,10 +74,7 @@ public class IndividualArgs : IArgumentModel
 
         StripeBillingArgs.ValidateProfile(StripeBilling, StripeCard, StripeAddress);
 
-        if (KdfIterations < 5_000)
-        {
-            throw new ArgumentException("KDF iterations must be at least 5,000.");
-        }
+        SeederKdfIterations.EnsureInRange(KdfIterations, "--kdf-iterations");
 
         if (AccountAgeDays < 0)
         {

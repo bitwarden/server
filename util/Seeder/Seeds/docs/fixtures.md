@@ -29,6 +29,8 @@ Vault items. Each item needs a `type` and `name`.
 
 The `type` is one of `login`, `card`, `identity`, `secureNote`, `sshKey`, `bankAccount`, `driversLicense` or `passport`, and each item except `secureNote` carries the block of the same name. A bank account's `accountType` uses the clients' camelCase values, such as `checking` or `moneyMarket`.
 
+Each item gets its own cipher key, as clients do. An item with `v0` or `v1` attachments needs `"cipherEncryption": "userKey"`.
+
 See: `fixtures/ciphers/enterprise-basic.json`, `fixtures/ciphers/dev-playground.json` (every type)
 
 ## Secrets

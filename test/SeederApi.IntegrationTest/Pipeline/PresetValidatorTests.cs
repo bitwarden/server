@@ -203,6 +203,29 @@ public class PresetValidatorTests
     }
 
     [Theory]
+    [InlineData(4_999)]
+    [InlineData(2_000_001)]
+    public void KdfIterations_OutsideRange_Throws(int kdfIterations)
+    {
+        var preset = ReadPreset(_sterlingCooper) with { KdfIterations = kdfIterations };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, _sterlingCooper, _reader));
+
+        Assert.Contains($"'kdfIterations' {kdfIterations}; it must be between 5000 and 2000000", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5_000)]
+    [InlineData(2_000_000)]
+    public void KdfIterations_InRangeOrUnset_Passes(int? kdfIterations)
+    {
+        var preset = ReadPreset(_sterlingCooper) with { KdfIterations = kdfIterations };
+
+        PresetValidator.Validate(preset, _sterlingCooper, _reader);
+    }
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(11)]
     public void Users_AdminCountOutsideRange_Throws(int adminCount)

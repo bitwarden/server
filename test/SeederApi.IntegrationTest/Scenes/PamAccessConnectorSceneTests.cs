@@ -158,7 +158,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
         var cipherState = await _factory.Data.GetOrganizationCipherStateAsync(cipherId);
         Assert.Equal((int)CipherType.Login, cipherState.Type);
         Assert.Contains("\"Password\"", cipherState.Data);
-        Assert.Null(cipherState.Key);
+        Assert.False(string.IsNullOrEmpty(cipherState.Key));
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
     }
 
     [Fact]
-    public async Task OrganizationLoginCipherScene_UseCipherKey_SetsItemKey()
+    public async Task OrganizationLoginCipherScene_WithoutCipherKey_SeedsNoItemKey()
     {
         var playId = Guid.NewGuid().ToString();
         var organization = await _factory.SeedOrganizationAsync(playId);
@@ -231,14 +231,14 @@ public class PamAccessConnectorSceneTests : IClassFixture<InPlaySeederApiApplica
                 UserId = organization.Owner.UserId,
                 OrganizationId = organization.OrganizationId,
                 OrganizationKeyB64 = organization.OrganizationKeyB64,
-                Name = "Keyed login",
+                Name = "Older login",
                 Password = "secret",
-                UseCipherKey = true
+                UseCipherKey = false
             });
         var cipherId = result.GetProperty("cipherId").GetGuid();
 
         var cipherState = await _factory.Data.GetOrganizationCipherStateAsync(cipherId);
-        Assert.False(string.IsNullOrEmpty(cipherState.Key));
+        Assert.Null(cipherState.Key);
     }
 
     [Fact]

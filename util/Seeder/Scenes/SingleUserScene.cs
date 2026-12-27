@@ -4,13 +4,13 @@ using Bit.Core.Auth.Models;
 using Bit.Core.Billing.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
@@ -60,7 +60,7 @@ public class SingleUserScene(
         public string? GatewayCustomerId { get; set; }
         public string? GatewaySubscriptionId { get; set; }
         /// <summary>
-        /// PBKDF2 iteration count. Null uses <see cref="UserSeed.DefaultKdfIterations"/>.
+        /// PBKDF2 iteration count. Null uses <see cref="SeederKdfIterations.Default"/>.
         /// </summary>
         public int? KdfIterations { get; set; }
         /// <summary>
@@ -88,16 +88,9 @@ public class SingleUserScene(
         public int AccountAgeDays { get; set; } = 0;
     }
 
-    private const int MinKdfIterations = 5_000;
-
     public async Task<SceneResult<SingleUserSceneResult>> SeedAsync(Request request)
     {
-        if (request.KdfIterations is { } kdfIterations &&
-            (kdfIterations < MinKdfIterations || kdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max))
-        {
-            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), kdfIterations,
-                $"KdfIterations must be between {MinKdfIterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
-        }
+        SeederKdfIterations.EnsureInRange(request.KdfIterations, nameof(request.KdfIterations));
 
         if (request.AccountAgeDays < 0)
         {
@@ -123,7 +116,7 @@ public class SingleUserScene(
                 Gateway = request.Gateway,
                 GatewayCustomerId = request.GatewayCustomerId,
                 GatewaySubscriptionId = request.GatewaySubscriptionId,
-                KdfIterations = request.KdfIterations ?? UserSeed.DefaultKdfIterations,
+                KdfIterations = request.KdfIterations ?? SeederKdfIterations.Default,
                 CreationDate = request.AccountAgeDays > 0 ? DateTime.UtcNow.AddDays(-request.AccountAgeDays) : null
             },
             passwordHasher,

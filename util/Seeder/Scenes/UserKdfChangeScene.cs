@@ -1,9 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
 using Bit.Seeder.Extensions;
+using Bit.Seeder.Options;
 using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
@@ -18,8 +18,6 @@ public class UserKdfChangeScene(
     IPasswordHasher<User> passwordHasher,
     IManglerService manglerService) : IScene<UserKdfChangeScene.Request, UserKdfChangeScene.Result>
 {
-    private const int MinPbkdf2Iterations = 5_000;
-
     public class Request
     {
         [Required]
@@ -39,11 +37,7 @@ public class UserKdfChangeScene(
 
     public async Task<SceneResult<Result>> SeedAsync(Request request)
     {
-        if (request.KdfIterations < MinPbkdf2Iterations || request.KdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max)
-        {
-            throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), request.KdfIterations,
-                $"KdfIterations must be between {MinPbkdf2Iterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
-        }
+        SeederKdfIterations.EnsureInRange(request.KdfIterations, nameof(request.KdfIterations));
 
         var user = await userRepository.GetUserOrThrowAsync(request.UserId);
         if (!user.HasMasterPassword() || string.IsNullOrEmpty(user.Key))
