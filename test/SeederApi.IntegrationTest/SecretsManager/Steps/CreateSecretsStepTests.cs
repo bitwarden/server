@@ -1,8 +1,10 @@
-﻿using Bit.RustSDK;
-using Bit.Seeder.Models;
+﻿using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Sdk;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.SecretsManager.Steps;
 using Bit.Seeder.Steps;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Xunit;
 using static Bit.SeederApi.IntegrationTest.Steps.SeederStepTestHelpers;
 
@@ -11,33 +13,35 @@ namespace Bit.SeederApi.IntegrationTest.SecretsManager.Steps;
 public class CreateSecretsStepTests
 {
     [Fact]
-    public void Execute_Fixture_PutsEachSecretInItsNamedProjectOrNone()
+    public async Task Execute_Fixture_PutsEachSecretInItsNamedProjectOrNone()
     {
-        var context = ExecuteFixture();
-        var orgKey = context.RequireOrgKey();
-        var projectNames = context.Projects.ToDictionary(p => p.Id, p => Decrypt(p.Name, orgKey));
+        var context = await ExecuteFixtureAsync();
+        using var secretsManagerCryptoClient = await CreateSecretsManagerCryptoClientAsync(context);
+        var projectNames = context.Projects.ToDictionary(
+            p => p.Id, p => secretsManagerCryptoClient.DecryptProject(ServerResponses.ForProject(p)).Name);
         var projectBySecret = context.ProjectSecrets.ToDictionary(ps => ps.SecretId, ps => projectNames[ps.ProjectId]);
 
         Assert.Equal(
             [("DATABASE_URL", "api (production)"), ("DATABASE_URL", "api (staging)"), ("LOG_LEVEL", null)],
-            context.Secrets.Select(s => (Decrypt(s.Key, orgKey), projectBySecret.GetValueOrDefault(s.Id))));
+            DecryptSecrets(context, secretsManagerCryptoClient)
+                .Select(s => (s.Key, projectBySecret.GetValueOrDefault(Guid.Parse(s.Id)))));
     }
 
     [Fact]
-    public void Execute_Fixture_EncryptsValueAndNoteWithTheOrganizationKey()
+    public async Task Execute_Fixture_EncryptsValueAndNoteWithTheOrganizationKey()
     {
-        var context = ExecuteFixture();
-        var orgKey = context.RequireOrgKey();
+        var context = await ExecuteFixtureAsync();
+        using var secretsManagerCryptoClient = await CreateSecretsManagerCryptoClientAsync(context);
 
         Assert.Equal(
             [("production-value", "Rotated yearly."), ("staging-value", ""), ("debug", "")],
-            context.Secrets.Select(s => (Decrypt(s.Value, orgKey), Decrypt(s.Note, orgKey))));
+            DecryptSecrets(context, secretsManagerCryptoClient).Select(s => (s.Value, s.Note)));
     }
 
     [Fact]
-    public void Execute_Fixture_GivesEachSecretOneVersionWithItsValueAndRevisionDate()
+    public async Task Execute_Fixture_GivesEachSecretOneVersionWithItsValueAndRevisionDate()
     {
-        var context = ExecuteFixture();
+        var context = await ExecuteFixtureAsync();
 
         Assert.Equal(
             context.Secrets.Select(s => (s.Id, s.Value, s.RevisionDate)),
@@ -45,16 +49,16 @@ public class CreateSecretsStepTests
     }
 
     [Fact]
-    public void Execute_SameDomainInTwoOrganizations_GeneratesTheSameSecrets()
+    public async Task Execute_SameDomainInTwoOrganizations_GeneratesTheSameSecrets()
     {
-        var first = GenerateSecrets("acme.example");
+        var first = await GenerateSecretsAsync("acme.example");
 
         Assert.Equal(40, first.Count);
-        Assert.Equal(first, GenerateSecrets("acme.example"));
-        Assert.NotEqual(first, GenerateSecrets("other.example"));
+        Assert.Equal(first, await GenerateSecretsAsync("acme.example"));
+        Assert.NotEqual(first, await GenerateSecretsAsync("other.example"));
     }
 
-    private static SeederContext ExecuteFixture()
+    private static async Task<SeederContext> ExecuteFixtureAsync()
     {
         var reader = new StubSeedReader().Add("secrets.api", new SeedSecretCatalog
         {
@@ -72,26 +76,27 @@ public class CreateSecretsStepTests
         var context = NewContext(new SeederSettings(), reader);
         PreloadOrganization(context);
 
-        CreateSecretsStep.FromFixture("api").Execute(context);
+        await CreateSecretsStep.FromFixture("api").ExecuteAsync(context);
 
         return context;
     }
 
-    private static List<(string Key, string Value)> GenerateSecrets(string domain)
+    private static async Task<List<(string Key, string Value)>> GenerateSecretsAsync(string domain)
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
         InitGeneratorStep.FromDomain(domain).Execute(context);
 
-        CreateSecretsStep.FromCounts(count: 40, projects: 3).Execute(context);
+        await CreateSecretsStep.FromCounts(count: 40, projects: 3).ExecuteAsync(context);
 
-        var orgKey = context.RequireOrgKey();
-        return context.Secrets.Select(s => (Decrypt(s.Key, orgKey), Decrypt(s.Value, orgKey))).ToList();
+        using var secretsManagerCryptoClient = await CreateSecretsManagerCryptoClientAsync(context);
+        return DecryptSecrets(context, secretsManagerCryptoClient).Select(s => (s.Key, s.Value)).ToList();
     }
 
-    private static string Decrypt(string? encrypted, string orgKey)
-    {
-        Assert.NotNull(encrypted);
-        return RustSdkService.DecryptString(encrypted, orgKey);
-    }
+    private static Task<SecretsManagerCryptoClient> CreateSecretsManagerCryptoClientAsync(SeederContext context) =>
+        SecretsManagerCryptoClientFactory.CreateAsync(context.RequireOrganization(), context.RequireOrgKey());
+
+    private static List<SecretResponse> DecryptSecrets(
+        SeederContext context, SecretsManagerCryptoClient secretsManagerCryptoClient) =>
+        context.Secrets.Select(s => secretsManagerCryptoClient.DecryptSecret(ServerResponses.ForSecret(s))).ToList();
 }

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Generates util/Seeder/Sdk/bitwarden_seeder_server.cs from the native library of this crate.
+# Generates the bindings in util/Seeder/Sdk from the native library of this crate, one file for each Seeder build:
+#   bitwarden_seeder_server.cs        the licensed build, with the bitwarden-license feature
+#   bitwarden_seeder_server.oss.cs    the OSS build
 #
 # Usage:
 #   generate-bindings.sh            Regenerate the committed bindings.
@@ -14,7 +16,7 @@ TARGET_DIR="$CRATE_DIR/target"
 # Outside target/, because the CI cache drops everything there that cargo did not build.
 TOOLS_DIR="$CRATE_DIR/.tools"
 BINDGEN="$TOOLS_DIR/bin/uniffi-bindgen-cs"
-COMMITTED="$CRATE_DIR/../Sdk/bitwarden_seeder_server.cs"
+SDK_DIR="$CRATE_DIR/../Sdk"
 
 cd "$CRATE_DIR"
 
@@ -23,8 +25,6 @@ if ! "$BINDGEN" --version 2> /dev/null | grep -qF "${UNIFFI_BINDGEN_CS_TAG#v}"; 
         --git https://github.com/NordSecurity/uniffi-bindgen-cs \
         --tag "$UNIFFI_BINDGEN_CS_TAG" --locked --force --root "$TOOLS_DIR"
 fi
-
-cargo build --release --locked --target-dir "$TARGET_DIR"
 
 case "$(uname -s)" in
     Darwin) LIBRARY="libseeder_sdk.dylib" ;;
@@ -35,18 +35,37 @@ esac
 OUT_DIR="$(mktemp -d)"
 trap 'rm -rf "$OUT_DIR"' EXIT
 
-"$BINDGEN" --library "$TARGET_DIR/release/$LIBRARY" --no-format --out-dir "$OUT_DIR"
-GENERATED="$OUT_DIR/bitwarden_seeder_server.cs"
+MODE="${1:-}"
+STALE=0
 
-if [ "${1:-}" != "--check" ]; then
-    cp "$GENERATED" "$COMMITTED"
-    echo "Bindings generated."
-    exit 0
-fi
+# Usage: generate <committed file> [cargo build arguments]
+generate() {
+    local committed="$SDK_DIR/$1"
+    local generated="$OUT_DIR/bitwarden_seeder_server.cs"
+    shift
 
-if ! diff "$COMMITTED" "$GENERATED" > "$OUT_DIR/diff"; then
-    echo "The committed bindings do not match the crate. Run util/Seeder/rust/generate-bindings.sh and commit the result." >&2
-    head -n 40 "$OUT_DIR/diff" >&2
+    cargo build --release --locked --target-dir "$TARGET_DIR" "$@"
+    "$BINDGEN" --library "$TARGET_DIR/release/$LIBRARY" --no-format --out-dir "$OUT_DIR"
+
+    if [ "$MODE" != "--check" ]; then
+        cp "$generated" "$committed"
+    elif ! diff "$committed" "$generated" > "$OUT_DIR/diff"; then
+        echo "$(basename "$committed") does not match the crate." >&2
+        head -n 40 "$OUT_DIR/diff" >&2
+        STALE=1
+    fi
+}
+
+generate bitwarden_seeder_server.oss.cs
+generate bitwarden_seeder_server.cs --features bitwarden-license
+
+if [ "$STALE" -ne 0 ]; then
+    echo "Run util/Seeder/rust/generate-bindings.sh and commit the result." >&2
     exit 1
 fi
-echo "The bindings are up to date."
+
+if [ "$MODE" = "--check" ]; then
+    echo "The bindings are up to date."
+else
+    echo "Bindings generated."
+fi

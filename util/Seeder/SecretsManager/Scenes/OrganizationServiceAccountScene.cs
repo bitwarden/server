@@ -35,7 +35,10 @@ public class OrganizationServiceAccountScene(
     {
         var organization = await organizationRepository.GetSecretsManagerOrganizationOrThrowAsync(request.OrganizationId);
 
-        var serviceAccount = ServiceAccountSeeder.Create(organization.Id, request.OrganizationKeyB64, request.Name);
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, request.OrganizationKeyB64);
+
+        var serviceAccount = ServiceAccountSeeder.Create(organization.Id, secretsManagerCryptoClient, request.Name);
 
         var created = await serviceAccountRepository.CreateAsync(serviceAccount);
 

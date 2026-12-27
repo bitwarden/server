@@ -29,8 +29,11 @@ public sealed class SeedReader : ISeedReader
         if (stream is null)
         {
             var available = string.Join(", ", ListAvailable());
-            throw new InvalidOperationException(
-                $"Seed file '{seedName}' not found. Available seeds: {available}");
+            var message = $"Seed file '{seedName}' not found. Available seeds: {available}";
+#if OSS
+            message += ". The OSS build has no Secrets Manager projects and secrets.";
+#endif
+            throw new InvalidOperationException(message);
         }
 
         try

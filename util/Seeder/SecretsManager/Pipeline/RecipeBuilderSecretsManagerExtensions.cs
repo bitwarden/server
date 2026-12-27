@@ -12,7 +12,7 @@ internal static class RecipeBuilderSecretsManagerExtensions
     {
         internal RecipeBuilder UseSecrets(string fixture)
         {
-            builder.AddStep(_ => CreateSecretsStep.FromFixture(fixture));
+            builder.AddAsyncStep(_ => CreateSecretsStep.FromFixture(fixture));
             return builder;
         }
 
@@ -24,7 +24,7 @@ internal static class RecipeBuilderSecretsManagerExtensions
                     "Generated secrets require a generator. Call WithGenerator() first.");
             }
 
-            builder.AddStep(_ => CreateSecretsStep.FromCounts(count, projects));
+            builder.AddAsyncStep(_ => CreateSecretsStep.FromCounts(count, projects));
             return builder;
         }
     }

@@ -8,9 +8,12 @@ using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
-using Bit.Seeder.SecretsManager.Pipeline;
 using Bit.Seeder.Services;
 using Microsoft.Extensions.DependencyInjection;
+
+#if !OSS
+using Bit.Seeder.SecretsManager.Pipeline;
+#endif
 
 namespace Bit.Seeder.Pipeline;
 
@@ -254,6 +257,7 @@ internal static class PresetLoader
             builder.CreateCipherFavorites(preset.FavoriteAssignments);
         }
 
+#if !OSS
         if (preset.Secrets?.Fixture is not null)
         {
             builder.UseSecrets(preset.Secrets.Fixture);
@@ -262,6 +266,13 @@ internal static class PresetLoader
         {
             builder.AddSecrets(preset.Secrets.Count, preset.Secrets.Projects);
         }
+#else
+        if (preset.Secrets is not null)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has 'secrets', which the OSS build of the Seeder does not support.");
+        }
+#endif
 
         if (preset.DefaultCollections is not null)
         {

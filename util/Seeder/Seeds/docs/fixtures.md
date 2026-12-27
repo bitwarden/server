@@ -44,6 +44,8 @@ Secrets Manager projects and secrets, in plaintext. The Seeder encrypts them wit
 
 A preset that uses a secrets fixture also needs `organization.secretsManager`.
 
+The file name of every preset with a `secrets` block must start with `secrets-manager-`. The [OSS build](../../README.md#builds) leaves out the presets with that prefix.
+
 See: `fixtures/secrets/enterprise-basic.json`
 
 ## Naming Conventions

@@ -33,6 +33,21 @@
     <EmbeddedResource Include="Seeds\fixtures\**\*.json" />
   </ItemGroup>
 
+  <!--
+    The SDK code for Secrets Manager is under the Bitwarden SDK License. The OSS build (/p:DefineConstants="OSS") leaves
+    it out, together with the Seeder code and the seed files that need it.
+  -->
+  <ItemGroup Condition="!$(DefineConstants.Contains('OSS'))">
+    <Compile Remove="Sdk\bitwarden_seeder_server.oss.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(DefineConstants.Contains('OSS'))">
+    <Compile Remove="Sdk\bitwarden_seeder_server.cs" />
+    <Compile Remove="SecretsManager\**" />
+    <EmbeddedResource Remove="Seeds\fixtures\secrets\**" />
+    <EmbeddedResource Remove="Seeds\fixtures\presets\**\secrets-manager-*.json" />
+  </ItemGroup>
+
   <!-- Embed mock attachment bodies (txt/pdf) as assembly resources -->
   <ItemGroup>
     <EmbeddedResource Include="Seeds\attachments\**\*.*" />
@@ -48,6 +63,7 @@
     <SeederSdkLibraryDir Condition="'$(SeederSdkRustTarget)' != ''">$(SeederSdkTargetDir)/$(SeederSdkRustTarget)/release</SeederSdkLibraryDir>
     <SeederSdkCargoArgs>--release --locked --target-dir "$(SeederSdkTargetDir)"</SeederSdkCargoArgs>
     <SeederSdkCargoArgs Condition="'$(SeederSdkRustTarget)' != ''">$(SeederSdkCargoArgs) --target $(SeederSdkRustTarget)</SeederSdkCargoArgs>
+    <SeederSdkCargoArgs Condition="!$(DefineConstants.Contains('OSS'))">$(SeederSdkCargoArgs) --features bitwarden-license</SeederSdkCargoArgs>
   </PropertyGroup>
 
   <Target Name="BuildSeederSdk" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">

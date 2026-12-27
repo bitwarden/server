@@ -11,6 +11,10 @@ repository = "https://github.com/bitwarden/server"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# Adds the Secrets Manager operations, which use crates under the Bitwarden SDK License.
+bitwarden-license = ["bitwarden-seeder-server/bitwarden-license"]
+
 [dependencies]
 bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "392f940e901316bd314344e95551588bb6bcea3e" }
 

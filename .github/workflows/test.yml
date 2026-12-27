@@ -66,6 +66,9 @@ jobs:
       - name: Check Seeder SDK bindings
         run: util/Seeder/rust/generate-bindings.sh --check
 
+      - name: Test OSS build of the Seeder
+        run: dotnet test test/SeederApi.IntegrationTest /p:DefineConstants="OSS" --configuration Debug --filter "FullyQualifiedName~OssBuildTests"
+
       # Exclude the EF migration assemblies from coverage: coverage of generated migration code has
       # no value, and instrumenting their millions of lines adds many minutes to the test run.
       - name: Test OSS solution

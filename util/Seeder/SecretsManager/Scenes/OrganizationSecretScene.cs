@@ -48,9 +48,12 @@ public class OrganizationSecretScene(
 
         await projectRepository.ThrowIfProjectsNotInOrganizationAsync(projectIds, organization.Id);
 
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            organization, request.OrganizationKeyB64);
+
         var secret = SecretSeeder.Create(
             organization.Id,
-            request.OrganizationKeyB64,
+            secretsManagerCryptoClient,
             request.Key,
             request.Value,
             request.Note,

@@ -2,6 +2,15 @@
 
 A class library for generating and inserting properly encrypted test data into Bitwarden databases.
 
+## Builds
+
+The SDK code for Secrets Manager is under the Bitwarden SDK License, so the Seeder has two builds, as `src/Api` does:
+
+- The licensed build is the default. It includes Secrets Manager projects, secrets, service accounts, access tokens and access policies.
+- The OSS build (`/p:DefineConstants="OSS"`) is AGPL. It leaves out the `SecretsManager/` folder, the secrets fixtures and the presets named `secrets-manager-*`.
+
+Put new Secrets Manager code in the `SecretsManager/` folder.
+
 ## Domain Taxonomy
 
 ### Cipher Encryption States

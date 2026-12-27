@@ -6,7 +6,7 @@ using Bit.Seeder.SecretsManager.Factories;
 
 namespace Bit.Seeder.SecretsManager.Steps;
 
-internal sealed class CreateSecretsStep : IStep
+internal sealed class CreateSecretsStep : IAsyncStep
 {
     private readonly Func<SeederContext, SeedSecretCatalog> _resolveCatalog;
 
@@ -21,16 +21,17 @@ internal sealed class CreateSecretsStep : IStep
     internal static CreateSecretsStep FromCounts(int count, int projects) =>
         new(context => SecretComposer.Compose(context.RequireGenerator().Seed, count, projects));
 
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var catalog = _resolveCatalog(context);
         var organizationId = context.RequireOrgId();
-        var orgKey = context.RequireOrgKey();
+        using var secretsManagerCryptoClient = await SecretsManagerCryptoClientFactory.CreateAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
         var projectIds = new Dictionary<string, Guid>();
 
         foreach (var seedProject in catalog.Projects)
         {
-            var project = ProjectSeeder.Create(organizationId, orgKey, seedProject.Name);
+            var project = ProjectSeeder.Create(organizationId, secretsManagerCryptoClient, seedProject.Name);
             projectIds.Add(seedProject.Name, project.Id);
             context.Projects.Add(project);
         }
@@ -38,7 +39,12 @@ internal sealed class CreateSecretsStep : IStep
         foreach (var seedSecret in catalog.Secrets)
         {
             var secret = SecretSeeder.Create(
-                organizationId, orgKey, seedSecret.Key, seedSecret.Value, seedSecret.Note, projectIds: null);
+                organizationId,
+                secretsManagerCryptoClient,
+                seedSecret.Key,
+                seedSecret.Value,
+                seedSecret.Note,
+                projectIds: null);
             context.Secrets.Add(secret);
 
             if (seedSecret.Project is not null)
