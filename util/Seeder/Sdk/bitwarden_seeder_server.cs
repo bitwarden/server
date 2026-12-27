@@ -963,6 +963,12 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -1462,7 +1468,51 @@ static class _UniFFILib {
     [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_bitwarden_seeder_server_fn_method_seederclient_ssh_key(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_bitwarden_seeder_server_fn_method_seederclient_vault_crypto(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_bitwarden_seeder_server_fn_clone_sshkeyclient(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_bitwarden_seeder_server_fn_free_sshkeyclient(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_bitwarden_seeder_server_fn_method_sshkeyclient_generate_ssh_key(ulong @ptr,RustBuffer @algorithm,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -2452,7 +2502,29 @@ static class _UniFFILib {
     [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_seederclient_ssh_key(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_bitwarden_seeder_server_checksum_method_seederclient_vault_crypto(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("seeder_sdk")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("seeder_sdk", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_bitwarden_seeder_server_checksum_method_sshkeyclient_generate_ssh_key(
     );
 
     #if NET8_0_OR_GREATER
@@ -2737,9 +2809,21 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_seederclient_ssh_key();
+            if (checksum != 39548) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_seederclient_ssh_key` checksum `39548`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_seederclient_vault_crypto();
             if (checksum != 46011) {
                 throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_seederclient_vault_crypto` checksum `46011`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_bitwarden_seeder_server_checksum_method_sshkeyclient_generate_ssh_key();
+            if (checksum != 38713) {
+                throw new UniffiContractChecksumException($"Bit.Seeder.Sdk: uniffi bindings expected function `uniffi_bitwarden_seeder_server_checksum_method_sshkeyclient_generate_ssh_key` checksum `38713`, library returned `{checksum}`");
             }
         }
         {
@@ -4324,6 +4408,10 @@ internal interface ISeederClient {
     /// </summary>
     SecretsManagerCryptoClient SecretsManagerCrypto();
     /// <summary>
+    /// SSH key operations. No keys have to be loaded.
+    /// </summary>
+    SshKeyClient SshKey();
+    /// <summary>
     /// Vault encryption and decryption operations.
     /// </summary>
     VaultCryptoClient VaultCrypto();
@@ -4508,6 +4596,17 @@ internal class SeederClient : ISeederClient, IDisposable {
     
     
     /// <summary>
+    /// SSH key operations. No keys have to be loaded.
+    /// </summary>
+    public SshKeyClient SshKey() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSshKeyClient.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_seederclient_ssh_key(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <summary>
     /// Vault encryption and decryption operations.
     /// </summary>
     public VaultCryptoClient VaultCrypto() {
@@ -4542,6 +4641,150 @@ class FfiConverterTypeSeederClient: FfiConverter<SeederClient, ulong> {
     }
 
     public override void Write(SeederClient value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+/// <summary>
+/// Generates the keys of SSH key items.
+/// </summary>
+internal interface ISshKeyClient {
+    /// <summary>
+    /// Generates an SSH key. The private key is in the OpenSSH format.
+    /// </summary>
+    /// <exception cref="SshKeyException"></exception>
+    SshKeyView GenerateSshKey(SshKeyAlgorithm @algorithm);
+}
+/// <summary>
+/// Generates the keys of SSH key items.
+/// </summary>
+internal class SshKeyClient : ISshKeyClient, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public SshKeyClient(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~SshKeyClient() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_bitwarden_seeder_server_fn_free_sshkeyclient(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_bitwarden_seeder_server_fn_clone_sshkeyclient(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    /// <summary>
+    /// Generates an SSH key. The private key is in the OpenSSH format.
+    /// </summary>
+    /// <exception cref="SshKeyException"></exception>
+    public SshKeyView GenerateSshKey(SshKeyAlgorithm @algorithm) {
+        return CallWithPointer(thisPtr => FfiConverterTypeSshKeyView.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeSshKeyError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_bitwarden_seeder_server_fn_method_sshkeyclient_generate_ssh_key(thisPtr, FfiConverterTypeSshKeyAlgorithm.INSTANCE.Lower(@algorithm), ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeSshKeyClient: FfiConverter<SshKeyClient, ulong> {
+    public static FfiConverterTypeSshKeyClient INSTANCE = new FfiConverterTypeSshKeyClient();
+
+
+    public override ulong Lower(SshKeyClient value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override SshKeyClient Lift(ulong value) {
+        return new SshKeyClient(value);
+    }
+
+    public override SshKeyClient Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(SshKeyClient value) {
+        return 8;
+    }
+
+    public override void Write(SshKeyClient value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
     }
 }
@@ -5947,6 +6190,40 @@ class FfiConverterTypeServiceAccountResponse: FfiConverterRustBuffer<ServiceAcco
 
 
 
+internal record SshKeyView (
+    string PrivateKey, 
+    string PublicKey, 
+    string Fingerprint
+) {
+}
+
+class FfiConverterTypeSshKeyView: FfiConverterRustBuffer<SshKeyView> {
+    public static FfiConverterTypeSshKeyView INSTANCE = new FfiConverterTypeSshKeyView();
+
+    public override SshKeyView Read(BigEndianStream stream) {
+        return new SshKeyView(
+            PrivateKey: FfiConverterString.INSTANCE.Read(stream),
+            PublicKey: FfiConverterString.INSTANCE.Read(stream),
+            Fingerprint: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(SshKeyView value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.PrivateKey)
+            + FfiConverterString.INSTANCE.AllocationSize(value.PublicKey)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Fingerprint);
+    }
+
+    public override void Write(SshKeyView value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.PrivateKey, stream);
+            FfiConverterString.INSTANCE.Write(value.PublicKey, stream);
+            FfiConverterString.INSTANCE.Write(value.Fingerprint, stream);
+    }
+}
+
+
+
 /// <summary>
 /// The keys of a new master password account with user encryption V1.
 /// </summary>
@@ -6742,6 +7019,153 @@ class FfiConverterTypeSecretsManagerCryptoError : FfiConverterRustBuffer<Secrets
                 break;
             default:
                 throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeSecretsManagerCryptoError.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+/// <summary>
+/// The type of an SSH key.
+/// </summary>
+internal enum SshKeyAlgorithm: int {
+    /// <summary>
+    /// Ed25519.
+    /// </summary>
+    Ed25519,
+    /// <summary>
+    /// RSA with a 2048-bit modulus. Clients do not generate this type, but users can import it.
+    /// </summary>
+    Rsa2048,
+    /// <summary>
+    /// RSA with a 3072-bit modulus.
+    /// </summary>
+    Rsa3072,
+    /// <summary>
+    /// RSA with a 4096-bit modulus.
+    /// </summary>
+    Rsa4096,
+    /// <summary>
+    /// ECDSA on the NIST curve P-256.
+    /// </summary>
+    EcdsaP256,
+    /// <summary>
+    /// ECDSA on the NIST curve P-384.
+    /// </summary>
+    EcdsaP384,
+    /// <summary>
+    /// ECDSA on the NIST curve P-521.
+    /// </summary>
+    EcdsaP521,
+    /// <summary>
+    /// The post-quantum composite of ML-DSA-44 and Ed25519.
+    /// </summary>
+    MlDsa44Ed25519,
+    /// <summary>
+    /// The post-quantum composite of ML-DSA-87 and ECDSA P-384.
+    /// </summary>
+    MlDsa87P384
+}
+
+class FfiConverterTypeSshKeyAlgorithm: FfiConverterRustBuffer<SshKeyAlgorithm> {
+    public static FfiConverterTypeSshKeyAlgorithm INSTANCE = new FfiConverterTypeSshKeyAlgorithm();
+
+    public override SshKeyAlgorithm Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return SshKeyAlgorithm.Ed25519;
+            case 2: return SshKeyAlgorithm.Rsa2048;
+            case 3: return SshKeyAlgorithm.Rsa3072;
+            case 4: return SshKeyAlgorithm.Rsa4096;
+            case 5: return SshKeyAlgorithm.EcdsaP256;
+            case 6: return SshKeyAlgorithm.EcdsaP384;
+            case 7: return SshKeyAlgorithm.EcdsaP521;
+            case 8: return SshKeyAlgorithm.MlDsa44Ed25519;
+            case 9: return SshKeyAlgorithm.MlDsa87P384;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSshKeyAlgorithm.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SshKeyAlgorithm value) {
+        return 4;
+    }
+
+    public override void Write(SshKeyAlgorithm value, BigEndianStream stream) {
+        switch (value) {
+            case SshKeyAlgorithm.Ed25519: stream.WriteInt(1); break;
+            case SshKeyAlgorithm.Rsa2048: stream.WriteInt(2); break;
+            case SshKeyAlgorithm.Rsa3072: stream.WriteInt(3); break;
+            case SshKeyAlgorithm.Rsa4096: stream.WriteInt(4); break;
+            case SshKeyAlgorithm.EcdsaP256: stream.WriteInt(5); break;
+            case SshKeyAlgorithm.EcdsaP384: stream.WriteInt(6); break;
+            case SshKeyAlgorithm.EcdsaP521: stream.WriteInt(7); break;
+            case SshKeyAlgorithm.MlDsa44Ed25519: stream.WriteInt(8); break;
+            case SshKeyAlgorithm.MlDsa87P384: stream.WriteInt(9); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSshKeyAlgorithm.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// Errors that can occur when generating an SSH key.
+/// </summary>
+internal class SshKeyException: UniffiException {
+    SshKeyException(string message): base(message) {}
+
+    // Each variant is a nested class
+    // Flat enums carries a string error message, so no special implementation is necessary.
+    
+    /// <summary>
+    /// The SDK could not generate the key.
+    /// </summary>
+    public class KeyGenerationFailed: SshKeyException {
+        public KeyGenerationFailed(string message): base(message) {}
+    }
+    
+    /// <summary>
+    /// The SDK could not import the new RSA-2048 key.
+    /// </summary>
+    public class KeyImportFailed: SshKeyException {
+        public KeyImportFailed(string message): base(message) {}
+    }
+    
+}
+
+class FfiConverterTypeSshKeyError : FfiConverterRustBuffer<SshKeyException>, CallStatusErrorHandler<SshKeyException> {
+    public static FfiConverterTypeSshKeyError INSTANCE = new FfiConverterTypeSshKeyError();
+
+    public override SshKeyException Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return new SshKeyException.KeyGenerationFailed(FfiConverterString.INSTANCE.Read(stream));
+            case 2: return new SshKeyException.KeyImportFailed(FfiConverterString.INSTANCE.Read(stream));
+            default:
+                throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeSshKeyError.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(SshKeyException value) {
+        return 4 + FfiConverterString.INSTANCE.AllocationSize(value.Message);
+    }
+
+    public override void Write(SshKeyException value, BigEndianStream stream) {
+        switch (value) {
+            case SshKeyException.KeyGenerationFailed:
+                stream.WriteInt(1);
+                break;
+            case SshKeyException.KeyImportFailed:
+                stream.WriteInt(2);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid error value '{0}' in FfiConverterTypeSshKeyError.Write()", value));
         }
     }
 }
