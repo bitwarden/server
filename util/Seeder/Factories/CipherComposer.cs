@@ -378,7 +378,6 @@ internal static class CipherComposer
         Guid? userId = null,
         CipherRepromptType reprompt = CipherRepromptType.None)
     {
-        var sshKey = SshKeyDataGenerator.GenerateByIndex(index);
         return SshKeyCipherSeeder.Create(vaultCryptoClient, new CipherSeed
         {
             Type = CipherType.SSHKey,
@@ -387,7 +386,7 @@ internal static class CipherComposer
             OrganizationId = organizationId,
             UserId = userId,
             Reprompt = reprompt,
-            SshKey = sshKey
+            SshKey = SshKeyCipherSeeder.GenerateKey()
         });
     }
 

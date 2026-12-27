@@ -10,7 +10,6 @@ namespace Bit.SeederApi.IntegrationTest.Steps;
 
 public class GenerateCiphersStepTests
 {
-    // Secure notes only: composing an SSH key cipher builds a pool of 500 RSA keys, which takes about 30 seconds
     private static readonly Distribution<CipherType> _notesOnly = new((CipherType.SecureNote, 1.0));
 
     [Fact]

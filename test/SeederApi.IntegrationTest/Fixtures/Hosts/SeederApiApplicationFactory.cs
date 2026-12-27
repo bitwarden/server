@@ -14,7 +14,6 @@ using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
-using Bit.SeederApi.Services;
 using Bit.Test.Common.Helpers;
 using Duende.IdentityModel.Client;
 using Microsoft.AspNetCore.DataProtection;
@@ -333,7 +332,6 @@ public class SeederApiApplicationFactory : IAsyncLifetime
             _options.ConfigureServices?.Invoke(services);
 
             RemoveHostedService<Jobs.JobsHostedService>(services);
-            RemoveHostedService<SshKeyPoolFillService>(services);
         });
     }
 

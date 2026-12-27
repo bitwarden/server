@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Vault.Entities;
@@ -277,6 +278,7 @@ public class CipherComposerTests
     [Theory]
     [InlineData(CipherType.Login, 1_000)]
     [InlineData(CipherType.Card, 100)]
+    [InlineData(CipherType.SSHKey, 100)]
     [InlineData(CipherType.BankAccount, 100)]
     [InlineData(CipherType.DriversLicense, 100)]
     [InlineData(CipherType.Passport, 100)]
@@ -285,6 +287,27 @@ public class CipherComposerTests
         var items = ComposeItems(cipherType, total, TestKeys.NewOrganization());
 
         Assert.Equal(CipherComposer.ItemKeysPer100 * total / 100, items.Count(cipher => cipher.Key is not null));
+    }
+
+    [Fact]
+    public void Compose_SshKeys_EachHasItsOwnEd25519Key()
+    {
+        var owner = TestKeys.NewOrganization();
+        using var vaultCryptoClient = CreateVaultCryptoClient(owner);
+
+        var sshKeys = ComposeItems(CipherType.SSHKey, 10, owner)
+            .Select(cipher => vaultCryptoClient.Decrypt(cipher)["sshKey"]!)
+            .ToList();
+
+        Assert.All(sshKeys, sshKey =>
+        {
+            Assert.StartsWith("-----BEGIN OPENSSH PRIVATE KEY-----", (string?)sshKey["privateKey"]);
+            var publicKey = ((string)sshKey["publicKey"]!).Split(' ');
+            Assert.Equal("ssh-ed25519", publicKey[0]);
+            var publicKeyHash = SHA256.HashData(Convert.FromBase64String(publicKey[1]));
+            Assert.Equal($"SHA256:{Convert.ToBase64String(publicKeyHash).TrimEnd('=')}", (string?)sshKey["fingerprint"]);
+        });
+        Assert.Equal(sshKeys.Count, sshKeys.Select(sshKey => (string?)sshKey["fingerprint"]).Distinct().Count());
     }
 
     [Theory]
