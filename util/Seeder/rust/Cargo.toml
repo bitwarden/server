@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 bitwarden-license = ["bitwarden-seeder-server/bitwarden-license"]
 
 [dependencies]
-bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "392f940e901316bd314344e95551588bb6bcea3e" }
+bitwarden-seeder-server = { git = "https://github.com/bitwarden/sdk-internal.git", rev = "5ca4785eccb01fd64abbbd3795c1a49b1b9a4c00" }
 
 [profile.release]
 codegen-units = 1
