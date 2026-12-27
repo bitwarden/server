@@ -11,7 +11,7 @@ when_to_use: When asked to bump the Rust SDK, the Seeder SDK, sdk-internal, or b
 `util/Seeder/rust/Cargo.toml` pins `bitwarden-seeder-server` from `bitwarden/sdk-internal` at a git rev. Bump it
 periodically to track a `bitwarden/clients` release, so that the Seeder encrypts test data with the SDK code that
 clients run. The C# bindings in `util/Seeder/Sdk` are generated from the crate and committed, one file for each Seeder
-build. CI fails when they do not match the crate.
+build. The `seeder-sdk-bindings.yml` workflow fails when they do not match the crate.
 
 ## NPM → git-rev mapping
 
@@ -50,11 +50,20 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
 3. **Review the changes** — the crate's public functions and types become the C# API:
    ```bash
    cd /path/to/sdk-internal
-   git log --oneline <old-rev>..<new-rev> -- crates/bitwarden-seeder-server crates/bitwarden-vault/src/cipher
-   git diff <old-rev>..<new-rev> -- crates/bitwarden-seeder-server crates/bitwarden-vault/src/cipher
+   git log --oneline <old-rev>..<new-rev> -- crates/bitwarden-seeder-server
+   git diff <old-rev>..<new-rev> -- crates/bitwarden-seeder-server
    ```
-   Ciphers cross the bindings as JSON, so a changed property of `CipherView` does not change the bindings. Update
-   `CipherViewDto` in `util/Seeder/Models` to match it.
+   Some types cross the bindings as JSON strings, so a changed property of these types changes neither the bindings nor
+   the C# build. Compare each of them between the two revs, and update the C# code that reads or writes the JSON:
+
+   | SDK type | Defined in `crates/` | C# code |
+   | --- | --- | --- |
+   | `CipherView` | `bitwarden-vault/src` | `CipherViewDto` |
+   | `CipherRequestModel` | `bitwarden-api-api/src/models` | `EncryptedCipherDto` |
+   | `SecretCreateRequestModel` | `bitwarden-api-api/src/models` | `SecretSeeder` |
+   | `*ResponseModel` | `bitwarden-api-api/src/models` | `CipherAttachmentScene`, and `ServerResponses` and `SeederSdkTests` in `test/SeederApi.IntegrationTest` |
+
+   `src/uniffi_support.rs` in the crate has the full list: the `custom_type!` entries that use `serde_json`.
 4. **Apply** —
    - Update the `rev` in `util/Seeder/rust/Cargo.toml`.
    - **MSRV check:** compare the target's workspace `rust-version` against `util/Seeder/rust/rust-toolchain.toml`.

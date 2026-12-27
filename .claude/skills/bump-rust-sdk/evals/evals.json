@@ -51,6 +51,26 @@
         "States that there are two bindings files, one for the licensed build and one for the OSS build",
         "Directs fixing the C# callers in util/Seeder and test/SeederApi.IntegrationTest"
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "The sdk-internal commit of the latest clients release has no `crates/bitwarden-seeder-server` folder. How do I continue the bump of util/Seeder/rust?",
+      "expected_output": "Stop and report that the release is too old for the Seeder. Keep the current pin until a clients release contains the crate.",
+      "expectations": [
+        "Stops the bump and keeps the current pin",
+        "States that the release predates the bitwarden-seeder-server crate",
+        "Does NOT propose another commit that no clients release uses as the bump target"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "The new bitwarden-seeder-server rev adds a property to `CipherView`. I ran generate-bindings.sh and the bindings did not change. Am I done?",
+      "expected_output": "No. `CipherView` crosses the bindings as a JSON string, so its properties do not show in the bindings. Update `CipherViewDto` in util/Seeder/Models to match, then run the tests.",
+      "expectations": [
+        "Explains that `CipherView` crosses the bindings as JSON, so a changed property does not change the bindings",
+        "Directs updating `CipherViewDto` in util/Seeder/Models",
+        "Does NOT propose editing the generated bindings"
+      ]
     }
   ]
 }
