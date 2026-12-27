@@ -38,7 +38,7 @@ public class PresetArgs : IArgumentModel
     [Option("owner-email", Description = "Override the organization owner email (default: owner@<preset-domain>). Must not already exist in the User table; add --mangle to make repeat runs unique.")]
     public string? OwnerEmail { get; set; }
 
-    [Option("kdf-iterations", Description = "KDF iteration count for all seeded users. Overrides the preset value if specified. Use 600000 for production-realistic e2e testing.")]
+    [Option("kdf-iterations", Description = "KDF iteration count for all seeded users. Overrides the preset value (default: 600000). Use 5000 to seed faster.")]
     public int? KdfIterations { get; set; }
 
     [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and subscription for the preset's organization. Requires a sk_test_ key and pricingUri; organization presets only.")]
@@ -83,7 +83,7 @@ public class PresetArgs : IArgumentModel
             throw new ArgumentException("--name must be specified. Use --list to see available presets.");
         }
 
-        if (KdfIterations.HasValue && KdfIterations.Value < 5_000)
+        if (KdfIterations.HasValue && KdfIterations.Value < SeederKdfIterations.Min)
         {
             throw new ArgumentException("KDF iterations must be at least 5,000.");
         }

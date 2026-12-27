@@ -75,8 +75,8 @@
         "cipherEncryption": {
           "type": "string",
           "enum": ["userKey", "cipherKey"],
-          "default": "userKey",
-          "description": "How the cipher is encrypted. \"userKey\"=no cipher key; \"cipherKey\"=per-cipher key wrapped by the vault key. Must be \"cipherKey\" for any v2 attachment."
+          "default": "cipherKey",
+          "description": "How the cipher is encrypted. \"userKey\"=no cipher key; \"cipherKey\"=per-cipher key wrapped by the vault key. v0 and v1 attachments need \"userKey\", and v2 attachments need \"cipherKey\"."
         },
         "attachments": {
           "type": "array",
@@ -137,7 +137,6 @@
             }
           },
           "then": {
-            "required": ["cipherEncryption"],
             "properties": { "cipherEncryption": { "const": "cipherKey" } }
           }
         },
@@ -154,10 +153,8 @@
             }
           },
           "then": {
-            "not": {
-              "required": ["cipherEncryption"],
-              "properties": { "cipherEncryption": { "const": "cipherKey" } }
-            }
+            "required": ["cipherEncryption"],
+            "properties": { "cipherEncryption": { "const": "userKey" } }
           }
         },
         {
@@ -173,10 +170,8 @@
             }
           },
           "then": {
-            "not": {
-              "required": ["cipherEncryption"],
-              "properties": { "cipherEncryption": { "const": "cipherKey" } }
-            }
+            "required": ["cipherEncryption"],
+            "properties": { "cipherEncryption": { "const": "userKey" } }
           }
         }
       ]

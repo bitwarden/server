@@ -4,6 +4,7 @@
     {
       "type": "login",
       "name": "Concur Travel & Expense",
+      "cipherEncryption": "userKey",
       "notes": "Shared Finance login for expense submission. EXAMPLE fake seeder data.",
       "login": {
         "username": "ap@verdant.example",
@@ -251,6 +252,7 @@
     {
       "type": "secureNote",
       "name": "Benefits — Open Enrollment Notes",
+      "cipherEncryption": "userKey",
       "notes": "Carrier contacts and enrollment checklist. EXAMPLE fake seeder data.",
       "attachments": [
         {
@@ -282,6 +284,7 @@
     {
       "type": "login",
       "name": "AWS Root Account",
+      "cipherEncryption": "userKey",
       "notes": "Break-glass root credentials. Master-password reprompt on. EXAMPLE fake seeder data.",
       "reprompt": 1,
       "login": {
@@ -399,6 +402,7 @@
     {
       "type": "secureNote",
       "name": "Server Room Wi-Fi + Door Codes",
+      "cipherEncryption": "userKey",
       "notes": "Physical infrastructure access notes. EXAMPLE fake seeder data.",
       "attachments": [
         {
@@ -516,6 +520,7 @@
     {
       "type": "secureNote",
       "name": "Guest Wi-Fi Credentials",
+      "cipherEncryption": "userKey",
       "notes": "Guest network SSID and rotating passphrase. EXAMPLE fake seeder data.",
       "attachments": [
         {
@@ -528,6 +533,7 @@
     {
       "type": "secureNote",
       "name": "IT Security Policy",
+      "cipherEncryption": "userKey",
       "notes": "Acceptable-use and incident-response summary. EXAMPLE fake seeder data.",
       "attachments": [
         {
@@ -540,6 +546,7 @@
     {
       "type": "login",
       "name": "Legacy VPN — Cisco AnyConnect",
+      "cipherEncryption": "userKey",
       "notes": "Superseded by Cloudflare Access. EXAMPLE fake seeder data.",
       "login": {
         "username": "vpn@verdant.example",
@@ -557,6 +564,7 @@
     {
       "type": "login",
       "name": "Paychex — Former Payroll Provider",
+      "cipherEncryption": "userKey",
       "notes": "Retained for records; migrated to ADP. EXAMPLE fake seeder data.",
       "login": {
         "username": "payroll-legacy@verdant.example",
@@ -574,6 +582,7 @@
     {
       "type": "secureNote",
       "name": "Prior Office Lease & Facilities Docs",
+      "cipherEncryption": "userKey",
       "notes": "Previous HQ lease, kept for reference. EXAMPLE fake seeder data.",
       "attachments": [
         {
@@ -628,6 +637,7 @@
     {
       "type": "secureNote",
       "name": "Old Server Room Wi-Fi",
+      "cipherEncryption": "userKey",
       "notes": "Rotated out. EXAMPLE fake seeder data.",
       "attachments": [
         {

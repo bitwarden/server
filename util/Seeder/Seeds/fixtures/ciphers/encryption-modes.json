@@ -4,6 +4,7 @@
     {
       "type": "login",
       "name": "v0 — legacy attachment (no attachment key)",
+      "cipherEncryption": "userKey",
       "notes": "User-key cipher with a v0 attachment: file bytes and filename encrypted directly with the user key, no attachment key. Exercises the oldest attachment decrypt path.",
       "login": {
         "username": "v0@example.com",
@@ -20,6 +21,7 @@
     {
       "type": "login",
       "name": "v1 — attachment key wrapped by user key",
+      "cipherEncryption": "userKey",
       "notes": "User-key cipher with a v1 attachment whose per-attachment key is wrapped by the user key; file bytes encrypted with the attachment key.",
       "login": {
         "username": "v1@example.com",
@@ -53,6 +55,7 @@
     {
       "type": "login",
       "name": "Multi — v0 + v1 attachments on one cipher",
+      "cipherEncryption": "userKey",
       "notes": "A single user-key cipher carrying two attachments in different legacy schemes (v0 no-key and v1 user-key-wrapped).",
       "login": {
         "username": "multi@example.com",
@@ -74,6 +77,7 @@
     {
       "type": "card",
       "name": "Card — user-key with a statement attachment",
+      "cipherEncryption": "userKey",
       "notes": "User-key card cipher carrying a v1 statement attachment — proves attachment schemes work on non-login cipher types.",
       "card": {
         "cardholderName": "Test Cardholder",
@@ -127,6 +131,7 @@
     {
       "type": "secureNote",
       "name": "Secure note — user-key with policy + wifi attachments",
+      "cipherEncryption": "userKey",
       "notes": "User-key secure note carrying a v0 policy and a v1 Wi-Fi note attachment.",
       "attachments": [
         {
@@ -162,6 +167,7 @@
     {
       "type": "login",
       "name": "Control — user-key cipher, no attachment",
+      "cipherEncryption": "userKey",
       "notes": "Baseline user-key cipher with no attachment.",
       "login": {
         "username": "control1@example.com",
@@ -181,6 +187,7 @@
     {
       "type": "bankAccount",
       "name": "Bank account — user-key, no attachment",
+      "cipherEncryption": "userKey",
       "notes": "User-key bank account cipher (type 6). Exercises the sixth cipher type with no cipher key.",
       "bankAccount": {
         "bankName": "Example Bank",
@@ -219,6 +226,7 @@
     {
       "type": "driversLicense",
       "name": "Driver's license — user-key with a v1 scan",
+      "cipherEncryption": "userKey",
       "notes": "User-key driver's license cipher (type 7) carrying a v1 scanned-license attachment.",
       "driversLicense": {
         "firstName": "Example",
@@ -261,6 +269,7 @@
     {
       "type": "passport",
       "name": "Passport — user-key, no attachment",
+      "cipherEncryption": "userKey",
       "notes": "User-key passport cipher (type 8) with no cipher key.",
       "passport": {
         "surname": "Person",
@@ -306,6 +315,7 @@
     {
       "type": "login",
       "name": "Company bank portal",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-1@papertrail.example",
         "password": "fake-example-password"
@@ -321,6 +331,7 @@
     {
       "type": "login",
       "name": "Shared email account",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-2@papertrail.example",
         "password": "fake-example-password"
@@ -336,6 +347,7 @@
     {
       "type": "secureNote",
       "name": "Office Wi-Fi",
+      "cipherEncryption": "userKey",
       "notes": "EXAMPLE secure note - fake seeder test data.",
       "attachments": [
         {
@@ -348,6 +360,7 @@
     {
       "type": "secureNote",
       "name": "Company security policy",
+      "cipherEncryption": "userKey",
       "notes": "EXAMPLE secure note - fake seeder test data.",
       "attachments": [
         {
@@ -360,6 +373,7 @@
     {
       "type": "login",
       "name": "Expense portal",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-5@papertrail.example",
         "password": "fake-example-password"
@@ -444,6 +458,7 @@
     {
       "type": "login",
       "name": "Old company bank portal (archived)",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-10@papertrail.example",
         "password": "fake-example-password"
@@ -480,6 +495,7 @@
     {
       "type": "login",
       "name": "Deprecated shared email (archived)",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-12@papertrail.example",
         "password": "fake-example-password"
@@ -514,6 +530,7 @@
     {
       "type": "login",
       "name": "Cancelled expense portal (deleted)",
+      "cipherEncryption": "userKey",
       "login": {
         "username": "user-14@papertrail.example",
         "password": "fake-example-password"
@@ -530,6 +547,7 @@
     {
       "type": "secureNote",
       "name": "Old office Wi-Fi (deleted)",
+      "cipherEncryption": "userKey",
       "notes": "EXAMPLE secure note - fake seeder test data.",
       "attachments": [
         {
@@ -557,6 +575,7 @@
     {
       "type": "secureNote",
       "name": "Superseded security policy (archived+deleted)",
+      "cipherEncryption": "userKey",
       "notes": "EXAMPLE secure note - fake seeder test data.",
       "attachments": [
         {

@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Services;
+using Bit.Seeder.Options;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -63,6 +64,6 @@ internal static class SeederContextExtensions
 /// <param name="OwnerEmailOverride">When set, replaces the default <c>owner@&lt;domain&gt;</c> owner email before the mangler runs. Literal without <c>--mangle</c>; with mangling the email becomes <c>&lt;local&gt;+&lt;mangleId&gt;@&lt;domain&gt;</c>.</param>
 internal sealed record SeederSettings(
     string? Password = null,
-    int KdfIterations = 5_000,
+    int KdfIterations = SeederKdfIterations.Default,
     string? OrgNameOverride = null,
     string? OwnerEmailOverride = null);

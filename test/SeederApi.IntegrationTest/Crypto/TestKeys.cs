@@ -1,7 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Entities;
 using Bit.Seeder.Factories;
-using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Sdk;
 
@@ -14,7 +14,7 @@ internal static class TestKeys
 {
     internal static (User User, string UserKey) NewUser(string email = "user@example.com")
     {
-        var keys = UserSeeder.MakeKeys(email, UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
+        var keys = UserSeeder.MakeKeys(email, UserSeeder.DefaultPassword, SeederKdfIterations.Min);
         var user = new User
         {
             Id = Guid.NewGuid(),

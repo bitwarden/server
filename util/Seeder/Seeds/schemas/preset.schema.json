@@ -678,8 +678,8 @@
       "type": "integer",
       "minimum": 5000,
       "maximum": 1000000,
-      "default": 5000,
-      "description": "KDF iteration count for all seeded users. Defaults to 5,000 for fast seeding. Use 600,000 for production-realistic e2e testing."
+      "default": 600000,
+      "description": "KDF iteration count for all seeded users. A lower count, such as 5,000, seeds faster."
     },
     "density": {
       "type": "object",

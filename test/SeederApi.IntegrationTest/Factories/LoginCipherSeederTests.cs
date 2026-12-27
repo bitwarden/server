@@ -28,8 +28,9 @@ public class LoginCipherSeederTests
         var (organization, orgKey) = TestKeys.NewOrganization();
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForOrganizationAsync(organization, orgKey);
 
-        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, NewSeed(organization.Id));
+        var cipher = LoginCipherSeeder.Create(vaultCryptoClient, NewSeed(organization.Id) with { CipherEncryption = CipherEncryptionType.UserKey });
 
+        Assert.Null(cipher.Key);
         var checksum = JsonSerializer.Deserialize<CipherLoginData>(cipher.Data)!.Uris!.Single().UriChecksum;
         Assert.StartsWith("2.", checksum);
         Assert.Equal(_exampleDotComChecksum, (string?)vaultCryptoClient.Decrypt(cipher)["login"]!["uris"]![0]!["uriChecksum"]);

@@ -27,7 +27,7 @@ internal static class CipherEncryption
     internal static EncryptedCipherDto Encrypt(
         CipherViewDto cipherView,
         VaultCryptoClient vaultCryptoClient,
-        CipherEncryptionType mode = CipherEncryptionType.UserKey)
+        CipherEncryptionType mode)
     {
         var viewJson = JsonSerializer.Serialize(cipherView, _sdkJsonOptions);
         var encryptedJson = vaultCryptoClient.EncryptCipher(viewJson, useCipherKey: mode == CipherEncryptionType.CipherKey);

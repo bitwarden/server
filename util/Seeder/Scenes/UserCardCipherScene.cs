@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
+using Bit.Seeder.Enums;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -27,6 +28,8 @@ public class UserCardCipherScene(IUserRepository userRepository, ICipherReposito
         public required string Code { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
+        /// <inheritdoc cref="LoginCipherScene{TRequest}.LoginCipherRequest.UseCipherKey"/>
+        public bool UseCipherKey { get; set; } = true;
         public bool Favorite { get; set; }
         public Guid? FolderId { get; set; }
     }
@@ -59,6 +62,7 @@ public class UserCardCipherScene(IUserRepository userRepository, ICipherReposito
         {
             Type = CipherType.Card,
             Name = request.Name,
+            CipherEncryption = CipherEncryptionTypes.For(request.UseCipherKey),
             Notes = request.Notes,
             UserId = request.UserId,
             Card = card

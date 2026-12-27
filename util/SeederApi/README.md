@@ -72,7 +72,7 @@ Use the `X-Play-Id` header value to later destroy the seeded data.
 
 ### Preset Seed Times
 
-`POST /seed` responds after the whole preset is in the database, so set the client timeout for the preset you seed. These times are from a 14-core development machine with a local SQL Server:
+`POST /seed` responds after the whole preset is in the database, so set the client timeout for the preset you seed. These times are from a 14-core development machine with a local SQL Server, with `kdfIterations: 5000`:
 
 | Presets                               | Time per request |
 | ------------------------------------- | ---------------- |
@@ -81,10 +81,11 @@ Use the `X-Play-Id` header value to later destroy the seeded data.
 | `scale.md-balanced-sterling-cooper`   | 3 s              |
 | Slowest `scale.xl` preset measured    | 42 s             |
 
+- The default of 600,000 KDF iterations adds about 7 ms per user on a 12-core machine that uses every core. A preset with 10,000 users takes about 75 s longer, so pass `kdfIterations: 5000` when the test doesn't depend on the KDF.
 - Two `scale.xl` seeds at once took up to 55 s each. The SeederApi doesn't limit concurrent seeds, and each one uses every core while it generates keys and encrypts.
 - The first request to a new process takes one to two seconds longer.
 - The SeederApi spends its first 5 to 6 seconds generating the SSH keys that seeded ciphers use. A `scale` seed sent during that time waits for the keys it needs: `scale.md-balanced-sterling-cooper` took 9 s.
-- Every preset measured finished within 100 seconds, the default timeout of .NET's `HttpClient`. Allow more for a remote database or a busy machine. A client that times out doesn't stop the seed.
+- With 5,000 iterations, every preset measured finished within 100 seconds, the default timeout of .NET's `HttpClient`. Allow more for 600,000 iterations, a remote database or a busy machine. A client that times out doesn't stop the seed.
 
 ### Querying Data
 
@@ -251,7 +252,7 @@ The `PresetScene` response holds the master password hash and decrypted user key
 - `presetName` (required): the preset's name, for example `qa.enterprise-basic`.
 - `password`: the master password of every seeded user. Defaults to `asdfasdfasdf`.
 - `mangle`: defaults to true, which makes the seeded emails unique, so the preset can be seeded again. With false, a preset can be seeded once per database. A repeat returns HTTP 400 and inserts no rows, but a preset with attachments has already uploaded its blobs by then.
-- `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to the preset's own value, or 5,000 when it has none.
+- `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to the preset's own value, or 600,000 when it has none.
 
 ```bash
 curl -X POST http://localhost:5000/seed \
@@ -364,8 +365,8 @@ curl -X POST http://localhost:5000/seed \
 - `gateway`, `gatewayCustomerId`, `gatewaySubscriptionId` — billing gateway identity, so the seeded user resembles a
   real premium cloud user linked to a Stripe (or other gateway) customer/subscription. Any field left unset leaves the
   user's existing value unchanged.
-- `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to 5,000 for fast seeding; use 600,000
-  for production-realistic logins.
+- `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to 600,000, as for new
+  accounts. A lower count seeds faster and makes logins faster.
 - `enrollInEmail2Fa` — when true, enrolls the user in email two-factor authentication, delivered to the (mangled)
   account email. The response includes `twoFactorRecoveryCode` so the recovery login flow can be tested.
 - `corruptPrivateKey` — when true, stores an undecryptable private key. The web Data Recovery tool only flags it
@@ -818,9 +819,9 @@ first, then post its `cipherId` here.
 
 `file` names one of the samples in [`Seeder/Seeds/attachments`](../Seeder/Seeds/attachments), such as
 `mock-seeder-data-recovery-codes-1.txt` or `mock-seeder-data-expense-report-3.pdf`. `fileName` is the name the vault
-shows and defaults to `file`. `attachmentVersion` (`v0`, `v1` or `v2`) defaults to `v2` when the cipher was seeded
-with `useCipherKey`, otherwise `v1`. `v0` and `v1` are only allowed on a cipher without a cipher key, and `v2` only on
-one with.
+shows and defaults to `file`. `attachmentVersion` (`v0`, `v1` or `v2`) defaults to `v2`, or to `v1` when the
+cipher was seeded with `useCipherKey: false`. `v0` and `v1` are only allowed on a cipher without a cipher key, and `v2`
+only on one with.
 
 The Seeder API writes the blobs to the same store as the Api (`globalSettings:attachment`), so the Api must use the
 same `connectionString` or `baseDirectory`. A `baseDirectory` must be an absolute path: each app resolves a relative

@@ -123,10 +123,9 @@ public class OrganizationVaultOptions
     public PlanType PlanType { get; init; } = PlanType.EnterpriseAnnually;
 
     /// <summary>
-    /// KDF iteration count for all seeded users. Defaults to 5,000 for fast seeding.
-    /// Use 600,000 for production-realistic e2e testing.
+    /// KDF iteration count for all seeded users. A lower count, such as 5,000, seeds faster.
     /// </summary>
-    public int KdfIterations { get; init; } = 5_000;
+    public int KdfIterations { get; init; } = SeederKdfIterations.Default;
 
     /// <summary>
     /// When set, creates a real Stripe test-environment customer and subscription for the organization.

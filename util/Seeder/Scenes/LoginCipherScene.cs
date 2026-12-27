@@ -34,8 +34,11 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
         public bool Deleted { get; set; }
         public bool Archived { get; set; }
         public bool Favorite { get; set; }
-        /// <summary>Gives the cipher its own item key (<c>Cipher.Key</c>) and encrypts its fields under it.</summary>
-        public bool UseCipherKey { get; set; }
+        /// <summary>
+        /// Gives the cipher its own key (<c>Cipher.Key</c>) and encrypts its fields with it, as clients do. False seeds an
+        /// older cipher, which <c>v0</c> and <c>v1</c> attachments need.
+        /// </summary>
+        public bool UseCipherKey { get; set; } = true;
         public Guid? FolderId { get; set; }
         public IEnumerable<FieldRequest>? Fields { get; set; }
         public IEnumerable<PasskeyRequest>? Passkeys { get; set; }
@@ -83,7 +86,7 @@ public abstract class LoginCipherScene<TRequest>(IManglerService manglerService)
             Type = CipherType.Login,
             Name = request.Name,
             Notes = request.Notes,
-            CipherEncryption = request.UseCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey,
+            CipherEncryption = CipherEncryptionTypes.For(request.UseCipherKey),
             OrganizationId = owner.OrganizationId,
             UserId = owner.UserId,
             Login = new LoginViewDto

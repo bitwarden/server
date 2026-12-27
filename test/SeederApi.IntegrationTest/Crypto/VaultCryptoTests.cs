@@ -103,7 +103,7 @@ public class VaultCryptoTests
     [InlineData("enterprise-basic")]
     [InlineData("public-site-logins")]
     [InlineData("zero-knowledge-labs")]
-    public async Task Fixture_EachCipher_DecryptsToItsName(string fixture)
+    public async Task Fixture_EachCipher_DecryptsToItsNameAndFitsItsAttachments(string fixture)
     {
         var reader = new SeedReader();
         var services = new ServiceCollection();
@@ -117,6 +117,17 @@ public class VaultCryptoTests
         using var vaultCryptoClient = await VaultCryptoClientFactory.CreateForUserAsync(user);
         var items = reader.Read<SeedFile>($"ciphers.{fixture}").Items;
         Assert.Equal(items.Select(i => i.Name), context.Ciphers.Select(c => (string?)vaultCryptoClient.Decrypt(c)["name"]));
+        Assert.All(items.Zip(context.Ciphers), pair =>
+        {
+            var (item, cipher) = pair;
+            Assert.Equal(item.CipherEncryption != "userKey", cipher.Key is not null);
+            foreach (var attachment in item.Attachments ?? [])
+            {
+                // Throws when the attachment version needs the other cipher encryption.
+                AttachmentSeeder.WrappedCipherKeyFor(
+                    item.Name, AttachmentSeeder.ParseVersion(item.Name, attachment.AttachmentVersion), cipher.Key);
+            }
+        });
     }
 
     [Theory]

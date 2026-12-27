@@ -28,7 +28,7 @@ Seeded ciphers and attachments reproduce Bitwarden's historical encryption schem
 
 | Axis              | Fixture key         | Values                            | Meaning                                                                                                          |
 | ----------------- | ------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Cipher encryption | `cipherEncryption`  | `userKey` (default) · `cipherKey` | `Cipher.Key` null, fields under the vault key · per-cipher key wrapped by the vault key                          |
+| Cipher encryption | `cipherEncryption`  | `userKey` · `cipherKey` (default) | `Cipher.Key` null, fields under the vault key · per-cipher key wrapped by the vault key                          |
 | Attachment scheme | `attachmentVersion` | `v0` · `v1` · `v2`                | no attachment key (bytes+name under vault key) · attachment key wrapped by vault key · wrapped by the cipher key |
 
 **Invariant:** a cipher and its attachments use the same strategy — a `v2` attachment requires a `cipherKey` host; `v0`/`v1` require a `userKey` host.

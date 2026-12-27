@@ -19,7 +19,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     /// </summary>
     /// <param name="presetName">Name of the embedded preset (e.g., "dunder-mifflin-full")</param>
     /// <param name="password">Optional password for all seeded accounts</param>
-    /// <param name="kdfIterations">Optional KDF iteration count. Defaults to 5,000 for fast seeding.</param>
+    /// <param name="kdfIterations">Optional KDF iteration count. Defaults to the preset's own value, or <see cref="SeederKdfIterations.Default"/>.</param>
     /// <param name="orgNameOverride">Optional organization name. Replaces the fixture/preset-supplied name when provided.</param>
     /// <param name="ownerEmailOverride">Optional owner email. Replaces the default <c>owner@&lt;domain&gt;</c> when provided.</param>
     /// <param name="stripeBilling">When set, creates real Stripe test-environment billing for the organization.</param>
@@ -50,7 +50,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
             ValidateBillingOptIn(PlanFeatures.Parse(preset.Organization?.PlanType));
         }
 
-        var effectiveKdf = kdfIterations ?? preset.KdfIterations ?? 5_000;
+        var effectiveKdf = kdfIterations ?? preset.KdfIterations ?? SeederKdfIterations.Default;
 
         var services = new ServiceCollection();
         services.AddSingleton(deps.LoggerFactory);

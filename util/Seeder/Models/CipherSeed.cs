@@ -25,9 +25,9 @@ internal record CipherSeed
     public required string Name { get; init; }
 
     /// <summary>
-    /// How the cipher's fields are encrypted (user key vs. per-cipher key). Defaults to user key.
+    /// How the cipher's fields are encrypted (user key vs. per-cipher key). Defaults to a cipher key, as clients do.
     /// </summary>
-    public CipherEncryptionType CipherEncryption { get; init; } = CipherEncryptionType.UserKey;
+    public CipherEncryptionType CipherEncryption { get; init; } = CipherEncryptionType.CipherKey;
 
     /// <summary>
     /// Optional plaintext notes (will be encrypted by the factory).
@@ -139,8 +139,8 @@ internal record CipherSeed
 
     private static CipherEncryptionType ParseCipherEncryption(string? value) => value switch
     {
-        null or "userKey" => CipherEncryptionType.UserKey,
-        "cipherKey" => CipherEncryptionType.CipherKey,
+        null or "cipherKey" => CipherEncryptionType.CipherKey,
+        "userKey" => CipherEncryptionType.UserKey,
         _ => throw new ArgumentException($"Unknown cipherEncryption: '{value}'. Expected \"userKey\" or \"cipherKey\".", nameof(value))
     };
 

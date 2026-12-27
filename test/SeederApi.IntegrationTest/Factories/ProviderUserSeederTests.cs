@@ -3,6 +3,7 @@ using Bit.Core.Entities;
 using Bit.Core.Utilities;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using Xunit;
@@ -17,7 +18,7 @@ public class ProviderUserSeederTests
         using var client = new SeederClient();
         using var keyCreation = client.KeyCreation();
         var providerKey = keyCreation.MakeProviderKey();
-        var ownerKeys = UserSeeder.MakeKeys("owner@provider.test", UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
+        var ownerKeys = UserSeeder.MakeKeys("owner@provider.test", UserSeeder.DefaultPassword, SeederKdfIterations.Min);
         var owner = new User { Id = CombGuid.Generate(), PublicKey = ownerKeys.PublicKey };
         var provider = ProviderSeeder.Create(
             new ProviderSeed { Name = "Acme MSP", Domain = "acme-msp.test" },

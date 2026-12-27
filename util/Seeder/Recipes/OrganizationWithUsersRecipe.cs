@@ -5,6 +5,7 @@ using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using LinqToDB.EntityFrameworkCore;
@@ -35,7 +36,7 @@ public class OrganizationWithUsersRecipe(
         var seats = Math.Max(users + 1, 1000);
 
         var (ownerUser, _) = UserSeeder.Create(
-            new UserSeed { Email = $"owner@{domain}" }, passwordHasher, manglerService);
+            new UserSeed { Email = $"owner@{domain}", KdfIterations = SeederKdfIterations.Min }, passwordHasher, manglerService);
 
         var orgKeys = OrganizationSeeder.MakeKeys(ownerUser.PublicKey!);
         var organization = OrganizationSeeder.Create(
@@ -61,7 +62,7 @@ public class OrganizationWithUsersRecipe(
         for (var i = 0; i < users; i++)
         {
             var (additionalUser, _) = UserSeeder.Create(
-                new UserSeed { Email = $"user{i}@{domain}" }, passwordHasher, manglerService);
+                new UserSeed { Email = $"user{i}@{domain}", KdfIterations = SeederKdfIterations.Min }, passwordHasher, manglerService);
             additionalUsers.Add(additionalUser);
 
             // Generate org key for confirmed/revoked users

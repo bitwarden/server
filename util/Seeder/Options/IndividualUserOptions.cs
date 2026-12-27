@@ -38,10 +38,9 @@ public record IndividualUserOptions
     public string? Password { get; init; }
 
     /// <summary>
-    /// KDF iteration count. Defaults to 5,000 for fast seeding.
-    /// Use 600,000 for production-realistic e2e testing.
+    /// KDF iteration count. A lower count, such as 5,000, seeds faster.
     /// </summary>
-    public int KdfIterations { get; init; } = 5_000;
+    public int KdfIterations { get; init; } = SeederKdfIterations.Default;
 
     /// <summary>
     /// When true, writes a user license file to LicenseDirectory after seeding.

@@ -6,6 +6,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Xunit;
@@ -31,7 +32,7 @@ public class UserSeederTests
     public void Create_WithKeys_DoesNotMangleEmail()
     {
         // The caller pre-mangles and pre-generates keys; a second mangle would desync email from key material.
-        var keys = UserSeeder.MakeKeys(_email, UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
+        var keys = UserSeeder.MakeKeys(_email, UserSeeder.DefaultPassword, SeederKdfIterations.Min);
 
         var (user, returnedKeys) = UserSeeder.Create(
             new UserSeed { Email = _email, Keys = keys }, _passwordHasher, new ManglerService());

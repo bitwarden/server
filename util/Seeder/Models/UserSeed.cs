@@ -2,6 +2,7 @@
 using Bit.Core.Auth.Models;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Seeder.Options;
 using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Models;
@@ -47,12 +48,9 @@ internal record UserSeed
     public string? Password { get; init; }
 
     /// <summary>
-    /// PBKDF2 only; Argon2 cannot be seeded. Defaults to 5,000 for speed — production default is
-    /// 600,000. Use that for realistic e2e runs.
+    /// PBKDF2 only; Argon2 cannot be seeded.
     /// </summary>
-    public int KdfIterations { get; init; } = DefaultKdfIterations;
-
-    public const int DefaultKdfIterations = 5_000;
+    public int KdfIterations { get; init; } = SeederKdfIterations.Default;
 
     /// <summary>
     /// Pre-generated key material. When set, the factory skips both key generation and email mangling.

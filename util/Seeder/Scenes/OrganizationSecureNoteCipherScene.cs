@@ -2,6 +2,7 @@
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
+using Bit.Seeder.Enums;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -28,6 +29,8 @@ public class OrganizationSecureNoteCipherScene(
         public required string Name { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
+        /// <inheritdoc cref="LoginCipherScene{TRequest}.LoginCipherRequest.UseCipherKey"/>
+        public bool UseCipherKey { get; set; } = true;
     }
 
     public class Result
@@ -46,6 +49,7 @@ public class OrganizationSecureNoteCipherScene(
         {
             Type = CipherType.SecureNote,
             Name = request.Name,
+            CipherEncryption = CipherEncryptionTypes.For(request.UseCipherKey),
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
             OrganizationId = request.OrganizationId,
