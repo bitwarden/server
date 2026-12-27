@@ -8,9 +8,9 @@ namespace Bit.Seeder.Steps;
 /// <summary>
 /// Generates folders for each user based on a configurable distribution, encrypted with each user's symmetric key.
 /// </summary>
-internal sealed class GenerateFoldersStep(DensityProfile? density = null) : IStep
+internal sealed class GenerateFoldersStep(DensityProfile? density = null) : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var generator = context.RequireGenerator();
         var userDigests = context.Registry.UserDigests;
@@ -23,11 +23,12 @@ internal sealed class GenerateFoldersStep(DensityProfile? density = null) : ISte
             var count = range.Min + (index % Math.Max(range.Max - range.Min + 1, 1));
             var folderIds = new List<Guid>(count);
 
+            using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(digest);
             for (var i = 0; i < count; i++)
             {
                 var folder = FolderSeeder.Create(
                     digest.UserId,
-                    digest.SymmetricKey,
+                    vaultCrypto,
                     generator.Folder.GetFolderName(i));
                 context.Folders.Add(folder);
                 folderIds.Add(folder.Id);

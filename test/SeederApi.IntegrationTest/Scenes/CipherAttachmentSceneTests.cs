@@ -1,5 +1,8 @@
 ﻿using System.Text.Json;
+using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
@@ -10,7 +13,9 @@ using Bit.Seeder.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Scenes;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using NSubstitute;
 using Xunit;
 
@@ -21,10 +26,12 @@ public class CipherAttachmentSceneTests
     private const string _sampleTxt = "mock-seeder-data-recovery-codes-1.txt";
     private const string _samplePdf = "mock-seeder-data-expense-report-3.pdf";
 
-    private static readonly string _userKey =
-        RustSdkService.GenerateUserKeys("attach-scene@example.com", "asdfasdfasdf").Key;
-    private static readonly string _orgKey = RustSdkService.GenerateOrganizationKeys().Key;
-
+    private readonly User _user;
+    private readonly string _userKey;
+    private readonly Organization _organization;
+    private readonly string _orgKey;
+    private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
+    private readonly IOrganizationRepository _organizationRepository = Substitute.For<IOrganizationRepository>();
     private readonly ICipherRepository _cipherRepository = Substitute.For<ICipherRepository>();
     private readonly IAttachmentStorageService _storage = Substitute.For<IAttachmentStorageService>();
     private readonly IManglerService _manglerService = Substitute.For<IManglerService>();
@@ -33,6 +40,10 @@ public class CipherAttachmentSceneTests
 
     public CipherAttachmentSceneTests()
     {
+        (_user, _userKey) = TestKeys.NewUser();
+        (_organization, _orgKey) = TestKeys.NewOrganization();
+        _userRepository.GetByIdAsync(_user.Id).Returns(_user);
+        _organizationRepository.GetByIdAsync(_organization.Id).Returns(_organization);
         _manglerService.GetMangleMap().Returns([]);
         _cipherRepository.UpdateAttachmentAsync(Arg.Do<CipherAttachment>(a =>
         {
@@ -45,7 +56,7 @@ public class CipherAttachmentSceneTests
     [Fact]
     public async Task SeedAsync_PersonalCipher_RecordsV1AttachmentAndKeepsItOnReplaceAsync()
     {
-        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        var cipher = StubCipher(await CreatePersonalCipherAsync(CipherEncryptionType.UserKey));
         var seededRevision = cipher.RevisionDate = DateTime.UtcNow.AddDays(-1);
 
         await Scene().SeedAsync(new CipherAttachmentScene.Request
@@ -68,7 +79,7 @@ public class CipherAttachmentSceneTests
     [Fact]
     public async Task SeedAsync_CipherKeyCipher_WrapsAttachmentWithCipherKeyAsync()
     {
-        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.CipherKey, userId: Guid.NewGuid()));
+        var cipher = StubCipher(await CreatePersonalCipherAsync(CipherEncryptionType.CipherKey));
 
         await Scene().SeedAsync(new CipherAttachmentScene.Request
         {
@@ -85,7 +96,7 @@ public class CipherAttachmentSceneTests
     [Fact]
     public async Task SeedAsync_V0Requested_RecordsAttachmentWithoutKeyAsync()
     {
-        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        var cipher = StubCipher(await CreatePersonalCipherAsync(CipherEncryptionType.UserKey));
 
         await Scene().SeedAsync(new CipherAttachmentScene.Request
         {
@@ -102,7 +113,7 @@ public class CipherAttachmentSceneTests
     [Fact]
     public async Task SeedAsync_OrganizationCipherWithTwoFiles_ReplaceKeepsBothAsync()
     {
-        var cipher = StubCipher(CreateCipher(_orgKey, CipherEncryptionType.UserKey, organizationId: Guid.NewGuid()));
+        var cipher = StubCipher(await CreateOrganizationCipherAsync());
 
         await Scene().SeedAsync(new CipherAttachmentScene.Request
         {
@@ -118,10 +129,29 @@ public class CipherAttachmentSceneTests
         await _cipherRepository.Received(1).ReplaceAsync(Arg.Is<Cipher>(c => c.GetAttachments()!.Count == 2));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SeedAsync_WrongUserKey_ThrowsWithoutSavingAsync(bool useCipherKey)
+    {
+        var encryption = useCipherKey ? CipherEncryptionType.CipherKey : CipherEncryptionType.UserKey;
+        var cipher = StubCipher(await CreatePersonalCipherAsync(encryption));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => Scene().SeedAsync(new CipherAttachmentScene.Request
+        {
+            CipherId = cipher.Id,
+            UserKey = TestKeys.NewUser().UserKey,
+            Attachments = [new() { File = _sampleTxt }]
+        }));
+
+        Assert.Contains("Pass the key of the cipher's owner", exception.Message);
+        Assert.Empty(_savedAttachments);
+    }
+
     [Fact]
     public async Task SeedAsync_AzureStoreUploadFails_SavesUnvalidatedV2MetadataFirstThenRemovesItAsync()
     {
-        var cipher = StubCipher(CreateCipher(_userKey, CipherEncryptionType.UserKey, userId: Guid.NewGuid()));
+        var cipher = StubCipher(await CreatePersonalCipherAsync(CipherEncryptionType.UserKey));
         _storage.FileUploadType.Returns(FileUploadType.Azure);
         _storage.GetAttachmentUploadUrlAsync(Arg.Any<Cipher>(), Arg.Do<CipherAttachment.MetaData>(m => m.ContainerName = "attachments-v2"))
             .Returns("http://127.0.0.1:1/attachments-v2/blob?sig=unreachable");
@@ -142,7 +172,8 @@ public class CipherAttachmentSceneTests
         await _storage.Received(1).DeleteAttachmentAsync(cipher.Id, Arg.Is<CipherAttachment.MetaData>(m => m.AttachmentId == saved.AttachmentId));
     }
 
-    private CipherAttachmentScene Scene() => new(_cipherRepository, _storage, _manglerService);
+    private CipherAttachmentScene Scene() => new(
+        _cipherRepository, _userRepository, _organizationRepository, _storage, _manglerService);
 
     private Cipher StubCipher(Cipher cipher)
     {
@@ -151,13 +182,25 @@ public class CipherAttachmentSceneTests
         return cipher;
     }
 
+    private async Task<Cipher> CreatePersonalCipherAsync(CipherEncryptionType encryption)
+    {
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(_user, _userKey);
+        return CreateCipher(vaultCrypto, encryption, userId: _user.Id);
+    }
+
+    private async Task<Cipher> CreateOrganizationCipherAsync()
+    {
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(_organization, _orgKey);
+        return CreateCipher(vaultCrypto, CipherEncryptionType.UserKey, organizationId: _organization.Id);
+    }
+
     private static Cipher CreateCipher(
-        string key, CipherEncryptionType encryption, Guid? userId = null, Guid? organizationId = null) =>
+        VaultCryptoClient vaultCrypto, CipherEncryptionType encryption, Guid? userId = null, Guid? organizationId = null) =>
         LoginCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.Login,
             Name = "Host",
-            EncryptionKey = key,
+            VaultCrypto = vaultCrypto,
             CipherEncryption = encryption,
             UserId = userId,
             OrganizationId = organizationId,

@@ -106,6 +106,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
         using var client = new SeederClient();
         await client.LoadOrganizationKeysAsync(org, orgKey);
         using var keySharing = client.KeySharing();
+        using var vaultCrypto = client.VaultCrypto();
 
         // Phase 1c: Record users in roster order and build the emailPrefix → orgUserId lookup
         var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
@@ -131,13 +132,15 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
             context.OrganizationUsers.Add(orgUser);
             context.Registry.HardenedOrgUserIds.Add(orgUser.Id);
             context.Registry.UserDigests.Add(
-                new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.UserKey));
+                new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.UserKey, user.PrivateKey!));
             context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(user, orgUser, userKeys));
             context.Registry.UserEmailPrefixToUserId[emailPrefix] = user.Id;
 
             // Create named folders declared on this user
             if (rosterUser.Folders is { Count: > 0 })
             {
+                using var userVaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(
+                    context.Registry.UserDigests[^1]);
                 var namedFolders = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var folderName in rosterUser.Folders)
@@ -148,7 +151,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
                             $"Duplicate folder name '{folderName}' for user '{emailPrefix}' in roster '{fixtureName}'.");
                     }
 
-                    var folder = FolderSeeder.Create(user.Id, userKeys.UserKey, folderName);
+                    var folder = FolderSeeder.Create(user.Id, userVaultCrypto, folderName);
                     context.Folders.Add(folder);
                     namedFolders[folderName] = folder.Id;
 
@@ -193,7 +196,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IAsyncStep
 
         foreach (var rosterCollection in roster.Collections)
         {
-            var collection = CollectionSeeder.Create(orgId, orgKey, rosterCollection.Name);
+            var collection = CollectionSeeder.Create(orgId, vaultCrypto, rosterCollection.Name);
             context.Collections.Add(collection);
             context.Registry.CollectionIds.Add(collection.Id);
             context.Registry.FixtureCollectionNameToId[rosterCollection.Name] = collection.Id;

@@ -3,7 +3,7 @@
 /// <summary>
 /// How an attachment's file bytes and metadata are encrypted, using Bitwarden's canonical v0/v1/v2
 /// attachment scheme names so clients exercise every attachment decrypt branch. The enum value is the
-/// version number and is passed verbatim across the Rust FFI (see <c>RustSdkService.EncryptAttachment</c>).
+/// version number.
 ///
 /// Note: this is the *attachment* scheme version. It is unrelated to account "Encryption V1/V2" (the
 /// AES-CBC-HMAC → XChaCha20/COSE overhaul). Every scheme here emits Encryption-V1 type-2 EncStrings.

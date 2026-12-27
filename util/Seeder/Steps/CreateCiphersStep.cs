@@ -13,7 +13,7 @@ namespace Bit.Seeder.Steps;
 /// Supports both organization ciphers (encrypted with org key, assigned to collections)
 /// and personal ciphers (encrypted with user key, no collections).
 /// </summary>
-internal sealed class CreateCiphersStep : IStep
+internal sealed class CreateCiphersStep : IAsyncStep
 {
     private readonly string _fixtureName;
     private readonly bool _skipCollectionAssignment;
@@ -32,23 +32,24 @@ internal sealed class CreateCiphersStep : IStep
     internal static CreateCiphersStep ForPersonalVault(string fixtureName) =>
         new(fixtureName, skipCollectionAssignment: true, personal: true);
 
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
-        string encryptionKey;
         Guid? organizationId = null;
         Guid? userId = null;
 
         if (_personal)
         {
-            var userDigest = context.Registry.UserDigests[0];
-            encryptionKey = userDigest.SymmetricKey;
-            userId = userDigest.UserId;
+            userId = context.Registry.UserDigests[0].UserId;
         }
         else
         {
             organizationId = context.RequireOrgId();
-            encryptionKey = context.RequireOrgKey();
         }
+
+        using var vaultCrypto = _personal
+            ? await VaultCryptoClientFactory.CreateForUserAsync(context.Registry.UserDigests[0])
+            : await VaultCryptoClientFactory.CreateForOrganizationAsync(
+                context.RequireOrganization(), context.RequireOrgKey());
 
         var seedFile = context.SeedReader.Read<SeedFile>($"ciphers.{_fixtureName}");
         var collectionIds = context.Registry.CollectionIds;
@@ -79,7 +80,7 @@ internal sealed class CreateCiphersStep : IStep
             var item = seedFile.Items[i];
             var options = CipherSeed.FromSeedItem(item) with
             {
-                EncryptionKey = encryptionKey,
+                VaultCrypto = vaultCrypto,
                 OrganizationId = organizationId,
                 UserId = userId
             };

@@ -8,7 +8,7 @@ using Bit.Seeder.Pipeline;
 
 namespace Bit.Seeder.Steps;
 
-internal sealed class CreateCollectionsStep : IStep
+internal sealed class CreateCollectionsStep : IAsyncStep
 {
     private readonly int _count;
     private readonly OrgStructureModel? _structure;
@@ -25,10 +25,11 @@ internal sealed class CreateCollectionsStep : IStep
 
     internal static CreateCollectionsStep FromStructure(OrgStructureModel structure) => new(0, structure);
 
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var orgId = context.RequireOrgId();
-        var orgKey = context.RequireOrgKey();
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
         var hardenedOrgUserIds = context.Registry.HardenedOrgUserIds;
         var progress = context.Progress;
 
@@ -43,7 +44,7 @@ internal sealed class CreateCollectionsStep : IStep
             collections = new List<Collection>(unitCount);
             foreach (var unit in orgStructure.Units)
             {
-                collections.Add(CollectionSeeder.Create(orgId, orgKey, unit.Name));
+                collections.Add(CollectionSeeder.Create(orgId, vaultCrypto, unit.Name));
                 structTicker.Tick();
             }
             structTicker.Flush();
@@ -55,7 +56,7 @@ internal sealed class CreateCollectionsStep : IStep
             collections = new List<Collection>(_count);
             for (var i = 0; i < _count; i++)
             {
-                collections.Add(CollectionSeeder.Create(orgId, orgKey, $"Collection {i + 1}"));
+                collections.Add(CollectionSeeder.Create(orgId, vaultCrypto, $"Collection {i + 1}"));
                 countTicker.Tick();
             }
             countTicker.Flush();

@@ -50,12 +50,13 @@ public class UserSshKeyCipherScene(IUserRepository userRepository, ICipherReposi
             PublicKey = request.PublicKey,
             Fingerprint = request.Fingerprint
         };
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForUserAsync(user, request.UserKeyB64);
         var cipher = SshKeyCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.SSHKey,
             Name = request.Name,
             Notes = request.Notes,
-            EncryptionKey = request.UserKeyB64,
+            VaultCrypto = vaultCrypto,
             UserId = request.UserId,
             SshKey = sshKey
         });

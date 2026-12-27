@@ -10,9 +10,9 @@ when_to_use: When asked to bump the Rust SDK, sdk-internal, bitwarden-crypto, or
 
 `util/RustSdk/rust/Cargo.toml` pins `bitwarden-crypto` and `bitwarden-organization-crypto` from
 `bitwarden/sdk-internal` at the same git rev; bump both together periodically to track a `bitwarden/clients` release. RustSdk is Seeder **test** infrastructure
-(`util/`, not `src/` production): it gives the C# Seeder field-level encryption
-(`encrypt_string`/`decrypt_string`/`encrypt_fields`) to produce cryptographically correct Protected
-Data for integration tests. `EncryptPropertyAttribute` drives which fields get encrypted.
+(`util/`, not `src/` production): it gives the C# Seeder string encryption
+(`encrypt_string`/`decrypt_string`) to produce cryptographically correct Protected Data of Secrets Manager for
+integration tests. `util/Seeder/rust` encrypts vault data and has its own rev.
 
 ## NPM → git-rev mapping
 

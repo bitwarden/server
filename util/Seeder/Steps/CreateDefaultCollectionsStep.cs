@@ -3,7 +3,6 @@ using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
-using Bit.RustSDK;
 using Bit.Seeder.Data;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
@@ -34,14 +33,15 @@ internal sealed class CreateDefaultCollectionsStep(
     Distribution<CipherType>? typeDist = null,
     Distribution<(int Min, int Max)>? personalDist = null,
     int personalCountPerUser = 0,
-    DefaultCollectionSizing sizing = DefaultCollectionSizing.Sampled) : IStep
+    DefaultCollectionSizing sizing = DefaultCollectionSizing.Sampled) : IAsyncStep
 {
     private const string _defaultName = "My Items";
 
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var orgId = context.RequireOrgId();
-        var orgKey = context.RequireOrgKey();
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
         var generator = context.RequireGenerator();
         var progress = context.Progress;
 
@@ -60,7 +60,8 @@ internal sealed class CreateDefaultCollectionsStep(
         var itemCounts = activeCounts.Zip(trashCounts, (active, trash) => active + trash).ToArray();
         var total = itemCounts.Sum();
 
-        var encryptedName = RustSdkService.EncryptString(options.Name ?? _defaultName, orgKey);
+        var encryptedName = CollectionSeeder.EncryptName(
+            orgId, vaultCrypto, options.Name ?? _defaultName, Sdk.CollectionType.DefaultUserCollection);
         var collections = new Collection[members.Count];
         var collectionUsers = new CollectionUser[members.Count];
 
@@ -85,7 +86,7 @@ internal sealed class CreateDefaultCollectionsStep(
 
         if (total > 0)
         {
-            AddMigratedItems(context, collections, activeCounts, itemCounts, total, orgId, orgKey, generator, progress);
+            AddMigratedItems(context, collections, activeCounts, itemCounts, total, orgId, vaultCrypto, generator, progress);
         }
 
         progress?.Report(new PhaseCompleted(SeederPhases.CreatingDefaultCollections));
@@ -98,7 +99,7 @@ internal sealed class CreateDefaultCollectionsStep(
         int[] itemCounts,
         int total,
         Guid orgId,
-        string orgKey,
+        Sdk.VaultCryptoClient vaultCrypto,
         GeneratorContext generator,
         IProgress<SeederProgressEvent>? progress)
     {
@@ -141,7 +142,7 @@ internal sealed class CreateDefaultCollectionsStep(
                 {
                     var localIndex = offsets[u] + i;
                     var cipherType = typeDistribution.Select(localIndex, total);
-                    var cipher = CipherComposer.Compose(indexBase + localIndex, loginCount, cipherType, orgKey, companies, generator,
+                    var cipher = CipherComposer.Compose(indexBase + localIndex, loginCount, cipherType, vaultCrypto, companies, generator,
                         passwordDistribution, organizationId: orgId);
                     cipher.CreationDate = policyEnabledDate.AddDays(-localRandom.Next(1, 1501));
                     cipher.RevisionDate = migratedAt;

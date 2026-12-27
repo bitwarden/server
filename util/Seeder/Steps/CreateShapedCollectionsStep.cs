@@ -31,12 +31,13 @@ internal sealed class CreateShapedCollectionsStep(
     int count,
     SeedPresetAccessShape shape,
     Distribution<PermissionWeight> permissions,
-    int seed) : IStep
+    int seed) : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var orgId = context.RequireOrgId();
-        var orgKey = context.RequireOrgKey();
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
         var progress = context.Progress;
         var random = new Random(seed + 1);
 
@@ -47,7 +48,7 @@ internal sealed class CreateShapedCollectionsStep(
         var sizes = DrawSizes(hotCollections, collectionShape, random);
 
         progress?.Report(new PhaseStarted(SeederPhases.CreatingCollections, count));
-        var collectionIds = AddCollections(context, orgId, orgKey, progress, sizes, collectionShape.MaxCollectionsPerCipher ?? 1);
+        var collectionIds = AddCollections(context, orgId, vaultCrypto, progress, sizes, collectionShape.MaxCollectionsPerCipher ?? 1);
 
         var build = new ShapedCollectionBuild(
             context.Registry, context.GroupUsers, collectionIds, sizes, hotCollectionGroups, shape.Departments, permissions, random);
@@ -141,7 +142,7 @@ internal sealed class CreateShapedCollectionsStep(
     private List<Guid> AddCollections(
         SeederContext context,
         Guid orgId,
-        string orgKey,
+        Sdk.VaultCryptoClient vaultCrypto,
         IProgress<SeederProgressEvent>? progress,
         int[] sizes,
         int maxCollectionsPerCipher)
@@ -150,7 +151,7 @@ internal sealed class CreateShapedCollectionsStep(
         var collections = new List<Collection>(count);
         for (var i = 0; i < count; i++)
         {
-            collections.Add(CollectionSeeder.Create(orgId, orgKey, $"Collection {i + 1}"));
+            collections.Add(CollectionSeeder.Create(orgId, vaultCrypto, $"Collection {i + 1}"));
             ticker.Tick();
         }
         ticker.Flush();
@@ -164,7 +165,7 @@ internal sealed class CreateShapedCollectionsStep(
     }
 
     /// <summary>
-    /// Mutable state for one <see cref="Execute"/> run: the collections and their departments, and the
+    /// Mutable state for one <see cref="ExecuteAsync"/> run: the collections and their departments, and the
     /// group grants, direct grants and inactive-member rows built so far.
     /// </summary>
     private sealed class ShapedCollectionBuild

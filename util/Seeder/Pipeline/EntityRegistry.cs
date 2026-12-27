@@ -18,9 +18,9 @@ namespace Bit.Seeder.Pipeline;
 internal sealed class EntityRegistry
 {
     /// <summary>
-    /// A user's core IDs and symmetric key, needed for per-user encryption (e.g. personal folders).
+    /// A user's core IDs and keys, needed for per-user encryption (e.g. personal folders).
     /// </summary>
-    internal record UserDigest(Guid UserId, Guid OrgUserId, string SymmetricKey);
+    internal record UserDigest(Guid UserId, Guid OrgUserId, string SymmetricKey, string WrappedPrivateKey);
 
     /// <summary>
     /// Organization user IDs for hardened (key-bearing) members. Used by group and collection steps for assignment.

@@ -28,9 +28,9 @@ internal sealed class GenerateCiphersStep(
     Distribution<PasswordStrength>? pwDist = null,
     bool assignFolders = false,
     DensityProfile? density = null,
-    int repromptEveryNthCipher = 0) : IStep
+    int repromptEveryNthCipher = 0) : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         if (count == 0)
         {
@@ -40,7 +40,8 @@ internal sealed class GenerateCiphersStep(
         var generator = context.RequireGenerator();
 
         var orgId = context.RequireOrgId();
-        var orgKey = context.RequireOrgKey();
+        using var vaultCrypto = await VaultCryptoClientFactory.CreateForOrganizationAsync(
+            context.RequireOrganization(), context.RequireOrgKey());
         var collectionIds = context.Registry.CollectionIds;
         var typeDistribution = typeDist ?? density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = pwDist ?? PasswordDistributions.Realistic;
@@ -82,7 +83,7 @@ internal sealed class GenerateCiphersStep(
             var reprompt = repromptEveryNthCipher > 0 && i % repromptEveryNthCipher == 0
                 ? CipherRepromptType.Password
                 : CipherRepromptType.None;
-            var cipher = CipherComposer.Compose(i, loginCount, cipherType, orgKey, companies, generator, passwordDistribution, organizationId: orgId, reprompt: reprompt);
+            var cipher = CipherComposer.Compose(i, loginCount, cipherType, vaultCrypto, companies, generator, passwordDistribution, organizationId: orgId, reprompt: reprompt);
 
             if (userDigests is { Count: > 0 } && userFolderIds is not null)
             {

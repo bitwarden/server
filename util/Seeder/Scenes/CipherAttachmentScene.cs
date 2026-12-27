@@ -3,14 +3,16 @@ using System.Text.Json;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Bit.Core.Enums;
+using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
+using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -20,6 +22,8 @@ namespace Bit.Seeder.Scenes;
 /// </summary>
 public class CipherAttachmentScene(
     ICipherRepository cipherRepository,
+    IUserRepository userRepository,
+    IOrganizationRepository organizationRepository,
     IAttachmentStorageService attachmentStorageService,
     IManglerService manglerService)
     : IScene<CipherAttachmentScene.Request, CipherAttachmentScene.Result>
@@ -65,13 +69,13 @@ public class CipherAttachmentScene(
         attachmentStorageService.ThrowIfNoAttachmentStore();
         var cipher = await cipherRepository.GetCipherOrThrowAsync(request.CipherId);
 
-        var vaultKey = RequireVaultKey(cipher, request);
+        using var vaultCrypto = await CreateVaultCryptoClientAsync(cipher, RequireVaultKey(cipher, request));
         if (string.IsNullOrEmpty(cipher.Key))
         {
-            ThrowIfKeyDoesNotOpenCipher(cipher, vaultKey);
+            ThrowIfKeyDoesNotOpenCipher(cipher, vaultCrypto);
         }
 
-        var prepared = request.Attachments.Select(a => Prepare(cipher, a, vaultKey)).ToList();
+        var prepared = request.Attachments.Select(a => Prepare(cipher, a, vaultCrypto)).ToList();
         foreach (var attachment in prepared)
         {
             await SaveAsync(cipher, attachment);
@@ -101,7 +105,19 @@ public class CipherAttachmentScene(
         return vaultKey;
     }
 
-    private static PreparedAttachment Prepare(Cipher cipher, Request.AttachmentRequest attachment, string vaultKey)
+    private async Task<VaultCryptoClient> CreateVaultCryptoClientAsync(Cipher cipher, string vaultKey)
+    {
+        if (cipher.OrganizationId is { } organizationId)
+        {
+            return await organizationRepository.CreateVaultCryptoClientOrThrowAsync(organizationId, vaultKey);
+        }
+
+        var user = await userRepository.GetByIdAsync(cipher.UserId!.Value)
+            ?? throw new InvalidOperationException($"User {cipher.UserId} not found.");
+        return await VaultCryptoClientFactory.CreateForUserAsync(user, vaultKey);
+    }
+
+    private static PreparedAttachment Prepare(Cipher cipher, Request.AttachmentRequest attachment, VaultCryptoClient vaultCrypto)
     {
         var cipherName = cipher.Id.ToString();
         var version = attachment.AttachmentVersion is null
@@ -113,10 +129,11 @@ public class CipherAttachmentScene(
 
         try
         {
-            var (id, meta, blob) = AttachmentSeeder.Create(fileBytes, vaultKey, wrappedCipherKey, displayName, version);
+            var (id, meta, blob) = AttachmentSeeder.Create(
+                fileBytes, vaultCrypto, cipher.OrganizationId, wrappedCipherKey, displayName, version);
             return new PreparedAttachment(id, meta, blob, displayName);
         }
-        catch (RustSdkException ex)
+        catch (VaultCryptoException ex)
         {
             throw WrongKey($"Could not encrypt '{attachment.File}' for cipher {cipher.Id} ({ex.Message}).");
         }
@@ -187,7 +204,7 @@ public class CipherAttachmentScene(
         await cipherRepository.ReplaceAsync(current);
     }
 
-    private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, string vaultKey)
+    private static void ThrowIfKeyDoesNotOpenCipher(Cipher cipher, VaultCryptoClient vaultCrypto)
     {
         var encryptedName = (string.IsNullOrEmpty(cipher.Data)
                 ? null
@@ -197,9 +214,18 @@ public class CipherAttachmentScene(
 
         try
         {
-            RustSdkService.DecryptString(encryptedName, vaultKey);
+            // The name is enough to check the key, so the cipher is sent as a secure note without its other fields.
+            vaultCrypto.DecryptCipher(JsonSerializer.Serialize(new
+            {
+                organizationId = cipher.OrganizationId,
+                type = (int)CipherType.SecureNote,
+                name = encryptedName,
+                secureNote = new { type = 0 },
+                creationDate = cipher.CreationDate.ToUniversalTime(),
+                revisionDate = cipher.RevisionDate.ToUniversalTime()
+            }));
         }
-        catch (RustSdkException)
+        catch (VaultCryptoException.DecryptionFailed)
         {
             throw WrongKey($"The supplied key does not decrypt cipher {cipher.Id}.");
         }

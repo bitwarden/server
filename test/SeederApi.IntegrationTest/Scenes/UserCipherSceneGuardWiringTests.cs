@@ -2,9 +2,9 @@
 using Bit.Core.Repositories;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using NSubstitute;
 using Xunit;
 
@@ -12,9 +12,8 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 public class UserCipherSceneGuardWiringTests
 {
-    private static readonly string _userKey = RustSdkService.GenerateUserKeys("wiring@example.com", "asdfasdfasdf").Key;
-
-    private readonly User _user = new() { Id = Guid.NewGuid(), Email = "wiring@example.com" };
+    private readonly User _user;
+    private readonly string _userKey;
     private readonly IUserRepository _userRepository = Substitute.For<IUserRepository>();
     private readonly ICipherRepository _cipherRepository = Substitute.For<ICipherRepository>();
     private readonly IFolderRepository _folderRepository = Substitute.For<IFolderRepository>();
@@ -22,6 +21,7 @@ public class UserCipherSceneGuardWiringTests
 
     public UserCipherSceneGuardWiringTests()
     {
+        (_user, _userKey) = TestKeys.NewUser();
         _userRepository.GetByIdAsync(_user.Id).Returns(_user);
         _manglerService.GetMangleMap().Returns([]);
     }

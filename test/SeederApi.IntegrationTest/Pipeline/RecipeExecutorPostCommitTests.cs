@@ -228,7 +228,7 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
     private static Action<SeederContext> StageOwner(User user) => context =>
     {
         context.Users.Add(user);
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(user.Id, Guid.Empty, "unused-vault-key"));
+        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(user.Id, Guid.Empty, "unused-vault-key", "unused-private-key"));
         context.Owner = user;
     };
 

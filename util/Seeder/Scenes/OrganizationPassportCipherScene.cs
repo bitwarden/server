@@ -28,7 +28,7 @@ public class OrganizationPassportCipherScene(
         public required string Name { get; set; }
         public string? Surname { get; set; }
         public string? GivenName { get; set; }
-        public string? DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         public string? Sex { get; set; }
         public string? BirthPlace { get; set; }
         public string? Nationality { get; set; }
@@ -36,8 +36,8 @@ public class OrganizationPassportCipherScene(
         public string? PassportType { get; set; }
         public string? IssuingCountry { get; set; }
         public string? IssuingAuthority { get; set; }
-        public string? IssueDate { get; set; }
-        public string? ExpirationDate { get; set; }
+        public DateOnly? IssueDate { get; set; }
+        public DateOnly? ExpirationDate { get; set; }
         public string? NationalIdentificationNumber { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
@@ -69,13 +69,15 @@ public class OrganizationPassportCipherScene(
             ExpirationDate = request.ExpirationDate,
             NationalIdentificationNumber = request.NationalIdentificationNumber
         };
+        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+            request.OrganizationId, request.OrganizationKeyB64);
         var cipher = PassportCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.Passport,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            EncryptionKey = request.OrganizationKeyB64,
+            VaultCrypto = vaultCrypto,
             OrganizationId = request.OrganizationId,
             UserId = null,
             Passport = passport

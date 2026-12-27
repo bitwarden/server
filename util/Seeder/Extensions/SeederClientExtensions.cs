@@ -39,23 +39,38 @@ internal static class SeederClientExtensions
     /// Loads the keys of a user encryption V1 account. Throws when <paramref name="userKey"/> does not unwrap the
     /// user's private key.
     /// </summary>
-    internal static async Task LoadUserKeysAsync(this SeederClient client, User user, string userKey)
+    internal static Task LoadUserKeysAsync(this SeederClient client, User user, string userKey) =>
+        client.LoadUserKeysAsync(user.Id, user.PrivateKey, userKey);
+
+    /// <inheritdoc cref="LoadUserKeysAsync(SeederClient, User, string)"/>
+    /// <param name="allowUnreadablePrivateKey">
+    /// Loads the user key without the private key when the user key does not unwrap the private key.
+    /// </param>
+    internal static async Task LoadUserKeysAsync(
+        this SeederClient client,
+        Guid userId,
+        string? wrappedPrivateKey,
+        string userKey,
+        bool allowUnreadablePrivateKey = false)
     {
-        if (string.IsNullOrEmpty(user.PrivateKey))
+        if (string.IsNullOrEmpty(wrappedPrivateKey))
         {
-            throw new InvalidOperationException($"User {user.Id} has no private key.");
+            throw new InvalidOperationException($"User {userId} has no private key.");
         }
 
         using var keyLoading = client.KeyLoading();
         try
         {
             await keyLoading.LoadUserKeys(
-                user.Id.ToString(), userKey, new WrappedAccountCryptographicState.V1(user.PrivateKey));
+                userId.ToString(),
+                userKey,
+                new WrappedAccountCryptographicState.V1(wrappedPrivateKey),
+                allowUnreadablePrivateKey);
         }
         catch (KeyLoadingException ex)
         {
             throw new InvalidOperationException(
-                $"Could not load the keys of user {user.Id}. Check that the user key is the one returned when the " +
+                $"Could not load the keys of user {userId}. Check that the user key is the one returned when the " +
                 $"user was seeded, and that the user was not seeded with a corrupted private key. {ex.Message}");
         }
     }

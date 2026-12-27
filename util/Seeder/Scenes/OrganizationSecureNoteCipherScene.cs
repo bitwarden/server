@@ -40,13 +40,15 @@ public class OrganizationSecureNoteCipherScene(
         var collectionIds = await organizationRepository.GetDistinctCollectionIdsOrThrowAsync(
             collectionRepository, request.OrganizationId, request.CollectionIds);
 
+        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+            request.OrganizationId, request.OrganizationKeyB64);
         var cipher = SecureNoteCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.SecureNote,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            EncryptionKey = request.OrganizationKeyB64,
+            VaultCrypto = vaultCrypto,
             OrganizationId = request.OrganizationId,
             UserId = null
         });

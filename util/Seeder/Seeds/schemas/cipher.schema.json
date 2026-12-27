@@ -290,13 +290,13 @@
         "firstName": { "type": "string" },
         "middleName": { "type": "string" },
         "lastName": { "type": "string" },
-        "dateOfBirth": { "type": "string" },
+        "dateOfBirth": { "type": "string", "format": "date" },
         "licenseNumber": { "type": "string" },
         "issuingCountry": { "type": "string" },
         "issuingState": { "type": "string" },
-        "issueDate": { "type": "string" },
+        "issueDate": { "type": "string", "format": "date" },
         "issuingAuthority": { "type": "string" },
-        "expirationDate": { "type": "string" },
+        "expirationDate": { "type": "string", "format": "date" },
         "licenseClass": { "type": "string" }
       }
     },
@@ -306,7 +306,7 @@
       "properties": {
         "surname": { "type": "string" },
         "givenName": { "type": "string" },
-        "dateOfBirth": { "type": "string" },
+        "dateOfBirth": { "type": "string", "format": "date" },
         "sex": { "type": "string" },
         "birthPlace": { "type": "string" },
         "nationality": { "type": "string" },
@@ -314,8 +314,8 @@
         "passportType": { "type": "string" },
         "issuingCountry": { "type": "string" },
         "issuingAuthority": { "type": "string" },
-        "issueDate": { "type": "string" },
-        "expirationDate": { "type": "string" },
+        "issueDate": { "type": "string", "format": "date" },
+        "expirationDate": { "type": "string", "format": "date" },
         "nationalIdentificationNumber": { "type": "string" }
       }
     },

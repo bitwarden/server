@@ -30,7 +30,7 @@ public static class RecipeBuilderCipherExtensions
             }
 
             builder.HasFolders = true;
-            builder.AddStep(_ => new GenerateFoldersStep(density));
+            builder.AddAsyncStep(_ => new GenerateFoldersStep(density));
             return builder;
         }
 
@@ -49,7 +49,7 @@ public static class RecipeBuilderCipherExtensions
             }
 
             builder.HasNamedFolders = true;
-            builder.AddStep(_ => new CreateNamedFoldersStep(folderNames));
+            builder.AddAsyncStep(_ => new CreateNamedFoldersStep(folderNames));
             return builder;
         }
 
@@ -68,7 +68,7 @@ public static class RecipeBuilderCipherExtensions
             }
 
             builder.HasFixtureCiphers = true;
-            builder.AddStep(_ => CreateCiphersStep.ForOrganization(fixture, skipCollectionAssignment));
+            builder.AddAsyncStep(_ => CreateCiphersStep.ForOrganization(fixture, skipCollectionAssignment));
             return builder;
         }
 
@@ -87,7 +87,7 @@ public static class RecipeBuilderCipherExtensions
             }
 
             builder.HasFixtureCiphers = true;
-            builder.AddStep(_ => CreateCiphersStep.ForPersonalVault(fixture));
+            builder.AddAsyncStep(_ => CreateCiphersStep.ForPersonalVault(fixture));
             return builder;
         }
 
@@ -143,7 +143,7 @@ public static class RecipeBuilderCipherExtensions
             {
                 builder.HasCipherFolderAssignment = true;
             }
-            builder.AddStep(_ => new GenerateCiphersStep(count, typeDist, pwDist, assignFolders, density, repromptEveryNthCipher));
+            builder.AddAsyncStep(_ => new GenerateCiphersStep(count, typeDist, pwDist, assignFolders, density, repromptEveryNthCipher));
             return builder;
         }
 

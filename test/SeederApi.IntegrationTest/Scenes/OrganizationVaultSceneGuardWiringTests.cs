@@ -4,9 +4,9 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Scenes;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using NSubstitute;
 using Xunit;
 
@@ -14,9 +14,8 @@ namespace Bit.SeederApi.IntegrationTest.Scenes;
 
 public class OrganizationVaultSceneGuardWiringTests
 {
-    private static readonly string _organizationKey = RustSdkService.GenerateOrganizationKeys().Key;
-
-    private readonly Organization _organization = new() { Id = Guid.NewGuid() };
+    private readonly Organization _organization;
+    private readonly string _organizationKey;
     private readonly IOrganizationRepository _organizationRepository = Substitute.For<IOrganizationRepository>();
     private readonly ICollectionRepository _collectionRepository = Substitute.For<ICollectionRepository>();
     private readonly IOrganizationUserRepository _organizationUserRepository = Substitute.For<IOrganizationUserRepository>();
@@ -26,6 +25,7 @@ public class OrganizationVaultSceneGuardWiringTests
 
     public OrganizationVaultSceneGuardWiringTests()
     {
+        (_organization, _organizationKey) = TestKeys.NewOrganization();
         _organizationRepository.GetByIdAsync(_organization.Id).Returns(_organization);
         _manglerService.GetMangleMap().Returns([]);
     }

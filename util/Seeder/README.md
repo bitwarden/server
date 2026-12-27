@@ -112,7 +112,7 @@ The Seeder is organized around six core patterns, each with a specific responsib
 - Pure data structures (DTOs)
 - No business logic
 - Handle serialization/deserialization (camelCase ↔ PascalCase)
-- Mark encryptable fields with `[EncryptProperty]` attribute
+- `CipherViewDto` serializes to the `CipherView` JSON of the SDK
 
 #### Scenes
 
@@ -168,7 +168,7 @@ Context-aware string mangling for test isolation. Adds a unique id to emails as 
 The seeder uses FFI calls to the Rust SDK for cryptographically correct encryption:
 
 ```
-CipherViewDto → encrypt_fields (field-level encryption via bitwarden_crypto) → EncryptedCipherDto → Server Format
+CipherViewDto → VaultCryptoClient.EncryptCipher (bitwarden-seeder-server) → EncryptedCipherDto → Server Format
 ```
 
 This ensures seeded data can be decrypted and displayed in the actual Bitwarden clients.

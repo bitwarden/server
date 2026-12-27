@@ -13,7 +13,7 @@ internal static class EncryptedCipherDtoExtensions
         Username = e.Login?.Username,
         Password = e.Login?.Password,
         Totp = e.Login?.Totp,
-        PasswordRevisionDate = e.Login?.PasswordRevisionDate,
+        PasswordRevisionDate = e.Login?.PasswordRevisionDate?.ToUniversalTime(),
         Uris = e.Login?.Uris?.Select(u => new CipherLoginData.CipherLoginUriData
         {
             Uri = u.Uri,
@@ -34,12 +34,12 @@ internal static class EncryptedCipherDtoExtensions
             UserDisplayName = f.UserDisplayName,
             Counter = f.Counter,
             Discoverable = f.Discoverable,
-            CreationDate = f.CreationDate
+            CreationDate = f.CreationDate.ToUniversalTime()
         }).ToArray(),
-        PasswordHistory = e.Login?.PasswordHistory?.Select(p => new CipherPasswordHistoryData
+        PasswordHistory = e.PasswordHistory?.Select(p => new CipherPasswordHistoryData
         {
             Password = p.Password,
-            LastUsedDate = p.LastUsedDate
+            LastUsedDate = p.LastUsedDate.ToUniversalTime()
         }).ToArray(),
         Fields = e.ToFields()
     };
@@ -96,7 +96,7 @@ internal static class EncryptedCipherDtoExtensions
         Notes = e.Notes,
         PrivateKey = e.SshKey?.PrivateKey,
         PublicKey = e.SshKey?.PublicKey,
-        KeyFingerprint = e.SshKey?.Fingerprint,
+        KeyFingerprint = e.SshKey?.KeyFingerprint,
         Fields = e.ToFields()
     };
 

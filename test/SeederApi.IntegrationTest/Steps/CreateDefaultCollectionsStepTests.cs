@@ -13,32 +13,32 @@ public class CreateDefaultCollectionsStepTests
     [Theory]
     [InlineData(0.0)]
     [InlineData(0.5)]
-    public void Execute_LargestHasMoreEntriesThanNonEmptyMembers_Throws(double nonEmptyRate)
+    public async Task Execute_LargestHasMoreEntriesThanNonEmptyMembers_Throws(double nonEmptyRate)
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
         InitGeneratorStep.FromDomain(TestDomain).Execute(context);
         for (var i = 0; i < 4; i++)
         {
-            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step"));
+            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step", "not-used-by-this-step"));
         }
         var options = new SeedPresetDefaultCollections { NonEmptyRate = nonEmptyRate, Largest = [5, 4, 3] };
         var step = new CreateDefaultCollectionsStep(options, DateTime.UtcNow.Date, seed: 1);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => step.Execute(context));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => step.ExecuteAsync(context));
 
         Assert.Contains("'defaultCollections.largest' has 3 entries but only", ex.Message);
     }
 
     [Fact]
-    public void Execute_SizeWeightsTotalZero_Throws()
+    public async Task Execute_SizeWeightsTotalZero_Throws()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
         InitGeneratorStep.FromDomain(TestDomain).Execute(context);
         for (var i = 0; i < 4; i++)
         {
-            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step"));
+            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step", "not-used-by-this-step"));
         }
         var options = new SeedPresetDefaultCollections
         {
@@ -47,27 +47,27 @@ public class CreateDefaultCollectionsStepTests
         };
         var step = new CreateDefaultCollectionsStep(options, DateTime.UtcNow.Date, seed: 1);
 
-        var ex = Assert.Throws<ArgumentException>(() => step.Execute(context));
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => step.ExecuteAsync(context));
 
         Assert.Contains("positive total weight", ex.Message);
     }
 
     [Fact]
-    public void Execute_MembersWithPendingPersonalItems_KeepEmptyCollections()
+    public async Task Execute_MembersWithPendingPersonalItems_KeepEmptyCollections()
     {
         var context = NewContext(new SeederSettings());
         PreloadOrganization(context);
         InitGeneratorStep.FromDomain(TestDomain).Execute(context);
         for (var i = 0; i < 20; i++)
         {
-            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step"));
+            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step", "not-used-by-this-step"));
         }
         // Digests 15-19 land in the second bucket and hold one pending personal item each.
         var pending = new Distribution<(int Min, int Max)>(((0, 0), 0.75), ((1, 1), 0.25));
         var options = new SeedPresetDefaultCollections { NonEmptyRate = 0.5 };
         var step = new CreateDefaultCollectionsStep(options, DateTime.UtcNow.Date, seed: 1, personalDist: pending);
 
-        step.Execute(context);
+        await step.ExecuteAsync(context);
 
         var pendingOrgUserIds = context.Registry.UserDigests.Skip(15).Select(d => d.OrgUserId).ToHashSet();
         var pendingCollectionIds = context.CollectionUsers
@@ -79,12 +79,12 @@ public class CreateDefaultCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_Sampled_PinsCountsForSeed()
+    public async Task Execute_Sampled_PinsCountsForSeed()
     {
         var context = NewPinFixtureContext();
         var step = new CreateDefaultCollectionsStep(PinFixtureOptions, DateTime.UtcNow.Date, seed: 1);
 
-        step.Execute(context);
+        await step.ExecuteAsync(context);
 
         var (active, trashed) = CountsPerMember(context);
         Assert.Equal(184, active.Sum());
@@ -97,18 +97,18 @@ public class CreateDefaultCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_Quantile_TotalsAreIdenticalAcrossSeeds()
+    public async Task Execute_Quantile_TotalsAreIdenticalAcrossSeeds()
     {
-        var runs = Enumerable.Range(1, 20).Select(seed => ExecutePinFixture(seed, DefaultCollectionSizing.Quantile)).ToList();
+        var runs = await Task.WhenAll(Enumerable.Range(1, 20).Select(seed => ExecutePinFixture(seed, DefaultCollectionSizing.Quantile)));
 
         Assert.All(runs.Skip(1), run => Assert.Equal(Totals(runs[0]), Totals(run)));
         Assert.NotEqual(NonEmptyIndices(runs[0].Active), NonEmptyIndices(runs[1].Active));
     }
 
     [Fact]
-    public void Execute_Quantile_TrashIsApportionedExactly()
+    public async Task Execute_Quantile_TrashIsApportionedExactly()
     {
-        var (active, trashed) = ExecutePinFixture(seed: 1, DefaultCollectionSizing.Quantile);
+        var (active, trashed) = await ExecutePinFixture(seed: 1, DefaultCollectionSizing.Quantile);
 
         Assert.Equal((int)Math.Round(active.Sum() * 0.1m), trashed.Sum());
         Assert.All(Enumerable.Range(0, active.Length), u =>
@@ -116,12 +116,12 @@ public class CreateDefaultCollectionsStepTests
     }
 
     [Fact]
-    public void Execute_TargetActiveItems_ReachesTargetAndKeepsLargest()
+    public async Task Execute_TargetActiveItems_ReachesTargetAndKeepsLargest()
     {
         // The natural quantile total is far below 600, so most drawn sizes scale up and many hit the cap of 40
         var options = PinFixtureOptions with { TargetActiveItems = 600 };
 
-        var (active, _) = ExecutePinFixture(seed: 1, DefaultCollectionSizing.Quantile, options);
+        var (active, _) = await ExecutePinFixture(seed: 1, DefaultCollectionSizing.Quantile, options);
 
         var sizes = active.OrderDescending().ToArray();
         Assert.Equal(600, active.Sum());
@@ -133,14 +133,14 @@ public class CreateDefaultCollectionsStepTests
     [Theory]
     [InlineData(68)]
     [InlineData(811)]
-    public void Execute_TargetActiveItems_OutOfRange_Throws(int target)
+    public async Task Execute_TargetActiveItems_OutOfRange_Throws(int target)
     {
         // largest 50 plus 19 drawn members at 1 to 40 items each reaches [69, 810]
         var context = NewPinFixtureContext();
         var options = PinFixtureOptions with { TargetActiveItems = target };
         var step = new CreateDefaultCollectionsStep(options, DateTime.UtcNow.Date, seed: 1);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => step.Execute(context));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => step.ExecuteAsync(context));
 
         Assert.Contains($"'defaultCollections.targetActiveItems' {target} is outside the reachable range [69, 810]", ex.Message);
     }
@@ -168,11 +168,11 @@ public class CreateDefaultCollectionsStepTests
         $"active {run.Active.Sum()}, trashed {run.Trashed.Sum()}, non-empty {run.Active.Count(a => a > 0)}, " +
         $"top 5 [{string.Join(", ", run.Active.OrderDescending().Take(5))}], buckets [{string.Join(", ", BucketCounts(run.Active))}]";
 
-    private static (int[] Active, int[] Trashed) ExecutePinFixture(
+    private static async Task<(int[] Active, int[] Trashed)> ExecutePinFixture(
         int seed, DefaultCollectionSizing sizing, SeedPresetDefaultCollections? options = null)
     {
         var context = NewPinFixtureContext();
-        new CreateDefaultCollectionsStep(options ?? PinFixtureOptions, DateTime.UtcNow.Date, seed, sizing: sizing).Execute(context);
+        await new CreateDefaultCollectionsStep(options ?? PinFixtureOptions, DateTime.UtcNow.Date, seed, sizing: sizing).ExecuteAsync(context);
         return CountsPerMember(context);
     }
 
@@ -183,7 +183,7 @@ public class CreateDefaultCollectionsStepTests
         InitGeneratorStep.FromDomain(TestDomain).Execute(context);
         for (var i = 0; i < 40; i++)
         {
-            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step"));
+            context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(Guid.NewGuid(), Guid.NewGuid(), "not-used-by-this-step", "not-used-by-this-step"));
         }
         return context;
     }

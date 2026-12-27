@@ -30,7 +30,7 @@ public static class RecipeBuilderCollectionExtensions
                     "Collections require users. Call UseRoster() or AddUsers() first.");
             }
 
-            builder.AddStep(_ => CreateCollectionsStep.FromCount(count, density));
+            builder.AddAsyncStep(_ => CreateCollectionsStep.FromCount(count, density));
             return builder;
         }
 
@@ -48,7 +48,7 @@ public static class RecipeBuilderCollectionExtensions
                     "Collections require users. Call UseRoster() or AddUsers() first.");
             }
 
-            builder.AddStep(_ => CreateCollectionsStep.FromStructure(structure));
+            builder.AddAsyncStep(_ => CreateCollectionsStep.FromStructure(structure));
             return builder;
         }
 
@@ -74,7 +74,7 @@ public static class RecipeBuilderCollectionExtensions
                     "Collections require users. Call UseRoster() or AddUsers() first.");
             }
 
-            builder.AddStep(_ => new CreateShapedCollectionsStep(count, shape, permissions, seed));
+            builder.AddAsyncStep(_ => new CreateShapedCollectionsStep(count, shape, permissions, seed));
             return builder;
         }
 
@@ -105,7 +105,7 @@ public static class RecipeBuilderCollectionExtensions
                     "Default collections require a generator. Call WithGenerator() first.");
             }
 
-            builder.AddStep(_ => new CreateDefaultCollectionsStep(options, policyEnabledDate, seed, typeDist, personalDist, personalCountPerUser, sizing));
+            builder.AddAsyncStep(_ => new CreateDefaultCollectionsStep(options, policyEnabledDate, seed, typeDist, personalDist, personalCountPerUser, sizing));
             return builder;
         }
     }

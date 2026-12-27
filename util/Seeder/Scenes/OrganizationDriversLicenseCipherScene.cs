@@ -29,13 +29,13 @@ public class OrganizationDriversLicenseCipherScene(
         public string? FirstName { get; set; }
         public string? MiddleName { get; set; }
         public string? LastName { get; set; }
-        public string? DateOfBirth { get; set; }
+        public DateOnly? DateOfBirth { get; set; }
         public string? LicenseNumber { get; set; }
         public string? IssuingCountry { get; set; }
         public string? IssuingState { get; set; }
-        public string? IssueDate { get; set; }
+        public DateOnly? IssueDate { get; set; }
         public string? IssuingAuthority { get; set; }
-        public string? ExpirationDate { get; set; }
+        public DateOnly? ExpirationDate { get; set; }
         public string? LicenseClass { get; set; }
         public string? Notes { get; set; }
         public bool Reprompt { get; set; }
@@ -65,13 +65,15 @@ public class OrganizationDriversLicenseCipherScene(
             ExpirationDate = request.ExpirationDate,
             LicenseClass = request.LicenseClass
         };
+        using var vaultCrypto = await organizationRepository.CreateVaultCryptoClientOrThrowAsync(
+            request.OrganizationId, request.OrganizationKeyB64);
         var cipher = DriversLicenseCipherSeeder.Create(new CipherSeed
         {
             Type = CipherType.DriversLicense,
             Name = request.Name,
             Notes = request.Notes,
             Reprompt = request.Reprompt ? CipherRepromptType.Password : CipherRepromptType.None,
-            EncryptionKey = request.OrganizationKeyB64,
+            VaultCrypto = vaultCrypto,
             OrganizationId = request.OrganizationId,
             UserId = null,
             DriversLicense = driversLicense

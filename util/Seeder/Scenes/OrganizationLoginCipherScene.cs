@@ -29,7 +29,7 @@ public class OrganizationLoginCipherScene(
         public IEnumerable<Guid>? CollectionIds { get; set; }
     }
 
-    protected override async Task<CipherOwner> ResolveOwnerAsync(Request request)
+    private protected override async Task<CipherOwner> ResolveOwnerAsync(Request request)
     {
         await organizationRepository.GetDistinctCollectionIdsOrThrowAsync(
             collectionRepository, request.OrganizationId, request.CollectionIds ?? []);
@@ -42,7 +42,9 @@ public class OrganizationLoginCipherScene(
 
         await folderRepository.ThrowIfFolderNotOwnedByUserAsync(request.FolderId, request.UserId);
 
-        return new CipherOwner(request.OrganizationKeyB64, request.OrganizationId, null);
+        return new CipherOwner(
+            await organizationRepository.CreateVaultCryptoClientOrThrowAsync(request.OrganizationId, request.OrganizationKeyB64),
+            request.OrganizationId, null);
     }
 
     protected override Task PersistAsync(Cipher cipher, Request request)

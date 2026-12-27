@@ -1,10 +1,10 @@
 ﻿using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
-using Bit.RustSDK;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Services;
+using Bit.SeederApi.IntegrationTest.Crypto;
 using Microsoft.AspNetCore.Identity;
 
 namespace Bit.SeederApi.IntegrationTest.Steps;
@@ -38,7 +38,7 @@ internal static class SeederStepTestHelpers
 
     internal static void PreloadOrganization(SeederContext context, string name = TestOrgName, string domain = TestDomain)
     {
-        var orgKeys = RustSdkService.GenerateOrganizationKeys();
+        var (keySource, organizationKey) = TestKeys.NewOrganization();
         var org = OrganizationSeeder.Create(
             new OrganizationSeed
             {
@@ -46,12 +46,12 @@ internal static class SeederStepTestHelpers
                 Domain = domain,
                 Seats = 10,
                 PlanType = PlanType.EnterpriseAnnually,
-                PublicKey = orgKeys.PublicKey,
-                PrivateKey = orgKeys.PrivateKey
+                PublicKey = keySource.PublicKey,
+                PrivateKey = keySource.PrivateKey
             },
             context.Mangler);
         context.Organization = org;
-        context.OrgKey = orgKeys.Key;
+        context.OrgKey = organizationKey;
         context.Domain = domain;
         context.Organizations.Add(org);
     }
