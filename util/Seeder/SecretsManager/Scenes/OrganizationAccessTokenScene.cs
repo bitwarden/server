@@ -2,10 +2,10 @@
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
-using Bit.Seeder.Factories;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.Services;
 
-namespace Bit.Seeder.Scenes;
+namespace Bit.Seeder.SecretsManager.Scenes;
 
 /// <summary>
 /// Mints a Secrets Manager access token (an <see cref="Bit.Core.SecretsManager.Entities.ApiKey"/>) for an

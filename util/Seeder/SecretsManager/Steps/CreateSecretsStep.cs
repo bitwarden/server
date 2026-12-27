@@ -1,10 +1,10 @@
 ﻿using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Utilities;
-using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.SecretsManager.Factories;
 
-namespace Bit.Seeder.Steps;
+namespace Bit.Seeder.SecretsManager.Steps;
 
 internal sealed class CreateSecretsStep : IStep
 {

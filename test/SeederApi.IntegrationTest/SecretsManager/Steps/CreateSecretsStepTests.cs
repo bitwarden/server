@@ -1,11 +1,12 @@
 ﻿using Bit.RustSDK;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.SecretsManager.Steps;
 using Bit.Seeder.Steps;
 using Xunit;
 using static Bit.SeederApi.IntegrationTest.Steps.SeederStepTestHelpers;
 
-namespace Bit.SeederApi.IntegrationTest.Steps;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Steps;
 
 public class CreateSecretsStepTests
 {

@@ -1,11 +1,10 @@
-﻿using Bit.Seeder.Data.Distributions;
-using Bit.Seeder.Data.Enums;
-using Bit.Seeder.Data.Generators;
+﻿using Bit.Seeder.Data.Generators;
 using Bit.Seeder.Data.Static;
 using Bit.Seeder.Models;
+using Bit.Seeder.SecretsManager.Data;
 using Bogus;
 
-namespace Bit.Seeder.Factories;
+namespace Bit.Seeder.SecretsManager.Factories;
 
 internal static class SecretComposer
 {

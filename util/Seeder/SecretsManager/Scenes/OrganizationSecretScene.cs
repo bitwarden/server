@@ -3,10 +3,10 @@ using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
-using Bit.Seeder.Factories;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.Services;
 
-namespace Bit.Seeder.Scenes;
+namespace Bit.Seeder.SecretsManager.Scenes;
 
 /// <summary>
 /// Creates a Secrets Manager secret (key/value/note encrypted with the organization's symmetric key)

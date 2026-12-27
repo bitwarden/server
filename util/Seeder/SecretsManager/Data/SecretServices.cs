@@ -1,4 +1,4 @@
-﻿namespace Bit.Seeder.Data.Static;
+﻿namespace Bit.Seeder.SecretsManager.Data;
 
 internal static class SecretServices
 {

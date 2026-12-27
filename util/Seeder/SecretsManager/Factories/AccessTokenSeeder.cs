@@ -5,7 +5,7 @@ using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Utilities;
 using Bit.RustSDK;
 
-namespace Bit.Seeder.Factories;
+namespace Bit.Seeder.SecretsManager.Factories;
 
 internal static class AccessTokenSeeder
 {

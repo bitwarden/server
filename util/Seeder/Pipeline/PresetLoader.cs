@@ -8,6 +8,7 @@ using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
+using Bit.Seeder.SecretsManager.Pipeline;
 using Bit.Seeder.Services;
 using Microsoft.Extensions.DependencyInjection;
 

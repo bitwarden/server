@@ -1,7 +1,7 @@
-﻿using Bit.Seeder.Data.Static;
+﻿using Bit.Seeder.SecretsManager.Data;
 using Xunit;
 
-namespace Bit.SeederApi.IntegrationTest.Data;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Data;
 
 public class SecretServicesTests
 {

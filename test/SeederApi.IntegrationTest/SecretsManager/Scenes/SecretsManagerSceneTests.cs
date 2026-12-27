@@ -3,8 +3,9 @@ using System.Text.Json;
 using Bit.Core.Billing.Enums;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
 using Bit.RustSDK;
-using Bit.Seeder.Factories;
 using Bit.Seeder.Scenes;
+using Bit.Seeder.SecretsManager.Factories;
+using Bit.Seeder.SecretsManager.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
@@ -12,7 +13,7 @@ using Bit.Test.Common.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
-namespace Bit.SeederApi.IntegrationTest.Scenes;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Scenes;
 
 /// <summary>
 /// Exercises the Secrets Manager seeder scenes end-to-end through POST /seed: seed an SM-enabled org,

@@ -1,6 +1,7 @@
-﻿using Bit.Seeder.Steps;
+﻿using Bit.Seeder.Pipeline;
+using Bit.Seeder.SecretsManager.Steps;
 
-namespace Bit.Seeder.Pipeline;
+namespace Bit.Seeder.SecretsManager.Pipeline;
 
 /// <summary>
 /// Registers Secrets Manager steps on a <see cref="RecipeBuilder"/>: fixture and generated projects and secrets.

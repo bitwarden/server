@@ -1,9 +1,10 @@
 ﻿using System.Globalization;
 using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Data.Generators;
 using Bit.Seeder.Data.Static;
 using Bogus;
 
-namespace Bit.Seeder.Data.Generators;
+namespace Bit.Seeder.SecretsManager.Data;
 
 /// <summary>
 /// Keys and values are drawn from separate randomizers so that one key can have a different value in each environment.

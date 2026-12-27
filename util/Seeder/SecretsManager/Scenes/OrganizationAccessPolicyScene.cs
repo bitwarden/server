@@ -3,10 +3,10 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Seeder.Extensions;
-using Bit.Seeder.Factories;
+using Bit.Seeder.SecretsManager.Factories;
 using Bit.Seeder.Services;
 
-namespace Bit.Seeder.Scenes;
+namespace Bit.Seeder.SecretsManager.Scenes;
 
 /// <summary>
 /// Grants Secrets Manager access policies: each grant links a grantee (organization user, group, or

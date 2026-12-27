@@ -1,6 +1,6 @@
 ﻿using Bit.Core.SecretsManager.Entities;
 
-namespace Bit.Seeder.Factories;
+namespace Bit.Seeder.SecretsManager.Factories;
 
 public static class AccessPolicySeeder
 {

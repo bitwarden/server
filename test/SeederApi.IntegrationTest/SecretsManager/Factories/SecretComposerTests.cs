@@ -1,8 +1,8 @@
-﻿using Bit.Seeder.Factories;
-using Bit.Seeder.Models;
+﻿using Bit.Seeder.Models;
+using Bit.Seeder.SecretsManager.Factories;
 using Xunit;
 
-namespace Bit.SeederApi.IntegrationTest.Factories;
+namespace Bit.SeederApi.IntegrationTest.SecretsManager.Factories;
 
 public class SecretComposerTests
 {
