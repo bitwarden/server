@@ -38,7 +38,7 @@ public class GroupsControllerPerformanceTests(ITestOutputHelper testOutputHelper
         var groupsSeeder = new GroupsRecipe(db);
 
         var domain = OrganizationTestHelpers.GenerateRandomDomain();
-        var orgId = orgSeeder.Seed(name: "Org", domain: domain, users: userCount);
+        var orgId = await orgSeeder.SeedAsync(name: "Org", domain: domain, users: userCount);
 
         var orgUserIds = db.OrganizationUsers.Where(ou => ou.OrganizationId == orgId).Select(ou => ou.Id).ToList();
         var collectionIds = collectionsSeeder.Seed(orgId, collectionCount, orgUserIds, 0);

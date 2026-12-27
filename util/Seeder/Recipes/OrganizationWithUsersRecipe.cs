@@ -2,9 +2,10 @@
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Infrastructure.EntityFramework.Repositories;
-using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using LinqToDB.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
@@ -29,29 +30,31 @@ public class OrganizationWithUsersRecipe(
     IPasswordHasher<User> passwordHasher,
     IManglerService manglerService)
 {
-    public Guid Seed(string name, string domain, int users, OrganizationUserStatusType usersStatus = OrganizationUserStatusType.Confirmed)
+    public async Task<Guid> SeedAsync(string name, string domain, int users, OrganizationUserStatusType usersStatus = OrganizationUserStatusType.Confirmed)
     {
         var seats = Math.Max(users + 1, 1000);
 
-        // Generate organization keys
-        var orgKeys = RustSdkService.GenerateOrganizationKeys();
+        var (ownerUser, _) = UserSeeder.Create(
+            new UserSeed { Email = $"owner@{domain}" }, passwordHasher, manglerService);
+
+        var orgKeys = OrganizationSeeder.MakeKeys(ownerUser.PublicKey!);
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed
             {
                 Name = name,
                 Domain = domain,
                 Seats = seats,
-                PublicKey = orgKeys.PublicKey,
-                PrivateKey = orgKeys.PrivateKey
+                PublicKey = orgKeys.KeyPair.PublicKey,
+                PrivateKey = orgKeys.KeyPair.WrappedPrivateKey
             },
             manglerService);
 
-        // Create owner with SDK-generated keys
-        var (ownerUser, _) = UserSeeder.Create(
-            new UserSeed { Email = $"owner@{domain}" }, passwordHasher, manglerService);
-        var ownerOrgKey = RustSdkService.GenerateUserOrganizationKey(ownerUser.PublicKey!, orgKeys.Key);
         var ownerOrgUser = organization.CreateOrganizationUserWithKey(
-            ownerUser, OrganizationUserType.Owner, OrganizationUserStatusType.Confirmed, ownerOrgKey);
+            ownerUser, OrganizationUserType.Owner, OrganizationUserStatusType.Confirmed, orgKeys.EncapsulatedOrganizationKey);
+
+        using var client = new SeederClient();
+        await client.LoadOrganizationKeysAsync(organization, orgKeys.OrganizationKey);
+        using var keySharing = client.KeySharing();
 
         var additionalUsers = new List<User>();
         var additionalOrgUsers = new List<OrganizationUser>();
@@ -65,7 +68,7 @@ public class OrganizationWithUsersRecipe(
             var shouldHaveKey = usersStatus == OrganizationUserStatusType.Confirmed
                 || usersStatus == OrganizationUserStatusType.Revoked;
             var userOrgKey = shouldHaveKey
-                ? RustSdkService.GenerateUserOrganizationKey(additionalUser.PublicKey!, orgKeys.Key)
+                ? keySharing.ShareOrganizationKeyWithMember(organization.Id.ToString(), additionalUser.PublicKey!)
                 : null;
 
             additionalOrgUsers.Add(organization.CreateOrganizationUserWithKey(

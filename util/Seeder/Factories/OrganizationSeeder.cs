@@ -3,6 +3,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 namespace Bit.Seeder.Factories;
 
@@ -39,13 +40,23 @@ internal static class OrganizationSeeder
 
         return org;
     }
+
+    /// <summary>
+    /// Makes the keys of a new organization, with the organization key shared with the owner.
+    /// </summary>
+    internal static OrganizationKeysResponse MakeKeys(string ownerPublicKey)
+    {
+        using var client = new SeederClient();
+        using var keyCreation = client.KeyCreation();
+        return keyCreation.MakeOrganizationKeys(ownerPublicKey);
+    }
 }
 
 internal static class OrganizationExtensions
 {
     /// <summary>
     /// Creates an OrganizationUser in the requested status through the matching <see cref="OrganizationUser"/>
-    /// factory method. The encryptedOrgKey should be generated using sdkService.GenerateUserOrganizationKey()
+    /// factory method. The encryptedOrgKey is the organization key shared with the member
     /// and is required for Confirmed and Revoked members.
     /// Invited and Staged members are recorded by <see cref="OrganizationUser.Email"/>, with no <c>UserId</c> or
     /// <c>Key</c>, and a Staged member's <c>ExternalId</c> is the user's ID. A Revoked member is a Confirmed

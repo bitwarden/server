@@ -2,7 +2,7 @@
 using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Entities;
 using Bit.Core.Utilities;
-using Bit.RustSDK;
+using Bit.Seeder.Sdk;
 using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 
 namespace Bit.Seeder.Factories;
@@ -15,8 +15,7 @@ internal static class ProviderUserSeeder
     /// <see cref="ProviderUser.UserId"/> once the status is past <see cref="ProviderUserStatusType.Invited"/>
     /// (otherwise only the <see cref="ProviderUser.Email"/> invitation is recorded), and the encrypted provider
     /// key is only stored once the membership is <see cref="ProviderUserStatusType.Confirmed"/>.
-    /// The caller computes <paramref name="encryptedProviderKey"/> via
-    /// <see cref="RustSdkService.GenerateUserOrganizationKey"/>.
+    /// The caller computes <paramref name="encryptedProviderKey"/> with <see cref="ShareProviderKey"/>.
     /// </summary>
     internal static ProviderUser CreateProviderUser(
         Provider provider,
@@ -51,6 +50,16 @@ internal static class ProviderUserSeeder
             owner,
             ProviderUserType.ProviderAdmin,
             ProviderUserStatusType.Confirmed,
-            RustSdkService.GenerateUserOrganizationKey(owner.PublicKey!, providerKey));
+            ShareProviderKey(owner.PublicKey!, providerKey));
+    }
+
+    /// <summary>
+    /// Encrypts the provider key to the public key of a member.
+    /// </summary>
+    internal static string ShareProviderKey(string memberPublicKey, string providerKey)
+    {
+        using var client = new SeederClient();
+        using var provider = client.Provider(providerKey);
+        return provider.ShareProviderKeyWithMember(memberPublicKey);
     }
 }

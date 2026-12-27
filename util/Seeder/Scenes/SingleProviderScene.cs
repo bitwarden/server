@@ -10,10 +10,10 @@ using Bit.Core.Billing.Providers.Repositories;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -114,7 +114,10 @@ public class SingleProviderScene(
         await providerOrganizationRepository.ThrowIfOrganizationsLinkedToProviderAsync(
             links.Select(o => o.OrganizationId));
 
-        var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
+        using var client = new SeederClient();
+        using var keyCreation = client.KeyCreation();
+        var providerKey = keyCreation.MakeProviderKey();
+        using var providerClient = client.Provider(providerKey);
 
         var clients = new List<(Organization Organization, string WrappedKey, PlanType? ManagedPlanType)>();
         foreach (var link in links)
@@ -124,9 +127,8 @@ public class SingleProviderScene(
             var managedPlanType = convertsToManagedClient
                 ? GetManagedPlanType(request, organization)
                 : (PlanType?)null;
-            // Must be WrapSymmetricKey (raw key bytes), not EncryptString (base64 text), so clients unwrap it
-            // back into the organization key.
-            var wrappedKey = RustSdkService.WrapSymmetricKey(link.OrganizationKeyB64, providerKey);
+            await client.LoadOrganizationKeysAsync(organization, link.OrganizationKeyB64);
+            var wrappedKey = providerClient.WrapOrganizationKey(organization.Id.ToString());
             clients.Add((organization, wrappedKey, managedPlanType));
         }
 

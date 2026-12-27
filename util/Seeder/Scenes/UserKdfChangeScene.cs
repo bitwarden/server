@@ -3,8 +3,8 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.KeyManagement.Kdf;
 using Bit.Core.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 
@@ -18,7 +18,7 @@ public class UserKdfChangeScene(
     IPasswordHasher<User> passwordHasher,
     IManglerService manglerService) : IScene<UserKdfChangeScene.Request, UserKdfChangeScene.Result>
 {
-    private const int RustSdkMinPbkdf2Iterations = 5_000;
+    private const int MinPbkdf2Iterations = 5_000;
 
     public class Request
     {
@@ -39,10 +39,10 @@ public class UserKdfChangeScene(
 
     public async Task<SceneResult<Result>> SeedAsync(Request request)
     {
-        if (request.KdfIterations < RustSdkMinPbkdf2Iterations || request.KdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max)
+        if (request.KdfIterations < MinPbkdf2Iterations || request.KdfIterations > KdfConstants.PBKDF2_ITERATIONS.Max)
         {
             throw new ArgumentOutOfRangeException(nameof(request.KdfIterations), request.KdfIterations,
-                $"KdfIterations must be between {RustSdkMinPbkdf2Iterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
+                $"KdfIterations must be between {MinPbkdf2Iterations:N0} and {KdfConstants.PBKDF2_ITERATIONS.Max:N0}.");
         }
 
         var user = await userRepository.GetUserOrThrowAsync(request.UserId);
@@ -52,17 +52,18 @@ public class UserKdfChangeScene(
                 $"User {request.UserId} has no master password, so it has no master password KDF to change.");
         }
 
-        KdfChangeResult changed;
+        var salt = user.GetMasterPasswordSalt();
+        using var client = new SeederClient();
+        using var masterPassword = client.MasterPassword();
+        KdfChangeResponse changed;
         try
         {
-            changed = RustSdkService.ChangeUserKdf(
+            changed = masterPassword.ChangeKdf(
                 request.Password,
-                user.GetMasterPasswordSalt(),
-                user.Key,
-                new KdfSettings((int)user.Kdf, user.KdfIterations, user.KdfMemory, user.KdfParallelism),
-                new KdfSettings((int)KdfType.PBKDF2_SHA256, request.KdfIterations, null, null));
+                new MasterPasswordUnlockData(GetKdf(user), user.Key, salt, ContainedKeyId: null),
+                new Kdf.Pbkdf2((uint)request.KdfIterations));
         }
-        catch (RustSdkException)
+        catch (KdfChangeException.UserKeyUnwrapFailed)
         {
             throw new InvalidOperationException(
                 $"Could not unwrap the user key of user {request.UserId}. Check that Password is the user's " +
@@ -74,8 +75,9 @@ public class UserKdfChangeScene(
         user.KdfIterations = request.KdfIterations;
         user.KdfMemory = null;
         user.KdfParallelism = null;
-        user.Key = changed.EncryptedUserKey;
-        user.MasterPassword = passwordHasher.HashPassword(user, changed.MasterPasswordHash);
+        user.Key = changed.MasterPasswordUnlock.MasterKeyWrappedUserKey;
+        user.MasterPassword = passwordHasher.HashPassword(
+            user, changed.MasterPasswordAuthentication.MasterPasswordAuthenticationHash);
         user.LastKdfChangeDate = now;
         user.RevisionDate = now;
         user.AccountRevisionDate = now;
@@ -90,4 +92,9 @@ public class UserKdfChangeScene(
             },
             mangleMap: manglerService.GetMangleMap());
     }
+
+    private static Kdf GetKdf(User user) =>
+        user.Kdf == KdfType.Argon2id
+            ? new Kdf.Argon2id((uint)user.KdfIterations, (uint)user.KdfMemory!.Value, (uint)user.KdfParallelism!.Value)
+            : new Kdf.Pbkdf2((uint)user.KdfIterations);
 }

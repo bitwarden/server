@@ -1,7 +1,7 @@
 ﻿using System.Text.Json.Serialization;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
-using Bit.RustSDK;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Models;
 
@@ -12,7 +12,7 @@ namespace Bit.Seeder.Models;
 public record SeededUserCredentials
 {
     /// <summary>
-    /// The account email after mangling. It is also the salt of <see cref="MasterPasswordHash"/>.
+    /// The account email after mangling. Trimmed and in lower case, it is the salt of <see cref="MasterPasswordHash"/>.
     /// </summary>
     [JsonPropertyName("email")]
     public required string Email { get; init; }
@@ -45,22 +45,22 @@ public record SeededUserCredentials
     internal static SeededUserCredentials ForOrganizationMember(
         User user,
         OrganizationUser organizationUser,
-        UserKeys keys) =>
+        V1MasterPasswordRegistrationResponse keys) =>
         new()
         {
             Email = user.Email,
-            MasterPasswordHash = keys.MasterPasswordHash,
-            UserKeyB64 = keys.Key,
+            MasterPasswordHash = keys.MasterPasswordAuthentication.MasterPasswordAuthenticationHash,
+            UserKeyB64 = keys.UserKey,
             KdfIterations = user.KdfIterations,
             Status = organizationUser.Status
         };
 
-    internal static SeededUserCredentials ForIndividual(User user, UserKeys keys) =>
+    internal static SeededUserCredentials ForIndividual(User user, V1MasterPasswordRegistrationResponse keys) =>
         new()
         {
             Email = user.Email,
-            MasterPasswordHash = keys.MasterPasswordHash,
-            UserKeyB64 = keys.Key,
+            MasterPasswordHash = keys.MasterPasswordAuthentication.MasterPasswordAuthenticationHash,
+            UserKeyB64 = keys.UserKey,
             KdfIterations = user.KdfIterations,
             Status = null
         };

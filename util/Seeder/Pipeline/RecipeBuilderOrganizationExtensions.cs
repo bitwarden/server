@@ -158,7 +158,7 @@ public static class RecipeBuilderOrganizationExtensions
         public RecipeBuilder AddOwner()
         {
             builder.HasOwner = true;
-            builder.AddStep(_ => new CreateOwnerStep());
+            builder.AddAsyncStep(_ => new CreateOwnerStep());
             return builder;
         }
 

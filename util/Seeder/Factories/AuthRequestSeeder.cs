@@ -7,8 +7,6 @@ namespace Bit.Seeder.Factories;
 
 internal static class AuthRequestSeeder
 {
-    private const int _accessCodeLength = 25;
-
     internal static AuthRequest CreatePending(
         Guid userId,
         Guid? organizationId,
@@ -17,7 +15,8 @@ internal static class AuthRequestSeeder
         string requestDeviceIdentifier,
         string requestIpAddress,
         string? requestCountryName,
-        string publicKey)
+        string publicKey,
+        string accessCode)
     {
         return new AuthRequest
         {
@@ -29,7 +28,7 @@ internal static class AuthRequestSeeder
             RequestDeviceIdentifier = requestDeviceIdentifier,
             RequestIpAddress = requestIpAddress,
             RequestCountryName = requestCountryName,
-            AccessCode = CoreHelpers.SecureRandomString(_accessCodeLength),
+            AccessCode = accessCode,
             PublicKey = publicKey,
             CreationDate = DateTime.UtcNow,
         };

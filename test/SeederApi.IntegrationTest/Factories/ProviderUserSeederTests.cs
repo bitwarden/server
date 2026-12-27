@@ -15,7 +15,7 @@ public class ProviderUserSeederTests
     public void CreateConfirmedAdmin_ProducesConfirmedProviderAdminWithWrappedKey()
     {
         var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
-        var ownerKeys = RustSdkService.GenerateUserKeys("owner@provider.test", "asdfasdfasdf");
+        var ownerKeys = UserSeeder.MakeKeys("owner@provider.test", UserSeeder.DefaultPassword, UserSeed.DefaultKdfIterations);
         var owner = new User { Id = CombGuid.Generate(), PublicKey = ownerKeys.PublicKey };
         var provider = ProviderSeeder.Create(
             new ProviderSeed { Name = "Acme MSP", Domain = "acme-msp.test" },

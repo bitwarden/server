@@ -2,8 +2,8 @@
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Repositories;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
+using Bit.Seeder.Sdk;
 using Bit.Seeder.Services;
 
 namespace Bit.Seeder.Scenes;
@@ -64,8 +64,10 @@ public class UserEmergencyAccessContactScene(
 
             if (request.Status >= EmergencyAccessStatusType.Confirmed)
             {
-                emergencyAccess.KeyEncrypted = RustSdkService.GenerateUserOrganizationKey(
-                    grantee.PublicKey!, request.GrantorUserKeyB64!);
+                using var client = new SeederClient();
+                await client.LoadUserKeysAsync(grantor, request.GrantorUserKeyB64!);
+                using var keySharing = client.KeySharing();
+                emergencyAccess.KeyEncrypted = keySharing.ShareUserKeyForEmergencyAccess(grantee.PublicKey!);
             }
         }
 

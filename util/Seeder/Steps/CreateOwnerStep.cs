@@ -1,17 +1,18 @@
 ﻿using Bit.Core.Enums;
-using Bit.RustSDK;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Sdk;
 
 namespace Bit.Seeder.Steps;
 
 /// <summary>
 /// Creates the owner user and links them to the current organization.
 /// </summary>
-internal sealed class CreateOwnerStep : IStep
+internal sealed class CreateOwnerStep : IAsyncStep
 {
-    public void Execute(SeederContext context)
+    public async Task ExecuteAsync(SeederContext context)
     {
         var org = context.RequireOrganization();
         var password = context.Password;
@@ -20,7 +21,7 @@ internal sealed class CreateOwnerStep : IStep
         var ownerEmail = !string.IsNullOrWhiteSpace(emailOverride)
             ? context.Mangler.Mangle(emailOverride)
             : context.Mangler.Mangle($"owner@{context.RequireDomain()}");
-        var userKeys = RustSdkService.GenerateUserKeys(ownerEmail, password, kdfIterations, poolIndex: 0);
+        var userKeys = UserSeeder.MakeKeys(ownerEmail, password, kdfIterations);
         var (owner, _) = UserSeeder.Create(
             new UserSeed
             {
@@ -32,7 +33,11 @@ internal sealed class CreateOwnerStep : IStep
             context.PasswordHasher,
             context.Mangler);
 
-        var ownerOrgKey = RustSdkService.GenerateUserOrganizationKey(owner.PublicKey!, context.RequireOrgKey());
+        var orgKey = context.EnsureOrgKey(userKeys.PublicKey);
+        using var client = new SeederClient();
+        await client.LoadOrganizationKeysAsync(org, orgKey);
+        using var keySharing = client.KeySharing();
+        var ownerOrgKey = keySharing.ShareOrganizationKeyWithMember(org.Id.ToString(), userKeys.PublicKey);
         var ownerOrgUser = org.CreateOrganizationUserWithKey(
             owner, OrganizationUserType.Owner, OrganizationUserStatusType.Confirmed, ownerOrgKey);
 
@@ -42,7 +47,7 @@ internal sealed class CreateOwnerStep : IStep
         context.Users.Add(owner);
         context.OrganizationUsers.Add(ownerOrgUser);
         context.Registry.HardenedOrgUserIds.Add(ownerOrgUser.Id);
-        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(owner.Id, ownerOrgUser.Id, userKeys.Key));
+        context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(owner.Id, ownerOrgUser.Id, userKeys.UserKey));
         context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(owner, ownerOrgUser, userKeys));
     }
 }

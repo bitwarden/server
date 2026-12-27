@@ -5,7 +5,6 @@ using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
-using Bit.RustSDK;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -70,7 +69,7 @@ public class SingleOrganizationScene(
                 $"User {request.OwnerUserId} has no public key; cannot encrypt the organization key for the owner.");
         }
 
-        var orgKeys = RustSdkService.GenerateOrganizationKeys();
+        var orgKeys = OrganizationSeeder.MakeKeys(user.PublicKey);
 
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed
@@ -79,8 +78,8 @@ public class SingleOrganizationScene(
                 Domain = request.Domain,
                 Seats = request.Seats,
                 PlanType = request.PlanType,
-                PublicKey = orgKeys.PublicKey,
-                PrivateKey = orgKeys.PrivateKey,
+                PublicKey = orgKeys.KeyPair.PublicKey,
+                PrivateKey = orgKeys.KeyPair.WrappedPrivateKey,
                 Overrides = request.Overrides,
                 Gateway = request.Gateway,
                 GatewayCustomerId = request.GatewayCustomerId,
@@ -93,12 +92,11 @@ public class SingleOrganizationScene(
 
         await organizationRepository.CreateAsync(organization);
 
-        var ownerOrgKey = RustSdkService.GenerateUserOrganizationKey(user.PublicKey, orgKeys.Key);
         var organizationUser = organization.CreateOrganizationUserWithKey(
             user,
             OrganizationUserType.Owner,
             OrganizationUserStatusType.Confirmed,
-            ownerOrgKey);
+            orgKeys.EncapsulatedOrganizationKey);
 
         organizationUser.AccessSecretsManager = organization.UseSecretsManager;
 
@@ -121,7 +119,7 @@ public class SingleOrganizationScene(
                 OrganizationId = organization.Id,
                 OrganizationUserId = organizationUser.Id,
                 ApiKey = apiKey.ApiKey,
-                OrganizationKeyB64 = orgKeys.Key
+                OrganizationKeyB64 = orgKeys.OrganizationKey
             },
             mangleMap: manglerService.GetMangleMap());
     }

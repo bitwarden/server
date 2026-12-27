@@ -1,5 +1,4 @@
 ﻿using Bit.Core.Billing.Enums;
-using Bit.RustSDK;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
@@ -82,7 +81,6 @@ internal sealed class CreateOrganizationStep : IStep
         }
 
         var seats = ResolveSeats(_seats, _planType, domain);
-        var orgKeys = RustSdkService.GenerateOrganizationKeys();
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed
             {
@@ -90,14 +88,11 @@ internal sealed class CreateOrganizationStep : IStep
                 Domain = domain,
                 Seats = seats,
                 PlanType = _planType,
-                PublicKey = orgKeys.PublicKey,
-                PrivateKey = orgKeys.PrivateKey,
                 Overrides = _overrides
             },
             context.Mangler);
 
         context.Organization = organization;
-        context.OrgKeys = orgKeys;
         context.Domain = domain;
 
         context.Organizations.Add(organization);
