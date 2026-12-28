@@ -1,4 +1,6 @@
-﻿using Bit.Services.Pam.Governance.Logic;
+﻿using Bit.Pam.Models;
+using Bit.Services.Pam.Governance.Logic;
+using Bit.Services.Pam.Governance.Models;
 using Xunit;
 using static Bit.Services.Pam.Test.Governance.GovernanceTestData;
 
@@ -7,14 +9,14 @@ namespace Bit.Services.Pam.Test.Governance.Logic;
 public class GatingGapFinderTests
 {
     // Collections 1 and 2 are governed by enabled rule 10; 3 and 4 are ungoverned; 5 is listed only by disabled rule 11.
-    private static readonly IReadOnlyList<Bit.Pam.Models.AccessRuleDetails> _rules =
+    private static readonly IReadOnlyList<AccessRuleDetails> _rules =
     [
         Rule(10, enabled: true, 1, 2),
         Rule(11, enabled: false, 5),
     ];
 
-    private static IReadOnlyList<Bit.Services.Pam.Governance.Models.GatingGap> Find(
-        Dictionary<byte, byte[]> ciphers, IEnumerable<Bit.Pam.Models.AccessRuleDetails>? rules = null) =>
+    private static IReadOnlyList<GatingGap> Find(
+        Dictionary<byte, byte[]> ciphers, IEnumerable<AccessRuleDetails>? rules = null) =>
         GatingGapFinder.Find(Inventory(rules ?? _rules, [1, 2, 3, 4, 5], ciphers));
 
     [Fact]
@@ -36,7 +38,7 @@ public class GatingGapFinderTests
     }
 
     [Fact]
-    public void Find_ItemInTwoGatedCollections_IsNotAGap()
+    public void Find_TwoCollectionsUnderTheSameRule_IsNotAGap()
     {
         Assert.Empty(Find(new() { [100] = [1, 2] }));
     }
@@ -59,12 +61,10 @@ public class GatingGapFinderTests
     }
 
     [Fact]
-    public void Find_ARuleCoveringBothCollections_DoesNotMakeAGapAndReportsOneRuleWhenOneSideIsUngated()
+    public void Find_GatedCollectionsSharingARule_ListsTheRuleOnce()
     {
-        // 1 and 2 share rule 10, so [1,2] is fully gated; adding ungated 3 makes a gap with the rule listed once.
-        var gap = Assert.Single(Find(new() { [100] = [1, 2], [101] = [1, 2, 3] }));
+        var gap = Assert.Single(Find(new() { [100] = [1, 2, 3] }));
 
-        Assert.Equal(Id(101), gap.CipherId);
         Assert.Equal([Id(1), Id(2)], gap.GatedCollectionIds);
         Assert.Equal([Id(10)], gap.GatingRuleIds);
     }
@@ -119,22 +119,24 @@ public class GatingGapFinderTests
     }
 
     [Fact]
-    public void Find_TrashedItemsAreNotInTheInventory_SoTheyAreNeverReported()
+    public void Find_ItemOnlyInDefaultUserCollections_IsNotAGap()
     {
-        // The loader drops a soft-deleted item, so the finder cannot see it; the loader test pins that.
-        Assert.Empty(Find(new()));
+        // 8 and 9 are default user collections; a rule governs 8, but there is no shared collection.
+        Assert.Empty(Find(new() { [100] = [8, 9] }, [Rule(13, enabled: true, 8)]));
     }
 
     [Fact]
     public void Find_GapCountMatchesTheSummary()
     {
-        var inventory = Inventory(_rules, [1, 2, 3, 4], new()
+        // 8 and 9 are default user collections, so item 105 has no shared collection and neither side counts it.
+        var inventory = Inventory([.. _rules, Rule(13, enabled: true, 8)], [1, 2, 3, 4], new()
         {
             [100] = [1],
             [101] = [1, 3],
             [102] = [2, 4],
             [103] = [3],
             [104] = [1, 9],
+            [105] = [8, 9],
         });
 
         Assert.Equal(

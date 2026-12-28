@@ -7,15 +7,16 @@ namespace Bit.Services.Pam.Governance.Logic;
 /// </summary>
 /// <remarks>
 /// <para>
-/// An item is a gating gap when it is a live organization item in two or more collections, at least one governed by an
-/// enabled rule and at least one governed by none. This is the same "every path must gate" view the lease engine takes
-/// (<c>GoverningRuleResolver</c>): any ungated path means nothing governs the item for the member who reaches it.
+/// An item is a gating gap when it is a live organization item in at least one shared collection, with at least one of
+/// its collections governed by an enabled rule and at least one governed by none. This is the same "every path must
+/// gate" view the lease engine takes (<c>GoverningRuleResolver</c>): any ungated path means nothing governs the item
+/// for the member who reaches it.
 /// </para>
 /// <para>
 /// Items in the trash are excluded; they are not in the inventory. Personal items are never in a collection. Archiving
 /// is a per-member view and does not change who reaches the item, so archived items are included. Every collection
-/// counts as a path, default user collections included, because the engine does not distinguish them; a collection
-/// listed only by a disabled rule is ungated.
+/// counts as a path, default user collections included, because the engine does not distinguish them, but an item only
+/// in default user collections is left out, as in the summary. A collection listed only by a disabled rule is ungated.
 /// </para>
 /// </remarks>
 public static class GatingGapFinder
@@ -28,19 +29,15 @@ public static class GatingGapFinder
 
         foreach (var (cipherId, collectionIds) in inventory.CollectionIdsByCipherId)
         {
-            if (collectionIds.Count < 2)
+            if (ItemGatingClassifier.Classify(governed, collectionIds, inventory.SharedCollectionIds) != ItemGating.Gapped)
             {
                 continue;
             }
 
-            var gated = collectionIds.Where(governed.IsGoverned).OrderBy(id => id).ToList();
-            var ungated = collectionIds.Where(id => !governed.IsGoverned(id)).OrderBy(id => id).ToList();
-            if (gated.Count == 0 || ungated.Count == 0)
-            {
-                continue;
-            }
-
-            var ruleIds = gated.SelectMany(governed.EnabledRuleIds).Distinct().OrderBy(id => id).ToList();
+            var paths = collectionIds.OrderBy(id => id).ToLookup(governed.IsGoverned);
+            var gated = paths[true].ToList();
+            var ungated = paths[false].ToList();
+            var ruleIds = gated.Select(governed.GoverningRuleId).OfType<Guid>().Distinct().OrderBy(id => id).ToList();
             gaps.Add(new GatingGap(cipherId, gated, ungated, ruleIds));
         }
 

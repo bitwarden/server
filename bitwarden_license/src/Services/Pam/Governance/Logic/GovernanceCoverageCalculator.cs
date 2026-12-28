@@ -24,18 +24,18 @@ public static class GovernanceCoverageCalculator
         var itemsGapped = 0;
         foreach (var collectionIds in inventory.CollectionIdsByCipherId.Values)
         {
-            if (!collectionIds.Any(inventory.SharedCollectionIds.Contains))
+            var gating = ItemGatingClassifier.Classify(governed, collectionIds, inventory.SharedCollectionIds);
+            if (gating == ItemGating.NotCounted)
             {
                 continue;
             }
 
             itemsTotal++;
-            var gatedPaths = collectionIds.Count(governed.IsGoverned);
-            if (gatedPaths == collectionIds.Count)
+            if (gating == ItemGating.Gated)
             {
                 itemsGated++;
             }
-            else if (gatedPaths > 0)
+            else if (gating == ItemGating.Gapped)
             {
                 itemsGapped++;
             }

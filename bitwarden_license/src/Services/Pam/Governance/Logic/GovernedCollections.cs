@@ -8,7 +8,7 @@ namespace Bit.Services.Pam.Governance.Logic;
 /// </summary>
 public sealed class GovernedCollections
 {
-    private readonly Dictionary<Guid, List<Guid>> _enabledRuleIdsByCollection = [];
+    private readonly Dictionary<Guid, Guid> _ruleIdByCollection = [];
 
     public GovernedCollections(IEnumerable<AccessRuleDetails> rules)
     {
@@ -16,19 +16,14 @@ public sealed class GovernedCollections
         {
             foreach (var collectionId in rule.CollectionIds)
             {
-                if (!_enabledRuleIdsByCollection.TryGetValue(collectionId, out var ruleIds))
-                {
-                    _enabledRuleIdsByCollection[collectionId] = ruleIds = [];
-                }
-
-                ruleIds.Add(rule.Id);
+                _ruleIdByCollection[collectionId] = rule.Id;
             }
         }
     }
 
-    public bool IsGoverned(Guid collectionId) => _enabledRuleIdsByCollection.ContainsKey(collectionId);
+    public bool IsGoverned(Guid collectionId) => _ruleIdByCollection.ContainsKey(collectionId);
 
-    /// <summary>The enabled rules listing the collection; empty for an ungoverned one.</summary>
-    public IReadOnlyList<Guid> EnabledRuleIds(Guid collectionId) =>
-        _enabledRuleIdsByCollection.TryGetValue(collectionId, out var ruleIds) ? ruleIds : [];
+    /// <summary>The enabled rule governing the collection, or null. A collection links to at most one rule.</summary>
+    public Guid? GoverningRuleId(Guid collectionId) =>
+        _ruleIdByCollection.TryGetValue(collectionId, out var ruleId) ? ruleId : null;
 }
