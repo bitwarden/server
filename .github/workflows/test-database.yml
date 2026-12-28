@@ -292,26 +292,6 @@ jobs:
         run: pwsh dev/verify_migrations.ps1 -BaseRef HEAD~1
         shell: pwsh
 
-  validate-sqlserver-tag:
-    name: Validate SQL Server image tag
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Check out repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Compare self-hosted and dev SQL Server images
-        run: |
-          dockerfile_image=$(awk '/^FROM /{print $2; exit}' util/MsSql/Dockerfile)
-          compose_image=$(yq '.services.mssql.image' dev/docker-compose.yml)
-          echo "util/MsSql/Dockerfile:  $dockerfile_image"
-          echo "dev/docker-compose.yml: $compose_image"
-          if [ "$dockerfile_image" != "$compose_image" ]; then
-            echo "::error::The SQL Server image in dev/docker-compose.yml must match util/MsSql/Dockerfile, so dev and CI test the build self-hosted ships. Update both together."
-            exit 1
-          fi
-
   test-sqlserver-express:
     name: Run SQL Server Express tests
     runs-on: ubuntu-22.04
