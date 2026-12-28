@@ -300,6 +300,30 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Execute_Options_SecretsManagerCounts_SeedThatManyAsync()
+    {
+        var orchestrator = NewOrchestrator(
+            new NoOpManglerService(),
+            mapper: CreateRealMapper(),
+            attachmentStorageService: new NoopAttachmentStorageService());
+        var options = new OrganizationVaultOptions
+        {
+            Name = "Counts Org",
+            Domain = "counts.example",
+            Users = 0,
+            Projects = 5,
+            Secrets = 40,
+            MachineAccounts = 3,
+            Overrides = new OrganizationOverrides { SecretsManager = new SecretsManagerOptions() }
+        };
+
+        var result = await orchestrator.ExecuteAsync(options);
+
+        Assert.Equal((5, 40, 3), (result.ProjectsCount, result.SecretsCount, result.MachineAccountsCount));
+        Assert.Equal((5, 40, 3), (_db.Project.Count(), _db.Secret.Count(), _db.ServiceAccount.Count()));
+    }
+
+    [Fact]
     public async Task Execute_Individual_CredentialsReachTheResultAsync()
     {
         var orchestrator = NewFullPipelineOrchestrator(new RecordingUserStripeBillingService());

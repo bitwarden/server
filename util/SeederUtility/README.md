@@ -53,6 +53,12 @@ Add `--use-sm` for an org with Secrets Manager seats. Every member the run seeds
 dotnet run -- organization -n "SM Org" -d smorg.example -u 5 --use-sm --mangle
 ```
 
+Add `--sm-projects`, `--sm-secrets` and `--sm-machine-accounts` to generate data in it. Without `--sm-projects`, no secret is in a project. Members have no access to the generated data, so log in as the owner to see it.
+
+```bash
+dotnet run -- organization -n "SM Org" -d smorg.example -u 5 --use-sm --sm-projects 5 --sm-secrets 40 --sm-machine-accounts 3 --mangle
+```
+
 Seats default to the org's seats, or 2 on the Free plan, and the machine account limit defaults to the plan's base. Set them with `--sm-seats` and `--sm-machine-account-limit`. A plan without Secrets Manager, or numbers that don't fit the org or the plan, stop the run with an error that names the problem.
 
 Add `--stripe-billing` for an org whose subscription pages actually work — see [Stripe billing](#stripe-billing) below.

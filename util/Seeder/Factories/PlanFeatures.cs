@@ -188,6 +188,8 @@ public static class PlanFeatures
     internal static int? ResolveMachineAccountLimit(PlanType planType, int? machineAccountLimit) =>
         machineAccountLimit ?? SecretsManagerBase(planType)?.MachineAccounts;
 
+    internal static int? ResolveProjectLimit(PlanType planType) => planType is PlanType.Free ? 3 : null;
+
     private static int? ResolveSmSeats(int? smSeats, int? fixedSeats, int? seats) => smSeats ?? fixedSeats ?? seats;
 
     /// <summary>

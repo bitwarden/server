@@ -230,12 +230,12 @@
     },
     "secrets": {
       "type": "object",
-      "description": "Secrets Manager projects and secrets. Use 'fixture' for a named fixture, or 'count' and 'projects' for generated data. Requires 'organization.secretsManager'.",
+      "description": "Secrets Manager projects, secrets and machine accounts. Use 'fixture' for a named fixture, or 'count', 'projects' and 'machineAccounts' for generated data. Requires 'organization.secretsManager'.",
       "additionalProperties": false,
       "properties": {
         "fixture": {
           "type": "string",
-          "description": "Name of a secrets fixture file (e.g., 'enterprise-basic'). Wins over 'count' and 'projects'."
+          "description": "Name of a secrets fixture file (e.g., 'enterprise-basic'). Wins over 'count', 'projects' and 'machineAccounts'."
         },
         "count": {
           "type": "integer",
@@ -246,6 +246,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "Number of projects to generate. With 0, every generated secret is in no project."
+        },
+        "machineAccounts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of machine accounts to generate, without access tokens or access policies. It can't exceed the organization's machine account limit."
         }
       }
     },

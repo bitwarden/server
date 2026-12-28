@@ -100,6 +100,15 @@ public class OrganizationArgs : IArgumentModel
     [Option("sm-machine-account-limit", Description = "Secrets Manager machine account limit (default: the plan's base: 50 on enterprise and teams-annually, 20 on teams-monthly and teams-starter, 3 on free). Requires --use-sm.")]
     public int? SmMachineAccountLimit { get; set; }
 
+    [Option("sm-projects", Description = "Number of Secrets Manager projects to create (default: 0). Requires --use-sm.")]
+    public int? SmProjects { get; set; }
+
+    [Option("sm-secrets", Description = "Number of Secrets Manager secrets to create (default: 0). Without --sm-projects, none is in a project. Requires --use-sm.")]
+    public int? SmSecrets { get; set; }
+
+    [Option("sm-machine-accounts", Description = "Number of Secrets Manager machine accounts to create, up to the machine account limit (default: 0). They have no access tokens or access policies. Requires --use-sm.")]
+    public int? SmMachineAccounts { get; set; }
+
     [Option("stripe-billing", Description = "Create a real Stripe test-environment customer and subscription for the organization. Requires a sk_test_ key and pricingUri; not valid with --plan-type free.")]
     public bool StripeBilling { get; set; }
 
@@ -154,10 +163,22 @@ public class OrganizationArgs : IArgumentModel
                 "The Free plan has no Stripe subscription. Choose a paid --plan-type or drop --stripe-billing.");
         }
 
-        if (!UseSecretsManager && (SmSeats.HasValue || SmMachineAccountLimit.HasValue))
+        if (!UseSecretsManager)
         {
-            throw new ArgumentException(
-                "--sm-seats and --sm-machine-account-limit only apply to Secrets Manager. Add --use-sm or drop them.");
+            (string Name, int? Value)[] smFlags =
+            [
+                ("--sm-seats", SmSeats),
+                ("--sm-machine-account-limit", SmMachineAccountLimit),
+                ("--sm-projects", SmProjects),
+                ("--sm-secrets", SmSecrets),
+                ("--sm-machine-accounts", SmMachineAccounts)
+            ];
+            var given = smFlags.Where(f => f.Value.HasValue).Select(f => f.Name).ToList();
+            if (given.Count > 0)
+            {
+                throw new ArgumentException(
+                    $"Only a Secrets Manager organization can use {string.Join(", ", given)}. Add --use-sm or drop them.");
+            }
         }
 
         if (KdfIterations < 5_000)
@@ -177,6 +198,9 @@ public class OrganizationArgs : IArgumentModel
         Domain = Domain,
         Users = Users,
         Ciphers = Ciphers ?? 0,
+        Projects = SmProjects ?? 0,
+        Secrets = SmSecrets ?? 0,
+        MachineAccounts = SmMachineAccounts ?? 0,
         Groups = Groups ?? 0,
         Collections = Collections ?? 0,
         ClaimedDomains = ClaimedDomains ?? [],
