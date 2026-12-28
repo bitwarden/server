@@ -961,6 +961,80 @@ public class SecretsControllerTests : IClassFixture<ApiApplicationFactory>, IAsy
         Assert.Null(result.Secrets);
     }
 
+    [Fact]
+    public async Task Create_SecretExpirationFlagOff_IgnoresExpiresAt()
+    {
+        var (organizationUser, request) = await SetupSecretCreateRequestAsync(false);
+        // A past date would be turned away with the flag on. With it off, the date is just left out.
+        request.ExpiresAt = DateTime.UtcNow.AddDays(-1);
+
+        var response = await _client.PostAsJsonAsync($"/organizations/{organizationUser.OrganizationId}/secrets", request);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<SecretResponseModel>();
+
+        Assert.Null(result!.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+        Assert.Null((await _secretRepository.GetByIdAsync(result.Id)).ExpiresAt);
+    }
+
+    [Fact]
+    public async Task Update_SecretExpirationFlagOff_LeavesSavedDateAloneAndReturnsNone()
+    {
+        var (org, _) = await _organizationHelper.Initialize(true, true, true);
+        await _loginHelper.LoginAsync(_email);
+        // A date saved while the flag was on, before it was turned off again.
+        var savedDate = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var secret = await _secretRepository.CreateWithInitialVersionAsync(new Secret
+        {
+            OrganizationId = org.Id,
+            Key = _mockEncryptedString,
+            Value = _mockEncryptedString,
+            Note = _mockEncryptedString,
+            ExpiresAt = savedDate
+        });
+
+        var request = new SecretUpdateRequestModel
+        {
+            Key = _mockEncryptedString,
+            Value = _mockEncryptedString,
+            Note = _mockEncryptedString,
+            ExpiresAt = null,
+            ExpiresAtChanged = true
+        };
+        var response = await _client.PutAsJsonAsync($"/secrets/{secret.Id}", request);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<SecretResponseModel>();
+
+        Assert.Null(result!.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+        Assert.Equal(savedDate, (await _secretRepository.GetByIdAsync(secret.Id)).ExpiresAt);
+    }
+
+    [Fact]
+    public async Task GetAndList_SecretExpirationFlagOff_ReturnNoDateAndNoStatus()
+    {
+        var (org, _) = await _organizationHelper.Initialize(true, true, true);
+        await _loginHelper.LoginAsync(_email);
+        var secret = await _secretRepository.CreateWithInitialVersionAsync(new Secret
+        {
+            OrganizationId = org.Id,
+            Key = _mockEncryptedString,
+            Value = _mockEncryptedString,
+            Note = _mockEncryptedString,
+            ExpiresAt = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        });
+
+        var getResult = await _client.GetFromJsonAsync<SecretResponseModel>($"/secrets/{secret.Id}");
+        Assert.Null(getResult!.ExpiresAt);
+        Assert.Null(getResult.ExpirationStatus);
+
+        var listResult = await _client.GetFromJsonAsync<SecretWithProjectsListResponseModel>(
+            $"/organizations/{org.Id}/secrets");
+        var listed = Assert.Single(listResult!.Secrets);
+        Assert.Null(listed.ExpiresAt);
+        Assert.Null(listed.ExpirationStatus);
+    }
+
     private async Task<(Project Project, List<Guid> secretIds)> CreateSecretsAsync(Guid orgId, int numberToCreate = 3)
     {
         var project = await _projectRepository.CreateAsync(new Project

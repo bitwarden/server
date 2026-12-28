@@ -1,4 +1,5 @@
 ﻿using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -7,6 +8,7 @@ using Bit.Core.SecretsManager.Commands.Trash.Interfaces;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Services;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,6 +23,7 @@ public class TrashController : Controller
     private readonly IRestoreTrashCommand _restoreTrashCommand;
     private readonly IUserService _userService;
     private readonly IEventService _eventService;
+    private readonly IFeatureService _featureService;
 
     public TrashController(
         ICurrentContext currentContext,
@@ -28,8 +31,10 @@ public class TrashController : Controller
         IEmptyTrashCommand emptyTrashCommand,
         IRestoreTrashCommand restoreTrashCommand,
         IUserService userService,
-        IEventService eventService)
+        IEventService eventService,
+        IFeatureService featureService)
     {
+        _featureService = featureService;
         _currentContext = currentContext;
         _secretRepository = secretRepository;
         _emptyTrashCommand = emptyTrashCommand;
@@ -52,7 +57,8 @@ public class TrashController : Controller
         }
 
         var secrets = await _secretRepository.GetManyDetailsByOrganizationIdInTrashAsync(organizationId);
-        return new SecretWithProjectsListResponseModel(secrets);
+        return new SecretWithProjectsListResponseModel(secrets,
+            _featureService.IsEnabled(FeatureFlagKeys.SecretExpiration));
     }
 
     [HttpPost("secrets/{organizationId}/trash/empty")]
