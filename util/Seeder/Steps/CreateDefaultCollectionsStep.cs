@@ -12,6 +12,7 @@ using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -81,14 +82,14 @@ internal sealed class CreateDefaultCollectionsStep(
         context.Collections.AddRange(collections);
         context.CollectionUsers.AddRange(collectionUsers);
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingDefaultCollections, total));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingDefaultCollections, total));
 
         if (total > 0)
         {
             AddMigratedItems(context, collections, activeCounts, itemCounts, total, orgId, orgKey, generator, progress);
         }
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingDefaultCollections));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingDefaultCollections));
     }
 
     private void AddMigratedItems(
@@ -100,7 +101,7 @@ internal sealed class CreateDefaultCollectionsStep(
         Guid orgId,
         string orgKey,
         GeneratorContext generator,
-        IProgress<SeederProgressEvent>? progress)
+        IProgress<ProgressEvent>? progress)
     {
         var typeDistribution = typeDist ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = PasswordDistributions.Realistic;
@@ -161,7 +162,7 @@ internal sealed class CreateDefaultCollectionsStep(
                 localTicked += count;
                 if (progress is not null && localTicked >= batchSize)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingDefaultCollections, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingDefaultCollections, localTicked));
                     localTicked = 0;
                 }
                 return localTicked;
@@ -170,7 +171,7 @@ internal sealed class CreateDefaultCollectionsStep(
             {
                 if (progress is not null && localTicked > 0)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingDefaultCollections, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingDefaultCollections, localTicked));
                 }
             });
 

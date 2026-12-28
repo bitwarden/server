@@ -5,6 +5,7 @@ using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -75,7 +76,7 @@ internal sealed class CreateUsersStep(
 
         var results = new (User User, OrganizationUser OrgUser, UserKeys Keys, bool IsConfirmed)[count];
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingUsers, count));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingUsers, count));
         var batchSize = Math.Max(1, count / 100);
 
         Parallel.For(
@@ -109,7 +110,7 @@ internal sealed class CreateUsersStep(
                 localTicked++;
                 if (progress is not null && localTicked >= batchSize)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingUsers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingUsers, localTicked));
                     localTicked = 0;
                 }
                 return localTicked;
@@ -118,7 +119,7 @@ internal sealed class CreateUsersStep(
             {
                 if (progress is not null && localTicked > 0)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingUsers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingUsers, localTicked));
                 }
             });
 
@@ -154,7 +155,7 @@ internal sealed class CreateUsersStep(
         context.Registry.UserDigests.AddRange(userDigests);
         context.Registry.UserCredentials.AddRange(userCredentials);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingUsers));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingUsers));
     }
 
     private static Distribution<OrganizationUserStatusType> ResolveStatusMix(

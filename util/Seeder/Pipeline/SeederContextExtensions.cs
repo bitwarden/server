@@ -1,5 +1,6 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Services;
+using Bit.Seeder.Progress;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,12 +46,8 @@ internal static class SeederContextExtensions
         internal string? OwnerEmailOverride =>
             context.Settings.OwnerEmailOverride;
 
-        /// <summary>
-        /// Resolves the optional progress reporter. Returns null when no UI is attached.
-        /// Callers should null-check before constructing events to keep the no-reporter path allocation-free.
-        /// </summary>
-        internal IProgress<SeederProgressEvent>? Progress =>
-            context.Services.GetService<IProgress<SeederProgressEvent>>();
+        internal IProgress<ProgressEvent>? Progress =>
+            context.Services.GetService<IProgress<ProgressEvent>>();
     }
 }
 

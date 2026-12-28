@@ -5,6 +5,7 @@ using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -38,8 +39,8 @@ internal sealed class CreateCollectionsStep : IStep
         {
             var orgStructure = OrgStructures.GetStructure(_structure.Value);
             var unitCount = orgStructure.Units.Length;
-            progress?.Report(new PhaseStarted(SeederPhases.CreatingCollections, unitCount));
-            var structTicker = new ProgressTicker(progress, SeederPhases.CreatingCollections, unitCount);
+            progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingCollections, unitCount));
+            var structTicker = new ProgressTicker(progress, PhaseNames.CreatingCollections, unitCount);
             collections = new List<Collection>(unitCount);
             foreach (var unit in orgStructure.Units)
             {
@@ -50,8 +51,8 @@ internal sealed class CreateCollectionsStep : IStep
         }
         else
         {
-            progress?.Report(new PhaseStarted(SeederPhases.CreatingCollections, _count));
-            var countTicker = new ProgressTicker(progress, SeederPhases.CreatingCollections, _count);
+            progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingCollections, _count));
+            var countTicker = new ProgressTicker(progress, PhaseNames.CreatingCollections, _count);
             collections = new List<Collection>(_count);
             for (var i = 0; i < _count; i++)
             {
@@ -68,7 +69,7 @@ internal sealed class CreateCollectionsStep : IStep
 
         if (collections.Count == 0)
         {
-            progress?.Report(new PhaseCompleted(SeederPhases.CreatingCollections));
+            progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingCollections));
             return;
         }
 
@@ -91,7 +92,7 @@ internal sealed class CreateCollectionsStep : IStep
                 }
             }
             context.CollectionUsers.AddRange(collectionUsers);
-            progress?.Report(new PhaseCompleted(SeederPhases.CreatingCollections));
+            progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingCollections));
             return;
         }
 
@@ -112,7 +113,7 @@ internal sealed class CreateCollectionsStep : IStep
             context.CollectionUsers.AddRange(directUsers);
         }
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingCollections));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingCollections));
     }
 
     internal List<CollectionGroup> BuildCollectionGroups(List<Guid> collectionIds, List<Guid> groupIds)

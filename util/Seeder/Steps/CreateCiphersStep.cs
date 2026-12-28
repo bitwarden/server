@@ -5,6 +5,7 @@ using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -57,8 +58,8 @@ internal sealed class CreateCiphersStep : IStep
         var ciphers = new List<Cipher>(seedFile.Items.Count);
         var collectionCiphers = new List<CollectionCipher>();
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingCiphers, seedFile.Items.Count));
-        var ticker = new ProgressTicker(progress, SeederPhases.CreatingCiphers, seedFile.Items.Count);
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingCiphers, seedFile.Items.Count));
+        var ticker = new ProgressTicker(progress, PhaseNames.CreatingCiphers, seedFile.Items.Count);
 
         // Per-item archived/deleted lifecycle state on fixture ciphers. Required because the generated-cipher
         // path applies archive/delete only via density rates, and generated ciphers can never carry attachments
@@ -150,7 +151,7 @@ internal sealed class CreateCiphersStep : IStep
         context.Ciphers.AddRange(ciphers);
         context.CollectionCiphers.AddRange(collectionCiphers);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingCiphers));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingCiphers));
     }
 
     /// <summary>

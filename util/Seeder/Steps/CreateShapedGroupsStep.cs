@@ -3,6 +3,7 @@ using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -35,7 +36,7 @@ internal sealed class CreateShapedGroupsStep(int count, SeedPresetAccessShape ac
         var hotSizes = _shape.HotGroupSizes ?? [];
         var regularSizes = DrawRegularSizes(RegularGroupCount(count, hotSizes.Count, everyoneRate > 0), random);
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingGroups, count));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingGroups, count));
 
         var build = new ShapedGroupBuild(context.Registry, orgId, _shape, accessShape.Departments, random);
         if (everyoneRate > 0)
@@ -46,8 +47,8 @@ internal sealed class CreateShapedGroupsStep(int count, SeedPresetAccessShape ac
         build.AddRegularGroups(regularSizes, _shape.NestedGroupRate ?? 0);
         build.CommitTo(context);
 
-        progress?.Report(new PhaseAdvanced(SeederPhases.CreatingGroups, count));
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingGroups));
+        progress?.Report(new PhaseAdvancedEvent(PhaseNames.CreatingGroups, count));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingGroups));
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 ﻿using Bit.Seeder.Models;
+using Bit.Seeder.Progress;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bit.Seeder.Pipeline;
@@ -84,20 +85,20 @@ internal sealed class RecipeExecutor
             context.Secrets.Count);
 
         var progress = context.Progress;
-        progress?.Report(new PhaseStarted(SeederPhases.CommittingToDatabase, null));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CommittingToDatabase, null));
         try
         {
             _committer.Commit(context);
         }
         finally
         {
-            progress?.Report(new PhaseCompleted(SeederPhases.CommittingToDatabase));
+            progress?.Report(new PhaseCompletedEvent(PhaseNames.CommittingToDatabase));
         }
 
         var postCommit = steps.Where(s => s.IsPostCommit).ToList();
         if (postCommit.Count > 0)
         {
-            progress?.Report(new PhaseStarted(SeederPhases.PostCommit, null));
+            progress?.Report(new PhaseStartedEvent(PhaseNames.PostCommit, null));
             try
             {
                 foreach (var step in postCommit)
@@ -107,7 +108,7 @@ internal sealed class RecipeExecutor
             }
             finally
             {
-                progress?.Report(new PhaseCompleted(SeederPhases.PostCommit));
+                progress?.Report(new PhaseCompletedEvent(PhaseNames.PostCommit));
             }
         }
 
