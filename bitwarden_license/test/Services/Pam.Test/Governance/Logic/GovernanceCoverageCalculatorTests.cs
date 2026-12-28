@@ -32,10 +32,16 @@ public class GovernanceCoverageCalculatorTests
             sharedCollections: [Gated, Bare, AlsoBare],
             ciphers: new()
             {
-                [20] = [Gated], [21] = [Gated], [22] = [Gated], [23] = [Gated], // gated
-                [24] = [Gated, Bare], [25] = [Gated, AlsoBare],                   // gapped
-                [26] = [Bare], [27] = [AlsoBare], [28] = [Bare, AlsoBare],        // ungated only
-                [29] = [],                                                        // in no collection
+                [20] = [Gated],            // gated
+                [21] = [Gated],            // gated
+                [22] = [Gated],            // gated
+                [23] = [Gated],            // gated
+                [24] = [Gated, Bare],      // gapped
+                [25] = [Gated, AlsoBare],  // gapped
+                [26] = [Bare],             // ungated only
+                [27] = [AlsoBare],         // ungated only
+                [28] = [Bare, AlsoBare],   // ungated only
+                [29] = [],                 // in no collection
             });
 
         var coverage = GovernanceCoverageCalculator.Calculate(inventory);
@@ -150,8 +156,12 @@ public class GovernanceCoverageCalculatorTests
             sharedCollections: [Gated, Bare, AlsoBare],
             ciphers: new()
             {
-                [20] = [Gated], [21] = [Gated, Bare], [22] = [Bare], [23] = [Gated, MyItems],
-                [24] = [AlsoBare, MyItems], [25] = [],
+                [20] = [Gated],
+                [21] = [Gated, Bare],
+                [22] = [Bare],
+                [23] = [Gated, MyItems],
+                [24] = [AlsoBare, MyItems],
+                [25] = [],
             });
 
         var coverage = GovernanceCoverageCalculator.Calculate(inventory);
