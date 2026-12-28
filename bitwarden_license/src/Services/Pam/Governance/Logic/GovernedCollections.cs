@@ -8,15 +8,27 @@ namespace Bit.Services.Pam.Governance.Logic;
 /// </summary>
 public sealed class GovernedCollections
 {
-    private readonly HashSet<Guid> _governedCollectionIds;
+    private readonly Dictionary<Guid, List<Guid>> _enabledRuleIdsByCollection = [];
 
     public GovernedCollections(IEnumerable<AccessRuleDetails> rules)
     {
-        _governedCollectionIds = rules
-            .Where(r => r.Enabled)
-            .SelectMany(r => r.CollectionIds)
-            .ToHashSet();
+        foreach (var rule in rules.Where(r => r.Enabled))
+        {
+            foreach (var collectionId in rule.CollectionIds)
+            {
+                if (!_enabledRuleIdsByCollection.TryGetValue(collectionId, out var ruleIds))
+                {
+                    _enabledRuleIdsByCollection[collectionId] = ruleIds = [];
+                }
+
+                ruleIds.Add(rule.Id);
+            }
+        }
     }
 
-    public bool IsGoverned(Guid collectionId) => _governedCollectionIds.Contains(collectionId);
+    public bool IsGoverned(Guid collectionId) => _enabledRuleIdsByCollection.ContainsKey(collectionId);
+
+    /// <summary>The enabled rules listing the collection; empty for an ungoverned one.</summary>
+    public IReadOnlyList<Guid> EnabledRuleIds(Guid collectionId) =>
+        _enabledRuleIdsByCollection.TryGetValue(collectionId, out var ruleIds) ? ruleIds : [];
 }

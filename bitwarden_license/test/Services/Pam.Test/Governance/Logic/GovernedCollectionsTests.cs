@@ -46,4 +46,14 @@ public class GovernedCollectionsTests
 
         Assert.False(governed.IsGoverned(Id(10)));
     }
+
+    [Fact]
+    public void EnabledRuleIds_ReturnsOnlyTheEnabledRulesListingTheCollection()
+    {
+        var governed = new GovernedCollections(
+            [Rule(1, enabled: true, 10), Rule(2, enabled: false, 10), Rule(3, enabled: true, 10, 11)]);
+
+        Assert.Equal([Id(1), Id(3)], governed.EnabledRuleIds(Id(10)));
+        Assert.Empty(governed.EnabledRuleIds(Id(99)));
+    }
 }
