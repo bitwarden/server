@@ -95,6 +95,12 @@ public sealed class SeederContext(IServiceProvider services)
 
     internal List<SecretVersion> SecretVersions { get; } = [];
 
+    internal List<ServiceAccount> ServiceAccounts { get; } = [];
+
+    internal List<ApiKey> ApiKeys { get; } = [];
+
+    internal List<BaseAccessPolicy> AccessPolicies { get; } = [];
+
     internal EntityRegistry Registry { get; } = new();
 
     internal GeneratorContext? Generator { get; set; }

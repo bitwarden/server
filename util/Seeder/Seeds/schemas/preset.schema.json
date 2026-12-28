@@ -674,6 +674,26 @@
         }
       }
     },
+    "secretsManagerGrants": {
+      "type": "array",
+      "description": "Gives roster members and groups access to the secrets fixture's projects and machine accounts. Each entry names one 'user' or 'group', and one 'project' or 'machineAccount'.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "allOf": [
+          { "oneOf": [{ "required": ["user"] }, { "required": ["group"] }] },
+          { "oneOf": [{ "required": ["project"] }, { "required": ["machineAccount"] }] }
+        ],
+        "properties": {
+          "user": { "type": "string", "minLength": 1, "description": "User email prefix (e.g., 'john.doe') from the roster." },
+          "group": { "type": "string", "minLength": 1, "description": "Group name from the roster." },
+          "project": { "type": "string", "minLength": 1, "description": "Project name from the secrets fixture." },
+          "machineAccount": { "type": "string", "minLength": 1, "description": "Machine account name from the secrets fixture." },
+          "read": { "const": true, "default": true, "description": "Read access. Every grant has it." },
+          "write": { "type": "boolean", "default": false, "description": "Write access." }
+        }
+      }
+    },
     "kdfIterations": {
       "type": "integer",
       "minimum": 5000,

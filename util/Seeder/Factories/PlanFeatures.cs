@@ -185,6 +185,9 @@ public static class PlanFeatures
         }
     }
 
+    internal static int? ResolveMachineAccountLimit(PlanType planType, int? machineAccountLimit) =>
+        machineAccountLimit ?? SecretsManagerBase(planType)?.MachineAccounts;
+
     private static int? ResolveSmSeats(int? smSeats, int? fixedSeats, int? seats) => smSeats ?? fixedSeats ?? seats;
 
     /// <summary>

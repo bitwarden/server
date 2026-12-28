@@ -22,17 +22,26 @@ public record SeedCredentials
     public required IReadOnlyList<SeededUserCredentials> Users { get; init; }
 
     /// <summary>
-    /// Copies <paramref name="users"/>, so later changes to the source do not alter the result.
+    /// The access tokens of every seeded machine account, empty when the run has none.
+    /// </summary>
+    [JsonPropertyName("accessTokens")]
+    public required IReadOnlyList<SeededAccessToken> AccessTokens { get; init; }
+
+    /// <summary>
+    /// Copies <paramref name="users"/> and <paramref name="accessTokens"/>, so later changes to the sources do not
+    /// alter the result.
     /// </summary>
     internal static SeedCredentials From(
         Organization? organization,
         OrganizationApiKey? apiKey,
         string? organizationKeyB64,
-        IEnumerable<SeededUserCredentials> users) =>
+        IEnumerable<SeededUserCredentials> users,
+        IEnumerable<SeededAccessToken> accessTokens) =>
         new()
         {
             OrganizationApi = OrganizationApiCredentials.From(organization, apiKey),
             OrganizationKeyB64 = organizationKeyB64,
-            Users = [.. users]
+            Users = [.. users],
+            AccessTokens = [.. accessTokens]
         };
 }

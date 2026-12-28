@@ -3,7 +3,7 @@ using System.Text.Json;
 using Bit.Core.Billing.Enums;
 using Bit.Infrastructure.EntityFramework.SecretsManager.Models;
 using Bit.RustSDK;
-using Bit.Seeder.Factories;
+using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
@@ -81,18 +81,18 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
             [
                 new OrganizationAccessPolicyScene.Grant
                 {
-                    GranteeType = AccessPolicySeeder.GranteeType.OrganizationUser,
+                    GranteeType = GranteeType.OrganizationUser,
                     GranteeId = orgUserId,
-                    GrantableType = AccessPolicySeeder.GrantableType.Project,
+                    GrantableType = GrantableType.Project,
                     GrantableId = projectId,
                     Read = true,
                     Write = true
                 },
                 new OrganizationAccessPolicyScene.Grant
                 {
-                    GranteeType = AccessPolicySeeder.GranteeType.ServiceAccount,
+                    GranteeType = GranteeType.ServiceAccount,
                     GranteeId = serviceAccountId,
-                    GrantableType = AccessPolicySeeder.GrantableType.Project,
+                    GrantableType = GrantableType.Project,
                     GrantableId = projectId,
                     Read = true,
                     Write = false
@@ -251,9 +251,9 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
                 [
                     new OrganizationAccessPolicyScene.Grant
                     {
-                        GranteeType = AccessPolicySeeder.GranteeType.OrganizationUser,
+                        GranteeType = GranteeType.OrganizationUser,
                         GranteeId = orgUserId,
-                        GrantableType = AccessPolicySeeder.GrantableType.Project,
+                        GrantableType = GrantableType.Project,
                         GrantableId = Guid.NewGuid()
                     }
                 ]
@@ -295,9 +295,9 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
                 [
                     new OrganizationAccessPolicyScene.Grant
                     {
-                        GranteeType = AccessPolicySeeder.GranteeType.OrganizationUser,
+                        GranteeType = GranteeType.OrganizationUser,
                         GranteeId = Guid.NewGuid(),
-                        GrantableType = AccessPolicySeeder.GrantableType.Project,
+                        GrantableType = GrantableType.Project,
                         GrantableId = projectId
                     }
                 ]
@@ -339,9 +339,9 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
                 [
                     new OrganizationAccessPolicyScene.Grant
                     {
-                        GranteeType = AccessPolicySeeder.GranteeType.Group,
+                        GranteeType = GranteeType.Group,
                         GranteeId = Guid.NewGuid(),
-                        GrantableType = AccessPolicySeeder.GrantableType.Project,
+                        GrantableType = GrantableType.Project,
                         GrantableId = projectId
                     }
                 ]
@@ -382,9 +382,9 @@ public class SecretsManagerSceneTests : IClassFixture<InPlaySeederApiApplication
         Guid orgUserId, Guid projectId, bool write = false) =>
         new()
         {
-            GranteeType = AccessPolicySeeder.GranteeType.OrganizationUser,
+            GranteeType = GranteeType.OrganizationUser,
             GranteeId = orgUserId,
-            GrantableType = AccessPolicySeeder.GrantableType.Project,
+            GrantableType = GrantableType.Project,
             GrantableId = projectId,
             Read = true,
             Write = write

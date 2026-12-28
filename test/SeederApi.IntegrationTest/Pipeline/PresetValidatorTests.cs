@@ -606,6 +606,125 @@ public class PresetValidatorTests
         Assert.Contains("has 4 Secrets Manager projects, but the Free plan allows 3", ex.Message);
     }
 
+    public static TheoryData<MachineAccountsPresetCase> MachineAccountPresetsThatCannotSeed() =>
+    [
+        new()
+        {
+            FixtureGrants = [new SeedMachineAccountGrant { Project = "ci-runners", Read = false }],
+            Expected = "grants machine account 'ci-deploy' access to project 'ci-runners' without read"
+        },
+        new()
+        {
+            PresetGrants =
+            [
+                new SeedSecretsManagerGrant { Group = "Finance", Project = "ci-runners" },
+                new SeedSecretsManagerGrant { Group = "finance", Project = "ci-runners", Write = true }
+            ],
+            Expected = "has two different grants for group 'Finance' on project 'ci-runners'"
+        },
+        new()
+        {
+            FixtureGrants = [new SeedMachineAccountGrant { Project = "ci-runner" }],
+            Expected = "has a grant for machine account 'ci-deploy' on project 'ci-runner', but its fixtures list no project 'ci-runner'"
+        },
+        new()
+        {
+            PresetGrants = [new SeedSecretsManagerGrant { User = "julian.march", Project = "ci-runners" }],
+            Expected = "its fixtures list no user 'julian.march'"
+        },
+        new()
+        {
+            PresetGrants = [new SeedSecretsManagerGrant { Group = "Sales", Project = "ci-runners" }],
+            Expected = "its fixtures list no group 'Sales'"
+        },
+        new()
+        {
+            PresetGrants = [new SeedSecretsManagerGrant { User = "julian.marsh", MachineAccount = "ci-build" }],
+            Expected = "its fixtures list no machine account 'ci-build'"
+        },
+        new()
+        {
+            PresetGrants = [new SeedSecretsManagerGrant { User = "julian.marsh", Group = "Finance", Project = "ci-runners" }],
+            Expected = "entry that names user 'julian.marsh', group 'Finance', project 'ci-runners'"
+        },
+        new()
+        {
+            PresetGrants = [new SeedSecretsManagerGrant { User = "julian.marsh" }],
+            Expected = "entry that names user 'julian.marsh'."
+        },
+        new()
+        {
+            ExtraMachineAccounts = ["ci-deploy"],
+            Expected = "lists 'ci-deploy' more than once in 'machineAccounts'"
+        },
+        new()
+        {
+            ExtraMachineAccounts = [.. Enumerable.Range(1, 60).Select(i => $"agent-{i}")],
+            Expected = "has 61 machine accounts, but the organization's limit is 60"
+        },
+        new()
+        {
+            IsIndividual = true,
+            PresetGrants = [new SeedSecretsManagerGrant { User = "julian.marsh", Project = "ci-runners" }],
+            Expected = "organization-only fields: secretsManagerGrants"
+        }
+    ];
+
+    [Theory]
+    [MemberData(nameof(MachineAccountPresetsThatCannotSeed))]
+    public void MachineAccounts_PresetThatCannotSeedThem_Throws(MachineAccountsPresetCase presetCase)
+    {
+        var reader = new SeederStepTestHelpers.StubSeedReader()
+            .Add("rosters.team", new SeedRoster
+            {
+                Users = [new SeedRosterUser { FirstName = "Julian", LastName = "Marsh" }],
+                Groups = [new SeedRosterGroup { Name = "Finance", Members = ["julian.marsh"] }]
+            })
+            .Add("secrets.vault", new SeedSecretCatalog
+            {
+                Projects = [new SeedProject { Name = "ci-runners" }],
+                Secrets = [],
+                MachineAccounts =
+                [
+                    new SeedMachineAccount { Name = "ci-deploy", Grants = presetCase.FixtureGrants },
+                    .. presetCase.ExtraMachineAccounts.Select(name => new SeedMachineAccount { Name = name })
+                ]
+            });
+        var preset = presetCase.IsIndividual
+            ? new SeedPreset
+            {
+                User = new SeedPresetIndividualUser { Email = "ada@acme.example", Premium = false, MaxStorageGb = 0 },
+                SecretsManagerGrants = presetCase.PresetGrants
+            }
+            : new SeedPreset
+            {
+                Organization = new SeedPresetOrganization
+                {
+                    Name = "Acme",
+                    Domain = "acme.example",
+                    Seats = 10,
+                    SecretsManager = new SeedPresetSecretsManager { MachineAccountLimit = 60 }
+                },
+                Roster = new SeedPresetRoster { Fixture = "team" },
+                Secrets = new SeedPresetSecrets { Fixture = "vault" },
+                SecretsManagerGrants = presetCase.PresetGrants
+            };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "features.vault", reader));
+
+        Assert.StartsWith("Preset 'features.vault' ", ex.Message);
+        Assert.Contains(presetCase.Expected, ex.Message);
+    }
+
+    public sealed record MachineAccountsPresetCase
+    {
+        public bool IsIndividual { get; init; }
+        public string[] ExtraMachineAccounts { get; init; } = [];
+        internal List<SeedMachineAccountGrant> FixtureGrants { get; init; } = [];
+        internal List<SeedSecretsManagerGrant> PresetGrants { get; init; } = [];
+        public required string Expected { get; init; }
+    }
+
     public sealed record SecretsPresetCase
     {
         public bool IsIndividual { get; init; }

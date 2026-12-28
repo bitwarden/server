@@ -1,10 +1,8 @@
-﻿using Bit.Seeder.Steps;
+﻿using Bit.Seeder.Models;
+using Bit.Seeder.Steps;
 
 namespace Bit.Seeder.Pipeline;
 
-/// <summary>
-/// Registers Secrets Manager steps on a <see cref="RecipeBuilder"/>: fixture and generated projects and secrets.
-/// </summary>
 internal static class RecipeBuilderSecretsManagerExtensions
 {
     extension(RecipeBuilder builder)
@@ -24,6 +22,18 @@ internal static class RecipeBuilderSecretsManagerExtensions
             }
 
             builder.AddStep(_ => CreateSecretsStep.FromCounts(count, projects));
+            return builder;
+        }
+
+        internal RecipeBuilder UseMachineAccounts(string fixture)
+        {
+            builder.AddStep(_ => new CreateMachineAccountsStep(fixture));
+            return builder;
+        }
+
+        internal RecipeBuilder AddSecretsManagerGrants(List<SeedSecretsManagerGrant> grants)
+        {
+            builder.AddStep(_ => new CreateSecretsManagerGrantsStep(grants));
             return builder;
         }
     }

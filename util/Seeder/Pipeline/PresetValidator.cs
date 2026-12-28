@@ -2,6 +2,7 @@
 using Bit.Core.Billing.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Services;
@@ -48,6 +49,7 @@ internal static class PresetValidator
             ValidateSecretsManager(preset, presetName, reader);
             ValidateDefaultCollections(preset, presetName);
             ValidateSecrets(preset, presetName, reader);
+            ValidateSecretsManagerGrants(preset, presetName, reader);
         }
     }
 
@@ -484,6 +486,119 @@ internal static class PresetValidator
                 $"Preset '{presetName}' uses secrets fixture '{secrets.Fixture}', which puts secrets in projects it " +
                 $"doesn't list: {string.Join(", ", unknown)}. Add the projects to the fixture's 'projects'.");
         }
+
+        ValidateMachineAccounts(preset.Organization, file.MachineAccounts ?? [], secrets.Fixture, presetName);
+    }
+
+    private static void ValidateMachineAccounts(
+        SeedPresetOrganization org, List<SeedMachineAccount> machineAccounts, string fixture, string presetName)
+    {
+        var repeated = machineAccounts.GroupBy(m => m.Name).Where(g => g.Count() > 1).Select(g => $"'{g.Key}'").ToList();
+        if (repeated.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{fixture}', which lists {string.Join(", ", repeated)} " +
+                "more than once in 'machineAccounts'. Grants refer to machine accounts by name, so names must be unique.");
+        }
+
+        var limit = PlanFeatures.ResolveMachineAccountLimit(
+            PlanFeatures.Parse(org.PlanType), org.SecretsManager?.MachineAccountLimit);
+        if (machineAccounts.Count > limit)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' uses secrets fixture '{fixture}', which has {machineAccounts.Count} machine accounts, " +
+                $"but the organization's limit is {limit}. Raise 'organization.secretsManager.machineAccountLimit', " +
+                "or remove machine accounts.");
+        }
+    }
+
+    /// <summary>
+    /// Checks the preset's own grants together with the project grants of its fixture's machine accounts. Members and
+    /// groups match in any case, as the roster step resolves them; projects and machine accounts match exactly.
+    /// </summary>
+    private static void ValidateSecretsManagerGrants(SeedPreset preset, string presetName, ISeedReader reader)
+    {
+        var roster = preset.Roster?.Fixture is { } rosterFixture
+            ? reader.Read<SeedRoster>($"rosters.{rosterFixture}")
+            : null;
+        var catalog = preset.Secrets?.Fixture is { } secretsFixture
+            ? reader.Read<SeedSecretCatalog>($"secrets.{secretsFixture}")
+            : null;
+
+        var listedNames = new Dictionary<string, HashSet<string>>
+        {
+            ["user"] = new((roster?.Users ?? []).Select(u => u.EmailPrefix), StringComparer.OrdinalIgnoreCase),
+            ["group"] = new((roster?.Groups ?? []).Select(g => g.Name), StringComparer.OrdinalIgnoreCase),
+            ["project"] = [.. (catalog?.Projects ?? []).Select(p => p.Name)],
+            ["machine account"] = [.. (catalog?.MachineAccounts ?? []).Select(m => m.Name)]
+        };
+
+        var fixtureGrants = (catalog?.MachineAccounts ?? []).SelectMany(m => (m.Grants ?? []).Select(g =>
+            new NamedGrant(new("machine account", m.Name), new("project", g.Project), g.Read, g.Write)));
+        var presetGrants = (preset.SecretsManagerGrants ?? []).Select(g => ParseGrant(g, presetName));
+
+        var grants = fixtureGrants.Concat(presetGrants)
+            .Select(g => g with { Grantee = RequireListed(g, g.Grantee), Target = RequireListed(g, g.Target) })
+            .ToList();
+
+        if (grants.Find(g => !g.Read) is { } unreadable)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' grants {unreadable.Grantee} access to {unreadable.Target} without read. " +
+                "Every grant must have read; remove '\"read\": false', or remove the grant.");
+        }
+
+        grants.DistinctOrThrowIfConflicting(
+            g => (g.Grantee, g.Target),
+            g => (g.Read, g.Write),
+            pair => $"Preset '{presetName}' has two different grants for {pair.Grantee} on {pair.Target}. Keep one of them.");
+
+        GrantParty RequireListed(NamedGrant grant, GrantParty party) =>
+            listedNames[party.Kind].TryGetValue(party.Name, out var listedName)
+                ? party with { Name = listedName }
+                : throw new InvalidOperationException(
+                    $"Preset '{presetName}' has a grant for {grant.Grantee} on {grant.Target}, but its fixtures list no {party}.");
+    }
+
+    private static NamedGrant ParseGrant(SeedSecretsManagerGrant grant, string presetName)
+    {
+        GrantParty? grantee = (grant.User, grant.Group) switch
+        {
+            ({ } user, null) => new("user", user),
+            (null, { } group) => new("group", group),
+            _ => null
+        };
+        GrantParty? target = (grant.Project, grant.MachineAccount) switch
+        {
+            ({ } project, null) => new("project", project),
+            (null, { } machineAccount) => new("machine account", machineAccount),
+            _ => null
+        };
+
+        if (grantee is null || target is null)
+        {
+            (string Field, string? Name)[] fields =
+            [
+                ("user", grant.User),
+                ("group", grant.Group),
+                ("project", grant.Project),
+                ("machineAccount", grant.MachineAccount)
+            ];
+            var named = fields.Where(f => f.Name is not null).Select(f => $"{f.Field} '{f.Name}'").DefaultIfEmpty("nothing");
+
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' has a 'secretsManagerGrants' entry that names {string.Join(", ", named)}. " +
+                "Each entry must name one 'user' or 'group', and one 'project' or 'machineAccount'.");
+        }
+
+        return new NamedGrant(grantee, target, grant.Read, grant.Write);
+    }
+
+    private sealed record NamedGrant(GrantParty Grantee, GrantParty Target, bool Read, bool Write);
+
+    private sealed record GrantParty(string Kind, string Name)
+    {
+        public override string ToString() => $"{Kind} '{Name}'";
     }
 
     private static int? ResolveOrganizationSeats(Models.SeedPresetOrganization org, PlanType planType, ISeedReader reader)
@@ -680,6 +795,11 @@ internal static class PresetValidator
         if (preset.Secrets is not null)
         {
             invalidFields.Add("secrets");
+        }
+
+        if (preset.SecretsManagerGrants is { Count: > 0 })
+        {
+            invalidFields.Add("secretsManagerGrants");
         }
 
         if (invalidFields.Count > 0)

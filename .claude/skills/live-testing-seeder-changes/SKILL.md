@@ -15,12 +15,14 @@ Work from the root of the server checkout under test (the main checkout or a `.w
 The web vault checks need the Playwright MCP. Before anything else, confirm a `browser_snapshot` tool is callable (search for it if tools are deferred).
 If it is not, stop: tell the developer to install it (`claude plugin install playwright@claude-plugins-official`) and start a new session.
 
+The `bws` check in regression.md's `CreateMachineAccountsStep` row needs the Secrets Manager CLI. When that row is in scope, run `command -v bws >/dev/null || echo 'bws not installed'` before seeding. If it is missing, tell the developer, run the other checks, and report the `bws` check as unverified.
+
 ## Rules
 
 - Read the database only through the `exploring-bitwarden-data` skill. Write to it only through the Seeder: the CLI (`preset`, `organization`, `individual`) and SeederApi create scenes. Never reset, clean or delete data by any other path, including the SeederApi `DELETE` endpoints, and never offer to; say what needs clearing and wait.
 - Run the seeds, queries and browser checks yourself. Hand the developer a command only when the permission system blocks it.
 - Pass `--mangle` on every seed, so runs stay additive and a preset can be re-seeded.
-- The CLI prints the org ApiKey row on stdout. Redirect stdout and stderr to separate temp files, read stdout through the step 2 grep, which hides that row and masks any key-length token, and delete both files. Everything else it prints is mock data, including the master password, which is the documented default. With `--output json`, stdout holds every master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`, which the step 2 grep does not reliably mask: send stdout to a file under `$RUN`, read it only through the step 2 `jq` line, which leaves out all four, and delete it when the checks are done. The token requests in regression.md's `SeedCredentials` row are the one exception: `jq -r` the value into a shell variable and pass it to `curl --data-urlencode` in the same command without echoing it, as in step 5.2, and print only the HTTP status.
+- The CLI prints the org ApiKey row and any AccessToken rows on stdout. Redirect stdout and stderr to separate temp files, read stdout through the step 2 grep, which hides those rows and masks any key-length token, count AccessToken rows only with the step 2 `grep -c`, and delete both files. Everything else it prints is mock data, including the master password, which is the documented default. With `--output json`, stdout holds every master password hash and decrypted user key, the decrypted organization key, the organization `clientSecret` and every access token, which the step 2 grep does not reliably mask: send stdout to a file under `$RUN`, read it only through the step 2 `jq` line, which leaves out all five, and delete it when the checks are done. Two regression.md rows are the exceptions. For the token requests in the `SeedCredentials` row, `jq -r` the value into a shell variable and pass it to `curl --data-urlencode` in the same command without echoing it, as in step 5.2, and print only the HTTP status. For the `bws` check in the `CreateMachineAccountsStep` row, use the `bws` recipe in step 2, which prints only the secret count.
 - Vault console and network output holds `access_token` URLs from the SignalR hub. Always pass `filename:` under `$RUN` to `browser_console_messages` and `browser_network_requests`, never print either inline, and read the file only through `grep -v 'access_token'`. `.playwright-mcp/*.log` holds the same output; never `Read` or `cat` it, and step 9 deletes it.
 - Files under `dev/` (`.env`, `authsources.php`, `saml20-sp-remote.php`, `secrets.json`) are the developer's and gitignored. Never print values from them to the console. Show the edit; the developer applies it.
 - When reading user-secrets or a connection string, parse the one key you need with `sed -nE`; on a miss print `<not found>`, never the value. Never run `dotnet user-secrets list` unfiltered.
@@ -58,14 +60,26 @@ Open each document when its row says; read `util/Seeder/CLAUDE.md` and regressio
 RUN="${TMPDIR:-/tmp}/seeder-run"; mkdir -p "$RUN"; chmod 700 "$RUN"
 dotnet run --project util/SeederUtility -- preset --name <name> --mangle > "$RUN/seed-<id>.out" 2> "$RUN/seed-<id>.err"; echo "exit=$?"
 # text output:
-grep -vi 'apikey' "$RUN/seed-<id>.out" | sed -E 's/[A-Za-z0-9]{30,}/<redacted>/g'
-# --output json, instead of the grep line:
-jq 'del(.users[].masterPasswordHash, .users[].userKeyB64, .organizationKeyB64, .organizationApi.clientSecret)' "$RUN/seed-<id>.out"
+grep -viE 'apikey|accesstoken' "$RUN/seed-<id>.out" | sed -E 's/[A-Za-z0-9]{30,}/<redacted>/g'
+grep -c 'AccessToken' "$RUN/seed-<id>.out"   # the count only, never the rows
+# --output json, instead of both grep lines (count tokens with jq '.accessTokens | length'):
+jq 'del(.users[].masterPasswordHash, .users[].userKeyB64, .organizationKeyB64, .organizationApi.clientSecret, .accessTokens[].token)' "$RUN/seed-<id>.out"
 grep -v $'\x1b' "$RUN/seed-<id>.err"
 rm "$RUN/seed-<id>".{out,err}   # only after the mangle-map and SSO-wiring reads below
 ```
 
-The same recipe and the `seed()` guard below apply to `organization` and `individual` runs when regression.md names one. Keep the two streams apart; the CLI separates them on purpose (`ConsoleOutput`, `Program.PrintBanner`). Stdout holds the result rows: IDs, owner, password, counts, the ApiKey and Stripe IDs. Stderr holds the ANSI banner, logs, the `--- Mangled Data Map` block, the SSO wiring block and errors. Every banner line contains an ESC byte, so `grep -v $'\x1b'` on stderr drops the banner and keeps the rest; do not send stderr to `/dev/null`, because the mangle map and errors are there. The mangle-map header check reads the stderr file: `grep -q -- '--- Mangled Data Map' <file>.err`. There is no flag that turns the banner off. `--output json` works on `preset --list`, where `preset --list --output json 2>/dev/null | jq -r '.organization[], .individual[]'` lists the preset names (the `build-seeded-databases.yml` workflow relies on the same split), and on seeding presets, where it replaces the result rows with the credentials document (see the redaction rule above).
+The same recipe and the `seed()` guard below apply to `organization` and `individual` runs when regression.md names one. Keep the two streams apart; the CLI separates them on purpose (`ConsoleOutput`, `Program.PrintBanner`). Stdout holds the result rows: IDs, owner, password, counts, the ApiKey, access tokens and Stripe IDs. Stderr holds the ANSI banner, logs, the `--- Mangled Data Map` block, the SSO wiring block and errors. Every banner line contains an ESC byte, so `grep -v $'\x1b'` on stderr drops the banner and keeps the rest; do not send stderr to `/dev/null`, because the mangle map and errors are there. The mangle-map header check reads the stderr file: `grep -q -- '--- Mangled Data Map' <file>.err`. There is no flag that turns the banner off. `--output json` works on `preset --list`, where `preset --list --output json 2>/dev/null | jq -r '.organization[], .individual[]'` lists the preset names (the `build-seeded-databases.yml` workflow relies on the same split), and on seeding presets, where it replaces the result rows with the credentials document (see the redaction rule above).
+
+For the `bws` check, seed with `--output json` and run this before the `rm`. `bws` calls the Bitwarden cloud unless the config points it at the local stack. A machine account can have several tokens, so `first` picks one. An account with no access prints `0`. If no count prints, check the machine account name and that Api (`:4000`) and Identity (`:33656`) answer on `/alive` before calling it a failure. If either service is down, report the check as unverified.
+
+```bash
+RUN="${TMPDIR:-/tmp}/seeder-run"; mkdir -p "$RUN"; chmod 700 "$RUN"
+bws -f "$RUN/bws.toml" config server-api http://localhost:4000 \
+  && bws -f "$RUN/bws.toml" config server-identity http://localhost:33656 \
+  && bws -f "$RUN/bws.toml" config state-dir "$RUN/bws-state" \
+  && t=$(jq -r --arg m <machine-account> 'first(.accessTokens[] | select(.machineAccount == $m)).token' "$RUN/seed-<id>.out") \
+  && BWS_ACCESS_TOKEN="$t" bws -f "$RUN/bws.toml" secret list -o json | jq length
+```
 
 Parallel seeds make timings meaningless and a failure hard to pin on one preset. For a long series, write a sequential loop of step 2 recipes to `$RUN/seed.sh`, start `bash` on it in the background, and wait for its notification. Define this guard at the top of `seed.sh` and call `seed` instead of `dotnet run`; it refuses any seed without `--mangle`. Set `NOBUILD=1` to add `--no-build` (step 4.2). `preset --list` and `--help` write nothing and run directly.
 
@@ -102,7 +116,7 @@ Then match the running loop with `pgrep -f "[s]eed.sh"` (the brackets keep the p
    curl -s -u "$u:$p" ...
    ```
 
-3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys. A `PresetScene` response also holds, under `credentials`, every seeded user's master password hash and decrypted user key, the decrypted organization key and the organization `clientSecret`: print it only through `jq 'del(.result.credentials)'`, which keeps the IDs, counts and `mangleMap`, and delete the file when the checks are done.
+3. Save each response to `$RUN/seederapi-<id>.json` and print only IDs, status, error text and `mangleMap` emails. Responses can hold keys. A `PresetScene` response also holds, under `credentials`, every seeded user's master password hash and decrypted user key, the decrypted organization key, the organization `clientSecret` and every access token: print it only through `jq 'del(.result.credentials)'`, which keeps the IDs, counts and `mangleMap`, and delete the file when the checks are done.
 4. A guard rejection returns 400. Confirm it wrote no row.
 5. `PresetScene` seeds a preset over HTTP. Leave `mangle` at its default of true, and compare its counts with a CLI seed of the same preset. The `PlayItem` check in regression.md is the one exception to step 5.2: send that request with an `X-Play-Id` header, and say in the report that `DeleteOldPlayDataJob` deletes its rows after a day.
 6. Before posting `OrganizationStripeBillingScene` or `UserStripeBillingScene`, follow step 6.1. Each calls Stripe.
