@@ -30,7 +30,8 @@ public class GovernanceSummaryResponseModel : ResponseModel
     /// <param name="Ungated">Listed by no enabled rule, including collections listed only by disabled rules.</param>
     public record GovernanceCollectionCountsModel(int Total, int Gated, int Ungated);
 
-    /// <param name="Total">Live items in at least one collection, default user collections included.</param>
+    /// <param name="Total">Live items in at least one shared collection; items only in default user collections are
+    /// not counted.</param>
     /// <param name="Gated">Every collection the item is in is gated.</param>
     /// <param name="Ungated">In at least one ungated collection.</param>
     /// <param name="Gapped">In at least one gated and at least one ungated collection; a subset of

@@ -60,6 +60,19 @@ public class GovernanceCoverageCalculatorTests
     }
 
     [Fact]
+    public void Calculate_AnItemOnlyInDefaultUserCollections_IsInNoItemCount()
+    {
+        var inventory = Inventory(
+            rules: [Rule(100, enabled: true, Gated)],
+            sharedCollections: [Gated],
+            ciphers: new() { [20] = [MyItems], [21] = [Gated] });
+
+        var coverage = GovernanceCoverageCalculator.Calculate(inventory);
+
+        Assert.Equal((1, 1, 0, 0), (coverage.ItemsTotal, coverage.ItemsGated, coverage.ItemsUngated, coverage.ItemsGapped));
+    }
+
+    [Fact]
     public void Calculate_AnItemInNoCollection_IsInNoItemCount()
     {
         var inventory = Inventory(

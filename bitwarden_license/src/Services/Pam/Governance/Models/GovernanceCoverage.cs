@@ -6,8 +6,8 @@
 /// </summary>
 /// <param name="CollectionsTotal">Shared collections; default user collections are not counted.</param>
 /// <param name="CollectionsGated">Shared collections listed by at least one enabled rule.</param>
-/// <param name="ItemsTotal">Live items in at least one collection, default user collections included. Items in no
-/// collection are not counted.</param>
+/// <param name="ItemsTotal">Live items in at least one shared collection. Items only in default user collections, or
+/// in none, are not counted.</param>
 /// <param name="ItemsGated">Items whose every collection is gated.</param>
 /// <param name="ItemsGapped">Items in at least one gated and at least one ungated collection; a subset of
 /// <see cref="ItemsUngated"/>.</param>

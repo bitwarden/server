@@ -71,9 +71,11 @@ loads a `GovernanceInventory` (shared collections, rules, and each live item's c
 only) and computes its figures in memory as pure functions of it. Nothing is stored and no cipher is
 decrypted. `GET summary` returns shared-collection and item coverage and the enabled rule count.
 
-- **Gated** means governed by at least one enabled rule. An item is gated only when every collection
-  it is in is gated, default user collections included, matching the lease engine's "every path must
-  gate" view; an item with both a gated and an ungated collection is gapped.
+- **Gated** means governed by at least one enabled rule. Items count only when they are in at least
+  one shared collection, so an item only in a member's default user collection is left out. A counted
+  item is gated only when every collection it is in is gated, default user collections included,
+  matching the lease engine's "every path must gate" view; an item with both a gated and an ungated
+  collection is gapped.
 - `GovernanceEntitlementEndpointFilter` returns 404 after authorization for an organization that is
   disabled or lacks Privileged Controls, so the route does not reveal the plan.
 - The inventory loads every organization cipher's encrypted payload, because `ICipherRepository` has

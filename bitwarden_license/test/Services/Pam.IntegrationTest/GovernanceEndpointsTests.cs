@@ -279,6 +279,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         await CreateCipherAsync(gated.Id, bare.Id);     // gapped
         await CreateCipherAsync(gated.Id, myItems.Id);  // gapped through a default user collection
         await CreateCipherAsync(onlyDisabled.Id);       // ungated: its only rule is disabled
+        await CreateCipherAsync(myItems.Id);            // only in a default user collection: not counted
         await CreateCipherAsync();                      // in no collection: not counted
         var trashed = await CreateCipherAsync(gated.Id, bare.Id);
         await Factory.GetService<ICipherRepository>()
@@ -286,7 +287,8 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
 
         var summary = await GetJsonAsync("summary");
 
-        // The default user collection is not a shared collection, and the trashed item is in no count.
+        // The default user collection is not a shared collection, and the items only in it, in none, or in the trash
+        // are in no count.
         AssertCounts(summary["collections"], ("total", 3), ("gated", 1), ("ungated", 2));
         AssertCounts(summary["items"], ("total", 4), ("gated", 1), ("ungated", 3), ("gapped", 2));
         AssertCounts(summary["rules"], ("enabled", 1));

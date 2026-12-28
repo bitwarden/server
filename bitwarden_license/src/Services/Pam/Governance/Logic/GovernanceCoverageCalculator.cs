@@ -6,11 +6,12 @@ namespace Bit.Services.Pam.Governance.Logic;
 /// The coverage figures, as a pure function of the inventory.
 /// </summary>
 /// <remarks>
-/// Items follow the same "every path must gate" view the lease engine takes (<c>GoverningRuleResolver</c>): an item is
-/// gated only when every collection it sits in, default user collections included, is governed by an enabled rule.
-/// An item with any ungated path is ungated, and one that also has a gated path is gapped, since members of the
-/// ungated collection reach it with no request. Shared collections are counted on their own, without default user
-/// collections, so the total does not grow with headcount.
+/// Items are counted only when they sit in at least one shared collection; an item only in default user collections is
+/// a member's own and is left out, as is an item in none. A counted item follows the same "every path must gate" view
+/// the lease engine takes (<c>GoverningRuleResolver</c>): it is gated only when every collection it sits in, default
+/// user collections included, is governed by an enabled rule. An item with any ungated path is ungated, and one that
+/// also has a gated path is gapped, since members of the ungated collection reach it with no request. Shared
+/// collections are counted on their own, without default user collections, so the total does not grow with headcount.
 /// </remarks>
 public static class GovernanceCoverageCalculator
 {
@@ -23,7 +24,7 @@ public static class GovernanceCoverageCalculator
         var itemsGapped = 0;
         foreach (var collectionIds in inventory.CollectionIdsByCipherId.Values)
         {
-            if (collectionIds.Count == 0)
+            if (!collectionIds.Any(inventory.SharedCollectionIds.Contains))
             {
                 continue;
             }
