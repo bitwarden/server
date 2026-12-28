@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -9,11 +8,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Bit.DataMigrations;
 
-/// <param name="Owner">Identifies the run's leases; a run takes back leases its owner already holds.</param>
-/// <param name="Scheduled">Skip paused partitions, and stop one that's paused mid-run. Other runs ignore pauses.</param>
+/// <param name="Scheduled">
+/// Skip paused partitions, and stop one that's paused mid-run. After each batch, wait as long as it took, up to a minute,
+/// to leave the database room for other work. Other runs ignore pauses and don't wait.
+/// </param>
 /// <param name="MaxBatches">The most batches to run per partition.</param>
 /// <param name="DryRun">Read and transform from each partition's cursor without leasing or writing anything.</param>
-public record DataMigrationRunOptions(string Owner, bool Scheduled = false, int? MaxBatches = null, bool DryRun = false);
+public record DataMigrationRunOptions(bool Scheduled = false, int? MaxBatches = null, bool DryRun = false);
 
 public enum PartitionRunStatus
 {
@@ -23,14 +24,16 @@ public enum PartitionRunStatus
     Error,
 }
 
+/// <param name="Skipped">Rows left alone because another writer changed an input after it was read.</param>
+/// <param name="Unchanged">Rows whose transform changed nothing.</param>
 /// <param name="FailedKeys">The keys of the first 100 failed rows.</param>
 public record PartitionRunResult(int Partition, PartitionRunStatus Status, long Scanned, long Converted, long Skipped,
-    long Failed, IReadOnlyList<string> FailedKeys, IReadOnlyList<TimeSpan> BatchDurations);
+    long Unchanged, long Failed, IReadOnlyList<string> FailedKeys, IReadOnlyList<TimeSpan> BatchDurations);
 
 internal record DataMigrationFailure(string Key, string Error);
 
 /// <param name="Cursor">The key of the next batch's first row, or the same cursor once <paramref name="Done"/>.</param>
-internal record DataMigrationBatch(string Cursor, int Scanned, int Converted, int Skipped,
+internal record DataMigrationBatch(string Cursor, int Scanned, int Converted, int Skipped, int Unchanged,
     IReadOnlyList<DataMigrationFailure> Failures, bool Done);
 
 public interface IDataMigrationRunner
@@ -42,7 +45,7 @@ public interface IDataMigrationRunner
 
     /// <summary>
     /// Discards a migration's partitions and progress, and splits it again into paused partitions from the table as it
-    /// is now, so rows written since the last split are covered.
+    /// is now, so rows written since the last split are covered. If the split fails, it keeps the partitions it had.
     /// </summary>
     Task ResetAsync(string name, CancellationToken cancellationToken = default);
 
@@ -63,13 +66,25 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
     DataMigrationStateRepository repository, DataMigrationMetrics metrics, TimeProvider timeProvider,
     ILogger<DataMigrationRunner> logger) : IDataMigrationRunner
 {
-    private readonly Dictionary<string, DataMigration> _migrations = migrations.ToDictionary(m => m.Name);
-
-    // Built here so a mistake in a migration's inputs or outputs fails at startup rather than mid-run.
-    private readonly Dictionary<string, Columns> _columns =
-        migrations.ToDictionary(m => m.Name, m => (Columns)Typed(nameof(ColumnsOf), m, null, [m])!);
+    // Validated here so a mistake in a migration fails at startup rather than mid-run.
+    private readonly Dictionary<string, DataMigration> _migrations = migrations.ToDictionary(m => m.Name, m => m.Validate());
 
     private readonly ConcurrentDictionary<string, string> _sqlServerUpdates = new();
+
+    // Splitting a large table takes longer than the 30 second default, which batches keep.
+    private static readonly TimeSpan _splitTimeout = TimeSpan.FromMinutes(10);
+    private static readonly MethodInfo _runBatch =
+        typeof(DataMigrationRunner).GetMethod(nameof(RunBatchAsync), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    /// <summary>The longest a scheduled run waits between batches.</summary>
+    internal static readonly TimeSpan MaxPacing = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The rows above which SQL Server splits a table by its statistics rather than by reading every key, which takes
+    /// hours on the largest. Those partitions are less even. Statistics from a full scan, like an index rebuild's, can have
+    /// only a few steps when keys are evenly spread, and then every key is read after all.
+    /// </summary>
+    internal long HistogramThreshold { get; set; } = 1_000_000;
 
     internal TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(5);
     internal TimeSpan ErrorDelay { get; set; } = TimeSpan.FromSeconds(20);
@@ -83,18 +98,11 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
             return;
         }
 
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var partitions = await SplitAsync(_migrations[name], scope.ServiceProvider.GetRequiredService<DbContext>(), cancellationToken);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        partitions.ForEach(p => p.PausedDate = now);
-        await repository.CreateManyAsync(partitions, cancellationToken);
+        await repository.CreateManyAsync(await SplitAsync(_migrations[name], cancellationToken), cancellationToken);
     }
 
-    public async Task ResetAsync(string name, CancellationToken cancellationToken = default)
-    {
-        await repository.DeleteManyAsync(name, cancellationToken);
-        await EnsurePartitionsAsync(name, cancellationToken);
-    }
+    public async Task ResetAsync(string name, CancellationToken cancellationToken = default) =>
+        await repository.ReplaceManyAsync(name, await SplitAsync(_migrations[name], cancellationToken), cancellationToken);
 
     public async Task<IReadOnlyList<PartitionRunResult>> RunAsync(string name, DataMigrationRunOptions options,
         CancellationToken cancellationToken = default)
@@ -102,10 +110,11 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         var migration = _migrations[name];
         var partitions = (await repository.GetManyAsync(name, cancellationToken)).Where(p => p.CompletedDate == null);
         var results = new ConcurrentBag<PartitionRunResult>();
+        var owner = $"{Environment.MachineName}:{Guid.NewGuid():N}";
 
         await Parallel.ForEachAsync(partitions,
             new ParallelOptions { MaxDegreeOfParallelism = migration.MaxParallelBatches, CancellationToken = cancellationToken },
-            async (partition, ct) => results.Add(await RunPartitionAsync(migration, partition, options, ct)));
+            async (partition, ct) => results.Add(await RunPartitionAsync(migration, partition, owner, options, ct)));
 
         return results.OrderBy(r => r.Partition).ToList();
     }
@@ -117,7 +126,7 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
 
         for (var errors = 0; ;)
         {
-            var results = await RunAsync(name, new(Environment.MachineName), cancellationToken);
+            var results = await RunAsync(name, new(), cancellationToken);
             var states = await repository.GetManyAsync(name, cancellationToken);
             if (states.All(s => s.CompletedDate != null))
             {
@@ -135,17 +144,15 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
     }
 
     private async Task<PartitionRunResult> RunPartitionAsync(DataMigration migration, DataMigrationState partition,
-        DataMigrationRunOptions options, CancellationToken cancellationToken)
+        string owner, DataMigrationRunOptions options, CancellationToken cancellationToken)
     {
-        long scanned = 0, converted = 0, skipped = 0, failed = 0;
+        var checkpoints = new List<DataMigrationCheckpoint>();
         var failedKeys = new List<string>();
         var durations = new List<TimeSpan>();
-        PartitionRunResult Result(PartitionRunStatus status) =>
-            new(partition.Partition, status, scanned, converted, skipped, failed, failedKeys, durations);
 
         var state = options.DryRun
             ? partition
-            : await repository.AcquireLeaseAsync(partition.Id, options.Owner, migration.LeaseDuration,
+            : await repository.AcquireLeaseAsync(partition.Id, owner, migration.LeaseDuration,
                 respectPause: options.Scheduled, cancellationToken);
 
         if (state is null)
@@ -161,45 +168,46 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<DbContext>();
             var cursor = state.Cursor;
+            var pending = state.TotalRows - state.RowsScanned;
 
             for (var batches = 0; batches < (options.MaxBatches ?? int.MaxValue); batches++)
             {
-                var start = timeProvider.GetTimestamp();
-                var batch = await (Task<DataMigrationBatch>)Typed(nameof(RunBatchAsync), migration, this,
-                    [migration, db, cursor, state.RangeEnd, options.DryRun, cancellationToken])!;
+                if (options.Scheduled && batches > 0)
+                {
+                    await Task.Delay(durations[^1] < MaxPacing ? durations[^1] : MaxPacing, timeProvider, cancellationToken);
+                }
 
-                cursor = batch.Cursor;
-                scanned += batch.Scanned;
-                converted += batch.Converted;
-                skipped += batch.Skipped;
-                failed += batch.Failures.Count;
+                var start = timeProvider.GetTimestamp();
+                // Migrations are registered untyped, so this is called typed by each one's entity.
+                var batch = await (Task<DataMigrationBatch?>)_runBatch.MakeGenericMethod(migration.EntityType).Invoke(this,
+                    BindingFlags.DoNotWrapExceptions, null,
+                    [migration, db, cursor, state.RangeEnd, options.DryRun ? null : (Func<Task<bool>>)RenewAsync, cancellationToken], null)!;
+
+                if (batch is null)
+                {
+                    return StoppedAt(batches + 1);
+                }
 
                 foreach (var failure in batch.Failures)
                 {
                     logger.LogWarning("Data migration {Name} failed to convert row {Key}: {Error}", migration.Name,
                         failure.Key, failure.Error);
-                    if (failedKeys.Count < 100)
-                    {
-                        failedKeys.Add(failure.Key);
-                    }
                 }
 
-                var checkpoint = new DataMigrationCheckpoint(cursor, batch.Scanned, batch.Converted, batch.Skipped,
-                    batch.Failures.Count, batch.Done);
+                cursor = batch.Cursor;
+                pending -= batch.Scanned;
+                failedKeys.AddRange(batch.Failures.Take(100 - failedKeys.Count).Select(f => f.Key));
+                checkpoints.Add(new(cursor, batch.Scanned, batch.Converted, batch.Skipped, batch.Failures.Count, batch.Done));
 
-                if (!options.DryRun && !await repository.CheckpointAsync(state.Id, options.Owner, checkpoint,
+                if (!options.DryRun && !await repository.CheckpointAsync(state.Id, owner, checkpoints[^1],
                         migration.LeaseDuration, respectPause: options.Scheduled, cancellationToken))
                 {
-                    logger.LogInformation(
-                        "Data migration {Name} partition {Partition} stopped at batch {Batch}: paused, reset or leased by another owner",
-                        migration.Name, partition.Partition, batches + 1);
-
-                    return Result(PartitionRunStatus.Stopped);
+                    return StoppedAt(batches + 1);
                 }
 
                 durations.Add(timeProvider.GetElapsedTime(start));
                 metrics.RecordBatch(migration.Name, partition.Partition, options.DryRun, batch,
-                    batch.Done ? 0 : state.TotalRows - state.RowsScanned - scanned, durations[^1]);
+                    batch.Done ? 0 : pending, durations[^1]);
 
                 if (batch.Done)
                 {
@@ -218,52 +226,158 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         {
             if (!options.DryRun)
             {
-                await repository.ReleaseLeaseAsync(state.Id, options.Owner, CancellationToken.None);
+                await repository.ReleaseLeaseAsync(state.Id, owner, CancellationToken.None);
             }
         }
+
+        PartitionRunResult Result(PartitionRunStatus status)
+        {
+            var (scanned, converted) = (checkpoints.Sum(c => c.Scanned), checkpoints.Sum(c => c.Converted));
+            var (skipped, failed) = (checkpoints.Sum(c => c.Skipped), checkpoints.Sum(c => c.Failed));
+            return new(partition.Partition, status, scanned, converted, skipped, scanned - converted - skipped - failed,
+                failed, failedKeys, durations);
+        }
+
+        PartitionRunResult StoppedAt(int batch)
+        {
+            logger.LogInformation(
+                "Data migration {Name} partition {Partition} stopped at batch {Batch}: paused, reset or leased by another owner",
+                migration.Name, partition.Partition, batch);
+            return Result(PartitionRunStatus.Stopped);
+        }
+
+        Task<bool> RenewAsync() => repository.RenewLeaseAsync(state.Id, owner, migration.LeaseDuration,
+            respectPause: options.Scheduled, cancellationToken);
     }
 
-    private async Task<List<DataMigrationState>> SplitAsync(DataMigration migration, DbContext db,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Splits the table into paused partitions of about the same number of rows, which cover every row it holds now.
+    /// Later rows are written converted, so they needn't be covered.
+    /// </summary>
+    private async Task<List<DataMigrationState>> SplitAsync(DataMigration migration, CancellationToken cancellationToken)
     {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DbContext>();
+        db.Database.SetCommandTimeout(_splitTimeout);
         var sql = Sql(db, migration);
-        var count = await db.Database.SqlQueryRaw<long>(sql.Count).SingleAsync(cancellationToken);
-        if (count == 0)
+
+        if (await KeysAsync(sql.FirstKey) is not [var first])
         {
             return [];
         }
 
-        var step = Step(count, migration.PartitionCount);
-        var bounds = await db.Database.SqlQueryRaw<Guid>(sql.Bounds(step)).ToListAsync(cancellationToken);
-        return Partitions(migration.Name, count, step, bounds.Select(b => b.ToString()).ToList());
+        var count = IsSqlServer(db)
+            ? await OrElseAsync("row count from sys.partitions", () => CountAsync(DataMigrationSql.TableRows, sql.Table), () => CountAsync(sql.Count))
+            : await CountAsync(sql.Count);
+
+        var ranges = migration.PartitionCount == 1 ? [new(first, first, count)]
+            : IsSqlServer(db) && count > HistogramThreshold ? await OrElseAsync("split by statistics histogram", ByHistogramAsync, ByScanAsync)
+            : await ByScanAsync();
+
+        // The last partition runs through the table's last key and takes the rows left over, so an estimate that's off
+        // changes only how even the partitions are.
+        ranges[^1] = new(ranges[^1].Start, (await KeysAsync(sql.LastKey)).Single(),
+            Math.Max(0, count - ranges.SkipLast(1).Sum(r => r.Rows)));
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        return ranges.Select((range, i) => new DataMigrationState
+        {
+            Name = migration.Name,
+            Partition = i,
+            RangeStart = range.Start.ToString(),
+            RangeEnd = range.End.ToString(),
+            Cursor = range.Start.ToString(),
+            TotalRows = range.Rows,
+            PausedDate = now,
+        }).ToList();
+
+        async Task<List<(Guid Start, Guid End, long Rows)>> ByScanAsync()
+        {
+            var step = Step(count, migration.PartitionCount);
+            return Ranges(await KeysAsync(sql.Bounds(step)), step, migration.PartitionCount);
+        }
+
+        async Task<List<(Guid Start, Guid End, long Rows)>> ByHistogramAsync()
+        {
+            var steps = await db.Database.SqlQueryRaw<DataMigrationHistogramStep>(DataMigrationSql.HistogramSteps, sql.Table)
+                .ToListAsync(cancellationToken);
+            var result = new List<(Guid Start, Guid End, long Rows)>();
+            var start = first;
+            foreach (var (end, rows) in Boundaries(steps, migration.PartitionCount))
+            {
+                result.Add((start, end, rows));
+                start = (await KeysAsync(sql.NextKey, end)).Single();
+            }
+
+            return [.. result, (start, start, 0)];
+        }
+
+        Task<List<Guid>> KeysAsync(string query, params object[] args) =>
+            db.Database.SqlQueryRaw<Guid>(query, args).ToListAsync(cancellationToken);
+
+        Task<long> CountAsync(string query, params object[] args) =>
+            db.Database.SqlQueryRaw<long>(query, args).SingleAsync(cancellationToken);
+
+        async Task<T> OrElseAsync<T>(string what, Func<Task<T>> preferred, Func<Task<T>> fallback)
+        {
+            try
+            {
+                return await preferred();
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Data migration {Name} failed its {Step}; scanning the table instead", migration.Name, what);
+                return await fallback();
+            }
+        }
     }
 
     /// <summary>
-    /// Rows per partition. <see cref="DataMigrationSql.Bounds"/> returns each partition's first and last row in pairs,
-    /// so it's at least two.
+    /// Rows per partition, rounded down so there are never fewer partitions than asked for. It's at least two, since
+    /// <see cref="DataMigrationSql.Bounds"/> returns each partition's first and last row in pairs.
     /// </summary>
-    internal static long Step(long count, int partitionCount) => Math.Max(2, (count + partitionCount - 1) / partitionCount);
+    internal static long Step(long count, int partitionCount) => Math.Max(2, count / partitionCount);
 
     /// <summary>
-    /// Partitions from the keys <see cref="DataMigrationSql.Bounds"/> returns; the last partition's pair is one key if it
-    /// has one row.
+    /// The ranges between the keys <see cref="DataMigrationSql.Bounds"/> returns. Any past
+    /// <paramref name="partitionCount"/> are left for the last to cover.
     /// </summary>
-    internal static List<DataMigrationState> Partitions(string name, long count, long step, IReadOnlyList<string> bounds) =>
-        bounds.Chunk(2).Select((range, i) => new DataMigrationState
-        {
-            Name = name,
-            Partition = i,
-            RangeStart = range[0],
-            RangeEnd = range[^1],
-            Cursor = range[0],
-            TotalRows = i == (bounds.Count - 1) / 2 ? count - step * i : step,
-        }).ToList();
+    internal static List<(Guid Start, Guid End, long Rows)> Ranges(IReadOnlyList<Guid> bounds, long step, int partitionCount) =>
+        bounds.Chunk(2).Take(partitionCount).Select(pair => (pair[0], pair[^1], step)).ToList();
 
-    /// <summary>Runs the batch of rows from <paramref name="cursor"/> through <paramref name="rangeEnd"/>, inclusive.</summary>
-    private async Task<DataMigrationBatch> RunBatchAsync<TEntity>(DataMigration<TEntity> migration, DbContext db,
-        string cursor, string rangeEnd, bool dryRun, CancellationToken cancellationToken) where TEntity : IDataMigrationEntity
+    /// <summary>
+    /// The last key and estimated rows of every partition
+    /// </summary>
+    internal static List<(Guid End, long Rows)> Boundaries(IReadOnlyList<DataMigrationHistogramStep> steps, int partitionCount)
     {
-        var columns = _columns[migration.Name];
+        if (steps.Count < partitionCount)
+        {
+            throw new InvalidOperationException(
+                $"The primary key's statistics have {steps.Count} steps, too few for {partitionCount} partitions. Update them with a sample, not a full scan.");
+        }
+
+        double total = 0;
+        var ends = steps.Select(step => total += step.Rows).ToList();
+        var boundaries = new List<(Guid End, long Rows)>();
+        for (int i = 1, next = 0, previous = -1; i < partitionCount; i++, previous = next, next++)
+        {
+            // Leaves a step for each of the boundaries still to pick.
+            var last = steps.Count - 1 - (partitionCount - i);
+            next = Enumerable.Range(next, last - next + 1).MinBy(s => Math.Abs(ends[s] - total * i / partitionCount));
+            boundaries.Add((steps[next].Key, (long)(ends[next] - (previous < 0 ? 0 : ends[previous]))));
+        }
+
+        return boundaries;
+    }
+
+    /// <summary>
+    /// Runs the batch of rows from <paramref name="cursor"/> through <paramref name="rangeEnd"/>, inclusive. Writes
+    /// nothing and returns null if <paramref name="renewLease"/> fails; it's null for a dry run, which never writes.
+    /// </summary>
+    private async Task<DataMigrationBatch?> RunBatchAsync<TEntity>(DataMigration<TEntity> migration, DbContext db,
+        string cursor, string rangeEnd, Func<Task<bool>>? renewLease, CancellationToken cancellationToken) where TEntity : IDataMigrationEntity
+    {
+        var columns = migration.Columns;
 
         // One row past the batch, whose key is the next batch's cursor.
         var read = await db.Database.SqlQueryRaw<TEntity>(Sql(db, migration).Select(migration.BatchSize + 1),
@@ -292,27 +406,32 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
             }
         }
 
-        var written = changes.Count;
-        if (!dryRun && changes.Count > 0)
+        var unchanged = rows.Count - changes.Count - failures.Count;
+        var (written, skipped) = (changes.Count, 0);
+        if (renewLease is not null && changes.Count > 0)
         {
+            if (!await renewLease())
+            {
+                return null;
+            }
+
             (written, var writeFailures) = await WriteAsync(db, migration, changes, cancellationToken);
             failures.AddRange(writeFailures);
+            skipped = changes.Count - written - writeFailures.Count;
         }
 
         var done = read.Count <= migration.BatchSize;
-        return new(done ? cursor : read[^1].Id.ToString(), rows.Count, written, rows.Count - written - failures.Count,
-            failures, done);
+        return new(done ? cursor : read[^1].Id.ToString(), rows.Count, written, skipped, unchanged, failures, done);
     }
 
     private async Task<(int Written, List<DataMigrationFailure> Failures)> WriteAsync(DbContext db,
         DataMigration migration, List<DataMigrationChange> changes, CancellationToken cancellationToken)
     {
-        var sqlServer = IsSqlServer(db);
-        if (sqlServer && changes.Count > 1)
+        if (IsSqlServer(db) && changes.Count > 1)
         {
             try
             {
-                return (await WriteSqlServerAsync(db, migration, changes, cancellationToken), []);
+                return (await ExecuteAsync(db, migration, changes, cancellationToken), []);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -325,24 +444,37 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         var failures = new List<DataMigrationFailure>();
         foreach (var change in changes)
         {
-            try
+            // Retried once, for a write that lost a deadlock.
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                written += sqlServer
-                    ? await WriteSqlServerAsync(db, migration, [change], cancellationToken)
-                    : await WriteRowAsync(db, migration, change, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failures.Add(new(change.Id.ToString(), ex.GetType().Name));
+                try
+                {
+                    written += await ExecuteAsync(db, migration, [change], cancellationToken);
+                    break;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    if (attempt == 2)
+                    {
+                        failures.Add(new(change.Id.ToString(), ex.GetType().Name));
+                    }
+                }
             }
         }
 
         return (written, failures);
     }
 
-    private async Task<int> WriteSqlServerAsync(DbContext db, DataMigration migration, List<DataMigrationChange> changes,
+    /// <summary>Writes the changes in one statement, which on any provider but SQL Server takes only one change.</summary>
+    private async Task<int> ExecuteAsync(DbContext db, DataMigration migration, List<DataMigrationChange> changes,
         CancellationToken cancellationToken)
     {
+        if (!IsSqlServer(db))
+        {
+            var (row, args) = Sql(db, migration).UpdateRow(changes.Single());
+            return await db.Database.ExecuteSqlRawAsync(row, args, cancellationToken);
+        }
+
         if (!_sqlServerUpdates.TryGetValue(migration.Name, out var update))
         {
             var sql = Sql(db, migration);
@@ -360,76 +492,9 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         return await db.Database.ExecuteSqlRawAsync(update, [DataMigrationSql.Json(changes)], cancellationToken);
     }
 
-    private Task<int> WriteRowAsync(DbContext db, DataMigration migration, DataMigrationChange change,
-        CancellationToken cancellationToken)
-    {
-        var (sql, args) = Sql(db, migration).UpdateRow(change);
-        return db.Database.ExecuteSqlRawAsync(sql, args, cancellationToken);
-    }
-
     private DataMigrationSql Sql(DbContext db, DataMigration migration) =>
         new(db.GetService<ISqlGenerationHelper>().DelimitIdentifier, IsSqlServer(db), migration.Table,
-            _columns[migration.Name].Inputs.Select(p => p.Name).ToList(),
-            _columns[migration.Name].Outputs.Select(p => p.Name).ToList());
-
-    /// <summary>
-    /// The properties a migration selects as <see cref="DataMigration{TEntity}.Inputs"/> and
-    /// <see cref="DataMigration{TEntity}.Outputs"/>, and every other, which its transform mustn't change.
-    /// </summary>
-    internal static Columns ColumnsOf<TEntity>(DataMigration<TEntity> migration) where TEntity : IDataMigrationEntity
-    {
-        var all = typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var inputs = Selected(migration.Inputs);
-        var outputs = Selected(migration.Outputs);
-        var unused = all.Select(p => p.Name).Except([nameof(IDataMigrationEntity.Id), .. inputs, .. outputs]).ToList();
-        if (unused.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Data migration {migration.Name} reads {string.Join(", ", unused)} but neither inputs nor outputs it.");
-        }
-
-        return new(Of(inputs), Of(outputs), all.Where(p => !outputs.Contains(p.Name)).ToArray());
-
-        PropertyInfo[] Of(List<string> names) => names.Select(name => all.Single(p => p.Name == name)).ToArray();
-
-        List<string> Selected(Expression<Func<TEntity, object?>> selector)
-        {
-            var body = selector.Body is UnaryExpression { NodeType: ExpressionType.Convert } convert
-                ? convert.Operand
-                : selector.Body;
-            IEnumerable<Expression> members = body is NewExpression create ? create.Arguments : [body];
-            var names = members.Select(member =>
-                    member is MemberExpression { Member: PropertyInfo property } access && access.Expression == selector.Parameters[0]
-                        ? property.Name
-                        : throw new InvalidOperationException(
-                            $"Data migration {migration.Name} must select properties, like t => t.Foo or t => new {{ t.Foo, t.Bar }}, not {selector}."))
-                .Distinct().ToList();
-
-            if (names.Count == 0 || names.Contains(nameof(IDataMigrationEntity.Id)))
-            {
-                throw new InvalidOperationException(
-                    $"Data migration {migration.Name} must select at least one property besides Id, which is always read, not {selector}.");
-            }
-
-            return names;
-        }
-    }
-
-    // Migrations are registered untyped, so the generic methods above are called typed by each one's entity. Every
-    // migration derives from DataMigration<TEntity>; its private protected constructor sees to that.
-    private static object? Typed(string method, DataMigration migration, object? target, object?[] args)
-    {
-        var type = migration.GetType();
-        while (!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(DataMigration<>))
-        {
-            type = type.BaseType!;
-        }
-
-        return typeof(DataMigrationRunner)
-            .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)!
-            .MakeGenericMethod(type.GetGenericArguments()[0])
-            .Invoke(target, BindingFlags.DoNotWrapExceptions, null, args, null);
-    }
+            migration.Columns.Inputs.Select(p => p.Name).ToList(), migration.Columns.Outputs.Select(p => p.Name).ToList());
 
     private static object?[] Values(PropertyInfo[] properties, object entity) =>
         properties.Select(p => p.GetValue(entity)).ToArray();
@@ -442,6 +507,4 @@ internal class DataMigrationRunner(IEnumerable<DataMigration> migrations, IServi
         a is byte[] x && b is byte[] y ? x.AsSpan().SequenceEqual(y) : Equals(a, b);
 
     private static bool IsSqlServer(DbContext db) => db.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
-
-    internal record Columns(PropertyInfo[] Inputs, PropertyInfo[] Outputs, PropertyInfo[] NonOutputs);
 }

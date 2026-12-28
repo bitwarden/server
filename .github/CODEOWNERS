@@ -72,6 +72,8 @@ test/EventsProcessor.Test @bitwarden/team-data-insights-and-reporting-dev
 **/AdminConsole @bitwarden/team-admin-console-dev
 src/Libraries/OrganizationAuthorization @bitwarden/team-admin-console-dev
 src/Libraries/DataMigrations @bitwarden/team-admin-console-dev
+src/Libraries/DataMigrations/DataMigrationSql.cs @bitwarden/team-admin-console-dev @bitwarden/dept-dbops
+src/Libraries/DataMigrations/DataMigrationRunner.cs @bitwarden/team-admin-console-dev @bitwarden/dept-dbops
 test/Libraries/OrganizationAuthorization.Test @bitwarden/team-admin-console-dev
 bitwarden_license/src/Scim @bitwarden/team-admin-console-dev
 bitwarden_license/src/test/Scim.IntegrationTest @bitwarden/team-admin-console-dev

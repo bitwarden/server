@@ -13,11 +13,12 @@ public class DataMigrationSqlTests
     {
         Assert.Equal(
             """
+            SET DEADLOCK_PRIORITY LOW;
             SET NOCOUNT ON;
             DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n0 varchar(30), o0 varchar(30));
             INSERT @c (k, n0, o0) SELECT k, n0, o0 FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n0 varchar(30) '$.n0', o0 varchar(30) '$.o0');
             SET NOCOUNT OFF;
-            UPDATE t SET [A] = j.n0 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o0 OR (t.[A] IS NULL AND j.o0 IS NULL));
+            UPDATE t SET [A] = j.n0 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (CAST(t.[A] AS VARBINARY(MAX)) = CAST(j.o0 AS VARBINARY(MAX)) OR (t.[A] IS NULL AND j.o0 IS NULL));
             """,
             Sql(sqlServer: true, ["A"], ["A"]).UpdateFromJson(new Dictionary<string, string> { ["A"] = "varchar(30)" }));
     }
@@ -27,14 +28,22 @@ public class DataMigrationSqlTests
     {
         Assert.Equal(
             """
+            SET DEADLOCK_PRIORITY LOW;
             SET NOCOUNT ON;
             DECLARE @c TABLE (k uniqueidentifier NOT NULL PRIMARY KEY, n0 nvarchar(max), n1 int, o0 varchar(max), o1 nvarchar(max));
             INSERT @c (k, n0, n1, o0, o1) SELECT k, n0, n1, o0, o1 FROM OPENJSON({0}) WITH (k uniqueidentifier '$.k', n0 nvarchar(max) '$.n0', n1 int '$.n1', o0 varchar(max) '$.o0', o1 nvarchar(max) '$.o1');
             SET NOCOUNT OFF;
-            UPDATE t SET [B] = j.n0, [C] = j.n1 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (t.[A] = j.o0 OR (t.[A] IS NULL AND j.o0 IS NULL)) AND (t.[B] = j.o1 OR (t.[B] IS NULL AND j.o1 IS NULL));
+            UPDATE t SET [B] = j.n0, [C] = j.n1 FROM [T] t JOIN @c j ON t.[Id] = j.k AND (CAST(t.[A] AS VARBINARY(MAX)) = CAST(j.o0 AS VARBINARY(MAX)) OR (t.[A] IS NULL AND j.o0 IS NULL)) AND (CAST(t.[B] AS VARBINARY(MAX)) = CAST(j.o1 AS VARBINARY(MAX)) OR (t.[B] IS NULL AND j.o1 IS NULL));
             """,
             Sql(sqlServer: true, ["A", "B"], ["B", "C"]).UpdateFromJson(
                 new Dictionary<string, string> { ["A"] = "varchar(max)", ["B"] = "nvarchar(max)", ["C"] = "int" }));
+    }
+
+    [Fact]
+    public void UpdateFromJson_InputThatIsNotText_IsComparedAsItsType()
+    {
+        Assert.EndsWith("AND (t.[A] = j.o0 OR (t.[A] IS NULL AND j.o0 IS NULL));",
+            Sql(sqlServer: true, ["A"], ["A"]).UpdateFromJson(new Dictionary<string, string> { ["A"] = "int" }));
     }
 
     [Fact]
@@ -77,6 +86,16 @@ public class DataMigrationSqlTests
             Sql(sqlServer: true, ["A"], ["A"]).Select(5));
         Assert.Equal("SELECT [Id], [A] FROM [T] WHERE [Id] >= {0} AND [Id] <= {1} ORDER BY [Id] LIMIT 5",
             Sql(sqlServer: false, ["A"], ["A"]).Select(5));
+    }
+
+    [Fact]
+    public void FirstLastAndNextKey_ReadOneRowPerProvider()
+    {
+        var sqlServer = Sql(sqlServer: true, ["A"], ["A"]);
+        Assert.Equal("SELECT TOP (1) [Id] AS [Value] FROM [T] ORDER BY [Id]", sqlServer.FirstKey);
+        Assert.Equal("SELECT TOP (1) [Id] AS [Value] FROM [T] ORDER BY [Id] DESC", sqlServer.LastKey);
+        Assert.Equal("SELECT TOP (1) [Id] AS [Value] FROM [T] WHERE [Id] > {0} ORDER BY [Id]", sqlServer.NextKey);
+        Assert.Equal("SELECT [Id] AS [Value] FROM [T] ORDER BY [Id] DESC LIMIT 1", Sql(sqlServer: false, ["A"], ["A"]).LastKey);
     }
 
     [Fact]

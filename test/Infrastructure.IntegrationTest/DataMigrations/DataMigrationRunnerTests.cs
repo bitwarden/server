@@ -1,17 +1,17 @@
-﻿using System.Globalization;
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 using Bit.DataMigrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Bit.Infrastructure.IntegrationTest.DataMigrations;
 
 public class DataMigrationRunnerTests
 {
-    private static readonly DataMigrationRunOptions _job = new("job", Scheduled: true);
-    private static readonly DataMigrationRunOptions _startup = new("startup");
+    private static readonly DataMigrationRunOptions _job = new(Scheduled: true);
+    private static readonly DataMigrationRunOptions _startup = new();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Theory, DatabaseData]
@@ -25,9 +25,131 @@ public class DataMigrationRunnerTests
         await runner.EnsurePartitionsAsync(migration.Name, Ct);
 
         var partitions = await Repository(services).GetManyAsync(migration.Name, Ct);
-        Assert.Equal([4L, 4L, 2L], partitions.Select(p => p.TotalRows));
+        Assert.Equal([3L, 3L, 4L], partitions.Select(p => p.TotalRows));
         Assert.All(partitions, p => Assert.NotNull(p.PausedDate));
         Assert.All(await runner.RunAsync(migration.Name, _job, Ct), r => Assert.Equal(PartitionRunStatus.Stopped, r.Status));
+    }
+
+    [Theory, DatabaseData]
+    public async Task EnsurePartitionsAsync_OnePartition_RunsFromTheFirstKeyThroughTheLast(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(10));
+        var migration = new SampleMigration(table);
+
+        await Runner(services, migration).EnsurePartitionsAsync(migration.Name, Ct);
+        var partition = Assert.Single(await Repository(services).GetManyAsync(migration.Name, Ct));
+        var result = Assert.Single(await Runner(services, migration).RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((10L, 10L), (partition.TotalRows, result.Converted));
+    }
+
+    [Theory, DatabaseData]
+    public async Task EnsurePartitionsAsync_OverTheThreshold_SplitsByHistogramOnSqlServer(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(1000));
+        if (await IsSqlServerAsync(services))
+        {
+            await table.UpdateStatisticsAsync();
+        }
+
+        var migration = new SampleMigration(table, batchSize: 100, partitionCount: 5);
+        var runner = Runner(services, migration);
+        runner.HistogramThreshold = 999;
+
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+        // Rows after the split can fall outside its partitions, but none it covered may be missed or read twice.
+        var results = await runner.RunAsync(migration.Name, _startup, Ct);
+
+        var partitions = await Repository(services).GetManyAsync(migration.Name, Ct);
+        Assert.Equal(1000, partitions.Sum(p => p.TotalRows));
+        Assert.Equal(5, partitions.Count);
+        Assert.All(results, r => Assert.InRange(r.Scanned, 100, 400));
+        Assert.Equal((1000L, 1000L), (results.Sum(r => r.Scanned), results.Sum(r => r.Converted)));
+        Assert.DoesNotContain(services.GetFakeLogCollector().GetSnapshot(), l => l.Message.Contains("scanning the table instead"));
+    }
+
+    [Theory, DatabaseData]
+    public async Task EnsurePartitionsAsync_NoStatistics_ScansInstead(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(100));
+        var migration = new SampleMigration(table, partitionCount: 5);
+        var runner = Runner(services, migration);
+        runner.HistogramThreshold = 0;
+
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        Assert.Equal([20L, 20L, 20L, 20L, 20L],
+            (await Repository(services).GetManyAsync(migration.Name, Ct)).Select(p => p.TotalRows));
+        Assert.Equal(await IsSqlServerAsync(services) ? 1 : 0, services.GetFakeLogCollector().GetSnapshot()
+            .Count(l => l.Message.Contains("scanning the table instead")));
+    }
+
+    [Theory, DatabaseData]
+    public async Task ResetAsync_SplitFails_KeepsThePartitions(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var migration = new SampleMigration(table);
+        var runner = Runner(services, migration);
+        await runner.RunToCompletionAsync(migration.Name, Ct);
+        migration.TableName = "DmTest_Missing";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => runner.ResetAsync(migration.Name, Ct));
+
+        Assert.NotNull(Assert.Single(await Repository(services).GetManyAsync(migration.Name, Ct)).CompletedDate);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_Scheduled_WaitsAsLongAsEachBatchTookUpToAMinute(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(9));
+        var time = new InstantTimeProvider();
+        var batches = new Queue<TimeSpan>([TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(5), TimeSpan.Zero]);
+        var rows = 0;
+        var migration = new SampleMigration(table)
+        {
+            OnTransform = _ =>
+            {
+                if (rows++ % 3 == 0)
+                {
+                    time.Advance(batches.Dequeue());
+                }
+            },
+        };
+        var runner = Runner(services, migration, time);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+        await Repository(services).ResumeAsync(migration.Name, Ct);
+
+        Assert.Equal(PartitionRunStatus.Completed, Assert.Single(await runner.RunAsync(migration.Name, _job, Ct)).Status);
+        Assert.Equal([TimeSpan.FromSeconds(3), TimeSpan.FromMinutes(1)], time.Waits);
+
+        rows = 0;
+        batches = new([TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3)]);
+        await runner.ResetAsync(migration.Name, Ct);
+        await runner.RunAsync(migration.Name, _startup, Ct);
+        Assert.Equal(2, time.Waits.Count);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_OnlyCaseOrTrailingSpacesChangedAfterRead_KeepsNewValueOnSqlServer(IServiceProvider services)
+    {
+        Assert.SkipUnless(await IsSqlServerAsync(services), "Other providers compare by the column's collation.");
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var ids = (await table.ReadAllAsync()).ToDictionary(r => r.Value!, r => r.Id);
+        var changes = new Dictionary<string, string> { ["v0"] = "V0", ["v1"] = "v1 " };
+        var migration = ScratchCopyMigration.Copies(table, value =>
+        {
+            if (changes.TryGetValue(value!, out var changed))
+            {
+                table.UpdateAsync(ids[value!], changed).GetAwaiter().GetResult();
+            }
+        });
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((1L, 2L), (result.Converted, result.Skipped));
+        Assert.Equal([null, null, "V2"], (await table.ReadCopiesAsync()).Select(r => r.Copy).Order());
     }
 
     [Theory, DatabaseData]
@@ -41,7 +163,7 @@ public class DataMigrationRunnerTests
         Assert.All(await table.ReadAllAsync(), r => Assert.Equal(r.Value?.ToUpperInvariant(), r.Value));
         var partitions = await Repository(services).GetManyAsync(migration.Name, Ct);
         Assert.All(partitions, p => Assert.NotNull(p.CompletedDate));
-        Assert.Equal((12L, 10L, 2L), (partitions.Sum(p => p.RowsScanned), partitions.Sum(p => p.RowsConverted),
+        Assert.Equal((12L, 10L, 0L), (partitions.Sum(p => p.RowsScanned), partitions.Sum(p => p.RowsConverted),
             partitions.Sum(p => p.RowsSkippedByRace)));
     }
 
@@ -92,7 +214,8 @@ public class DataMigrationRunnerTests
 
         Assert.Equal(8, partition.TotalRows);
         Assert.NotNull(partition.PausedDate);
-        Assert.Equal((PartitionRunStatus.Completed, 8L, 3L, 5L), (result.Status, result.Scanned, result.Converted, result.Skipped));
+        Assert.Equal((PartitionRunStatus.Completed, 8L, 3L, 0L, 5L),
+            (result.Status, result.Scanned, result.Converted, result.Skipped, result.Unchanged));
     }
 
     [Theory, DatabaseData]
@@ -126,7 +249,7 @@ public class DataMigrationRunnerTests
         await runner.RunAsync(migration.Name, _startup, Ct);
 
         var outcomes = rows.GetMeasurementSnapshot().GroupBy(m => m.Tags["migration.outcome"]).ToDictionary(g => g.Key!, g => g.Sum(m => m.Value));
-        Assert.Equal(new Dictionary<object, long> { ["Succeeded"] = 2, ["Skipped"] = 1, ["Failed"] = 1 }, outcomes);
+        Assert.Equal(new Dictionary<object, long> { ["Succeeded"] = 2, ["Skipped"] = 0, ["Unchanged"] = 1, ["Failed"] = 1 }, outcomes);
         Assert.Equal([1L, 0L], pending.GetMeasurementSnapshot().Select(m => m.Value));
         Assert.Equal(2, duration.GetMeasurementSnapshot().Count);
         Assert.All(rows.GetMeasurementSnapshot().Concat(pending.GetMeasurementSnapshot()), m =>
@@ -177,7 +300,7 @@ public class DataMigrationRunnerTests
 
         var result = Assert.Single(await runner.RunAsync(migration.Name, _job with { DryRun = true }, Ct));
 
-        Assert.Equal((PartitionRunStatus.Completed, 1L, 1L, 1L), (result.Status, result.Converted, result.Skipped, result.Failed));
+        Assert.Equal((PartitionRunStatus.Completed, 1L, 1L, 1L), (result.Status, result.Converted, result.Unchanged, result.Failed));
         Assert.Equal(before.Item1.OrderBy(r => r.Id), (await table.ReadAllAsync()).OrderBy(r => r.Id));
         Assert.Equivalent(before.Item2, await Repository(services).GetManyAsync(migration.Name, Ct));
     }
@@ -202,7 +325,7 @@ public class DataMigrationRunnerTests
 
         var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
 
-        Assert.Equal((2L, 1L), (result.Converted, result.Skipped));
+        Assert.Equal((2L, 1L, 0L), (result.Converted, result.Skipped, result.Unchanged));
         Assert.Equal("changed", (await table.ReadAllAsync()).Single(r => r.Id == raced).Value);
     }
 
@@ -224,6 +347,49 @@ public class DataMigrationRunnerTests
     }
 
     [Theory, DatabaseData]
+    public async Task RunAsync_WhileAnotherRunHoldsThePartition_Stops(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        IReadOnlyList<PartitionRunResult>? second = null;
+        DataMigrationRunner? runner = null;
+        var migration = new SampleMigration(table)
+        {
+            OnTransform = _ => second ??= runner!.RunAsync(table.Name, _startup, Ct).GetAwaiter().GetResult(),
+        };
+        runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var first = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((PartitionRunStatus.Completed, 3L), (first.Status, first.Converted));
+        Assert.Equal((PartitionRunStatus.Stopped, 0L), (Assert.Single(second!).Status, second![0].Scanned));
+        Assert.Equal(3, Assert.Single(await Repository(services).GetManyAsync(migration.Name, Ct)).RowsScanned);
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_LeaseLostBeforeTheWrite_WritesNothing(IServiceProvider services)
+    {
+        await using var table = await ScratchTable.CreateAsync(services, Values(3));
+        var migration = new SampleMigration(table)
+        {
+            OnTransform = _ =>
+            {
+                using var scope = services.CreateScope();
+                scope.ServiceProvider.GetRequiredService<DbContext>().Set<DataMigrationState>()
+                    .Where(s => s.Name == table.Name).ExecuteUpdate(u => u.SetProperty(s => s.LeaseOwner, "other"));
+            },
+        };
+        var runner = Runner(services, migration);
+        await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+        var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+        Assert.Equal((PartitionRunStatus.Stopped, 0L), (result.Status, result.Converted));
+        Assert.Equal(Values(3).Order(), (await table.ReadAllAsync()).Select(r => r.Value).Order());
+        Assert.Equal("other", Assert.Single(await Repository(services).GetManyAsync(migration.Name, Ct)).LeaseOwner);
+    }
+
+    [Theory, DatabaseData]
     public async Task RunToCompletionAsync_WaitsOutAnotherOwnersLease(IServiceProvider services)
     {
         await using var table = await ScratchTable.CreateAsync(services, Values(3));
@@ -235,6 +401,29 @@ public class DataMigrationRunnerTests
 
         Assert.Equal(PartitionRunStatus.Stopped, Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct)).Status);
         Assert.True(await runner.RunToCompletionAsync(migration.Name, Ct));
+    }
+
+    [Theory, DatabaseData]
+    public async Task RunAsync_RowFailsToWriteOnce_IsWrittenByTheRetry(IServiceProvider services)
+    {
+        Assert.SkipUnless(await IsSqlServerAsync(services), "The failure is set up in SQL Server's SQL.");
+        await using var table = await ScratchTable.CreateAsync(services, ["a"]);
+        await table.FailFirstUpdateAsync();
+        try
+        {
+            var migration = new SampleMigration(table);
+            var runner = Runner(services, migration);
+            await runner.EnsurePartitionsAsync(migration.Name, Ct);
+
+            var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
+
+            Assert.Equal((1L, 0L), (result.Converted, result.Failed));
+            Assert.Equal("A", Assert.Single(await table.ReadAllAsync()).Value);
+        }
+        finally
+        {
+            await table.DropUpdateSequenceAsync();
+        }
     }
 
     [Theory, DatabaseData]
@@ -327,7 +516,7 @@ public class DataMigrationRunnerTests
         await runner.ResetAsync(migration.Name, Ct);
         var result = Assert.Single(await runner.RunAsync(migration.Name, _startup, Ct));
 
-        Assert.Equal((4L, 0L, 4L), (result.Scanned, result.Converted, result.Skipped));
+        Assert.Equal((4L, 0L, 0L, 4L), (result.Scanned, result.Converted, result.Skipped, result.Unchanged));
     }
 
     [Theory, DatabaseData]
@@ -404,36 +593,70 @@ public class DataMigrationRunnerTests
     }
 
     [Theory]
-    [InlineData(10, 3, new long[] { 4, 4, 2 })]
-    [InlineData(9, 3, new long[] { 3, 3, 3 })]
-    [InlineData(13, 3, new long[] { 5, 5, 3 })]
-    [InlineData(2, 3, new long[] { 2 })]
-    [InlineData(1, 1, new long[] { 1 })]
-    public void Partitions_CoverEveryRowOnce(int count, int partitions, long[] sizes)
+    [InlineData(10, 3, 3)]
+    [InlineData(9, 3, 3)]
+    [InlineData(101, 50, 50)]
+    [InlineData(149, 50, 50)]
+    [InlineData(5, 3, 3)]
+    [InlineData(3, 3, 2)]
+    [InlineData(2, 3, 1)]
+    [InlineData(1, 2, 1)]
+    public void Ranges_AreAsManyAsAskedForIfEachCanHoldTwoRows(int count, int partitions, int expected)
     {
         var step = DataMigrationRunner.Step(count, partitions);
         // What Bounds returns for keys 1..count.
-        var bounds = Enumerable.Range(1, count).Where(rn => rn % step is 0 or 1 || rn == count).Select(rn => $"{rn}").ToList();
+        var bounds = Enumerable.Range(1, count).Where(rn => rn % step is 0 or 1).Select(Key).ToList();
 
-        var result = DataMigrationRunner.Partitions("M", count, step, bounds);
+        var ranges = DataMigrationRunner.Ranges(bounds, step, partitions);
 
-        var ranges = result.Select(p => Enumerable.Range(1, count).Where(k => k >= Key(p.RangeStart) && k <= Key(p.RangeEnd))).ToList();
-        Assert.Equal(sizes, result.Select(p => p.TotalRows));
-        Assert.Equal(sizes, ranges.Select(r => (long)r.Count()));
-        Assert.Equal(Enumerable.Range(1, count), ranges.SelectMany(r => r));
-        Assert.All(result, p => Assert.Equal(p.RangeStart, p.Cursor));
+        Assert.Equal(expected, ranges.Count);
+        Assert.Equal(Enumerable.Range(0, expected).Select(i => Key((int)(i * step + 1))), ranges.Select(r => r.Start));
+        Assert.All(ranges.SkipLast(1), (r, i) => Assert.Equal(Key((int)((i + 1) * step)), r.End));
     }
 
-    private static int Key(string key) => int.Parse(key, CultureInfo.InvariantCulture);
+    [Fact]
+    public void Boundaries_SplitEvenSteps_Evenly()
+    {
+        var steps = Enumerable.Range(1, 100).Select(i => new DataMigrationHistogramStep(Key(i), 10)).ToList();
+
+        Assert.Equal([(Key(25), 250L), (Key(50), 250L), (Key(75), 250L)], DataMigrationRunner.Boundaries(steps, 4));
+    }
 
     [Fact]
-    public void ColumnsOf_InputsAndOutputsOfProperties_Builds()
+    public void Boundaries_UnevenOrFewSteps_NeverRepeatOneOrUseTheLast()
+    {
+        // Half the rows are in the first step, so every boundary would rather be there.
+        var steps = Enumerable.Range(1, 5).Select(i => new DataMigrationHistogramStep(Key(i), i == 1 ? 1000 : 1)).ToList();
+
+        Assert.Equal([Key(1), Key(2), Key(3), Key(4)], DataMigrationRunner.Boundaries(steps, 5).Select(b => b.End));
+        Assert.Throws<InvalidOperationException>(() => DataMigrationRunner.Boundaries(steps, 6));
+    }
+
+    private static Guid Key(int key) => new(key, 0, 0, new byte[8]);
+
+    [Theory]
+    [InlineData(0, 1, 1, "BatchSize")]
+    [InlineData(10_001, 1, 1, "BatchSize")]
+    [InlineData(1, 0, 1, "PartitionCount")]
+    [InlineData(1, 51, 1, "PartitionCount")]
+    [InlineData(1, 1, -1, "MaxParallelBatches")]
+    [InlineData(1, 1, 9, "MaxParallelBatches")]
+    public async Task Constructor_SettingOutOfRange_Throws(int batchSize, int partitionCount, int maxParallelBatches, string setting)
+    {
+        await using var services = new ServiceCollection().AddLogging().AddDataMigrations<DbContext>().BuildServiceProvider();
+        var migration = new SampleMigration(new ScratchTable(services), batchSize, partitionCount, maxParallelBatches);
+
+        Assert.Contains(setting, Assert.Throws<InvalidOperationException>(() => Runner(services, migration)).Message);
+    }
+
+    [Fact]
+    public void Columns_InputsAndOutputsOfProperties_Builds()
     {
         Columns(r => new { r.Value, r.Copy }, r => r.Copy);
     }
 
     [Fact]
-    public void ColumnsOf_SelectingAnythingButProperties_Throws()
+    public void Columns_SelectingAnythingButProperties_Throws()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => r.Value + "x"));
 
@@ -441,32 +664,39 @@ public class DataMigrationRunnerTests
     }
 
     [Fact]
-    public void ColumnsOf_SelectingNothingOrId_Throws()
+    public void Columns_SelectingNothingOrId_Throws()
     {
         Assert.Contains("besides Id", Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => new { })).Message);
         Assert.Contains("besides Id", Assert.Throws<InvalidOperationException>(() => Columns(r => new { r.Value, r.Copy }, r => r.Id)).Message);
     }
 
     [Fact]
-    public void ColumnsOf_PropertyNeitherInputNorOutput_Throws()
+    public void Columns_PropertyNeitherInputNorOutput_Throws()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => Columns(r => r.Value, r => r.Value));
 
         Assert.Contains("reads Copy but neither inputs nor outputs it", ex.Message);
     }
 
-    private static DataMigrationRunner.Columns Columns(Expression<Func<ScratchCopyRow, object?>> inputs,
+    private static DataMigrationColumns Columns(Expression<Func<ScratchCopyRow, object?>> inputs,
         Expression<Func<ScratchCopyRow, object?>> outputs) =>
-        DataMigrationRunner.ColumnsOf(new ScratchCopyMigration("M", inputs, outputs, r => r));
+        new ScratchCopyMigration("M", inputs, outputs, r => r).Columns;
 
     private static IEnumerable<string?> Values(int count) => Enumerable.Range(0, count).Select(i => $"v{i}");
 
     private static DataMigrationStateRepository Repository(IServiceProvider services) =>
         services.GetRequiredService<DataMigrationStateRepository>();
 
-    private static DataMigrationRunner Runner(IServiceProvider services, DataMigration migration)
+    private static async Task<bool> IsSqlServerAsync(IServiceProvider services)
     {
-        var runner = ActivatorUtilities.CreateInstance<DataMigrationRunner>(services, (object)new[] { migration });
+        await using var scope = services.CreateAsyncScope();
+        return scope.ServiceProvider.GetRequiredService<DbContext>().Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer";
+    }
+
+    private static DataMigrationRunner Runner(IServiceProvider services, DataMigration migration, TimeProvider? timeProvider = null)
+    {
+        var runner = ActivatorUtilities.CreateInstance<DataMigrationRunner>(services, new[] { migration },
+            timeProvider ?? TimeProvider.System);
         runner.RetryDelay = runner.ErrorDelay = TimeSpan.FromMilliseconds(200);
         return runner;
     }
@@ -477,5 +707,17 @@ public class DataMigrationRunnerTests
         return (new(factory, DataMigrationMetrics.MeterName, "bitwarden.datamigration.rows"),
             new(factory, DataMigrationMetrics.MeterName, "bitwarden.datamigration.pending_rows"),
             new(factory, DataMigrationMetrics.MeterName, "bitwarden.datamigration.batch.duration"));
+    }
+
+    /// <summary>Records each wait and ends it at once.</summary>
+    private class InstantTimeProvider : FakeTimeProvider
+    {
+        public List<TimeSpan> Waits { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Waits.Add(dueTime);
+            return System.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 }

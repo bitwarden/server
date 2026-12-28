@@ -66,6 +66,23 @@ public sealed class ScratchTable(IServiceProvider services) : IAsyncDisposable
     public Task SetBytesAsync(Guid id, byte[] bytes) =>
         ExecuteAsync((_, q) => ($"UPDATE {q(Name)} SET {q("Bytes")} = {{1}} WHERE {q("Id")} = {{0}}", [id, bytes]));
 
+    /// <summary>Fills the statistics SQL Server otherwise leaves empty on a table this new.</summary>
+    public Task UpdateStatisticsAsync() =>
+        ExecuteAsync((_, q) => ($"UPDATE STATISTICS {q(Name)} WITH FULLSCAN", []));
+
+    /// <summary>
+    /// Makes only the first update of the table fail, on SQL Server. Counted by a sequence, which a failure doesn't roll back.
+    /// </summary>
+    public async Task FailFirstUpdateAsync()
+    {
+        await ExecuteAsync((_, q) => ($"CREATE SEQUENCE {q($"{Name}_Updates")} START WITH 1", []));
+        await ExecuteAsync((_, q) => (
+            $"CREATE TRIGGER {q($"{Name}_Fail")} ON {q(Name)} AFTER UPDATE AS BEGIN SET NOCOUNT ON; " +
+            $"DECLARE @n INT = NEXT VALUE FOR {q($"{Name}_Updates")}; IF @n = 1 THROW 50000, 'first', 1; END", []));
+    }
+
+    public Task DropUpdateSequenceAsync() => ExecuteAsync((_, q) => ($"DROP SEQUENCE {q($"{Name}_Updates")}", []));
+
     public Task DeleteAsync(Guid id) =>
         ExecuteAsync((_, q) => ($"DELETE FROM {q(Name)} WHERE {q("Id")} = {{0}}", [id]));
 
@@ -103,7 +120,8 @@ public class SampleMigration(ScratchTable table, int batchSize = 3, int partitio
     : DataMigration<ScratchRow>
 {
     public override string Name => table.Name;
-    public override string Table => table.Name;
+    public override string Table => TableName ?? table.Name;
+    public string? TableName { get; set; }
     public override Expression<Func<ScratchRow, object?>> Inputs => r => r.Value;
     public override Expression<Func<ScratchRow, object?>> Outputs => r => r.Value;
     public override int BatchSize => batchSize;
