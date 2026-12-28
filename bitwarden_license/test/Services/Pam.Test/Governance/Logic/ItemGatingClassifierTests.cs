@@ -1,4 +1,5 @@
 ﻿using Bit.Services.Pam.Governance.Logic;
+using Bit.Services.Pam.Governance.Models;
 using Xunit;
 using static Bit.Services.Pam.Test.Governance.GovernanceTestData;
 

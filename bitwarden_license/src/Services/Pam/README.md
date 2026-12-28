@@ -72,6 +72,9 @@ only) and computes its figures in memory as pure functions of it. Nothing is sto
 decrypted. `GET summary` returns shared-collection and item coverage and the enabled rule count.
 `GET gating-gaps` returns every gapped item as ids, in one response with no paging.
 
+- `Logic` holds the calculations behind the figures: pure functions with no I/O, over a
+  `GovernanceInventory` or values taken from it. Queries load the inventory through
+  `IGovernanceInventoryLoader` and pass it in.
 - **Gated** means governed by at least one enabled rule. Items count only when they are in at least
   one shared collection, so an item only in a member's default user collection is left out. A counted
   item is gated only when every collection it is in is gated, default user collections included,

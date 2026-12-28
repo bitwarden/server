@@ -1,4 +1,4 @@
-﻿namespace Bit.Services.Pam.Governance.Logic;
+﻿namespace Bit.Services.Pam.Governance.Models;
 
 /// <summary>How the access rules apply to one item across the collections it sits in.</summary>
 public enum ItemGating

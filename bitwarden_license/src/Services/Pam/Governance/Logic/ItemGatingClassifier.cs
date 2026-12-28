@@ -1,4 +1,6 @@
-﻿namespace Bit.Services.Pam.Governance.Logic;
+﻿using Bit.Services.Pam.Governance.Models;
+
+namespace Bit.Services.Pam.Governance.Logic;
 
 /// <summary>
 /// Classifies an item by the collections it sits in. The summary and the gap list both use this, so their counts agree.
