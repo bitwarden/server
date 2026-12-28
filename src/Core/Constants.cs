@@ -190,6 +190,8 @@ public static partial class FeatureFlagKeys
     public const string LitInlineMenuComponents = "lit-inline-menu-components";
     public const string EnableBasicAuthResponse = "enable-basic-auth-response";
     public const string EnableInlineMenuFiltering = "enable-inline-menu-filtering";
+    public const string InlineMenuFieldScoring = "inline-menu-field-scoring";
+    public const string AutofillFieldScoring = "autofill-field-scoring";
 
     /* Desktop Native Team */
     public const string SSHAgentV2 = "ssh-agent-v2";
