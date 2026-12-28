@@ -57,13 +57,15 @@ public class GovernanceEndpointsTests
         .. endpoint.Metadata.GetOrderedMetadata<IAuthorizationRequirementData>().SelectMany(data => data.GetRequirements())
     ];
 
-    [Fact]
-    public void MapPamEndpoints_RegistersTheSummaryRoute_InTheInternalDoc()
+    [Theory]
+    [InlineData("Pam_Governance_GetSummary", "summary")]
+    [InlineData("Pam_Governance_GetGatingGaps", "gating-gaps")]
+    public void MapPamEndpoints_RegistersTheRoute_InTheInternalDoc(string name, string path)
     {
-        var endpoint = Assert.Single(GovernanceEndpoints());
+        var endpoint = Assert.Single(GovernanceEndpoints(),
+            e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
 
-        Assert.Equal("Pam_Governance_GetSummary", endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName);
-        Assert.Equal("organizations/{orgId:guid}/pam/governance/summary", endpoint.RoutePattern.RawText?.Trim('/'));
+        Assert.Equal($"organizations/{{orgId:guid}}/pam/governance/{path}", endpoint.RoutePattern.RawText?.Trim('/'));
         Assert.Equal(["GET"], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
         Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName);
     }
@@ -85,9 +87,9 @@ public class GovernanceEndpointsTests
     [Fact]
     public void GovernanceRoutes_DocumentErrorResponseModel_For404()
     {
-        var produces = Assert.Single(GovernanceEndpoints()).Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>();
-
-        Assert.Contains(produces, p => p.StatusCode == StatusCodes.Status404NotFound && p.Type == typeof(ErrorResponseModel));
+        Assert.All(GovernanceEndpoints(), endpoint => Assert.Contains(
+            endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>(),
+            p => p.StatusCode == StatusCodes.Status404NotFound && p.Type == typeof(ErrorResponseModel)));
     }
 
     [Fact]

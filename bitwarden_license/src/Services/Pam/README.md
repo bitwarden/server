@@ -1,4 +1,4 @@
-# Privileged Access Management
+﻿# Privileged Access Management
 
 Privileged Access Management (PAM) governs a shared organization credential that no one holds
 standing access to. It has two halves:
@@ -70,6 +70,7 @@ implement `IOrganizationRequirement` rather than adding `ICurrentContext` checks
 loads a `GovernanceInventory` (shared collections, rules, and each live item's collections, as ids
 only) and computes its figures in memory as pure functions of it. Nothing is stored and no cipher is
 decrypted. `GET summary` returns shared-collection and item coverage and the enabled rule count.
+`GET gating-gaps` returns every gapped item as ids, in one response with no paging.
 
 - **Gated** means governed by at least one enabled rule. Items count only when they are in at least
   one shared collection, so an item only in a member's default user collection is left out. A counted

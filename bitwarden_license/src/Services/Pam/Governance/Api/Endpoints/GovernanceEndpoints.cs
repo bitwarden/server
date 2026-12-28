@@ -20,6 +20,10 @@ internal static class GovernanceEndpoints
                 (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId) => handler.GetSummary(orgId))
             .WithName("Pam_Governance_GetSummary");
 
+        group.MapGet("gating-gaps",
+                (GovernanceEndpointsHandler handler, [FromRoute] Guid orgId) => handler.GetGatingGaps(orgId))
+            .WithName("Pam_Governance_GetGatingGaps");
+
         return group;
     }
 }
