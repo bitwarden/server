@@ -180,7 +180,7 @@ Cards that simulate issuer declines aren't offered: Stripe refuses to attach the
 
 A personal account takes no tax ID, so `individual --stripe-address de-vat` fails before any write or Stripe call.
 
-Neither flag changes quantities: an organization is billed for the seats, storage, and Secrets Manager seats it was created with, and a premium user is always one seat.
+Neither flag changes quantities: an organization is billed for the seats, storage, and Secrets Manager seats it was created with, plus any machine accounts above the plan's base, and a premium user is always one seat.
 
 ```bash
 # Teams org billed in Germany with a VAT ID, paying by Mastercard

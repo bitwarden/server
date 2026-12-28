@@ -1,6 +1,7 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Entities;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Vault.Entities;
 using Bit.RustSDK;
 using Bit.Seeder.Data;
@@ -85,6 +86,14 @@ public sealed class SeederContext(IServiceProvider services)
     internal List<CollectionCipher> CollectionCiphers { get; } = [];
 
     internal List<Folder> Folders { get; } = [];
+
+    internal List<Project> Projects { get; } = [];
+
+    internal List<Secret> Secrets { get; } = [];
+
+    internal List<(Guid ProjectId, Guid SecretId)> ProjectSecrets { get; } = [];
+
+    internal List<SecretVersion> SecretVersions { get; } = [];
 
     internal EntityRegistry Registry { get; } = new();
 

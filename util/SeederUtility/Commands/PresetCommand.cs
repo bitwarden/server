@@ -97,6 +97,12 @@ public class PresetCommand
         ConsoleOutput.PrintCountRow("Collections", result.CollectionsCount);
         ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
 
+        if (result.ProjectsCount > 0 || result.SecretsCount > 0)
+        {
+            ConsoleOutput.PrintCountRow("Projects", result.ProjectsCount);
+            ConsoleOutput.PrintCountRow("Secrets", result.SecretsCount);
+        }
+
         if (stripeBillingRequested)
         {
             ConsoleOutput.PrintRow("StripeCustomer", result.GatewayCustomerId);

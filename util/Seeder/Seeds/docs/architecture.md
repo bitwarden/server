@@ -17,8 +17,9 @@ Each fixture type describes one category of entities:
 | **Organization** | Name, domain                             | Nothing else                    |
 | **Roster**       | Users, groups, collections, permissions  | Its own users (by email prefix) |
 | **Ciphers**      | Vault items (logins, cards, notes, etc.) | Nothing else                    |
+| **Secrets**      | Secrets Manager projects and secrets     | Its own projects (by name)      |
 
-Fixtures are stored under `fixtures/organizations/`, `fixtures/rosters/`, and `fixtures/ciphers/`. A roster knows about its own users (groups reference members by email prefix, collections reference groups and users) but has zero knowledge of which organization or ciphers it'll be paired with.
+Fixtures are stored under `fixtures/organizations/`, `fixtures/rosters/`, `fixtures/ciphers/`, and `fixtures/secrets/`. A roster knows about its own users (groups reference members by email prefix, collections reference groups and users) but has zero knowledge of which organization or ciphers it'll be paired with.
 
 ## Presets = Assembly Instructions
 
@@ -30,7 +31,7 @@ There are three composition modes:
 - **Generation-based** — inline counts + density parameters, no fixtures. See `presets/scale/md-balanced-sterling-cooper.json`.
 - **Hybrid** — mix of fixture and generated data. See `presets/qa/families-basic.json`.
 
-The schemas are the source of truth for what fields are available: `schemas/preset.schema.json`, `schemas/roster.schema.json`, `schemas/cipher.schema.json`.
+The schemas are the source of truth for what fields are available: `schemas/preset.schema.json`, `schemas/roster.schema.json`, `schemas/cipher.schema.json`, `schemas/secrets.schema.json`.
 
 ## Cross-Cutting Relationships
 
@@ -59,9 +60,10 @@ See `presets/qa/zero-knowledge-labs-enterprise.json` for a working example with 
 
 ## The DB Analogy
 
-| Fixture      | Like This Table                                     |
-| ------------ | --------------------------------------------------- |
-| Organization | `Organization`                                      |
-| Roster       | `User` + `Group` + `Collection` + join tables       |
-| Ciphers      | `Cipher`                                            |
-| Preset       | The `JOIN` — picks tables and defines relationships |
+| Fixture      | Like This Table                                          |
+| ------------ | -------------------------------------------------------- |
+| Organization | `Organization`                                           |
+| Roster       | `User` + `Group` + `Collection` + join tables            |
+| Ciphers      | `Cipher`                                                 |
+| Secrets      | `Project` + `Secret` + `ProjectSecret` + `SecretVersion` |
+| Preset       | The `JOIN` — picks tables and defines relationships      |

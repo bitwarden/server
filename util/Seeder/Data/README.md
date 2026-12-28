@@ -77,6 +77,27 @@ score with the tier's pool. The shapes stay within 15 points of the pools.
 
 Re-measure after changing a shape or the word list.
 
+### Secrets Manager Secrets
+
+`SecretComposer` composes projects and secrets from a seed and two counts, in plaintext. `SecretTextGenerator` builds the single-line kinds and `SecretDocumentGenerator` the multi-line ones.
+
+| Kind               | Share | Example key            | Value                                                        |
+| ------------------ | ----- | ---------------------- | ------------------------------------------------------------ |
+| `ConnectionString` | 15%   | `ORDERS_DATABASE_URL`  | Database, cache or queue URL with a password                 |
+| `ApiToken`         | 25%   | `SNOWFLAKE_API_TOKEN`  | `fake_…EXAMPLE`                                              |
+| `Password`         | 15%   | `SMTP_PASSWORD`        | A VeryStrong password from `UniquePasswordGenerator`         |
+| `JsonDocument`     | 8%    | `SERVICE_ACCOUNT_JSON` | 1,000 to about 20,000 characters                             |
+| `KeyMaterial`      | 7%    | `TLS_PRIVATE_KEY`      | PEM block the size of a 2048-bit or 4096-bit RSA private key |
+| `SigningKey`       | 5%    | `JWT_SIGNING_KEY`      | 256 or 512 random bits in base64                             |
+| `ConfigFile`       | 3%    | `APP_CONFIG_FILE`      | INI file, 500 to about 8,000 characters                      |
+| `TotpSeed`         | 2%    | `TENCENT_TOTP_SEED`    | 32 base32 characters                                         |
+| `ConfigValue`      | 20%   | `LOG_LEVEL`            | Short plain setting                                          |
+
+- The first nine secrets take one kind each, so a small count still covers every kind.
+- Three consecutive projects are one service in production, staging and development. Their keys mostly match and their values are generated separately.
+- Every 20th secret is in no project, and about 1 in 5 has a note.
+- No value is usable: hosts end in `.example`, tokens have no real vendor's prefix, and PEM blocks hold random bytes under a `FAKE` label.
+
 ### Organizational Structures
 
 - Traditional (departments + sub-units)

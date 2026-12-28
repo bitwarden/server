@@ -1,4 +1,5 @@
 ﻿using AutoMapper;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using LinqToDB.Data;
 using LinqToDB.EntityFrameworkCore;
@@ -16,6 +17,9 @@ using EfOrganizationDomain = Bit.Infrastructure.EntityFramework.Models.Organizat
 using EfOrganizationUser = Bit.Infrastructure.EntityFramework.Models.OrganizationUser;
 using EfPlayItem = Bit.Infrastructure.EntityFramework.Models.PlayItem;
 using EfPolicy = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Policy;
+using EfProject = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Project;
+using EfSecret = Bit.Infrastructure.EntityFramework.SecretsManager.Models.Secret;
+using EfSecretVersion = Bit.Infrastructure.EntityFramework.SecretsManager.Models.SecretVersion;
 using EfSsoConfig = Bit.Infrastructure.EntityFramework.Auth.Models.SsoConfig;
 using EfUser = Bit.Infrastructure.EntityFramework.Models.User;
 
@@ -25,7 +29,7 @@ namespace Bit.Seeder.Pipeline;
 /// Flushes accumulated entities from <see cref="SeederContext"/> to the database via BulkCopy.
 /// </summary>
 /// <remarks>
-/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers).
+/// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers → Projects → Secrets → ProjectSecrets → SecretVersions).
 /// Most Core entities require AutoMapper conversion to their EF counterparts before insert;
 /// a few (CollectionCipher) share the same type across layers and copy directly.
 /// Cipher uses a seeder-internal <see cref="CipherBulkRow"/> projection — see <see cref="BulkInsertCiphers"/>.
@@ -34,7 +38,7 @@ namespace Bit.Seeder.Pipeline;
 /// With a play id, <c>PlayItem</c> rows follow the Organization and User inserts directly, so a later failure in
 /// the same commit still leaves those rows tracked.
 ///
-/// CollectionUser and CollectionGroup require an explicit table name in BulkCopyOptions because
+/// CollectionUser, CollectionGroup and SecretVersion require an explicit table name in BulkCopyOptions because
 /// they lack .ToTable() mappings in DatabaseContext, so LinqToDB cannot resolve their table names
 /// automatically. Table names vary by provider — SQL Server uses singular names while EF Core-managed
 /// providers use pluralized names.
@@ -96,6 +100,15 @@ internal sealed class BulkCommitter(
         BulkInsertCiphers(context.Ciphers);
 
         CopyAndClear(context.CollectionCiphers);
+
+        MapCopyAndClear<Project, EfProject>(context.Projects);
+
+        MapCopyAndClear<Secret, EfSecret>(context.Secrets);
+
+        CommitProjectSecrets(context.ProjectSecrets);
+
+        MapCopyAndClear<SecretVersion, EfSecretVersion>(context.SecretVersions,
+            GetTableName<EfSecretVersion>());
     }
 
     /// <summary>
@@ -214,6 +227,27 @@ internal sealed class BulkCommitter(
 
         db.SaveChanges();
         ssoConfigs.Clear();
+    }
+
+    /// <summary>
+    /// Uses SaveChanges because <c>ProjectSecret</c> is EF's implicit join entity and has no class for BulkCopy to map.
+    /// </summary>
+    private void CommitProjectSecrets(List<(Guid ProjectId, Guid SecretId)> projectSecrets)
+    {
+        if (projectSecrets.Count is 0)
+        {
+            return;
+        }
+
+        db.Set<Dictionary<string, object>>("ProjectSecret").AddRange(projectSecrets.Select(ps =>
+            new Dictionary<string, object>
+            {
+                ["ProjectsId"] = ps.ProjectId,
+                ["SecretsId"] = ps.SecretId
+            }));
+
+        db.SaveChanges();
+        projectSecrets.Clear();
     }
 
     /// <summary>
