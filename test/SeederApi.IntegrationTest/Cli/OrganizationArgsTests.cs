@@ -341,6 +341,25 @@ public class OrganizationArgsTests
         Assert.Contains("can use --sm-projects, --sm-secrets, --sm-machine-accounts. Add --use-sm", ex.Message);
     }
 
+    [Fact]
+    public void ToOptions_SecretsManagerFlags_EachReachItsOwnOption()
+    {
+        var args = BaseArgs();
+        args.UseSecretsManager = true;
+        args.SmSeats = 7;
+        args.SmMachineAccountLimit = 60;
+        args.SmProjects = 5;
+        args.SmSecrets = 40;
+        args.SmMachineAccounts = 3;
+
+        var options = args.ToOptions();
+
+        Assert.Equal((5, 40, 3), (options.Projects, options.Secrets, options.MachineAccounts));
+        Assert.Equal(
+            new SecretsManagerOptions { Seats = 7, MachineAccountLimit = 60 },
+            options.Overrides?.SecretsManager);
+    }
+
     /// <summary>
     /// Keeps the arguments CommandDotNet parsed, without seeding.
     /// </summary>

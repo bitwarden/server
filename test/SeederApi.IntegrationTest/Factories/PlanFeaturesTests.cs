@@ -31,6 +31,10 @@ public class PlanFeaturesTests
         Assert.Contains(request.Expected, ex.Message);
     }
 
+    [Fact]
+    public void ResolveMachineAccountLimit_NoLimitGiven_IsThePlansBase() =>
+        Assert.Equal(50, PlanFeatures.ResolveMachineAccountLimit(PlanType.EnterpriseAnnually, null));
+
     public sealed record SecretsManagerRequest
     {
         public PlanType PlanType { get; init; } = PlanType.EnterpriseAnnually;
