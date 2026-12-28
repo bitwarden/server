@@ -31,4 +31,20 @@ internal static class SshKeyCipherSeeder
         return CipherEncryption.CreateEntity(encrypted, encrypted.ToSshKeyData(), CipherType.SSHKey, options.OrganizationId, options.UserId);
     }
 
+    /// <summary>
+    /// Generates an Ed25519 key, the type that the clients generate. Every call returns a new random key.
+    /// </summary>
+    internal static SshKeyViewDto GenerateKey()
+    {
+        using var client = new SeederClient();
+        using var sshKeyClient = client.SshKey();
+        var key = sshKeyClient.GenerateSshKey(SshKeyAlgorithm.Ed25519);
+
+        return new SshKeyViewDto
+        {
+            PrivateKey = key.PrivateKey,
+            PublicKey = key.PublicKey,
+            Fingerprint = key.Fingerprint
+        };
+    }
 }

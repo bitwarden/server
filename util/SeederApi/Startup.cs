@@ -6,7 +6,6 @@ using Bit.Core.Settings;
 using Bit.Seeder.Extensions;
 using Bit.Seeder.Pipeline;
 using Bit.SeederApi.Extensions;
-using Bit.SeederApi.Services;
 using Bit.SeederApi.Utilities;
 using Bit.SharedWeb.Utilities;
 using Microsoft.AspNetCore.Identity;
@@ -76,7 +75,6 @@ public class Startup
 
         Jobs.JobsHostedService.AddJobsServices(services);
         services.AddHostedService<Jobs.JobsHostedService>();
-        services.AddHostedService<SshKeyPoolFillService>();
     }
 
     public void Configure(

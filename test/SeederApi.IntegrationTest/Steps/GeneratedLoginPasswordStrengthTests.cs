@@ -24,11 +24,7 @@ public sealed class GeneratedLoginPasswordStrengthTests
     // 300 ciphers give 180 logins, of which 9 have the rarest strength (VeryStrong)
     private const int _cipherCount = 300;
 
-    // The default mix's 60% login share and position, without SSH keys: composing the first SSH key cipher
-    // builds a pool of 500 RSA keys, which takes about 30 seconds.
-    private static readonly Distribution<CipherType> _loginsLeadTheMix = new(
-        (CipherType.Login, 0.60),
-        (CipherType.SecureNote, 0.40));
+    private static readonly Distribution<CipherType> _loginsLeadTheMix = CipherTypeDistributions.Realistic;
 
     [Fact]
     public async Task GenerateCiphersStep_LoginsLeadTheTypeMix_LoginsCoverAllFiveStrengths()
