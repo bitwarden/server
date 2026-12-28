@@ -250,6 +250,7 @@ public static partial class FeatureFlagKeys
     public const string P521Passkeys = "p521-passkeys";
     public const string MlDsaPasskeys = "ml-dsa-passkeys";
     public const string PostQuantumE2eCryptoM1 = "post-quantum-e2e-crypto-m1";
+    public const string PostQuantumMigrateExistingUsers = "post-quantum-migrate-existing-users";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
