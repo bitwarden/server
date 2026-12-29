@@ -1,4 +1,4 @@
-﻿# Privileged Access Management
+# Privileged Access Management
 
 Privileged Access Management (PAM) governs a shared organization credential that no one holds
 standing access to. It has two halves:

@@ -16,7 +16,7 @@ public class ListGatingGapsQueryTests
     public async Task ListAsync_ReturnsEveryGap_WithoutPaging(
         Guid organizationId, SutProvider<ListGatingGapsQuery> sutProvider)
     {
-        // More than one page of the earlier paged route.
+        // A large list comes back whole: nothing caps or pages it.
         IReadOnlyList<Guid> gatedAndUngated = [Id(1), Id(2)];
         sutProvider.GetDependency<IGovernanceInventoryLoader>().LoadAsync(organizationId)
             .Returns(new GovernanceInventory(
