@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Bit.Services.Pam.Governance.Api.Endpoints;
 
 /// <summary>
-/// The <c>organizations/{orgId}/pam/governance</c> resource: organization-wide, counts-and-ids-only reads for the
+/// The <c>organizations/{orgId}/governance-coverage</c> resource: organization-wide, counts-and-ids-only reads for the
 /// Privileged Controls Coverage page, authorized by <see cref="ViewGovernanceRequirement"/>.
 /// </summary>
 internal static class GovernanceEndpoints
