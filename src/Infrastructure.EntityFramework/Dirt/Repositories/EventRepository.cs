@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+﻿using System.Linq.Expressions;
+using AutoMapper;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
@@ -156,22 +157,27 @@ public class EventRepository : Repository<Core.Entities.Event, Event, Guid>, IEv
 
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
+        var isPostgres = dbContext.Database.IsNpgsql();
 
         // SQLite stores dates as text, and bulk saves write the same date differently (".120" rather than ".12"), so
         // dates are matched as a range instead of for equality. The range is the smallest step that each database stores.
         var dateStep = dbContext.Database.IsSqlite() ? TimeSpan.FromTicks(1) : TimeSpan.FromMicroseconds(1);
 
         // Includes the events on the cursor's date, because some of them may not have been returned yet.
-        var query = createQuery(cursor?.Date + dateStep).Run(dbContext);
+        // Postgres gets the latest date and a filter of its own, because the queries can't send a date with its time zone.
+        // Without any date, they would limit later pages to the end date.
+        var query = isPostgres && cursor is not null
+            ? createQuery(DateTime.MaxValue).Run(dbContext).Where(IsBefore(cursor.Date + dateStep, isPostgres))
+            : createQuery(cursor?.Date + dateStep).Run(dbContext);
 
         var remaining = query;
         if (cursor is { Id: { } cursorId })
         {
-            remaining = query.Where(e => e.Date < cursor.Date || e.Id.CompareTo(cursorId) < 0);
+            remaining = query.Where(IsBeforeOrHasLowerId(cursor.Date, cursorId, isPostgres));
         }
         else if (cursor is not null)
         {
-            remaining = query.Where(e => e.Date < cursor.Date);
+            remaining = query.Where(IsBefore(cursor.Date, isPostgres));
         }
 
         // Ordered by date alone, because no index covers both the date and the id. Ordering by both here would sort
@@ -187,11 +193,10 @@ public class EventRepository : Repository<Core.Entities.Event, Event, Guid>, IEv
             // More events may share the page's last date than fit on the page. Choosing those by id makes the page end
             // at a position that the next one can resume from.
             var lastDate = events.Last().Date;
-            var lastDateEnd = lastDate + dateStep;
             var lastDateCount = events.Count(e => e.Date == lastDate);
 
             // Not built on the remaining events, because MySQL is then more likely to scan the table by id.
-            var lastDateQuery = query.Where(e => e.Date >= lastDate && e.Date < lastDateEnd);
+            var lastDateQuery = query.Where(IsInRange(lastDate, lastDate + dateStep, isPostgres));
             if (cursor?.Date == lastDate && cursor.Id is { } lastDateCursorId)
             {
                 lastDateQuery = lastDateQuery.Where(e => e.Id.CompareTo(lastDateCursorId) < 0);
@@ -216,5 +221,44 @@ public class EventRepository : Repository<Core.Entities.Event, Event, Guid>, IEv
 
         result.Data.AddRange(events);
         return result;
+    }
+
+    // These compare events with a date that was read from the database, such as a cursor's. Postgres takes a date sent
+    // without a time zone to be in the server's own, so on a server that is not set to UTC, dates are shifted when they
+    // are saved. The dates to search between are shifted in the same way, so they match. A date that was read back is
+    // already shifted, so it is sent with its time zone to stop Postgres from shifting it again.
+
+    private static Expression<Func<Event, bool>> IsBefore(DateTime date, bool isPostgres)
+    {
+        if (!isPostgres)
+        {
+            return e => e.Date < date;
+        }
+
+        var exactDate = new DateTimeOffset(date);
+        return e => (DateTimeOffset)e.Date < exactDate;
+    }
+
+    private static Expression<Func<Event, bool>> IsBeforeOrHasLowerId(DateTime date, Guid id, bool isPostgres)
+    {
+        if (!isPostgres)
+        {
+            return e => e.Date < date || e.Id.CompareTo(id) < 0;
+        }
+
+        var exactDate = new DateTimeOffset(date);
+        return e => (DateTimeOffset)e.Date < exactDate || e.Id.CompareTo(id) < 0;
+    }
+
+    private static Expression<Func<Event, bool>> IsInRange(DateTime start, DateTime end, bool isPostgres)
+    {
+        if (!isPostgres)
+        {
+            return e => e.Date >= start && e.Date < end;
+        }
+
+        var exactStart = new DateTimeOffset(start);
+        var exactEnd = new DateTimeOffset(end);
+        return e => (DateTimeOffset)e.Date >= exactStart && (DateTimeOffset)e.Date < exactEnd;
     }
 }

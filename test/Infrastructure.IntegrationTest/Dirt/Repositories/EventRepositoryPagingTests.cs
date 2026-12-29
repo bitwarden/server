@@ -154,13 +154,33 @@ public class EventRepositoryPagingTests
     {
         // Tokens held only a date before the id was added, and integrations may still have one stored.
         var events = await CreateEventsAsync(sut, () => new Event { OrganizationId = _organizationId });
+        // The page ends on the bulk action, after the newer single event. The date is the returned one, as it was in
+        // those tokens, because a Postgres server that is not set to UTC returns a different date than was saved.
+        var firstPage = await sut.GetManyByOrganizationAsync(_organizationId, _startDate, _endDate,
+            new PageOptions { PageSize = 2 });
+        var token = firstPage.Data[1].Date.ToBinary().ToString();
 
         var result = await sut.GetManyByOrganizationAsync(_organizationId, _startDate, _endDate,
-            new PageOptions { PageSize = 100, ContinuationToken = _bulkActionDate.ToBinary().ToString() });
+            new PageOptions { PageSize = 100, ContinuationToken = token });
 
         Assert.Equal(
             events.Where(e => e.Date < _bulkActionDate).OrderByDescending(e => e.Date).Select(e => e.Id),
             result.Data.Select(GetId));
+    }
+
+    [Theory, DatabaseData(SelfHosted = true)]
+    public async Task GetManyByOrganizationAsync_LaterPageWithAnEarlierEndDate_ResumesFromTheToken(IEventRepository sut)
+    {
+        var events = await CreateEventsAsync(sut, () => new Event { OrganizationId = _organizationId });
+        var firstPage = await sut.GetManyByOrganizationAsync(_organizationId, _startDate, _endDate,
+            new PageOptions { PageSize = _pageSize });
+
+        var result = await sut.GetManyByOrganizationAsync(_organizationId, _startDate, _bulkActionDate.AddMinutes(-1.5),
+            new PageOptions { PageSize = 100, ContinuationToken = firstPage.ContinuationToken });
+
+        Assert.Equal(
+            events.Select(e => e.Id).Except(firstPage.Data.Select(GetId)).Order(),
+            result.Data.Select(GetId).Order());
     }
 
     private static async Task AssertReadsEachEventOnceAsync(IEventRepository sut, Func<Event> createEvent,
