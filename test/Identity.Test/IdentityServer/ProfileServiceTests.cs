@@ -209,6 +209,33 @@ public class ProfileServiceTests
     }
 
     /// <summary>
+    /// The issued name claim preserves the user's display name as a string,
+    /// even when the display name is the literal text <c>true</c>.
+    /// </summary>
+    [Theory, BitAutoData]
+    public async Task GetProfileDataAsync_DisplayNameTrue_IssuesStringClaim(
+        [AuthFixtures.ProfileDataRequestContext]
+        ProfileDataRequestContext context,
+        User user)
+    {
+        context.Application = new Client { ClientId = BitwardenClient.Browser };
+        user.Id = Guid.Parse(context.Subject.FindFirst("sub")!.Value);
+        user.Name = "true";
+
+        _userService.GetUserByPrincipalAsync(context.Subject).Returns(user);
+        _currentContext.OrganizationMembershipAsync(_organizationUserRepository, user.Id)
+            .Returns(new List<CurrentContextOrganization>());
+        _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id)
+            .Returns(new List<CurrentContextProvider>());
+
+        await _sut.GetProfileDataAsync(context, CancellationToken.None);
+
+        var name = Assert.Single(context.IssuedClaims, claim => claim.Type == "name");
+        Assert.Equal("true", name.Value);
+        Assert.Equal(ClaimValueTypes.String, name.ValueType);
+    }
+
+    /// <summary>
     /// OpenID Connect Core and JWT distinguish between string and boolean types. For spec compliance,
     /// boolean types should be served as booleans, not as strings (e.g., true, not "true"). See
     /// https://datatracker.ietf.org/doc/html/rfc7159#section-3, and

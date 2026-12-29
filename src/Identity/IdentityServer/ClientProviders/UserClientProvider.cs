@@ -59,8 +59,7 @@ public class UserClientProvider : IClientProvider
         var isPremium = await _licensingService.ValidateUserPremiumAsync(user);
         foreach (var claim in CoreHelpers.BuildIdentityClaims(user, orgs, providers, isPremium))
         {
-            var upperValue = claim.Value.ToUpperInvariant();
-            var isBool = upperValue is "TRUE" or "FALSE";
+            var isBool = claim.Key is Claims.Premium or JwtClaimTypes.EmailVerified;
             claims.Add(isBool
                 ? new ClientClaim(claim.Key, claim.Value, ClaimValueTypes.Boolean)
                 : new ClientClaim(claim.Key, claim.Value)

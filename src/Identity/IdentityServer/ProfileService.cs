@@ -64,8 +64,7 @@ public class ProfileService : IProfileService
             var providers = await _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id);
             foreach (var claim in CoreHelpers.BuildIdentityClaims(user, orgs, providers, isPremium))
             {
-                var upperValue = claim.Value.ToUpperInvariant();
-                var isBool = upperValue == "TRUE" || upperValue == "FALSE";
+                var isBool = claim.Key is Claims.Premium or Duende.IdentityModel.JwtClaimTypes.EmailVerified;
                 newClaims.Add(isBool ?
                     new Claim(claim.Key, claim.Value, ClaimValueTypes.Boolean) :
                     new Claim(claim.Key, claim.Value)
