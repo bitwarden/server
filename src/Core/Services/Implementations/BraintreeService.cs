@@ -42,9 +42,10 @@ public class BraintreeService(
         }
     }
 
-    public async Task PayInvoice(
+    public async Task<BraintreePaymentOutcome> PayInvoice(
         SubscriberId subscriberId,
-        Stripe.Invoice invoice)
+        Stripe.Invoice invoice,
+        bool sendPaymentFailedEmail = true)
     {
         if (invoice.Customer == null)
         {
@@ -69,7 +70,7 @@ public class BraintreeService(
             })
         {
             logger.LogWarning("Attempted to pay invoice ({InvoiceID}) with Braintree that is not eligible for payment", invoice.Id);
-            return;
+            return BraintreePaymentOutcome.NotEligible;
         }
 
         var amount = Math.Round(invoice.AmountDue / 100M, 2);
@@ -107,12 +108,21 @@ public class BraintreeService(
 
         if (!result.IsSuccess())
         {
-            if (invoice.AttemptCount < 4)
+            // Identifiers and codes only, to keep payment details out of the logs
+            logger.LogWarning(
+                "Braintree sale for invoice ({InvoiceID}) was not successful. Transaction: {TransactionID}, status: {TransactionStatus}, processor response code: {ProcessorResponseCode}, validation error codes: {ValidationErrorCodes}",
+                invoice.Id,
+                result.Transaction?.Id,
+                result.Transaction?.Status,
+                result.Transaction?.ProcessorResponseCode,
+                string.Join(", ", result.Errors?.DeepAll()?.Select(error => error.Code) ?? []));
+
+            if (sendPaymentFailedEmail && invoice.AttemptCount < 4)
             {
                 await mailService.SendPaymentFailedAsync(invoice.Customer.Email, amount, true);
             }
 
-            return;
+            return BraintreePaymentOutcome.Declined;
         }
 
         await stripeAdapter.UpdateInvoiceAsync(invoice.Id, new Stripe.InvoiceUpdateOptions
@@ -125,5 +135,7 @@ public class BraintreeService(
         });
 
         await stripeAdapter.PayInvoiceAsync(invoice.Id, new Stripe.InvoicePayOptions { PaidOutOfBand = true });
+
+        return BraintreePaymentOutcome.Paid;
     }
 }

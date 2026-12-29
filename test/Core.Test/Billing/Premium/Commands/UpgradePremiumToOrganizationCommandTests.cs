@@ -1,5 +1,6 @@
 ﻿using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Payment.Models;
@@ -11,6 +12,7 @@ using Bit.Core.Billing.Subscriptions.Models;
 using Bit.Core.Billing.Tax.Services;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
+using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
 using Bit.Core.Platform.Push;
 using Bit.Core.Repositories;
@@ -18,6 +20,7 @@ using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Stripe;
 using Xunit;
 using PremiumPlan = Bit.Core.Billing.Pricing.Premium.Plan;
@@ -27,6 +30,9 @@ namespace Bit.Core.Test.Billing.Premium.Commands;
 
 public class UpgradePremiumToOrganizationCommandTests
 {
+    private const string PayPalDeclinedMessage =
+        "We couldn't process your PayPal payment, so your upgrade wasn't completed. Please try again or use a different payment method.";
+
     // Concrete test implementation of the abstract Plan record
     private record TestPlan : Core.Models.StaticStore.Plan
     {
@@ -1353,6 +1359,8 @@ public class UpgradePremiumToOrganizationCommandTests
         _stripeAdapter.UpdateCustomerAsync(Arg.Any<string>(), Arg.Any<CustomerUpdateOptions>()).Returns(payPalCustomer);
         _stripeAdapter.UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>()).Returns(mockSubscription);
         _stripeAdapter.UpdateInvoiceAsync("in_123", Arg.Any<InvoiceUpdateOptions>()).Returns(mockInvoice);
+        _braintreeService.PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>(), Arg.Any<bool>())
+            .Returns(BraintreePaymentOutcome.Paid);
         _organizationRepository.CreateAsync(Arg.Any<Organization>()).Returns(callInfo => Task.FromResult(callInfo.Arg<Organization>()));
         _organizationApiKeyRepository.CreateAsync(Arg.Any<OrganizationApiKey>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationApiKey>()));
         _organizationUserRepository.CreateAsync(Arg.Any<OrganizationUser>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationUser>()));
@@ -1378,7 +1386,333 @@ public class UpgradePremiumToOrganizationCommandTests
 
         await _braintreeService.Received(1).PayInvoice(
             Arg.Is<SubscriberId>(id => id.IsOrganizationId && id.AsT1.Value == organizationId),
-            mockInvoice);
+            mockInvoice,
+            sendPaymentFailedEmail: false);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().VoidInvoiceAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_ReturnsBadRequestAndDoesNotCreateOrganization(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT1);
+        Assert.Equal(PayPalDeclinedMessage, result.AsT1.Response);
+        await AssertUpgradeNotCompletedAsync(user);
+        await _braintreeService.Received(1).PayInvoice(
+            Arg.Is<SubscriberId>(id => id.IsOrganizationId),
+            Arg.Is<Invoice>(invoice => invoice.Id == "in_proration"),
+            sendPaymentFailedEmail: false);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_RestoresSubscriptionThenVoidsInvoice(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined);
+
+        // Act
+        await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Received.InOrder(() =>
+        {
+            _stripeAdapter.UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+                options.ProrationBehavior == StripeConstants.ProrationBehavior.AlwaysInvoice));
+            _braintreeService.PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>(), Arg.Any<bool>());
+            _stripeAdapter.UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+                options.Items.Count == 1 &&
+                options.Items[0].Id == "si_premium" &&
+                options.Items[0].Price == "premium-annually" &&
+                options.Items[0].Quantity == 1 &&
+                options.Metadata[StripeConstants.MetadataKeys.UserId] == user.Id.ToString() &&
+                options.Metadata[StripeConstants.MetadataKeys.OrganizationId] == string.Empty &&
+                options.ProrationBehavior == StripeConstants.ProrationBehavior.None &&
+                options.BillingCycleAnchor == SubscriptionBillingCycleAnchor.Unchanged &&
+                options.Expand.Contains("discounts.source.coupon") &&
+                options.Expand.Contains("customer.discount.source.coupon")));
+            _stripeAdapter.VoidInvoiceAsync("in_proration");
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_WithStorage_RestoresStorageItem(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined, storageQuantity: 3);
+
+        // Act
+        await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+            options.ProrationBehavior == StripeConstants.ProrationBehavior.None &&
+            options.Items.Count == 2 &&
+            options.Items.Any(i => i.Id == "si_premium" && i.Price == "premium-annually" && i.Quantity == 1) &&
+            options.Items.Any(i => i.Id == null && i.Price == "personal-storage-gb-annually" && i.Quantity == 3)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_LegacyPremiumPlan_RestoresLegacyPrice(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined,
+            seatPriceId: "premium-annually-2020",
+            storagePriceId: "personal-storage-gb-annually-2020",
+            storageQuantity: 2);
+
+        // Act
+        await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+            options.ProrationBehavior == StripeConstants.ProrationBehavior.None &&
+            options.Items.Count == 2 &&
+            options.Items.Any(i => i.Id == "si_premium" && i.Price == "premium-annually-2020" && i.Quantity == 1) &&
+            options.Items.Any(i => i.Id == null && i.Price == "personal-storage-gb-annually-2020" && i.Quantity == 2)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_WithSchedule_RecreatesSchedule(User user)
+    {
+        // Arrange
+        var restoredSubscription = ArrangePayPalUpgrade(
+            user, BraintreePaymentOutcome.Declined, scheduleId: "sub_sched_123");
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT1);
+        Received.InOrder(() =>
+        {
+            _priceIncreaseScheduler.Release("cus_123", "sub_123");
+            _stripeAdapter.VoidInvoiceAsync("in_proration");
+            _priceIncreaseScheduler.ScheduleForSubscription(restoredSubscription);
+        });
+    }
+
+    [Theory]
+    [BitAutoData(StripeConstants.SubscriptionStatus.PastDue)]
+    [BitAutoData(StripeConstants.SubscriptionStatus.Unpaid)]
+    public async Task Run_SubscriptionOverdue_ReturnsBadRequestBeforeChangingStripe(string status, User user)
+    {
+        // Arrange
+        ArrangeSuccessfulUpgrade(user);
+        _stripeAdapter.GetSubscriptionAsync("sub_123").Returns(new Subscription
+        {
+            Id = "sub_123",
+            Status = status,
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { Id = "si_premium", Price = new Price { Id = "premium-annually" } }]
+            }
+        });
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT1);
+        Assert.Equal(
+            "Your Premium subscription has an overdue payment. Please resolve it before upgrading to an Organization plan.",
+            result.AsT1.Response);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateCustomerAsync(default!, default!);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().CreateTaxIdAsync(default!, default!);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().UpdateSubscriptionAsync(default!, default!);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().Release(default!, default!);
+        await _braintreeService.DidNotReceiveWithAnyArgs().PayInvoice(default!, default!);
+        await AssertUpgradeNotCompletedAsync(user);
+    }
+
+    [Theory]
+    [BitAutoData(StripeConstants.SubscriptionStatus.Active)]
+    [BitAutoData(StripeConstants.SubscriptionStatus.Trialing)]
+    public async Task Run_SubscriptionNotOverdue_CompletesUpgrade(string status, User user)
+    {
+        // Arrange
+        ArrangeSuccessfulUpgrade(user);
+        _stripeAdapter.GetSubscriptionAsync("sub_123").Returns(new Subscription
+        {
+            Id = "sub_123",
+            Status = status,
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data = [new SubscriptionItem { Id = "si_premium", Price = new Price { Id = "premium-annually" } }]
+            }
+        });
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.Success);
+        await _organizationRepository.Received(1).CreateAsync(Arg.Any<Organization>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_ScheduleNotRecreated_LogsErrorAndStillReturnsBadRequest(User user)
+    {
+        // Arrange
+        var restoredSubscription = ArrangePayPalUpgrade(
+            user, BraintreePaymentOutcome.Declined, scheduleId: "sub_sched_123");
+        _priceIncreaseScheduler.ScheduleForSubscription(restoredSubscription).Returns(false);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT1);
+        Assert.Equal(PayPalDeclinedMessage, result.AsT1.Response);
+        await _stripeAdapter.Received(1).VoidInvoiceAsync("in_proration");
+        _logger.Received(1).Log(
+            LogLevel.Error,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(state =>
+                state.ToString()!.Contains("sub_sched_123") &&
+                state.ToString()!.Contains("sub_123")),
+            null,
+            Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalPaymentThrows_ReturnsUnhandledWithoutRestoringOrVoiding(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Paid);
+        var exception = new ConflictException("There was a problem paying for your invoice.");
+        _braintreeService.PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>(), Arg.Any<bool>())
+            .ThrowsAsync(exception);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        // A throw is not a decline: the customer may have been charged, so nothing is restored or voided
+        Assert.True(result.IsT3);
+        Assert.Same(exception, result.AsT3.Exception);
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().VoidInvoiceAsync(default!);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ScheduleForSubscription(default!);
+        await AssertUpgradeNotCompletedAsync(user);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_WithoutSchedule_DoesNotCreateSchedule(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined);
+
+        // Act
+        await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ScheduleForSubscription(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_RestoreFails_ReturnsUnhandledAndDoesNotVoid(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.Declined, scheduleId: "sub_sched_123");
+        var exception = new StripeException("restore failed");
+        _stripeAdapter.UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+                options.ProrationBehavior == StripeConstants.ProrationBehavior.None))
+            .ThrowsAsync(exception);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT3);
+        Assert.Same(exception, result.AsT3.Exception);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().VoidInvoiceAsync(default!);
+        await _priceIncreaseScheduler.DidNotReceiveWithAnyArgs().ScheduleForSubscription(default!);
+        await AssertUpgradeNotCompletedAsync(user);
+        AssertErrorLogged(exception);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalDeclined_VoidFails_StillReturnsBadRequest(User user)
+    {
+        // Arrange
+        var restoredSubscription = ArrangePayPalUpgrade(
+            user, BraintreePaymentOutcome.Declined, scheduleId: "sub_sched_123");
+        var exception = new StripeException("void failed");
+        _stripeAdapter.VoidInvoiceAsync("in_proration").ThrowsAsync(exception);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.IsT1);
+        Assert.Equal(PayPalDeclinedMessage, result.AsT1.Response);
+        await _priceIncreaseScheduler.Received(1).ScheduleForSubscription(restoredSubscription);
+        await AssertUpgradeNotCompletedAsync(user);
+        AssertErrorLogged(exception);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_PayPalInvoiceNotEligible_CompletesUpgrade(User user)
+    {
+        // Arrange
+        ArrangePayPalUpgrade(user, BraintreePaymentOutcome.NotEligible);
+
+        // Act
+        var result = await _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", "Default Collection", PlanType.TeamsAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.Success);
+        await _organizationRepository.Received(1).CreateAsync(Arg.Any<Organization>());
+        await _userService.Received(1).SaveUserAsync(Arg.Is<User>(u => !u.Premium && u.GatewaySubscriptionId == null));
+        await _stripeAdapter.Received(1).UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>());
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().VoidInvoiceAsync(default!);
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_WithTaxId_CustomerAlreadyHasTaxId_DeletesExistingBeforeAdding(User user)
+    {
+        // Arrange
+        ArrangeSuccessfulUpgrade(user);
+        _stripeAdapter.UpdateCustomerAsync(Arg.Any<string>(), Arg.Any<CustomerUpdateOptions>()).Returns(new Customer
+        {
+            TaxIds = new StripeList<TaxId> { Data = [new TaxId { Id = "txi_1" }, new TaxId { Id = "txi_2" }] }
+        });
+
+        // Act
+        var result = await RunWithGermanTaxIdAsync(user);
+
+        // Assert
+        Assert.True(result.Success);
+        Received.InOrder(() =>
+        {
+            _stripeAdapter.UpdateCustomerAsync("cus_123", Arg.Is<CustomerUpdateOptions>(options =>
+                options.Expand.Contains("tax_ids")));
+            _stripeAdapter.DeleteTaxIdAsync("cus_123", "txi_1");
+            _stripeAdapter.DeleteTaxIdAsync("cus_123", "txi_2");
+            _stripeAdapter.CreateTaxIdAsync("cus_123", Arg.Is<TaxIdCreateOptions>(options =>
+                options.Type == StripeConstants.TaxIdType.EUVAT && options.Value == "DE123456789"));
+        });
+    }
+
+    [Theory, BitAutoData]
+    public async Task Run_WithTaxId_CustomerHasNoTaxId_DeletesNothing(User user)
+    {
+        // Arrange
+        ArrangeSuccessfulUpgrade(user);
+
+        // Act
+        var result = await RunWithGermanTaxIdAsync(user);
+
+        // Assert
+        Assert.True(result.Success);
+        await _stripeAdapter.DidNotReceiveWithAnyArgs().DeleteTaxIdAsync(default!, default!);
+        await _stripeAdapter.Received(1).CreateTaxIdAsync("cus_123", Arg.Any<TaxIdCreateOptions>());
     }
 
     [Theory, BitAutoData]
@@ -1536,6 +1870,99 @@ public class UpgradePremiumToOrganizationCommandTests
             null,
             Arg.Any<Func<object, Exception?, string>>());
     }
+
+    /// <summary>
+    /// Arranges an upgrade for a PayPal customer whose Braintree charge ends with <paramref name="outcome"/>.
+    /// Returns the subscription Stripe hands back when the command restores Premium.
+    /// </summary>
+    private Subscription ArrangePayPalUpgrade(
+        User user,
+        BraintreePaymentOutcome outcome,
+        string seatPriceId = "premium-annually",
+        string storagePriceId = "personal-storage-gb-annually",
+        long? storageQuantity = null,
+        string? scheduleId = null)
+    {
+        ArrangeSuccessfulUpgrade(user);
+
+        List<SubscriptionItem> items =
+            [new() { Id = "si_premium", Price = new Price { Id = seatPriceId }, Quantity = 1 }];
+        if (storageQuantity is not null)
+        {
+            items.Add(new SubscriptionItem
+            {
+                Id = "si_storage",
+                Price = new Price { Id = storagePriceId },
+                Quantity = storageQuantity.Value
+            });
+        }
+
+        _stripeAdapter.GetSubscriptionAsync("sub_123").Returns(new Subscription
+        {
+            Id = "sub_123",
+            LatestInvoiceId = "in_original",
+            ScheduleId = scheduleId,
+            Items = new StripeList<SubscriptionItem> { Data = items }
+        });
+        _stripeAdapter.UpdateCustomerAsync(Arg.Any<string>(), Arg.Any<CustomerUpdateOptions>()).Returns(new Customer
+        {
+            Metadata = new Dictionary<string, string>
+            {
+                [Bit.Core.Billing.Utilities.BraintreeCustomerIdKey] = "bt_cus_123"
+            }
+        });
+
+        var restoredSubscription = new Subscription { Id = "sub_123", LatestInvoiceId = "in_proration" };
+        _stripeAdapter.UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+                options.ProrationBehavior == StripeConstants.ProrationBehavior.AlwaysInvoice))
+            .Returns(new Subscription { Id = "sub_123", LatestInvoiceId = "in_proration" });
+        _stripeAdapter.UpdateSubscriptionAsync("sub_123", Arg.Is<SubscriptionUpdateOptions>(options =>
+                options.ProrationBehavior == StripeConstants.ProrationBehavior.None))
+            .Returns(restoredSubscription);
+        _stripeAdapter.UpdateInvoiceAsync("in_proration", Arg.Any<InvoiceUpdateOptions>())
+            .Returns(new Invoice { Id = "in_proration" });
+        _braintreeService.PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>(), Arg.Any<bool>()).Returns(outcome);
+        _priceIncreaseScheduler.ScheduleForSubscription(restoredSubscription).Returns(true);
+
+        return restoredSubscription;
+    }
+
+    private Task<BillingCommandResult<Guid>> RunWithGermanTaxIdAsync(User user)
+    {
+        _taxService.GetStripeTaxCode("DE", "DE123456789").Returns(StripeConstants.TaxIdType.EUVAT);
+
+        return _command.Run(user, "My Organization", "encrypted-key", "public-key", "encrypted-private-key", null, PlanType.TeamsAnnually,
+            new Core.Billing.Payment.Models.BillingAddress
+            {
+                Country = "DE",
+                PostalCode = "10115",
+                TaxId = new Core.Billing.Payment.Models.TaxID(StripeConstants.TaxIdType.EUVAT, "DE123456789")
+            });
+    }
+
+    private async Task AssertUpgradeNotCompletedAsync(User user)
+    {
+        Assert.True(user.Premium);
+        Assert.Equal("cus_123", user.GatewayCustomerId);
+        Assert.Equal("sub_123", user.GatewaySubscriptionId);
+        await _userService.DidNotReceiveWithAnyArgs().SaveUserAsync(default!);
+        await _organizationRepository.DidNotReceiveWithAnyArgs().CreateAsync(default!);
+        await _organizationApiKeyRepository.DidNotReceiveWithAnyArgs().CreateAsync(default!);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().CreateAsync(default(OrganizationUser)!);
+        await _organizationAbilityCacheService.DidNotReceiveWithAnyArgs().UpsertOrganizationAbilityAsync(default!);
+        await _collectionRepository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default, default);
+        Assert.Empty(_pushNotificationService.ReceivedCalls());
+    }
+
+    private void AssertErrorLogged(Exception exception) =>
+        _logger.Received(1).Log(
+            LogLevel.Error,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(state =>
+                state.ToString()!.Contains("sub_123") &&
+                state.ToString()!.Contains("in_proration")),
+            exception,
+            Arg.Any<Func<object, Exception?, string>>());
 
     private void ArrangeSuccessfulUpgrade(User user)
     {
@@ -1738,7 +2165,7 @@ public class UpgradePremiumToOrganizationCommandTests
         await _stripeAdapter.Received(1).UpdateSubscriptionAsync(
             "sub_123",
             Arg.Is<SubscriptionUpdateOptions>(opts => opts.PaymentBehavior == null));
-        await _braintreeService.DidNotReceive().PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>());
+        await _braintreeService.DidNotReceive().PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>(), Arg.Any<bool>());
     }
 
     [Theory, BitAutoData]
