@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -808,21 +809,21 @@ public static class CoreHelpers
         return configDict;
     }
 
-    public static List<KeyValuePair<string, string>> BuildIdentityClaims(User user, ICollection<CurrentContextOrganization> orgs,
+    public static List<Claim> BuildIdentityClaims(User user, ICollection<CurrentContextOrganization> orgs,
         ICollection<CurrentContextProvider> providers, bool isPremium)
     {
-        var claims = new List<KeyValuePair<string, string>>()
+        var claims = new List<Claim>()
         {
-            new(Claims.Premium, isPremium ? "true" : "false"),
+            new(Claims.Premium, isPremium ? "true" : "false", ClaimValueTypes.Boolean),
             new(JwtClaimTypes.Email, user.Email),
-            new(JwtClaimTypes.EmailVerified, user.EmailVerified ? "true" : "false"),
+            new(JwtClaimTypes.EmailVerified, user.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean),
             // TODO: [https://bitwarden.atlassian.net/browse/PM-22171] Remove this since it is already added from the persisted grant
             new(Claims.SecurityStamp, user.SecurityStamp),
         };
 
         if (!string.IsNullOrWhiteSpace(user.Name))
         {
-            claims.Add(new KeyValuePair<string, string>(JwtClaimTypes.Name, user.Name));
+            claims.Add(new Claim(JwtClaimTypes.Name, user.Name));
         }
 
         // Orgs that this user belongs to
@@ -835,25 +836,25 @@ public static class CoreHelpers
                     case Enums.OrganizationUserType.Owner:
                         foreach (var org in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.OrganizationOwner, org.Id.ToString()));
+                            claims.Add(new Claim(Claims.OrganizationOwner, org.Id.ToString()));
                         }
                         break;
                     case Enums.OrganizationUserType.Admin:
                         foreach (var org in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.OrganizationAdmin, org.Id.ToString()));
+                            claims.Add(new Claim(Claims.OrganizationAdmin, org.Id.ToString()));
                         }
                         break;
                     case Enums.OrganizationUserType.User:
                         foreach (var org in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.OrganizationUser, org.Id.ToString()));
+                            claims.Add(new Claim(Claims.OrganizationUser, org.Id.ToString()));
                         }
                         break;
                     case Enums.OrganizationUserType.Custom:
                         foreach (var org in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.OrganizationCustom, org.Id.ToString()));
+                            claims.Add(new Claim(Claims.OrganizationCustom, org.Id.ToString()));
                             foreach (var (permission, claimName) in org.Permissions.ClaimsMap)
                             {
                                 if (!permission)
@@ -861,7 +862,7 @@ public static class CoreHelpers
                                     continue;
                                 }
 
-                                claims.Add(new KeyValuePair<string, string>(claimName, org.Id.ToString()));
+                                claims.Add(new Claim(claimName, org.Id.ToString()));
                             }
                         }
                         break;
@@ -874,14 +875,14 @@ public static class CoreHelpers
                 {
                     if (org.AccessSecretsManager)
                     {
-                        claims.Add(new KeyValuePair<string, string>(Claims.SecretsManagerAccess, org.Id.ToString()));
+                        claims.Add(new Claim(Claims.SecretsManagerAccess, org.Id.ToString()));
                     }
                 }
 
                 // Privileged Access Manager
                 foreach (var org in group.Where(o => o.AccessPam))
                 {
-                    claims.Add(new KeyValuePair<string, string>(Claims.PamAccess, org.Id.ToString()));
+                    claims.Add(new Claim(Claims.PamAccess, org.Id.ToString()));
                 }
             }
         }
@@ -895,13 +896,13 @@ public static class CoreHelpers
                     case ProviderUserType.ProviderAdmin:
                         foreach (var provider in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.ProviderAdmin, provider.Id.ToString()));
+                            claims.Add(new Claim(Claims.ProviderAdmin, provider.Id.ToString()));
                         }
                         break;
                     case ProviderUserType.ServiceUser:
                         foreach (var provider in group)
                         {
-                            claims.Add(new KeyValuePair<string, string>(Claims.ProviderServiceUser, provider.Id.ToString()));
+                            claims.Add(new Claim(Claims.ProviderServiceUser, provider.Id.ToString()));
                         }
                         break;
                 }

@@ -62,14 +62,7 @@ public class ProfileService : IProfileService
             var isPremium = await _licensingService.ValidateUserPremiumAsync(user);
             var orgs = await _currentContext.OrganizationMembershipAsync(_organizationUserRepository, user.Id);
             var providers = await _currentContext.ProviderMembershipAsync(_providerUserRepository, user.Id);
-            foreach (var claim in CoreHelpers.BuildIdentityClaims(user, orgs, providers, isPremium))
-            {
-                var isBool = claim.Key is Claims.Premium or Duende.IdentityModel.JwtClaimTypes.EmailVerified;
-                newClaims.Add(isBool ?
-                    new Claim(claim.Key, claim.Value, ClaimValueTypes.Boolean) :
-                    new Claim(claim.Key, claim.Value)
-                );
-            }
+            newClaims.AddRange(CoreHelpers.BuildIdentityClaims(user, orgs, providers, isPremium));
         }
 
         // Determine which of the existingClaims to carry over onto the refreshed token.

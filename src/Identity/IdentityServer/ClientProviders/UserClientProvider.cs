@@ -1,7 +1,6 @@
 ﻿#nullable enable
 
 using System.Collections.ObjectModel;
-using System.Security.Claims;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Billing.Services;
@@ -59,11 +58,7 @@ public class UserClientProvider : IClientProvider
         var isPremium = await _licensingService.ValidateUserPremiumAsync(user);
         foreach (var claim in CoreHelpers.BuildIdentityClaims(user, orgs, providers, isPremium))
         {
-            var isBool = claim.Key is Claims.Premium or JwtClaimTypes.EmailVerified;
-            claims.Add(isBool
-                ? new ClientClaim(claim.Key, claim.Value, ClaimValueTypes.Boolean)
-                : new ClientClaim(claim.Key, claim.Value)
-            );
+            claims.Add(new ClientClaim(claim.Type, claim.Value, claim.ValueType));
         }
 
         return new Client

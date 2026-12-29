@@ -16,8 +16,7 @@ public class OrganizationClaimsExtensionsTests
     [Theory, BitMemberAutoData(nameof(GetTestOrganizations))]
     public void GetCurrentContextOrganization_ParsesOrganizationFromClaims(CurrentContextOrganization expected, User user)
     {
-        var claims = CoreHelpers.BuildIdentityClaims(user, [expected], [], false)
-            .Select(c => new Claim(c.Key, c.Value));
+        var claims = CoreHelpers.BuildIdentityClaims(user, [expected], [], false);
 
         var claimsPrincipal = new ClaimsPrincipal();
         claimsPrincipal.AddIdentities([new ClaimsIdentity(claims)]);
