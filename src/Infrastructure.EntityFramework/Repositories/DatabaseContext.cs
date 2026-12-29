@@ -374,6 +374,10 @@ public class DatabaseContext : DbContext
             builder.Entity<Organization>().Property(e => e.Identifier).UseCollation(postgresIndetermanisticCollation);
             builder.Entity<SsoUser>().Property(e => e.ExternalId).UseCollation(postgresIndetermanisticCollation);
             //
+
+            // The column already has this type. Without it here, dates are sent without a time zone, and Postgres reads
+            // them as being in the server's time zone instead of UTC.
+            builder.Entity<Event>().Property(e => e.Date).HasColumnType("timestamp with time zone");
         }
 
         if (Database.IsMySql())

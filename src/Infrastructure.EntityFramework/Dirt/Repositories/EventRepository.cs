@@ -4,6 +4,7 @@ using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Infrastructure.EntityFramework.Models;
 using Bit.Infrastructure.EntityFramework.Repositories.Queries;
+using LinqToDB.Data;
 using LinqToDB.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,7 +49,10 @@ public class EventRepository : Repository<Core.Entities.Event, Event, Guid>, IEv
             var tableEvents = entities.Select(e => e as Core.Entities.Event ?? new Core.Entities.Event(e));
             var entityEvents = Mapper.Map<List<Event>>(tableEvents);
             entityEvents.ForEach(e => e.SetNewId());
-            await dbContext.BulkCopyAsync(entityEvents);
+            // As parameters on Postgres. Otherwise the dates are written into the statement without a time zone, and
+            // Postgres reads them as being in the server's time zone instead of UTC.
+            var options = new BulkCopyOptions { UseParameters = dbContext.Database.IsNpgsql() };
+            await dbContext.BulkCopyAsync(options, entityEvents);
         }
     }
 
