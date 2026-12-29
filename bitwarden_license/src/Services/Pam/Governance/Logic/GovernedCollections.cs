@@ -8,15 +8,22 @@ namespace Bit.Services.Pam.Governance.Logic;
 /// </summary>
 public sealed class GovernedCollections
 {
-    private readonly HashSet<Guid> _governedCollectionIds;
+    private readonly Dictionary<Guid, Guid> _ruleIdByCollection = [];
 
     public GovernedCollections(IEnumerable<AccessRuleDetails> rules)
     {
-        _governedCollectionIds = rules
-            .Where(r => r.Enabled)
-            .SelectMany(r => r.CollectionIds)
-            .ToHashSet();
+        foreach (var rule in rules.Where(r => r.Enabled))
+        {
+            foreach (var collectionId in rule.CollectionIds)
+            {
+                _ruleIdByCollection[collectionId] = rule.Id;
+            }
+        }
     }
 
-    public bool IsGoverned(Guid collectionId) => _governedCollectionIds.Contains(collectionId);
+    public bool IsGoverned(Guid collectionId) => _ruleIdByCollection.ContainsKey(collectionId);
+
+    /// <summary>The enabled rule governing the collection, or null. A collection links to at most one rule.</summary>
+    public Guid? GoverningRuleId(Guid collectionId) =>
+        _ruleIdByCollection.TryGetValue(collectionId, out var ruleId) ? ruleId : null;
 }
