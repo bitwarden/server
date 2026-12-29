@@ -185,12 +185,7 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
     private async Task<PagedResult<IEvent>> GetManyAsync(string sprocName,
         IDictionary<string, object?> sprocParams, DateTime startDate, DateTime endDate, PageOptions pageOptions)
     {
-        DateTime? beforeDate = null;
-        if (!string.IsNullOrWhiteSpace(pageOptions.ContinuationToken) &&
-            long.TryParse(pageOptions.ContinuationToken, out var binaryDate))
-        {
-            beforeDate = DateTime.SpecifyKind(DateTime.FromBinary(binaryDate), DateTimeKind.Utc);
-        }
+        var cursor = EventPageCursor.Parse(pageOptions.ContinuationToken);
 
         var parameters = new DynamicParameters(sprocParams);
         parameters.Add("@PageSize", pageOptions.PageSize, DbType.Int32);
@@ -198,7 +193,8 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
         // ref: https://github.com/StackExchange/Dapper/issues/229
         parameters.Add("@StartDate", startDate.ToUniversalTime(), DbType.DateTime2, null, 7);
         parameters.Add("@EndDate", endDate.ToUniversalTime(), DbType.DateTime2, null, 7);
-        parameters.Add("@BeforeDate", beforeDate, DbType.DateTime2, null, 7);
+        parameters.Add("@BeforeDate", cursor?.Date, DbType.DateTime2, null, 7);
+        parameters.Add("@BeforeId", cursor?.Id, DbType.Guid);
 
         using (var connection = new SqlConnection(ConnectionString))
         {
@@ -208,7 +204,7 @@ public class EventRepository : Repository<Event, Guid>, IEventRepository
             var result = new PagedResult<IEvent>();
             if (events.Any() && events.Count >= pageOptions.PageSize)
             {
-                result.ContinuationToken = events.Last().Date.ToBinary().ToString();
+                result.ContinuationToken = EventPageCursor.CreateToken(events.Last());
             }
             result.Data.AddRange(events);
             return result;
