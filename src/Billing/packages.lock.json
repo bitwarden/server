@@ -27,12 +27,6 @@
           "Bitwarden.Server.Sdk.Environment": "0.1.0"
         }
       },
-      "Markdig": {
-        "type": "Direct",
-        "requested": "[1.3.2, 1.3.2]",
-        "resolved": "1.3.2",
-        "contentHash": "fZgOC/3CswUrndjDTac70aQpYdtxbW5+5bRumR7vzvI2HJbkmgKisB1c9oT+GA6v0jB/JDR9BLa9FiPzQmaK6A=="
-      },
       "OpenTelemetry.Exporter.OpenTelemetryProtocol": {
         "type": "Direct",
         "requested": "[1.19.1, )",
