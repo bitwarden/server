@@ -1,17 +1,18 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyEventHandlers;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Enums;
-using Bit.Core.Models.Data.Organizations.OrganizationUsers;
-using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Test.AdminConsole.AutoFixture;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
 using Bit.Core.Tools.Repositories;
+using Bit.Core.Utilities;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -37,6 +38,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<IPolicyRepository>()
             .GetByOrganizationIdTypeAsync(policyUpdate.OrganizationId, PolicyType.SendOptions)
             .Returns((Policy?)null);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -65,6 +68,8 @@ public class SendControlsSyncPolicyEventTests
             .GetByOrganizationIdTypeAsync(policyUpdate.OrganizationId, PolicyType.SendOptions)
             .Returns((Policy?)null);
 
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
+
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
 
@@ -92,6 +97,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<IPolicyRepository>()
             .GetByOrganizationIdTypeAsync(policyUpdate.OrganizationId, PolicyType.SendOptions)
             .Returns((Policy?)null);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -127,6 +134,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<IPolicyRepository>()
             .GetByOrganizationIdTypeAsync(policyUpdate.OrganizationId, PolicyType.SendOptions)
             .Returns(existingSendOptionsPolicy);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -167,12 +176,14 @@ public class SendControlsSyncPolicyEventTests
         var previouslyDisabledSend1 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.None,
             Disabled = true,
         };
         var previouslyDisabledSend2 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Email,
             Disabled = true,
         };
@@ -183,6 +194,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([previouslyDisabledSend1, previouslyDisabledSend2]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -232,6 +245,8 @@ public class SendControlsSyncPolicyEventTests
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([otherwiseCompliantSend1, otherwiseCompliantSend2]);
 
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
+
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
 
@@ -272,11 +287,13 @@ public class SendControlsSyncPolicyEventTests
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.None,
         };
         var nonCompliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             HideEmail = true
         };
         var sendIds = new List<Guid>([compliantSend.Id, nonCompliantSend.Id]);
@@ -286,6 +303,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([compliantSend, nonCompliantSend]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -321,16 +340,19 @@ public class SendControlsSyncPolicyEventTests
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Password,
         };
         var nonCompliantSend1 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.None
         };
         var nonCompliantSend2 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Email
         };
         var sendIds = new List<Guid>([compliantSend.Id, nonCompliantSend1.Id, nonCompliantSend2.Id]);
@@ -340,6 +362,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([compliantSend, nonCompliantSend1, nonCompliantSend2]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -375,16 +399,19 @@ public class SendControlsSyncPolicyEventTests
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Email,
         };
         var nonCompliantSend1 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.None
         };
         var nonCompliantSend2 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Password
         };
         var sendIds = new List<Guid>([compliantSend.Id, nonCompliantSend1.Id, nonCompliantSend2.Id]);
@@ -394,6 +421,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([compliantSend, nonCompliantSend1, nonCompliantSend2]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -429,22 +458,26 @@ public class SendControlsSyncPolicyEventTests
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Email,
             Emails = "daffy@duckdodgers.com"
         };
         var nonCompliantSend1 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.None
         };
         var nonCompliantSend2 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Password
         };
         var nonCompliantSend3 = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             AuthType = AuthType.Email,
             Emails = "marvin@mars.planet"
         };
@@ -455,6 +488,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([compliantSend, nonCompliantSend1, nonCompliantSend2, nonCompliantSend3]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -490,11 +525,13 @@ public class SendControlsSyncPolicyEventTests
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             Type = SendType.Text
         };
         var nonCompliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             Type = SendType.File
         };
         var sendIds = new List<Guid>([compliantSend.Id, nonCompliantSend.Id]);
@@ -504,6 +541,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([compliantSend, nonCompliantSend]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -540,12 +579,14 @@ public class SendControlsSyncPolicyEventTests
         var nonCompliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             CreationDate = twoDaysAgo,
             DeletionDate = twoDaysAgo.AddDays(7)
         };
         var compliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             CreationDate = twoDaysAgo,
             DeletionDate = twoDaysAgo.AddDays(3)
         };
@@ -556,6 +597,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([nonCompliantSend, compliantSend]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -588,27 +631,21 @@ public class SendControlsSyncPolicyEventTests
             .GetByOrganizationIdTypeAsync(policyUpdate.OrganizationId, PolicyType.SendOptions)
             .Returns(existingSendOptionsPolicy);
 
-        var adminOrganizationUser = new OrganizationUserUserDetails
-        {
-            UserId = Guid.NewGuid(),
-            Type = Enums.OrganizationUserType.Admin,
-        };
+        // Owners and admins of the saving org are exempt from its policy, so the requirement query
+        // returns no restriction for them from this org.
+        var adminUserId = Guid.NewGuid();
+        var ownerUserId = Guid.NewGuid();
         var adminNoncompliantSend = new Send
         {
             Id = Guid.NewGuid(),
             Type = SendType.File,
-            UserId = adminOrganizationUser.UserId,
-        };
-        var ownerOrganizationUser = new OrganizationUserUserDetails
-        {
-            UserId = Guid.NewGuid(),
-            Type = Enums.OrganizationUserType.Owner,
+            UserId = adminUserId,
         };
         var ownerNoncompliantSend = new Send
         {
             Id = Guid.NewGuid(),
             Type = SendType.File,
-            UserId = ownerOrganizationUser.UserId,
+            UserId = ownerUserId,
         };
         var sendIds = new List<Guid>([adminNoncompliantSend.Id, ownerNoncompliantSend.Id]);
         sutProvider.GetDependency<ISendRepository>()
@@ -617,9 +654,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([adminNoncompliantSend, ownerNoncompliantSend]);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(policyUpdate.OrganizationId, Enums.OrganizationUserType.Admin)
-            .Returns([adminOrganizationUser, ownerOrganizationUser]);
+
+        StubRequirements(sutProvider, _ => []);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -658,6 +694,7 @@ public class SendControlsSyncPolicyEventTests
         var disabledCompliantSend = new Send
         {
             Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
             Type = SendType.File,
             Disabled = true,
         };
@@ -668,9 +705,8 @@ public class SendControlsSyncPolicyEventTests
         sutProvider.GetDependency<ISendRepository>()
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([disabledCompliantSend]);
-        sutProvider.GetDependency<IOrganizationUserRepository>()
-            .GetManyByMinimumRoleAsync(policyUpdate.OrganizationId, Enums.OrganizationUserType.Admin)
-            .Returns([]);
+
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
 
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
@@ -710,6 +746,8 @@ public class SendControlsSyncPolicyEventTests
             .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
             .Returns([previouslyDisabledSend]);
 
+        StubRequirementsFromSavedPolicyOnly(sutProvider, postUpsertedPolicy);
+
         await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
             new SavePolicyModel(policyUpdate), postUpsertedPolicy, null);
 
@@ -725,4 +763,209 @@ public class SendControlsSyncPolicyEventTests
                     && events.Single().send.Id == previouslyDisabledSend.Id),
                 policyUpdate.OrganizationId);
     }
+
+    [Theory, BitAutoData]
+    public async Task ExecutePostUpsertSideEffectAsync_TwoOrgs_AllowedDomainsAreUnioned_NeitherSweepFlipFlops(
+        Guid orgAId,
+        Guid orgBId,
+        Guid userId,
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider)
+    {
+        var orgAData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.SpecificPeople, AllowedDomains = "a.com" };
+        var orgBData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.SpecificPeople, AllowedDomains = "b.com" };
+        var orgAPolicy = CreateSendControlsPolicy(orgAId, orgAData);
+        var orgBPolicy = CreateSendControlsPolicy(orgBId, orgBData);
+
+        var sendToOrgBDomain = new Send { Id = Guid.NewGuid(), UserId = userId, AuthType = AuthType.Email, Emails = "x@b.com" };
+        var sendToUnlistedDomain = new Send { Id = Guid.NewGuid(), UserId = userId, AuthType = AuthType.Email, Emails = "x@c.com" };
+        StubSends(sutProvider, sendToOrgBDomain, sendToUnlistedDomain);
+        StubRequirements(sutProvider, _ => [orgAData, orgBData]);
+
+        // Org A saves its policy: a Send to b.com is allowed by the union, a Send to c.com is not.
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(orgAPolicy)), orgAPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Contains(sendToOrgBDomain.Id)), Arg.Any<bool>());
+        await sutProvider.GetDependency<ISendRepository>()
+            .Received(1)
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Count == 1 && l.Contains(sendToUnlistedDomain.Id)), true);
+        await sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .Received(1)
+            .GetAsync<SendControlsPolicyRequirement>(Arg.Is<IEnumerable<Guid>>(ids => ids.Count() == 1 && ids.Contains(userId)));
+
+        // Org B then saves its policy against the persisted result of org A's sweep.
+        sendToUnlistedDomain.Disabled = true;
+        sutProvider.GetDependency<ISendRepository>().ClearReceivedCalls();
+
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(orgBPolicy)), orgBPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Any<List<Guid>>(), Arg.Any<bool>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task ExecutePostUpsertSideEffectAsync_TwoOrgs_MostRestrictiveAccessTypeApplies(
+        Guid orgAId,
+        Guid orgBId,
+        Guid userId,
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider)
+    {
+        var orgAData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.PasswordProtected };
+        var orgBData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.SpecificPeople };
+        var orgAPolicy = CreateSendControlsPolicy(orgAId, orgAData);
+        var orgBPolicy = CreateSendControlsPolicy(orgBId, orgBData);
+
+        var emailSend = new Send { Id = Guid.NewGuid(), UserId = userId, AuthType = AuthType.Email, Emails = "x@example.com" };
+        var passwordSend = new Send { Id = Guid.NewGuid(), UserId = userId, AuthType = AuthType.Password };
+        StubSends(sutProvider, emailSend, passwordSend);
+        StubRequirements(sutProvider, _ => [orgAData, orgBData]);
+
+        // Org A requires a password, but the effective requirement is email verification (from org B).
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(orgAPolicy)), orgAPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Contains(emailSend.Id)), Arg.Any<bool>());
+        await sutProvider.GetDependency<ISendRepository>()
+            .Received(1)
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Count == 1 && l.Contains(passwordSend.Id)), true);
+        await sutProvider.GetDependency<IEventService>()
+            .Received(1)
+            .LogSendEventsAsync(
+                Arg.Is<IEnumerable<(Send send, EventType type)>>(events =>
+                    events.Count() == 1
+                    && events.Single().type == EventType.Send_PolicyDisabled
+                    && events.Single().send.Id == passwordSend.Id),
+                orgAId);
+
+        passwordSend.Disabled = true;
+        sutProvider.GetDependency<ISendRepository>().ClearReceivedCalls();
+
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(orgBPolicy)), orgBPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Any<List<Guid>>(), Arg.Any<bool>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task ExecutePostUpsertSideEffectAsync_PolicyDisabled_ReEnablesOnlySendsCompliantWithOtherOrgsPolicies(
+        Guid orgAId,
+        Guid userInOrgBId,
+        Guid userOnlyInOrgAId,
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider)
+    {
+        var disabledOrgAPolicy = CreateSendControlsPolicy(orgAId, new SendControlsPolicyData { DisableSend = true });
+        disabledOrgAPolicy.Enabled = false;
+        // Org A's disabled policy is no longer returned by the requirement query; only org B's remains.
+        var orgBData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.PasswordProtected };
+
+        var disabledPasswordSend = new Send { Id = Guid.NewGuid(), UserId = userInOrgBId, AuthType = AuthType.Password, Disabled = true };
+        var disabledUnprotectedSend = new Send { Id = Guid.NewGuid(), UserId = userInOrgBId, AuthType = AuthType.None, Disabled = true };
+        var enabledUnprotectedSend = new Send { Id = Guid.NewGuid(), UserId = userInOrgBId, AuthType = AuthType.None };
+        var disabledSendOfUnrestrictedUser = new Send { Id = Guid.NewGuid(), UserId = userOnlyInOrgAId, AuthType = AuthType.None, Disabled = true };
+        StubSends(sutProvider, disabledPasswordSend, disabledUnprotectedSend, enabledUnprotectedSend, disabledSendOfUnrestrictedUser);
+        StubRequirements(sutProvider, userId => userId == userInOrgBId ? [orgBData] : []);
+
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(disabledOrgAPolicy)), disabledOrgAPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .Received(1)
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l =>
+                l.Count == 2 && l.Contains(disabledPasswordSend.Id) && l.Contains(disabledSendOfUnrestrictedUser.Id)), false);
+        // Disabling a policy never disables Sends, even ones that are non-compliant with another org's policy.
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Any<List<Guid>>(), true);
+    }
+
+    [Theory, BitAutoData]
+    public async Task ExecutePostUpsertSideEffectAsync_AdminOfSavingOrg_IsStillBoundByOtherOrgsPolicies(
+        Guid orgAId,
+        Guid adminOfOrgAId,
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider)
+    {
+        var orgAPolicy = CreateSendControlsPolicy(orgAId, new SendControlsPolicyData { DisableSend = true });
+        // The user is exempt from org A's policy as its admin, so only org B's policy applies to them.
+        var orgBData = new SendControlsPolicyData { WhoCanAccess = SendWhoCanAccessType.PasswordProtected };
+
+        var passwordSend = new Send { Id = Guid.NewGuid(), UserId = adminOfOrgAId, AuthType = AuthType.Password };
+        var unprotectedSend = new Send { Id = Guid.NewGuid(), UserId = adminOfOrgAId, AuthType = AuthType.None };
+        StubSends(sutProvider, passwordSend, unprotectedSend);
+        StubRequirements(sutProvider, _ => [orgBData]);
+
+        await sutProvider.Sut.ExecutePostUpsertSideEffectAsync(
+            new SavePolicyModel(ToPolicyUpdate(orgAPolicy)), orgAPolicy, null);
+
+        await sutProvider.GetDependency<ISendRepository>()
+            .DidNotReceive()
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Contains(passwordSend.Id)), Arg.Any<bool>());
+        await sutProvider.GetDependency<ISendRepository>()
+            .Received(1)
+            .UpdateManyDisabledAsync(Arg.Is<List<Guid>>(l => l.Count == 1 && l.Contains(unprotectedSend.Id)), true);
+    }
+
+    /// <summary>
+    /// Stubs the requirement query as if the saving org's policy is the only Send Controls policy that applies to
+    /// every Send owner (no exemptions, no other orgs). A disabled policy contributes no restrictions.
+    /// </summary>
+    private static void StubRequirementsFromSavedPolicyOnly(
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider,
+        Policy savedPolicy)
+    {
+        var data = savedPolicy.GetDataModel<SendControlsPolicyData>();
+        StubRequirements(sutProvider, _ => savedPolicy.Enabled ? [data] : []);
+    }
+
+    /// <summary>
+    /// Stubs the requirement query to build each user's requirement with the real factory from the given
+    /// enforced (already exemption-filtered, enabled) policy data.
+    /// </summary>
+    private static void StubRequirements(
+        SutProvider<SendControlsSyncPolicyEvent> sutProvider,
+        Func<Guid, IEnumerable<SendControlsPolicyData>> enforcedPolicyDataForUser)
+    {
+        var factory = new SendControlsPolicyRequirementFactory();
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<SendControlsPolicyRequirement>(Arg.Any<IEnumerable<Guid>>())
+            .Returns(call => call.Arg<IEnumerable<Guid>>()
+                .Select(userId => (userId, factory.Create(enforcedPolicyDataForUser(userId).Select(data => new PolicyDetails
+                {
+                    PolicyType = PolicyType.SendControls,
+                    PolicyData = CoreHelpers.ClassToJsonData(data),
+                }))))
+                .ToList());
+    }
+
+    private static void StubSends(SutProvider<SendControlsSyncPolicyEvent> sutProvider, params Send[] sends)
+    {
+        sutProvider.GetDependency<ISendRepository>()
+            .GetIdsByOrganizationIdAsync(Arg.Any<Guid>())
+            .Returns(sends.Select(s => s.Id).ToList());
+        sutProvider.GetDependency<ISendRepository>()
+            .GetManyByIdsAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(call => sends.Where(s => call.Arg<IEnumerable<Guid>>().Contains(s.Id)).ToList());
+    }
+
+    private static Policy CreateSendControlsPolicy(Guid organizationId, SendControlsPolicyData data)
+    {
+        var policy = new Policy { OrganizationId = organizationId, Type = PolicyType.SendControls, Enabled = true };
+        policy.SetDataModel(data);
+        return policy;
+    }
+
+    private static PolicyUpdate ToPolicyUpdate(Policy policy) => new()
+    {
+        OrganizationId = policy.OrganizationId,
+        Type = policy.Type,
+        Enabled = policy.Enabled,
+        Data = policy.Data,
+    };
 }
