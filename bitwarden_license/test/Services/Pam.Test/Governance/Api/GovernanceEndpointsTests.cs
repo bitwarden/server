@@ -65,7 +65,7 @@ public class GovernanceEndpointsTests
         var endpoint = Assert.Single(GovernanceEndpoints(),
             e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
 
-        Assert.Equal($"organizations/{{orgId:guid}}/pam/governance/{path}", endpoint.RoutePattern.RawText?.Trim('/'));
+        Assert.Equal($"organizations/{{orgId:guid}}/governance-coverage/{path}", endpoint.RoutePattern.RawText?.Trim('/'));
         Assert.Equal(["GET"], endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
         Assert.Equal("internal", endpoint.Metadata.GetMetadata<IEndpointGroupNameMetadata>()?.EndpointGroupName);
     }

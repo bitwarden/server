@@ -354,7 +354,7 @@ public static partial class FeatureFlagKeys
     public const string PamAccessConnector = "pm-42354-rotation-daemon";
 
     /// <summary>
-    /// Releases the Privileged Controls Coverage page: the <c>organizations/{orgId}/pam/governance</c> reads and the
+    /// Releases the Privileged Controls Coverage page: the <c>organizations/{orgId}/governance-coverage</c> reads and the
     /// web page that shows them. Off by default; while off, the routes return 404. Turned on at launch.
     /// </summary>
     public const string PamGovernanceCoverage = "pam-115-governance-coverage";

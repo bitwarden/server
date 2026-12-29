@@ -24,7 +24,7 @@ namespace Bit.Services.Pam.IntegrationTest;
 public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     : AccessRuleIntegrationTestBase(factory, "pam-governance")
 {
-    private string GovernanceUrl => $"organizations/{Organization.Id}/pam/governance";
+    private string GovernanceUrl => $"organizations/{Organization.Id}/governance-coverage";
 
     public static TheoryData<string> Routes => new()
     {

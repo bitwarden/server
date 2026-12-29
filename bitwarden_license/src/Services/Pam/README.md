@@ -52,7 +52,7 @@ the whole authorization story:
 | Group                                        | Authorization policy                               | Feature flag              | Caller                             |
 | -------------------------------------------- | -------------------------------------------------- | ------------------------- | ---------------------------------- |
 | Leases, access requests, rules, audit        | `Application`                                      | `Pam`                     | A member's token                   |
-| `organizations/{orgId}/pam/governance/...`   | `Application` + `ViewGovernanceRequirement`        | `Pam` + `PamGovernanceCoverage` | An Owner, Admin or Access Reports user |
+| `organizations/{orgId}/governance-coverage/...` | `Application` + `ViewGovernanceRequirement`        | `Pam` + `PamGovernanceCoverage` | An Owner, Admin or Access Reports user |
 | `organizations/{orgId}/access-connectors/...` | `Application` + `ManageAccessConnectorRequirement` | `PamAccessConnector`      | An Owner or Admin                  |
 | `access-connectors/rotation/...`             | `PamAccessConnector`                               | `PamAccessConnector`      | An access connector's machine token |
 
