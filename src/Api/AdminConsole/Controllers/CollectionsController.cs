@@ -125,26 +125,22 @@ public class CollectionsController : Controller
     }
 
     /// <summary>
-    /// Returns all collections in the organization along with the full list of user and group assignments for each
-    /// collection. Intended for Access Intelligence consumers that need complete member attribution across both shared
-    /// and default collections.
-    /// This endpoint differs from <see cref="GetManyWithDetails"/> in two ways: it always includes default collections
-    /// (Type = 1) and it is restricted to users who can read reports, rather than users who manage collections.
+    /// Returns all collections (of all types) in the organization with the users and groups assigned to
+    /// each. Does not include the caller's own permissions.
     /// </summary>
     [HttpGet("access")]
     [Authorize<AccessReportsRequirement>]
-    public async Task<ListResponseModel<CollectionAccessDetailsResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
+    public async Task<Bit.HttpExtensions.ListResponseModel<CollectionAssignmentsResponseModel>> GetAllWithAccess([FromRoute] Guid orgId)
     {
-        var allOrgCollections = await _collectionRepository
-            .GetManyOrganizationCollectionsWithPermissionsAsync(orgId, _currentContext.UserId.Value);
+        var collections = await _collectionRepository.GetManyByOrganizationIdWithAccessAsync(orgId);
 
         if (await _currentContext.ProviderUserForOrgAsync(orgId))
         {
             await _providerService.LogProviderAccessToOrganizationAsync(orgId);
         }
 
-        return new ListResponseModel<CollectionAccessDetailsResponseModel>(
-            allOrgCollections.Select(c => new CollectionAccessDetailsResponseModel(c))
+        return new Bit.HttpExtensions.ListResponseModel<CollectionAssignmentsResponseModel>(
+            collections.Select(c => new CollectionAssignmentsResponseModel(c.Item1, c.Item2))
         );
     }
 
@@ -192,7 +188,7 @@ public class CollectionsController : Controller
     }
 
     [HttpPost("")]
-    public async Task<CollectionResponseModel> Post(Guid orgId, [FromBody] CreateCollectionRequestModel model)
+    public async Task<CollectionAccessDetailsResponseModel> Post(Guid orgId, [FromBody] CreateCollectionRequestModel model)
     {
         var collection = model.ToCollection(orgId);
 
@@ -225,7 +221,7 @@ public class CollectionsController : Controller
     }
 
     [HttpPut("{id}")]
-    public async Task<CollectionResponseModel> Put(Guid orgId, [InjectCollection] Collection collection, [FromBody] UpdateCollectionRequestModel model)
+    public async Task<CollectionAccessDetailsResponseModel> Put(Guid orgId, [InjectCollection] Collection collection, [FromBody] UpdateCollectionRequestModel model)
     {
         var authorized = _featureService.IsEnabled(FeatureFlagKeys.AuthorizationServices)
             ? await _collectionAuthorizationService.AuthorizeUpdateAsync(orgId, collection.Id)

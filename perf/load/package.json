@@ -1,0 +1,23 @@
+{
+  "name": "bitwarden-server-load-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "lint": "eslint .",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/k6": "2.4.1",
+    "@types/node": "26.6.11",
+    "corepack": "0.36.0",
+    "eslint": "10.16.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9",
+  "engines": {
+    "node": "~26"
+  }
+}

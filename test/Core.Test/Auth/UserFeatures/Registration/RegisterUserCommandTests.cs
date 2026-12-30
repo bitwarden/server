@@ -11,6 +11,7 @@ using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.Models.Api.Request.Accounts;
 using Bit.Core.Auth.Models.Business.Tokenables;
+using Bit.Core.Auth.UserFeatures.Registration;
 using Bit.Core.Auth.UserFeatures.Registration.Implementations;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Premium.Services;
@@ -56,8 +57,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -66,9 +67,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user);
+            .CreateAsync(user);
 
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
@@ -89,8 +90,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Failed());
 
         // Act
@@ -99,9 +100,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.False(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user);
+            .CreateAsync(user);
 
         await sutProvider.GetDependency<IMailService>()
             .DidNotReceive()
@@ -127,8 +128,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), organization.Id)
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
@@ -140,9 +141,9 @@ public class RegisterUserCommandTests
 
         // Assert
         Assert.True(result.Succeeded);
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user);
+            .CreateAsync(user);
 
         // The reverse Premium trial outcome is decided once, for this registration path.
         sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SsoProvisioned);
@@ -162,8 +163,8 @@ public class RegisterUserCommandTests
             .Returns(false);
 
         var expectedError = new IdentityError();
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Failed(expectedError));
 
         // Act
@@ -196,8 +197,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), organization.Id)
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
@@ -230,8 +231,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), organization.Id)
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
@@ -265,8 +266,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -275,9 +276,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user, registerFinishData);
+            .CreateAsync(user, registerFinishData);
     }
 
     // Complex happy path test
@@ -324,8 +325,8 @@ public class RegisterUserCommandTests
             .RunAsync(orgUser.OrganizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         user.ReferenceData = addUserReferenceData ? $"{{\"initiationPath\":\"{initiationPath}\"}}" : null;
@@ -361,9 +362,9 @@ public class RegisterUserCommandTests
 
         Assert.Equal(user.TwoFactorProviders, serializedTwoFactorProviders);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.EmailVerified && u.ApiKey != null), registerFinishData);
 
         if (addUserReferenceData)
         {
@@ -485,8 +486,8 @@ public class RegisterUserCommandTests
 
         user.ReferenceData = null;
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -572,8 +573,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync("company-domain.com", orgUser.OrganizationId)
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IPolicyQuery>()
@@ -630,9 +631,9 @@ public class RegisterUserCommandTests
             .GetByIdAsync(orgUserId);
 
         // Verify that user creation was never attempted
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     [Theory]
@@ -675,9 +676,9 @@ public class RegisterUserCommandTests
             sutProvider.Sut.RegisterUserViaOrganizationInviteToken(user, registerFinishData, orgInviteToken, orgUserId));
         Assert.Equal("Invalid organization user invitation.", exception.Message);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     // -----------------------------------------------------------------------------------------------
@@ -703,8 +704,8 @@ public class RegisterUserCommandTests
                 return true;
             });
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -713,9 +714,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
 
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
@@ -756,8 +757,8 @@ public class RegisterUserCommandTests
                 return true;
             });
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -766,9 +767,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
     }
 
     [Theory]
@@ -852,8 +853,8 @@ public class RegisterUserCommandTests
             .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -906,8 +907,8 @@ public class RegisterUserCommandTests
             .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -917,9 +918,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.EmailVerified == expectedEmailVerified), registerFinishData);
     }
 
     [Theory]
@@ -1006,8 +1007,8 @@ public class RegisterUserCommandTests
             .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1054,17 +1055,17 @@ public class RegisterUserCommandTests
             .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         var result = await sutProvider.Sut.RegisterUserViaEmailVerificationTokenAndOpenOrgInvite(
             user, registerFinishData, emailVerificationToken, openOrgInvite);
 
         Assert.True(result.Succeeded);
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user, registerFinishData);
+            .CreateAsync(user, registerFinishData);
     }
 
     [Theory]
@@ -1136,10 +1137,10 @@ public class RegisterUserCommandTests
             .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        // Capture the User state at CreateUserAsync time so we can assert 2FA was seeded BEFORE create.
+        // Capture the User state at CreateAsync time so we can assert 2FA was seeded BEFORE create.
         string? twoFactorProvidersAtCreate = null;
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1202,8 +1203,8 @@ public class RegisterUserCommandTests
             .Returns(policy);
 
         string? twoFactorProvidersAtCreate = "sentinel";
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1260,8 +1261,8 @@ public class RegisterUserCommandTests
             .RunAsync(organization.Id, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -1326,8 +1327,8 @@ public class RegisterUserCommandTests
             .RunAsync(organization.Id, PolicyType.TwoFactorAuthentication)
             .Returns(policy);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -1414,8 +1415,8 @@ public class RegisterUserCommandTests
             .Returns(policy);
 
         string? twoFactorProvidersAtCreate = null;
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -1497,8 +1498,8 @@ public class RegisterUserCommandTests
             .Returns(policy);
 
         string? twoFactorProvidersAtCreate = null;
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(Arg.Do<User>(u => twoFactorProvidersAtCreate = u.TwoFactorProviders), registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1543,8 +1544,8 @@ public class RegisterUserCommandTests
             .ValidateRedemptionTokenAsync(orgSponsoredFreeFamilyPlanInviteToken, user.Email)
             .Returns((true, new OrganizationSponsorship()));
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1553,9 +1554,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
 
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
@@ -1636,8 +1637,8 @@ public class RegisterUserCommandTests
                 return true;
             });
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1646,9 +1647,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
 
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
@@ -1662,7 +1663,7 @@ public class RegisterUserCommandTests
         {
             sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
                 .Assign(user, RegistrationPath.EmergencyAccessInvite);
-            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+            sutProvider.GetDependency<ICreateUserCommand>().CreateAsync(user, registerFinishData);
         });
     }
 
@@ -1754,8 +1755,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Using sutProvider in the parameters of the function means that the constructor has already run for the
@@ -1768,9 +1769,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.Name == user.Name && u.EmailVerified == true && u.ApiKey != null), registerFinishData);
 
         await sutProvider.GetDependency<IMailService>()
             .Received(1)
@@ -1936,8 +1937,8 @@ public class RegisterUserCommandTests
                 return true;
             });
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1946,9 +1947,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.Name == name && u.EmailVerified && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.Name == name && u.EmailVerified && u.ApiKey != null), registerFinishData);
 
         // The reverse Premium trial outcome is decided once, for this registration path.
         sutProvider.GetDependency<IReversePremiumTrialEnrollment>().Received(1).Assign(user, RegistrationPath.SalesAssisted);
@@ -1988,8 +1989,8 @@ public class RegisterUserCommandTests
                 return true;
             });
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -1998,9 +1999,9 @@ public class RegisterUserCommandTests
         // Assert
         Assert.True(result.Succeeded);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(Arg.Is<User>(u => u.EmailVerified && u.ApiKey != null), registerFinishData);
+            .CreateAsync(Arg.Is<User>(u => u.EmailVerified && u.ApiKey != null), registerFinishData);
     }
 
     [Theory]
@@ -2036,9 +2037,9 @@ public class RegisterUserCommandTests
             sutProvider.Sut.RegisterUserViaSalesAssistedToken(user, registerFinishData, salesAssistedToken));
         Assert.Equal("Invalid token.", exception.Message);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     [Theory]
@@ -2074,9 +2075,9 @@ public class RegisterUserCommandTests
             sutProvider.Sut.RegisterUserViaSalesAssistedToken(user, registerFinishData, salesAssistedToken));
         Assert.Equal("Expired token.", exception.Message);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     [Theory]
@@ -2106,9 +2107,9 @@ public class RegisterUserCommandTests
             sutProvider.Sut.RegisterUserViaSalesAssistedToken(user, registerFinishData, salesAssistedToken));
         Assert.Equal("Invalid token.", exception.Message);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     [Theory]
@@ -2129,9 +2130,9 @@ public class RegisterUserCommandTests
             sutProvider.Sut.RegisterUserViaSalesAssistedToken(user, registerFinishData, salesAssistedToken));
         Assert.Equal("This email address is claimed by an organization using Bitwarden.", exception.Message);
 
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
+            .CreateAsync(Arg.Any<User>(), Arg.Any<RegisterFinishData>());
     }
 
     // -----------------------------------------------------------------------------------------------
@@ -2156,9 +2157,9 @@ public class RegisterUserCommandTests
         Assert.Equal("This email address is claimed by an organization using Bitwarden.", exception.Message);
 
         // Verify user creation was never attempted
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .DidNotReceive()
-            .CreateUserAsync(Arg.Any<User>());
+            .CreateAsync(Arg.Any<User>());
     }
 
     [Theory]
@@ -2173,8 +2174,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync("allowed-domain.com")
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -2209,8 +2210,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), organization.Id)
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
@@ -2414,8 +2415,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IOrganizationUserRepository>()
@@ -2470,8 +2471,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
@@ -2513,8 +2514,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
             .Returns(false);
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         sutProvider.GetDependency<IOrganizationUserRepository>()
@@ -2591,8 +2592,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync("company-domain.com", organization.Id)
             .Returns(false); // Not blocked because organization.Id is excluded
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -2600,9 +2601,9 @@ public class RegisterUserCommandTests
 
         // Assert
         Assert.True(result.Succeeded);
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user);
+            .CreateAsync(user);
     }
 
     [Theory, BitAutoData]
@@ -2618,8 +2619,8 @@ public class RegisterUserCommandTests
             .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync("unclaimed-domain.com", organization.Id)
             .Returns(false); // Domain is not claimed by any org
 
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user)
             .Returns(IdentityResult.Success);
 
         // Act
@@ -2627,9 +2628,9 @@ public class RegisterUserCommandTests
 
         // Assert
         Assert.True(result.Succeeded);
-        await sutProvider.GetDependency<IUserService>()
+        await sutProvider.GetDependency<ICreateUserCommand>()
             .Received(1)
-            .CreateUserAsync(user);
+            .CreateAsync(user);
     }
 
     [Theory]
@@ -2649,8 +2650,8 @@ public class RegisterUserCommandTests
                     user.Email, user.Name, emailSent: true, registrationSource: registrationSource);
                 return true;
             });
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
@@ -2660,7 +2661,7 @@ public class RegisterUserCommandTests
         {
             sutProvider.GetDependency<IReversePremiumTrialEnrollment>()
                 .Assign(user, RegistrationPath.EmailVerification, registrationSource);
-            sutProvider.GetDependency<IUserService>().CreateUserAsync(user, registerFinishData);
+            sutProvider.GetDependency<ICreateUserCommand>().CreateAsync(user, registerFinishData);
         });
     }
 
@@ -2680,8 +2681,8 @@ public class RegisterUserCommandTests
                 callInfo[1] = tokenable;
                 return true;
             });
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(IdentityResult.Success);
 
         await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);
@@ -2712,8 +2713,8 @@ public class RegisterUserCommandTests
             .Assign(user, RegistrationPath.EmailVerification, RegistrationSource.Standard)
             .Returns(assignment);
         // Creation can fail after the outcome is assigned, for example on password validation.
-        sutProvider.GetDependency<IUserService>()
-            .CreateUserAsync(user, registerFinishData)
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
             .Returns(created ? IdentityResult.Success : IdentityResult.Failed());
 
         await sutProvider.Sut.RegisterUserViaEmailVerificationToken(user, registerFinishData, emailVerificationToken);

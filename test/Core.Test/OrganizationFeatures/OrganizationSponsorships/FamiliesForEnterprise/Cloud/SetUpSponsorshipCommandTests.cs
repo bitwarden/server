@@ -1,10 +1,12 @@
 ﻿using Bit.Core.AdminConsole.Entities;
 using Bit.Core.Billing.Commands;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Exceptions;
 using Bit.Core.OrganizationFeatures.OrganizationSponsorships.FamiliesForEnterprise.Cloud;
@@ -228,5 +230,54 @@ public class SetUpSponsorshipCommandTests : FamiliesForEnterpriseTestsBase
         await sutProvider.GetDependency<IOrganizationSponsorshipRepository>()
             .Received(1)
             .UpsertAsync(sponsorship);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorship_FeatureFlagOn_CommandReturnsBadRequest_ThrowsBadRequestException(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM32581_UseUpdateOrganizationSubscriptionCommand)
+            .Returns(true);
+        sutProvider.GetDependency<IPricingClient>()
+            .GetPlanOrThrow(planType)
+            .Returns(MockPlans.Get(planType));
+
+        BillingCommandResult<Subscription> badRequest = new BadRequest("blocked");
+        sutProvider.GetDependency<IUpdateOrganizationSubscriptionCommand>()
+            .Run(org, Arg.Any<OrganizationSubscriptionChangeSet>())
+            .Returns(badRequest);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org));
+
+        Assert.Equal("blocked", exception.Message);
+    }
+
+    [Theory]
+    [BitMemberAutoData(nameof(FamiliesPlanTypes))]
+    public async Task SetUpSponsorshipAsync_SubscriptionChangesBlocked_ThrowsAndDoesNotRelease(PlanType planType,
+        OrganizationSponsorship sponsorship, Organization org,
+        SutProvider<SetUpSponsorshipCommand> sutProvider)
+    {
+        org.PlanType = planType;
+        org.GatewaySubscriptionId = "sub_123";
+        org.GatewayCustomerId = "cus_123";
+        sponsorship.LastSyncDate = DateTime.UtcNow;
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>().Run(org).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.SetUpSponsorshipAsync(sponsorship, org));
+
+        Assert.Equal(SubscriptionChangesBlockedErrors.Message, exception.Message);
+        await sutProvider.GetDependency<IPriceIncreaseScheduler>()
+            .DidNotReceiveWithAnyArgs()
+            .Release(default!, default!);
+        await AssertDidNotSetUpAsync(sutProvider);
     }
 }

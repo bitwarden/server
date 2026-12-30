@@ -28,7 +28,6 @@ using Bit.Core.Dirt.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
-using Bit.Core.KeyManagement.Models.Data;
 using Bit.Core.Models.Business;
 using Bit.Core.Models.Data.Organizations.OrganizationUsers;
 using Bit.Core.OrganizationFeatures.OrganizationUsers.Interfaces;
@@ -325,37 +324,6 @@ public class UserService : UserManager<User>, IUserService
 
         var token = await GenerateUserTokenAsync(user, TokenOptions.DefaultProvider, "DeleteAccount");
         await _mailService.SendVerifyDeleteEmailAsync(user.Email, user.Id, token);
-    }
-
-    public async Task<IdentityResult> CreateUserAsync(User user)
-    {
-        return await CreateAsync(user);
-    }
-
-    public async Task<IdentityResult> CreateUserAsync(User user, RegisterFinishData registerFinishData)
-    {
-        // TODO remove logic below after a compatibility period - once V2 accounts are fully supported
-        // https://bitwarden.atlassian.net/browse/PM-27326
-        if (!registerFinishData.IsV2Encryption())
-        {
-            return await CreateAsync(user, registerFinishData.MasterPasswordAuthenticationHash);
-        }
-
-        var result = await CreateAsync(user, registerFinishData.MasterPasswordAuthenticationHash);
-        if (result.Succeeded)
-        {
-            var updateUserDataActions = new List<UpdateUserData>
-            {
-                _userRepository.UpdateMasterPasswordUnlockData(user.Id, registerFinishData)
-            };
-            if (registerFinishData.UserKeyId is not null)
-            {
-                updateUserDataActions.Add(_userRepository.SetUserKeyId(user.Id, registerFinishData.UserKeyId));
-            }
-
-            await _userRepository.SetV2AccountCryptographicStateAsync(user.Id, registerFinishData.UserAccountKeysData, updateUserDataActions);
-        }
-        return result;
     }
 
     public async Task SendMasterPasswordHintAsync(string email)
@@ -941,15 +909,7 @@ public class UserService : UserManager<User>, IUserService
 
     public async Task<bool> CanAccessPremium(User user)
     {
-        var userId = user.GetUserId();
-        if (!userId.HasValue)
-        {
-            return false;
-        }
-
-        // A paid personal subscription needs no lookup. Otherwise one read covers both
-        // organization-granted Premium and an active reverse Premium trial.
-        return user.Premium || await _hasPremiumAccessQuery.HasPremiumAccessAsync(userId.Value);
+        return await PremiumAccessHelper.CanAccessPremiumAsync(user, _hasPremiumAccessQuery);
     }
 
     public async Task<bool> HasPremiumFromOrganization(User user)

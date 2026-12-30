@@ -24,6 +24,42 @@ public class CreateRosterStepTests
     }
 
     [Fact]
+    public void EveryRosterUserIsRecordedInCredentials()
+    {
+        var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
+        var context = NewContext(new SeederSettings(), reader);
+        PreloadOrganization(context);
+
+        new CreateRosterStep("test").Execute(context);
+
+        var credentials = context.Registry.UserCredentials.OrderBy(c => c.Email).ToList();
+        var users = context.Users.OrderBy(u => u.Email).ToList();
+        Assert.Equal(users.Select(u => u.Email), credentials.Select(c => c.Email));
+        Assert.Equal(
+            users.Select(u => context.Registry.UserDigests.Single(d => d.UserId == u.Id).SymmetricKey),
+            credentials.Select(c => c.UserKeyB64));
+    }
+
+    [Fact]
+    public void RosterUsersAreRecordedInRosterOrder()
+    {
+        var roster = new SeedRoster
+        {
+            Users = [.. Enumerable.Range(0, 40).Select(i => new SeedRosterUser { FirstName = $"User{i}", LastName = "Roster" })]
+        };
+        var reader = new StubSeedReader().Add("rosters.test", roster);
+        var context = NewContext(new SeederSettings(), reader);
+        PreloadOrganization(context);
+
+        new CreateRosterStep("test").Execute(context);
+
+        var rosterEmails = Enumerable.Range(0, 40).Select(i => $"user{i}.roster@{TestDomain}").ToList();
+        Assert.Equal(rosterEmails, context.Users.Select(u => u.Email));
+        Assert.Equal(context.Users.Select(u => (Guid?)u.Id), context.OrganizationUsers.Select(ou => ou.UserId));
+        Assert.Equal(rosterEmails, context.Registry.UserCredentials.Select(c => c.Email));
+    }
+
+    [Fact]
     public void RosterUsersGetFirstAndLastNameAsDisplayName()
     {
         var reader = new StubSeedReader().Add("rosters.test", TwoUserRoster());
@@ -92,11 +128,11 @@ public class CreateRosterStepTests
         new CreateRosterStep("test").Execute(context);
 
         Assert.NotEqual("jared@bw.example", context.Owner!.Email);
-        Assert.Matches(new Regex(@"^[a-f0-9]{8}\+jared@bw\.example$"), context.Owner.Email);
+        Assert.Matches(new Regex(@"^jared\+[a-f0-9]{8}@bw\.example$"), context.Owner.Email);
 
         // Non-owner roster users still get the mangled {prefix}@{domain} form, not the override.
         var nonOwner = context.Users.Single(u => u.Id != context.Owner.Id);
-        Assert.Matches(new Regex($@"^[a-f0-9]{{8}}\+member\.one@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
+        Assert.Matches(new Regex($@"^member\.one\+[a-f0-9]{{8}}@{Regex.Escape(TestDomain)}$"), nonOwner.Email);
     }
 
     [Fact]

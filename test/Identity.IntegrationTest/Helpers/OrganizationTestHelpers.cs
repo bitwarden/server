@@ -38,15 +38,10 @@ public static class OrganizationTestHelpers
             UsePam = accessPam,
         });
 
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organizationId,
-            UserId = userId,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = organizationUserType,
-            AccessSecretsManager = accessSecretsManager,
-            AccessPam = accessPam,
-        };
+        var organizationUser = OrganizationUser.CreateConfirmed(organizationId, userId, "test-key",
+            organizationUserType);
+        organizationUser.AccessSecretsManager = accessSecretsManager;
+        organizationUser.AccessPam = accessPam;
         if (permissions != null)
         {
             organizationUser.SetPermissions(permissions);

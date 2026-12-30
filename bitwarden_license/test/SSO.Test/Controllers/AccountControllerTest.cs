@@ -1,10 +1,12 @@
 ﻿using System.Reflection;
 using System.Security.Claims;
+using Bit.Core;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.JitProvisioning;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.IdentityServer;
@@ -26,6 +28,7 @@ using Bit.Sso.Exceptions;
 using Bit.Sso.Utilities.Saml2;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bitwarden.Server.Sdk.Features;
 using Duende.IdentityModel;
 using Duende.IdentityServer.Configuration;
 using Duende.IdentityServer.Models;
@@ -174,7 +177,7 @@ public class AccountControllerTest
             .GetByOrganizationAsync(organization.Id, user.Id).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -461,7 +464,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         var result = await sutProvider.Sut.ExternalCallback();
@@ -593,7 +596,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -634,7 +637,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act + Assert
         var ex = await Assert.ThrowsAsync<Exception>(() => sutProvider.Sut.ExternalCallback());
@@ -670,7 +673,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         var result = await sutProvider.Sut.ExternalCallback();
@@ -720,7 +723,7 @@ public class AccountControllerTest
             orgUser);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
@@ -788,7 +791,7 @@ public class AccountControllerTest
         organizationUserRepository.GetByOrganizationEmailAsync(orgId, email).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
@@ -847,7 +850,7 @@ public class AccountControllerTest
             .GetByOrganizationAsync(organization.Id, user.Id).Returns((OrganizationUser?)null);
 
         sutProvider.GetDependency<IIdentityServerInteractionService>()
-            .GetAuthorizationContextAsync("~/").Returns((AuthorizationRequest?)null);
+            .GetAuthorizationContextAsync("~/", Arg.Any<CancellationToken>()).Returns((AuthorizationRequest?)null);
 
         // Act
         try
@@ -1067,7 +1070,173 @@ public class AccountControllerTest
     }
 
     [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUser_JitProvisionFlagOn_ProvisionsInvitedOrgUserThroughCommand(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        var email = "jit.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+        var provisionedOrgUser = OrganizationUser.CreateInvited(orgId, email, OrganizationUserType.User);
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(true);
+        sutProvider.GetDependency<IJitProvisionOrganizationUserCommand>()
+            .RunAsync(orgId, email)
+            .Returns(provisionedOrgUser);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IJitProvisionOrganizationUserCommand>().Received(1).RunAsync(orgId, email);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceive()
+            .CreateAsync(Arg.Any<OrganizationUser>());
+        await sutProvider.GetDependency<IOrganizationUserRepository>().DidNotReceive()
+            .ReplaceAsync(Arg.Any<OrganizationUser>());
+        Assert.Null(provisionedOrgUser.UserId);
+        await sutProvider.GetDependency<ISsoUserRepository>().Received(1).CreateAsync(Arg.Is<SsoUser>(s =>
+            s.OrganizationId == orgId && s.UserId == newUserId && s.ExternalId == "provider-user-id"));
+        await sutProvider.GetDependency<Core.Services.IEventService>().Received(1)
+            .LogOrganizationUserEventAsync(provisionedOrgUser, EventType.OrganizationUser_FirstSsoLogin);
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUser_JitProvisionFlagOff_CreatesLegacyOrgUser(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        var email = "jit.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IJitProvisionOrganizationUserCommand>().DidNotReceiveWithAnyArgs()
+            .RunAsync(default, default!);
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).CreateAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.OrganizationId == orgId &&
+            ou.UserId == newUserId &&
+            ou.Email == null &&
+            ou.Status == OrganizationUserStatusType.Invited));
+        await sutProvider.GetDependency<ISsoUserRepository>().Received(1).CreateAsync(Arg.Is<SsoUser>(s =>
+            s.OrganizationId == orgId && s.UserId == newUserId && s.ExternalId == "provider-user-id"));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUserWithInvitedOrgUser_JitProvisionFlagOn_LeavesUserIdUnset(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        const string email = "invited.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+        var invitedOrgUser = OrganizationUser.CreateInvited(orgId, email, OrganizationUserType.User);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationEmailAsync(orgId, email).Returns(invitedOrgUser);
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(true);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.Id == invitedOrgUser.Id &&
+            ou.Status == OrganizationUserStatusType.Invited &&
+            ou.Email == email &&
+            ou.UserId == null));
+        await sutProvider.GetDependency<ISsoUserRepository>().Received(1).CreateAsync(Arg.Is<SsoUser>(s =>
+            s.OrganizationId == orgId && s.UserId == newUserId && s.ExternalId == "provider-user-id"));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUserWithInvitedOrgUser_JitProvisionFlagOff_SetsUserId(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        const string email = "invited.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+        var invitedOrgUser = OrganizationUser.CreateInvited(orgId, email, OrganizationUserType.User);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationEmailAsync(orgId, email).Returns(invitedOrgUser);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.Id == invitedOrgUser.Id &&
+            ou.Status == OrganizationUserStatusType.Invited &&
+            ou.UserId == newUserId));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUserWithStagedOrgUser_JitProvisionFlagOn_PromotesWithoutUserId(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        const string email = "staged.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+        var stagedOrgUser = OrganizationUser.CreateStaged(orgId, email, "external-id", OrganizationUserType.User);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationEmailAsync(orgId, email).Returns(stagedOrgUser);
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(true);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.Id == stagedOrgUser.Id &&
+            ou.Status == OrganizationUserStatusType.Invited &&
+            ou.Email == email &&
+            ou.UserId == null));
+        await sutProvider.GetDependency<ISsoUserRepository>().Received(1).CreateAsync(Arg.Is<SsoUser>(s =>
+            s.OrganizationId == orgId && s.UserId == newUserId && s.ExternalId == "provider-user-id"));
+    }
+
+    [Theory, BitAutoData]
+    public async Task CreateUserAndOrgUserConditionallyAsync_NewUserWithStagedOrgUser_JitProvisionFlagOff_PromotesWithUserId(
+        SutProvider<AccountController> sutProvider)
+    {
+        var orgId = Guid.NewGuid();
+        const string email = "staged.user@example.com";
+        var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
+        var newUserId = ArrangeNewJitUser(sutProvider, organization, email);
+        var stagedOrgUser = OrganizationUser.CreateStaged(orgId, email, "external-id", OrganizationUserType.User);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationEmailAsync(orgId, email).Returns(stagedOrgUser);
+
+        await InvokeCreateUserAndOrgUserConditionallyAsync(sutProvider, orgId, email);
+
+        await sutProvider.GetDependency<IOrganizationUserRepository>().Received(1).ReplaceAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.Id == stagedOrgUser.Id &&
+            ou.Status == OrganizationUserStatusType.Invited &&
+            ou.UserId == newUserId));
+    }
+
+    private static Guid ArrangeNewJitUser(
+        SutProvider<AccountController> sutProvider,
+        Organization organization,
+        string email)
+    {
+        var newUserId = Guid.NewGuid();
+        sutProvider.GetDependency<IUserRepository>().GetByEmailAsync(email).Returns((User?)null);
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        sutProvider.GetDependency<IOrganizationUserRepository>()
+            .GetByOrganizationEmailAsync(organization.Id, email).Returns((OrganizationUser?)null);
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(organization.Id, PolicyType.TwoFactorAuthentication)
+            .Returns(new PolicyStatus(organization.Id, PolicyType.TwoFactorAuthentication));
+        sutProvider.GetDependency<IRegisterUserCommand>()
+            .When(c => c.RegisterSSOAutoProvisionedUserAsync(Arg.Any<User>(), organization))
+            .Do(ci => ci.Arg<User>().Id = newUserId);
+        return newUserId;
+    }
+
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_ExistingUserStagedWithPrivilegedControls_AtLimit_PromotesWithoutPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
@@ -1075,7 +1244,8 @@ public class AccountControllerTest
         var existingUser = new User { Id = Guid.NewGuid(), Email = email, UsesKeyConnector = false };
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         var sendSeatNeededEmailCommand = ArrangePrivilegedControlsSeatUnavailable(
             sutProvider, organization, new PrivilegedControlsSeatLimitReachedError());
         var organizationUserRepository = sutProvider.GetDependency<IOrganizationUserRepository>();
@@ -1093,15 +1263,19 @@ public class AccountControllerTest
         });
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_NewUserStagedWithPrivilegedControls_AtLimit_ProvisionsWithoutPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
         var email = "staged.new.user@example.com";
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, null, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, null, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         sutProvider.GetDependency<IPolicyQuery>()
             .RunAsync(orgId, PolicyType.TwoFactorAuthentication)
             .Returns(new PolicyStatus(orgId, PolicyType.TwoFactorAuthentication));
@@ -1172,8 +1346,11 @@ public class AccountControllerTest
         await sendSeatNeededEmailCommand.DidNotReceiveWithAnyArgs().RunAsync(default!, default!);
     }
 
-    [Theory, BitAutoData]
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
     public async Task ExternalCallback_ExistingUserStagedWithPrivilegedControls_InviteSendFails_RestoresPrivilegedControls(
+        bool ssoJitProvisionValidOrgUserFlagEnabled,
         SutProvider<AccountController> sutProvider)
     {
         var orgId = Guid.NewGuid();
@@ -1181,7 +1358,8 @@ public class AccountControllerTest
         var existingUser = new User { Id = Guid.NewGuid(), Email = email, UsesKeyConnector = false };
         var organization = new Organization { Id = orgId, Name = "Org", Seats = null };
         var orgUser = BuildStagedOrgUserWithPrivilegedControls(orgId, email);
-        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email);
+        ArrangeStagedMember(sutProvider, organization, existingUser, orgUser, email,
+            ssoJitProvisionValidOrgUserFlagEnabled);
         var sendSeatNeededEmailCommand = ArrangePrivilegedControlsSeatUnavailable(
             sutProvider, organization, new PrivilegedControlsSeatLimitReachedError());
         sutProvider.GetDependency<ISendOrganizationInvitesCommand>()
@@ -1229,8 +1407,12 @@ public class AccountControllerTest
         Organization organization,
         User? existingUser,
         OrganizationUser stagedOrgUser,
-        string email)
+        string email,
+        bool ssoJitProvisionValidOrgUserFlagEnabled = false)
     {
+        sutProvider.GetDependency<IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser)
+            .Returns(ssoJitProvisionValidOrgUserFlagEnabled);
         sutProvider.GetDependency<II18nService>()
             .T(Arg.Any<string>(), Arg.Any<object?[]>())
             .Returns(ci => (string)ci[0]!);

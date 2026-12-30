@@ -35,10 +35,12 @@ public class EventReadPageByCipherIdQuery : IQuery<Event>
         var q = from e in dbContext.Events
                 where e.Date >= _startDate &&
                 (_beforeDate == null || e.Date < _beforeDate.Value) &&
-                ((!_cipher.OrganizationId.HasValue && !e.OrganizationId.HasValue) ||
-                (_cipher.OrganizationId.HasValue && _cipher.OrganizationId == e.OrganizationId)) &&
-                ((!_cipher.UserId.HasValue && !e.UserId.HasValue) ||
-                    (_cipher.UserId.HasValue && _cipher.UserId == e.UserId)) &&
+                // An organization item's events are scoped by the organization alone. Some of them carry a
+                // UserId (for example, PAM events record the requester), and they still belong to the item.
+                ((_cipher.OrganizationId.HasValue && _cipher.OrganizationId == e.OrganizationId) ||
+                (!_cipher.OrganizationId.HasValue && !e.OrganizationId.HasValue &&
+                    ((!_cipher.UserId.HasValue && !e.UserId.HasValue) ||
+                        (_cipher.UserId.HasValue && _cipher.UserId == e.UserId)))) &&
                 _cipher.Id == e.CipherId
                 orderby e.Date descending
                 select e;

@@ -1,0 +1,3 @@
+{
+  "weekly": ["scenarios/config.ts", "scenarios/login.ts", "scenarios/sync.ts", "scenarios/groups.ts"]
+}

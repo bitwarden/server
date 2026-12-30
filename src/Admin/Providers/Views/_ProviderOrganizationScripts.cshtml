@@ -18,4 +18,12 @@
         }
         return false;
     }
+
+    document.addEventListener('click', function (e) {
+        const element = e.target.closest('[data-unlink-provider-id]');
+        if (element) {
+            e.preventDefault();
+            unlinkProvider(element.dataset.unlinkProviderId, element.dataset.unlinkId);
+        }
+    });
 </script>

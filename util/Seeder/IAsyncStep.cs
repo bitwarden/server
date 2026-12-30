@@ -11,7 +11,7 @@ namespace Bit.Seeder;
 /// <para>
 /// <strong>Steps are awaited strictly sequentially.</strong> Never dispatch steps with
 /// <c>Task.WhenAll</c> or any other concurrent scheduling. <see cref="SeederContext"/> and the
-/// pipeline's progress ticker are not thread-safe, and later steps read state earlier steps write.
+/// progress ticker are not thread-safe, and later steps read state earlier steps write.
 /// </para>
 /// </remarks>
 public interface IAsyncStep

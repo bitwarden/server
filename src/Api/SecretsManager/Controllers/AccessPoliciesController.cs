@@ -34,6 +34,8 @@ public class AccessPoliciesController : Controller
         _projectServiceAccountsAccessPoliciesUpdatesQuery;
     private readonly IUpdateProjectServiceAccountsAccessPoliciesCommand
         _updateProjectServiceAccountsAccessPoliciesCommand;
+    private readonly ISecretAccessPoliciesUpdatesQuery _secretAccessPoliciesUpdatesQuery;
+    private readonly IUpdateSecretAccessPoliciesCommand _updateSecretAccessPoliciesCommand;
 
 
     public AccessPoliciesController(
@@ -49,6 +51,8 @@ public class AccessPoliciesController : Controller
         IProjectServiceAccountsAccessPoliciesUpdatesQuery projectServiceAccountsAccessPoliciesUpdatesQuery,
         IUpdateServiceAccountGrantedPoliciesCommand updateServiceAccountGrantedPoliciesCommand,
         IUpdateProjectServiceAccountsAccessPoliciesCommand updateProjectServiceAccountsAccessPoliciesCommand,
+        ISecretAccessPoliciesUpdatesQuery secretAccessPoliciesUpdatesQuery,
+        IUpdateSecretAccessPoliciesCommand updateSecretAccessPoliciesCommand,
         IEventService eventService)
     {
         _authorizationService = authorizationService;
@@ -63,6 +67,8 @@ public class AccessPoliciesController : Controller
         _serviceAccountGrantedPolicyUpdatesQuery = serviceAccountGrantedPolicyUpdatesQuery;
         _projectServiceAccountsAccessPoliciesUpdatesQuery = projectServiceAccountsAccessPoliciesUpdatesQuery;
         _updateProjectServiceAccountsAccessPoliciesCommand = updateProjectServiceAccountsAccessPoliciesCommand;
+        _secretAccessPoliciesUpdatesQuery = secretAccessPoliciesUpdatesQuery;
+        _updateSecretAccessPoliciesCommand = updateSecretAccessPoliciesCommand;
         _eventService = eventService;
     }
 
@@ -281,6 +287,35 @@ public class AccessPoliciesController : Controller
         var userId = _userService.GetProperUserId(User)!.Value;
         var accessPolicies = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, userId);
         return new SecretAccessPoliciesResponseModel(accessPolicies, userId);
+    }
+
+    [HttpPut("/secrets/{secretId}/access-policies")]
+    public async Task<SecretAccessPoliciesResponseModel> PutSecretAccessPoliciesAsync([FromRoute] Guid secretId,
+        [FromBody] SecretAccessPoliciesRequestsModel request)
+    {
+        var secret = await _secretRepository.GetByIdAsync(secretId) ?? throw new NotFoundException();
+        var userId = _userService.GetProperUserId(User)!.Value;
+        var requestedPolicies = request.ToSecretAccessPolicies(secretId, secret.OrganizationId);
+        var accessPoliciesUpdates = await _secretAccessPoliciesUpdatesQuery.GetAsync(requestedPolicies, userId);
+
+        var authorizationResult = await _authorizationService.AuthorizeAsync(User, accessPoliciesUpdates,
+            SecretAccessPoliciesOperations.Updates);
+        if (!authorizationResult.Succeeded)
+        {
+            throw new NotFoundException();
+        }
+
+        var appliedUpdates =
+            await _updateSecretAccessPoliciesCommand.UpdateAsync(accessPoliciesUpdates, requestedPolicies);
+
+        // Matches the audit trail of PUT /secrets/{id}, which logs Secret_Edited when it changes access policies.
+        if (appliedUpdates.HasUpdates())
+        {
+            await _eventService.LogUserSecretsEventAsync(userId, [secret], EventType.Secret_Edited);
+        }
+
+        var results = await _accessPolicyRepository.GetSecretAccessPoliciesAsync(secretId, userId);
+        return new SecretAccessPoliciesResponseModel(results, userId);
     }
 
     private async Task<(AccessClientType AccessClientType, Guid UserId)> CheckUserHasWriteAccessToProjectAsync(

@@ -184,6 +184,7 @@ public class PushServiceCollectionExtensionsTests
         public Task ClearPushTokenAsync(Guid id) => throw new NotImplementedException();
         public Task<Device> CreateAsync(Device obj) => throw new NotImplementedException();
         public Task DeleteAsync(Device obj) => throw new NotImplementedException();
+        public Task ExecuteInTransactionAsync(IEnumerable<DatabaseTransactionAction> actions) => throw new NotImplementedException();
         public Task<Device?> GetByIdAsync(Guid id, Guid userId) => throw new NotImplementedException();
         public Task<Device?> GetByIdAsync(Guid id) => throw new NotImplementedException();
         public Task<Device?> GetByIdentifierAsync(string identifier) => throw new NotImplementedException();

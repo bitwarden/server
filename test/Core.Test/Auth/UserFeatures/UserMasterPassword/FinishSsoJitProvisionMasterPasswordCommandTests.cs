@@ -41,7 +41,12 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByOrganizationAsync(org.Id, user.Id)
             .Returns(orgUser);
 
-        UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
+        DatabaseTransactionAction setAccountKeys = (connection, transaction) => Task.CompletedTask;
+        sutProvider.GetDependency<IUserRepository>()
+            .SetV2AccountCryptographicState(user.Id, model.AccountKeys!)
+            .Returns(setAccountKeys);
+
+        DatabaseTransactionAction mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
         sutProvider.GetDependency<IMasterPasswordService>()
             .BuildUpdateUserDelegateSetInitialMasterPassword(user, Arg.Any<SetInitialPasswordData>())
             .Returns(mockUpdateUserData);
@@ -51,15 +56,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
 
         // Assert
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .SetV2AccountCryptographicStateAsync(
-                user.Id,
-                model.AccountKeys,
-                Arg.Do<IEnumerable<UpdateUserData>>(actions =>
-                {
-                    var actionsList = actions.ToList();
-                    Assert.Single(actionsList);
-                    Assert.Same(mockUpdateUserData, actionsList[0]);
-                }));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys, mockUpdateUserData })));
 
         await sutProvider.GetDependency<IEventService>().Received(1)
             .LogUserEventAsync(user.Id, EventType.User_ChangedPassword);
@@ -104,7 +102,7 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             async () => await sutProvider.Sut.FinishProvisionAsync(user, model));
         Assert.Equal("User account keys are already initialized.", exception.Message);
         await sutProvider.GetDependency<IUserRepository>().DidNotReceiveWithAnyArgs()
-            .SetV2AccountCryptographicStateAsync(default, default!, default!);
+            .ExecuteInTransactionAsync(default!);
     }
 
     [Theory]
@@ -195,12 +193,17 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
             .GetByOrganizationAsync(org.Id, user.Id)
             .Returns(orgUser);
 
-        UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
+        DatabaseTransactionAction setAccountKeys = (connection, transaction) => Task.CompletedTask;
+        sutProvider.GetDependency<IUserRepository>()
+            .SetV2AccountCryptographicState(user.Id, model.AccountKeys!)
+            .Returns(setAccountKeys);
+
+        DatabaseTransactionAction mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
         sutProvider.GetDependency<IMasterPasswordService>()
             .BuildUpdateUserDelegateSetInitialMasterPassword(user, Arg.Any<SetInitialPasswordData>())
             .Returns(mockUpdateUserData);
 
-        UpdateUserData mockSetUserKeyId = (connection, transaction) => Task.CompletedTask;
+        DatabaseTransactionAction mockSetUserKeyId = (connection, transaction) => Task.CompletedTask;
         sutProvider.GetDependency<IUserRepository>()
             .SetUserKeyId(user.Id, keyId)
             .Returns(mockSetUserKeyId);
@@ -211,16 +214,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
         // Assert
         sutProvider.GetDependency<IUserRepository>().Received(1).SetUserKeyId(user.Id, keyId);
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .SetV2AccountCryptographicStateAsync(
-                user.Id,
-                model.AccountKeys,
-                Arg.Do<IEnumerable<UpdateUserData>>(actions =>
-                {
-                    var actionsList = actions.ToList();
-                    Assert.Equal(2, actionsList.Count);
-                    Assert.Same(mockUpdateUserData, actionsList[0]);
-                    Assert.Same(mockSetUserKeyId, actionsList[1]);
-                }));
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys, mockUpdateUserData, mockSetUserKeyId })));
     }
 
     [Theory]
@@ -261,7 +256,12 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
         var model = CreateValidModel(user, accountKeys, kdfSettings, org.Identifier, masterPasswordHint);
         ArrangeOrgAndOrgUser(sutProvider, user, org, orgUser);
 
-        UpdateUserData mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
+        DatabaseTransactionAction setAccountKeys = (connection, transaction) => Task.CompletedTask;
+        sutProvider.GetDependency<IUserRepository>()
+            .SetV2AccountCryptographicState(user.Id, model.AccountKeys!)
+            .Returns(setAccountKeys);
+
+        DatabaseTransactionAction mockUpdateUserData = (connection, transaction) => Task.CompletedTask;
         sutProvider.GetDependency<IMasterPasswordService>()
             .BuildUpdateUserDelegateSetInitialMasterPassword(user, Arg.Any<SetInitialPasswordData>())
             .Returns(mockUpdateUserData);
@@ -271,7 +271,8 @@ public class FinishSsoJitProvisionMasterPasswordCommandTests
 
         // Assert
         await sutProvider.GetDependency<IUserRepository>().Received(1)
-            .SetV2AccountCryptographicStateAsync(user.Id, model.AccountKeys, Arg.Any<IEnumerable<UpdateUserData>>());
+            .ExecuteInTransactionAsync(Arg.Is<IEnumerable<DatabaseTransactionAction>>(actions =>
+                actions.SequenceEqual(new[] { setAccountKeys, mockUpdateUserData })));
         await sutProvider.GetDependency<IEventService>().Received(1)
             .LogUserEventAsync(user.Id, EventType.User_ChangedPassword);
         await sutProvider.GetDependency<IAcceptOrgUserCommand>().DidNotReceiveWithAnyArgs()

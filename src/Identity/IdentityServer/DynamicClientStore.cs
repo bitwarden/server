@@ -28,7 +28,7 @@ internal class DynamicClientStore : IClientStore
         _staticClientStore = staticClientStore;
     }
 
-    public Task<Client?> FindClientByIdAsync(string clientId)
+    public Task<Client?> FindClientByIdAsync(string clientId, CancellationToken ct)
     {
         var clientIdSpan = clientId.AsSpan();
 
@@ -72,4 +72,18 @@ internal class DynamicClientStore : IClientStore
         // be allowed without a prefixing identifier.
         return _apiKeyClientProvider.GetAsync(clientId);
     }
+
+    /// <summary>
+    /// Intentionally returns no clients.
+    /// </summary>
+    /// <remarks>
+    /// Most clients in this store are built on demand from a prefixed client id
+    /// (<c>user.</c>, <c>organization.</c>, <c>installation.</c>, API keys), with one client per
+    /// database record. Listing them would scan several large tables. A partial list of only the
+    /// static clients could mislead callers. In Duende v8, only the conformance report and
+    /// <c>ConnectedApplicationStore</c> call this method, and Bitwarden uses neither. If a future
+    /// feature needs to list clients, revisit this decision.
+    /// </remarks>
+    public IAsyncEnumerable<Client> GetAllClientsAsync(CancellationToken ct)
+        => AsyncEnumerable.Empty<Client>();
 }

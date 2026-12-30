@@ -145,19 +145,14 @@ public class SelfHostedOrganizationSignUpCommand : ISelfHostedOrganizationSignUp
             OrganizationUser? orgUser = null;
             if (ownerId != default)
             {
-                orgUser = new OrganizationUser
-                {
-                    OrganizationId = organization.Id,
-                    UserId = ownerId,
-                    Key = ownerKey,
-                    AccessSecretsManager = organization.UseSecretsManager,
-                    AccessPam = organization.UsePam,
-                    Type = OrganizationUserType.Owner,
-                    Status = OrganizationUserStatusType.Confirmed,
-                    CreationDate = organization.CreationDate,
-                    RevisionDate = organization.CreationDate
-                };
-                orgUser.SetNewId();
+                orgUser = OrganizationUser.CreateConfirmed(
+                    organization.Id,
+                    ownerId,
+                    ownerKey,
+                    OrganizationUserType.Owner,
+                    creationDate: organization.CreationDate);
+                orgUser.AccessSecretsManager = organization.UseSecretsManager;
+                orgUser.AccessPam = organization.UsePam;
 
                 await _organizationUserRepository.CreateAsync(orgUser);
 

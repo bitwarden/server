@@ -6,7 +6,6 @@ using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Infrastructure.Dapper.Repositories;
 using Dapper;
-using Microsoft.Data.SqlClient;
 
 namespace Bit.Infrastructure.Dapper.KeyManagement.Repositories;
 
@@ -22,13 +21,9 @@ public class UserAsymmetricKeysRepository : BaseRepository, IUserAsymmetricKeysR
     {
     }
 
-    public async Task RegenerateUserAsymmetricKeysAsync(UserAsymmetricKeys userAsymmetricKeys,
-        IEnumerable<DatabaseTransactionAction> updateDataActions)
+    public DatabaseTransactionAction RegenerateUserAsymmetricKeys(UserAsymmetricKeys userAsymmetricKeys)
     {
-        await using var connection = new SqlConnection(ConnectionString);
-        await connection.OpenAsync();
-        await using var transaction = connection.BeginTransaction();
-        try
+        return async (connection, transaction) =>
         {
             await connection.ExecuteAsync("[dbo].[UserAsymmetricKeys_Regenerate]",
                 new
@@ -37,18 +32,6 @@ public class UserAsymmetricKeysRepository : BaseRepository, IUserAsymmetricKeysR
                     userAsymmetricKeys.PublicKey,
                     PrivateKey = userAsymmetricKeys.UserKeyEncryptedPrivateKey
                 }, transaction: transaction, commandType: CommandType.StoredProcedure);
-
-            foreach (var action in updateDataActions)
-            {
-                await action(connection, transaction);
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
+        };
     }
 }

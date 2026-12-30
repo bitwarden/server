@@ -1,7 +1,9 @@
-﻿using Bit.Core.Enums;
+﻿using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Pipeline;
 using Bit.Seeder.Steps;
+using Microsoft.AspNetCore.Identity;
 using Xunit;
 using static Bit.SeederApi.IntegrationTest.Steps.SeederStepTestHelpers;
 
@@ -64,6 +66,44 @@ public class CreateUsersStepTests
     }
 
     [Fact]
+    public void Execute_StatusMix_RecordsEachUsersHashAndKeyBesideTheirOwnEmail()
+    {
+        var context = ExecuteWithStatusMixAndTwoAdmins();
+        var passwordHasher = new PasswordHasher<User>();
+
+        Assert.All(context.Users, user =>
+        {
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            Assert.NotNull(user.MasterPassword);
+            Assert.Equal(
+                PasswordVerificationResult.Success,
+                passwordHasher.VerifyHashedPassword(user, user.MasterPassword, credentials.MasterPasswordHash));
+            Assert.Equal(user.KdfIterations, credentials.KdfIterations);
+        });
+        Assert.All(context.Registry.UserDigests, digest =>
+        {
+            var user = Assert.Single(context.Users, u => u.Id == digest.UserId);
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            Assert.Equal(digest.SymmetricKey, credentials.UserKeyB64);
+        });
+    }
+
+    [Fact]
+    public void Execute_StatusMix_RecordsEachUsersOwnMembershipStatus()
+    {
+        var context = ExecuteWithStatusMixAndTwoAdmins();
+
+        Assert.All(context.Users, user =>
+        {
+            var credentials = Assert.Single(context.Registry.UserCredentials, c => c.Email == user.Email);
+            var membership = Assert.Single(
+                context.OrganizationUsers,
+                ou => ou.UserId == user.Id || ou.Email == user.Email);
+            Assert.Equal(membership.Status, credentials.Status);
+        });
+    }
+
+    [Fact]
     public void Execute_AdminCountAboveConfirmedCount_Throws()
     {
         var context = NewContext(new SeederSettings());
@@ -73,6 +113,12 @@ public class CreateUsersStepTests
         var ex = Assert.Throws<InvalidOperationException>(() => step.Execute(context));
 
         Assert.Contains("'users.adminCount' 11 exceeds the 10 Confirmed members", ex.Message);
+    }
+
+    [Fact]
+    public void CountSeatOccupants_RealisticMix_ExcludesRevoked()
+    {
+        Assert.Equal(19, CreateUsersStep.CountSeatOccupants(20, realisticStatusMix: true));
     }
 
     private static SeederContext ExecuteWithStatusMixAndTwoAdmins()

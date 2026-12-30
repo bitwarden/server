@@ -46,6 +46,36 @@ public class SetInitialPasswordRequestModelTests
                 MasterKeyWrappedUserKey = "wrappedKey",
                 Salt = "salt"
             },
+            AccountKeys = CreateV2AccountKeys()
+        };
+
+        // Act
+        var result = model.Validate(new ValidationContext(model));
+
+        // Assert
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public void Validate_AuthAndUnlockData_WithV1AccountKeys_ReturnsV2EncryptionError()
+    {
+        // Arrange
+        var kdf = new KdfRequestModel { KdfType = KdfType.PBKDF2_SHA256, Iterations = 600000 };
+        var model = new SetInitialPasswordRequestModel
+        {
+            OrgIdentifier = "orgIdentifier",
+            MasterPasswordAuthentication = new MasterPasswordAuthenticationDataRequestModel
+            {
+                Kdf = kdf,
+                MasterPasswordAuthenticationHash = "authHash",
+                Salt = "salt"
+            },
+            MasterPasswordUnlock = new MasterPasswordUnlockDataRequestModel
+            {
+                Kdf = kdf,
+                MasterKeyWrappedUserKey = "wrappedKey",
+                Salt = "salt"
+            },
             AccountKeys = new AccountKeysRequestModel
             {
                 UserKeyEncryptedAccountPrivateKey = "privateKey",
@@ -54,10 +84,11 @@ public class SetInitialPasswordRequestModelTests
         };
 
         // Act
-        var result = model.Validate(new ValidationContext(model));
+        var result = Assert.Single(model.Validate(new ValidationContext(model)));
 
         // Assert
-        Assert.Empty(result);
+        Assert.Equal("AccountKeys are only supported for V2 encryption.", result.ErrorMessage);
+        Assert.Equal([nameof(SetInitialPasswordRequestModel.AccountKeys)], result.MemberNames);
     }
 
     [Theory]
@@ -1277,4 +1308,26 @@ public class SetInitialPasswordRequestModelTests
     }
 
     #endregion
+
+    private static AccountKeysRequestModel CreateV2AccountKeys()
+    {
+        return new AccountKeysRequestModel
+        {
+            UserKeyEncryptedAccountPrivateKey = "privateKey",
+            AccountPublicKey = "publicKey",
+            PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
+            {
+                PublicKey = "publicKey",
+                WrappedPrivateKey = "privateKey",
+                SignedPublicKey = "signedPublicKey"
+            },
+            SignatureKeyPair = new SignatureKeyPairRequestModel
+            {
+                SignatureAlgorithm = "mldsa44",
+                WrappedSigningKey = "wrappedSigningKey",
+                VerifyingKey = "verifyingKey"
+            },
+            SecurityState = new SecurityStateModel { SecurityState = "securityState", SecurityVersion = 2 }
+        };
+    }
 }

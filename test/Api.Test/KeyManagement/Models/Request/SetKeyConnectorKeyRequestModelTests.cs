@@ -24,6 +24,24 @@ public class SetKeyConnectorKeyRequestModelTests
         var model = new SetKeyConnectorKeyRequestModel
         {
             KeyConnectorKeyWrappedUserKey = _wrappedUserKey,
+            AccountKeys = CreateV2AccountKeys(),
+            OrgIdentifier = _orgIdentifier
+        };
+
+        // Act
+        var results = Validate(model);
+
+        // Assert
+        Assert.Empty(results);
+    }
+
+    [Fact]
+    public void Validate_V2Registration_V1AccountKeys_Invalid()
+    {
+        // Arrange
+        var model = new SetKeyConnectorKeyRequestModel
+        {
+            KeyConnectorKeyWrappedUserKey = _wrappedUserKey,
             AccountKeys = new AccountKeysRequestModel
             {
                 AccountPublicKey = _publicKey,
@@ -33,10 +51,11 @@ public class SetKeyConnectorKeyRequestModelTests
         };
 
         // Act
-        var results = Validate(model);
+        var result = Assert.Single(Validate(model));
 
         // Assert
-        Assert.Empty(results);
+        Assert.Equal("AccountKeys are only supported for V2 encryption.", result.ErrorMessage);
+        Assert.Equal([nameof(SetKeyConnectorKeyRequestModel.AccountKeys)], result.MemberNames);
     }
 
     [Fact]
@@ -329,5 +348,27 @@ public class SetKeyConnectorKeyRequestModelTests
         var results = new List<ValidationResult>();
         Validator.TryValidateObject(model, new ValidationContext(model), results, true);
         return results;
+    }
+
+    private static AccountKeysRequestModel CreateV2AccountKeys()
+    {
+        return new AccountKeysRequestModel
+        {
+            UserKeyEncryptedAccountPrivateKey = _privateKey,
+            AccountPublicKey = _publicKey,
+            PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
+            {
+                PublicKey = _publicKey,
+                WrappedPrivateKey = _privateKey,
+                SignedPublicKey = "signedPublicKey"
+            },
+            SignatureKeyPair = new SignatureKeyPairRequestModel
+            {
+                SignatureAlgorithm = "mldsa44",
+                WrappedSigningKey = "wrappedSigningKey",
+                VerifyingKey = "verifyingKey"
+            },
+            SecurityState = new SecurityStateModel { SecurityState = "securityState", SecurityVersion = 2 }
+        };
     }
 }

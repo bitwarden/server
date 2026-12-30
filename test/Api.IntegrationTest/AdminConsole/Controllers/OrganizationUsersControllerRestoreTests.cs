@@ -84,6 +84,73 @@ public class OrganizationUsersControllerRestoreTests : IClassFixture<ApiApplicat
         Assert.Equal(OrganizationUserStatusType.Staged, restoredUser.Status);
     }
 
+    [Fact]
+    public async Task Restore_RevokedStagedUser_NoAvailableSeats_DoesNotAddSeats()
+    {
+        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
+        var stagedUser = await CreateRevokedStagedUserAsync(organizationUserRepository);
+        var occupiedSeats = await FillOrganizationSeatsAsync();
+
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var request = new OrganizationUserRestoreRequest { DefaultUserCollectionName = null };
+        var response = await _client.PutAsJsonAsync($"organizations/{_organization.Id}/users/{stagedUser.Id}/restore/vnext", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var restoredUser = await organizationUserRepository.GetByIdAsync(stagedUser.Id);
+        Assert.NotNull(restoredUser);
+        Assert.Equal(OrganizationUserStatusType.Staged, restoredUser.Status);
+
+        var organization = await _factory.GetService<IOrganizationRepository>().GetByIdAsync(_organization.Id);
+        Assert.NotNull(organization);
+        Assert.Equal(occupiedSeats, organization.Seats);
+    }
+
+    [Fact]
+    public async Task BulkRestore_RevokedStagedUser_NoAvailableSeats_DoesNotAddSeats()
+    {
+        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
+        var stagedUser = await CreateRevokedStagedUserAsync(organizationUserRepository);
+        var occupiedSeats = await FillOrganizationSeatsAsync();
+
+        await _loginHelper.LoginAsync(_ownerEmail);
+
+        var request = new OrganizationUserBulkRequestModel { Ids = [stagedUser.Id] };
+        var response = await _client.PutAsJsonAsync($"organizations/{_organization.Id}/users/restore", request);
+        var content = await response.Content.ReadFromJsonAsync<ListResponseModel<OrganizationUserBulkResponseModel>>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(content);
+        Assert.Single(content.Data);
+        Assert.All(content.Data, r => Assert.Empty(r.Error));
+
+        var restoredUser = await organizationUserRepository.GetByIdAsync(stagedUser.Id);
+        Assert.NotNull(restoredUser);
+        Assert.Equal(OrganizationUserStatusType.Staged, restoredUser.Status);
+
+        var organization = await _factory.GetService<IOrganizationRepository>().GetByIdAsync(_organization.Id);
+        Assert.NotNull(organization);
+        Assert.Equal(occupiedSeats, organization.Seats);
+    }
+
+    /// <summary>
+    /// Shrinks the organization's Password Manager seats to the number already occupied, so any further seat-using
+    /// member would need a seat to be bought. Returns that seat count.
+    /// </summary>
+    private async Task<int> FillOrganizationSeatsAsync()
+    {
+        var organizationRepository = _factory.GetService<IOrganizationRepository>();
+        var seatCounts = await organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(_organization.Id);
+        var organization = await organizationRepository.GetByIdAsync(_organization.Id);
+        Assert.NotNull(organization);
+
+        organization.Seats = seatCounts.Total;
+        await organizationRepository.ReplaceAsync(organization);
+
+        return seatCounts.Total;
+    }
+
     /// <summary>
     /// Creates a Staged OrganizationUser (no linked user account) and then revokes it, mirroring the
     /// production flow that snapshots the prior Staged status onto the revoked row.

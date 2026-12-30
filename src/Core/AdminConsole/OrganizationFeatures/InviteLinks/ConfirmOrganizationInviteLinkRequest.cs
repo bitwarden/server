@@ -1,4 +1,5 @@
 ﻿using Bit.Core.Entities;
+using Bit.Core.KeyManagement.Models.Data;
 
 namespace Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 
@@ -36,6 +37,11 @@ public record ConfirmOrganizationInviteLinkRequest
     /// Required only when the organization enforces automatic account recovery enrollment.
     /// </summary>
     public string? ResetPasswordKey { get; init; }
+
+    /// <summary>
+    /// The key id of the user key that <see cref="ResetPasswordKey"/> wraps.
+    /// </summary>
+    public KeyId? ResetPasswordKeyContainedKeyId { get; init; }
 
     /// <summary>
     /// The encrypted name of the default collection to create for the user when the Organization Data

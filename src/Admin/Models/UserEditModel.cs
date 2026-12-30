@@ -50,6 +50,7 @@ public class UserEditModel
     public BillingHistoryInfo BillingHistoryInfo { get; init; }
     public string RandomLicenseKey => CoreHelpers.SecureRandomString(20);
     public string OneYearExpirationDate => DateTime.Now.AddYears(1).ToString("yyyy-MM-ddTHH:mm");
+    public int? PremiumProvidedStorageGb { get; init; }
     public string BraintreeMerchantId { get; init; }
     public bool ActiveNewDeviceVerificationException { get; init; }
 

@@ -4,6 +4,7 @@ using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.PlanMigration.Queries;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using Stripe;
 
@@ -13,7 +14,8 @@ public class GetAnnualUpgradeOfferQuery(
     ILogger<GetAnnualUpgradeOfferQuery> logger,
     IGetChurnOfferCohortMembershipQuery getChurnOfferCohortMembershipQuery,
     IPricingClient pricingClient,
-    IStripeAdapter stripeAdapter) : IGetAnnualUpgradeOfferQuery
+    IStripeAdapter stripeAdapter,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : IGetAnnualUpgradeOfferQuery
 {
     private static readonly List<string> SubscriptionExpansions =
     [
@@ -52,6 +54,11 @@ public class GetAnnualUpgradeOfferQuery(
         var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
             stripeAdapter, logger, organization, SubscriptionExpansions);
         if (subscription is null)
+        {
+            return null;
+        }
+
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
             return null;
         }

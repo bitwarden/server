@@ -29,8 +29,7 @@ BEGIN
             COALESCE([Archives], N'{}'),
             CONCAT('$."', @UserId, '"'),
             CONVERT(NVARCHAR(30), @UtcNow, 127)
-        ),
-        [RevisionDate] = @UtcNow
+        )
     FROM [dbo].[Cipher] AS c
     INNER JOIN #Temp AS t
         ON t.[Id] = c.[Id];

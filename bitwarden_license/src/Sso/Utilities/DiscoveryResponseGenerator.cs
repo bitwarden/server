@@ -27,9 +27,9 @@ public class DiscoveryResponseGenerator : DIR.DiscoveryResponseGenerator
     }
 
     public override async Task<Dictionary<string, object>> CreateDiscoveryDocumentAsync(
-        string baseUrl, string issuerUri)
+        string baseUrl, string issuerUri, CancellationToken ct)
     {
-        var dict = await base.CreateDiscoveryDocumentAsync(baseUrl, issuerUri);
+        var dict = await base.CreateDiscoveryDocumentAsync(baseUrl, issuerUri, ct);
         return CoreHelpers.AdjustIdentityServerConfig(dict, _globalSettings.BaseServiceUri.Sso,
             _globalSettings.BaseServiceUri.InternalSso);
     }

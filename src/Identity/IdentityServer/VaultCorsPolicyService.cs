@@ -13,7 +13,7 @@ public class CustomCorsPolicyService : ICorsPolicyService
         _globalSettings = globalSettings;
     }
 
-    public Task<bool> IsOriginAllowedAsync(string origin)
+    public Task<bool> IsOriginAllowedAsync(string origin, CancellationToken ct)
     {
         return Task.FromResult(CoreHelpers.IsCorsOriginAllowed(origin, _globalSettings));
     }

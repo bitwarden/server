@@ -29,9 +29,9 @@ public class DistributedCachePersistedGrantStore : IPersistedGrantStore
         _cache = cache;
     }
 
-    public async Task<PersistedGrant?> GetAsync(string key)
+    public async Task<PersistedGrant?> GetAsync(string key, CancellationToken ct)
     {
-        var result = await _cache.TryGetAsync<PersistedGrant>(key);
+        var result = await _cache.TryGetAsync<PersistedGrant>(key, token: ct);
 
         if (!result.HasValue)
         {
@@ -43,23 +43,23 @@ public class DistributedCachePersistedGrantStore : IPersistedGrantStore
         // Check if grant has expired - remove expired grants from cache
         if (grant.Expiration.HasValue && grant.Expiration.Value < DateTime.UtcNow)
         {
-            await RemoveAsync(key);
+            await RemoveAsync(key, ct);
             return null;
         }
 
         return grant;
     }
 
-    public Task<IEnumerable<PersistedGrant>> GetAllAsync(PersistedGrantFilter filter)
+    public Task<IReadOnlyCollection<PersistedGrant>> GetAllAsync(PersistedGrantFilter filter, CancellationToken ct)
     {
         // Cache stores are key-value based and don't support querying by filter criteria.
         // This method is typically used for cleanup operations on long-lived grants in databases.
         // For SSO's short-lived authorization codes, we rely on TTL expiration instead.
 
-        return Task.FromResult(Enumerable.Empty<PersistedGrant>());
+        return Task.FromResult<IReadOnlyCollection<PersistedGrant>>([]);
     }
 
-    public Task RemoveAllAsync(PersistedGrantFilter filter)
+    public Task RemoveAllAsync(PersistedGrantFilter filter, CancellationToken ct)
     {
         // Revocation Strategy: SSO's logout flow (AccountController.LogoutAsync) only clears local
         // authentication cookies and performs federated logout with external IdPs. It does not invoke
@@ -74,12 +74,12 @@ public class DistributedCachePersistedGrantStore : IPersistedGrantStore
         return Task.FromResult(0);
     }
 
-    public async Task RemoveAsync(string key)
+    public async Task RemoveAsync(string key, CancellationToken ct)
     {
-        await _cache.RemoveAsync(key);
+        await _cache.RemoveAsync(key, token: ct);
     }
 
-    public async Task StoreAsync(PersistedGrant grant)
+    public async Task StoreAsync(PersistedGrant grant, CancellationToken ct)
     {
         // Calculate TTL based on grant expiration
         var duration = grant.Expiration.HasValue
@@ -97,6 +97,7 @@ public class DistributedCachePersistedGrantStore : IPersistedGrantStore
         await _cache.SetAsync(
             grant.Key,
             grant,
-            new FusionCacheEntryOptions { Duration = duration });
+            new FusionCacheEntryOptions { Duration = duration },
+            token: ct);
     }
 }

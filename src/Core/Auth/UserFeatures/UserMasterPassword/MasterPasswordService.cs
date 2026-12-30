@@ -98,7 +98,7 @@ internal class MasterPasswordService(
         return result.AsT0;
     }
 
-    public UpdateUserData BuildUpdateUserDelegateSetInitialMasterPassword(
+    public DatabaseTransactionAction BuildUpdateUserDelegateSetInitialMasterPassword(
         User user,
         SetInitialPasswordData setInitialData)
     {

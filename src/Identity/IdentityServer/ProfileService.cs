@@ -37,12 +37,12 @@ public class ProfileService : IProfileService
         _currentContext = currentContext;
     }
 
-    public async Task GetProfileDataAsync(ProfileDataRequestContext context)
+    public async Task GetProfileDataAsync(ProfileDataRequestContext context, CancellationToken ct)
     {
         var existingClaims = context.Subject.Claims;
 
         // If the client is a Send client, we do not add any additional claims
-        if (context.Client.ClientId == BitwardenClient.Send)
+        if (context.Application?.Identifier == BitwardenClient.Send)
         {
             // preserve all claims that were already on context.Subject
             // which includes the ones added by the SendAccessGrantValidator
@@ -92,11 +92,11 @@ public class ProfileService : IProfileService
         }
     }
 
-    public async Task IsActiveAsync(IsActiveContext context)
+    public async Task IsActiveAsync(IsActiveContext context, CancellationToken ct)
     {
         // Send Tokens are not refreshed so when the token has expired the user must request a new one via
         // the authentication method assigned to the send.
-        if (context.Client.ClientId == BitwardenClient.Send)
+        if (context.Application?.Identifier == BitwardenClient.Send)
         {
             context.IsActive = true;
             return;

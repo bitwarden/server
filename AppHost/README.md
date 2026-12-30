@@ -51,6 +51,7 @@ the services wait for the databases and secrets setup to finish before launching
 | `scim`                         | .NET project              | SCIM provisioning service                                                                                                  |
 | `sso`                          | .NET project              | SSO service                                                                                                                |
 | `seeder`                       | Custom resource           | Seeds the database from dashboard commands; idle until you run one (see [Seeding](#seeding))                               |
+| `seeder-api`                   | .NET project              | Seeds scenes over HTTP on :5047 (:5048 self-hosted); **explicit start** (see [Seeding](#seeding))                          |
 
 ## Configuration
 
@@ -256,10 +257,12 @@ Each dialog offers some of its command's flags. For the rest, run the CLI direct
 - Run the migration for your database first. Seeding doesn't wait for it, and a seed against an unmigrated database fails with a SQL error.
 - One seed runs at a time. A second returns `Another seed is running`.
 - Check **Mangle** when you rerun a seed, so its emails don't collide with the earlier run.
-- On success the dialog shows the CLI's result rows, including the logins and the seeded password (`asdfasdfasdf` by default). On failure it shows the CLI's `Error:` line, else its last non-stack-trace stderr line, else the exit code. A failed build says so. The `seeder` console log has the full output.
+- On success the dialog shows the CLI's result rows, including the logins, the seeded password (`asdfasdfasdf` by default) and any Secrets Manager access tokens. On failure it shows the CLI's `Error:` line, else its last non-stack-trace stderr line, else the exit code. A failed build says so. The `seeder` console log has the full output.
 - The density, plan type, org structure and region lists are copied from the CLI; a value it no longer accepts fails with its error. Leave a choice on `CLI default` to use the CLI's default.
 - Number fields round decimals to whole numbers.
 - Aspire 13.6.5's dashboard can drop its connection when you open a second command dialog. Reload the page to bring the dialog back.
+
+To seed scenes over HTTP, start `seeder-api` from the dashboard. It runs the [SeederApi](../util/SeederApi/README.md) on `http://localhost:5047` (`5048` in self-hosted mode) and takes its database and basic-auth accounts from its user secrets, which `setup-secrets` copies from `dev/secrets.json`.
 
 ## Optional Features
 
@@ -370,36 +373,24 @@ variables for every resource.
 
 ## Git Worktrees
 
-Path-based settings resolve relative to the `AppHost` directory. If your worktree lives in
-a different location than the main checkout, those paths won't resolve correctly. Use absolute
-paths for any such setting.
+Path settings resolve relative to the `AppHost` directory. A worktree at a different depth than the main checkout, such as `server/.worktrees/<name>`, resolves the defaults `ClientsPath` (`../../clients/apps`) and `KeyConnector:ProjectPath` (`../../key-connector/src/KeyConnector/KeyConnector.csproj`) to folders that don't exist. The clients resources can't find the clients repo, and `key-connector` is skipped. The AppHost logs a warning for each at startup. Set both once as absolute paths in user secrets. Every checkout shares them, because they are keyed by the `UserSecretsId` in `AppHost.csproj`:
 
-User secrets are shared by every checkout of this repository, because they are keyed by the
-`UserSecretsId` in `AppHost.csproj`. `AppHost/appsettings.local.json` belongs to one checkout: git
-does not copy ignored files into a new worktree, so each worktree starts without one. Put values
-that differ per worktree in that file:
+```bash
+dotnet user-secrets set "ClientsPath" "<absolute/path/to/clients/apps>"
+dotnet user-secrets set "KeyConnector:ProjectPath" "<absolute/path/to/key-connector/src/KeyConnector/KeyConnector.csproj>"
+```
 
-- **`ClientsPath`** defaults to `../../clients/apps` — override if your worktree is not
-  alongside the `clients` repo:
+Git does not copy ignored files into a new worktree, so a new worktree has no `dev/secrets.json`, and the AppHost stops at startup without it. Copy the file from the main checkout into the worktree's `dev/` folder.
 
-  ```json
-  {
-    "ClientsPath": "<absolute/path/to/clients/apps>"
+`AppHost/appsettings.local.json` is ignored too, so each worktree starts without one. Put values that differ per worktree in that file, such as an absolute path for `AdditionalProjects:<name>:Path`:
+
+```json
+{
+  "AdditionalProjects": {
+    "<name>": { "Path": "<absolute/path/to/Project.csproj>" }
   }
-  ```
-
-- **`AdditionalProjects:<name>:Path`** — use an absolute path when adding projects in a
-  worktree:
-
-  ```json
-  {
-    "AdditionalProjects": {
-      "<name>": { "Path": "<absolute/path/to/Project.csproj>" }
-    }
-  }
-  ```
-
-A value that is the same for every checkout can stay in user secrets.
+}
+```
 
 ## Troubleshooting
 

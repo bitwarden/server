@@ -46,9 +46,10 @@ public static class ServiceCollectionExtensions
         services.AddTransient<ISubscriberService, SubscriberService>();
         services.AddLicenseServices();
         services.AddLicenseOperations();
-        services.AddPricingClient();
+        services.AddPricingClient(capability);
         services.AddTransient<ISubscriptionScheduleCreator, SubscriptionScheduleCreator>();
         services.AddTransient<IPriceIncreaseScheduler, PriceIncreaseScheduler>();
+        services.AddTransient<ISubscriptionChangesBlockedQuery, SubscriptionChangesBlockedQuery>();
         services.AddTransient<IBusinessPlanRenewalNotificationService, BusinessPlanRenewalNotificationService>();
         services.AddTransient<IBusinessPlanMigrationCoordinator, BusinessPlanMigrationCoordinator>();
         services.AddPaymentOperations();

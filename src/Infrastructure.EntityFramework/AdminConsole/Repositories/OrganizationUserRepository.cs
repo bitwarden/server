@@ -827,6 +827,7 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
                 var updateOrganizationUser =
                     newOrganizationUsers.First(newOrganizationUser => newOrganizationUser.Id == organizationUser.Id);
                 organizationUser.ResetPasswordKey = updateOrganizationUser.ResetPasswordKey;
+                organizationUser.ResetPasswordKeyContainedKeyId = updateOrganizationUser.ResetPasswordKeyContainedKeyId;
                 organizationUser.V2UpgradeToken = updateOrganizationUser.V2UpgradeToken;
             }
 
@@ -1093,12 +1094,10 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
             return [];
         }
 
-        var revisionDate = DateTime.UtcNow;
+        var revisionDate = DateTimeOffset.UtcNow;
         foreach (var ou in rowsToUpdate)
         {
-            ou.Status = OrganizationUserStatusType.Confirmed;
-            ou.Key = keyByOrgUserId[ou.Id];
-            ou.RevisionDate = revisionDate;
+            ou.Confirm(keyByOrgUserId[ou.Id], revisionDate);
         }
 
         await dbContext.SaveChangesAsync();
@@ -1142,6 +1141,9 @@ public class OrganizationUserRepository : Repository<Core.Entities.OrganizationU
             efOrganizationUser.UserId = organizationUser.UserId;
             efOrganizationUser.Key = organizationUser.Key;
             efOrganizationUser.Email = organizationUser.Email;
+            efOrganizationUser.RevisionDate = organizationUser.RevisionDate;
+            efOrganizationUser.InviteReminderDueDate = organizationUser.InviteReminderDueDate;
+            efOrganizationUser.InviteRemindersSentCount = organizationUser.InviteRemindersSentCount;
 
             await dbContext.SaveChangesAsync();
         };

@@ -388,7 +388,7 @@ jobs:
       # Never for fork PRs: under pull_request_target GITHUB_REF is the base branch, so is_publish_branch is true.
       - name: Install Cosign
         if: ${{ !github.event.pull_request && env.is_publish_branch == 'true' }}
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign image with Cosign
         if: ${{ !github.event.pull_request && env.is_publish_branch == 'true' }}
@@ -706,7 +706,7 @@ jobs:
 
   trigger-downstream-build:
     name: Trigger downstream build
-    if: github.event_name == 'push' && contains(fromJSON('["refs/heads/rc", "refs/heads/hotfix-rc"]'), github.ref)
+    if: github.event_name == 'push' && contains(fromJSON('["refs/heads/main", "refs/heads/rc", "refs/heads/hotfix-rc"]'), github.ref)
     runs-on: ubuntu-24.04
     permissions:
       id-token: write

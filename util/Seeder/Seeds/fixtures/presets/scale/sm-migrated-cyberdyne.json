@@ -29,6 +29,7 @@
     "enable": ["masterPassword", "passwordGenerator", "singleOrg", "organizationDataOwnership", "sendOptions", "resetPassword", "maximumVaultTimeout"],
     "disable": ["disablePersonalVaultExport"],
     "data": {
+      "organizationDataOwnership": { "enableIndividualItemsTransfer": true },
       "masterPassword": {
         "minComplexity": 3,
         "minLength": 14,

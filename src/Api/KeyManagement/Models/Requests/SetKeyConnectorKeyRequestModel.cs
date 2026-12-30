@@ -46,7 +46,12 @@ public class SetKeyConnectorKeyRequestModel : IValidatableObject
     {
         if (IsV2Request())
         {
-            // V2 registration
+            if (!AccountKeys!.ToAccountKeysData().IsV2Encryption())
+            {
+                yield return new ValidationResult(
+                    $"{nameof(AccountKeys)} are only supported for V2 encryption.", [nameof(AccountKeys)]);
+            }
+
             yield break;
         }
 

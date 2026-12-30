@@ -4,6 +4,7 @@
 using System.Net;
 using Bit.Api.Billing.Public.Models;
 using Bit.Api.Models.Public.Response;
+using Bit.Core.Billing.Filters;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
 using Bit.Core.OrganizationFeatures.OrganizationSubscriptions.Interface;
@@ -92,6 +93,7 @@ public class OrganizationController : Controller
     /// <param name="model">The request model containing the updated subscription information.</param>
     [HttpPut("subscription")]
     [SelfHosted(NotSelfHostedOnly = true)]
+    [RequirePaymentProcessor]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     [ProducesResponseType(typeof(ErrorResponseModel), (int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.NotFound)]

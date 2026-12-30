@@ -43,5 +43,6 @@ internal sealed class CreateOwnerStep : IStep
         context.OrganizationUsers.Add(ownerOrgUser);
         context.Registry.HardenedOrgUserIds.Add(ownerOrgUser.Id);
         context.Registry.UserDigests.Add(new EntityRegistry.UserDigest(owner.Id, ownerOrgUser.Id, userKeys.Key));
+        context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(owner, ownerOrgUser, userKeys));
     }
 }

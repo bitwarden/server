@@ -4,18 +4,54 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Entities;
+using Bit.Core.KeyManagement.Models.Api.Request;
 using Bit.Core.Repositories;
 using Bit.IntegrationTestCommon.Factories;
+using Bit.Test.Common.Constants;
 using Bit.Test.Common.Helpers;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Bit.Identity.IntegrationTest.Helpers;
 
 /// <summary>
-/// Arrange helpers for the registration tests: organizations with invite links, and registration tokens.
+/// Arrange helpers for the registration tests: organizations with invite links, registration tokens, and V2 account
+/// keys.
 /// </summary>
 public static class RegistrationTestHelpers
 {
+    public const string MasterKeyWrappedV2UserKey =
+        "2.AOs41Hd8OQiCPXjyJKCiDA==|O6OHgt2U2hJGBSNGnimJmg==|iD33s8B69C8JhYYhSa4V1tArjvLr8eEaGqOV7BRo5Jk=";
+    public const string V2UserKeyId = "0123456789abcdef0123456789abcdef";
+    public const string V2UserKeyWrappedPrivateKey = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    public const string V2UserKeyWrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
+    public const string SignedPublicKey = "signed-public-key";
+    public const string VerifyingKey = "verifying-key";
+    public const string SecurityState = "security-state";
+    public const int SecurityVersion = 2;
+
+    public static AccountKeysRequestModel BuildV2AccountKeys() => new()
+    {
+        AccountPublicKey = TestEncryptionConstants.PublicKey,
+        UserKeyEncryptedAccountPrivateKey = V2UserKeyWrappedPrivateKey,
+        PublicKeyEncryptionKeyPair = new PublicKeyEncryptionKeyPairRequestModel
+        {
+            PublicKey = TestEncryptionConstants.PublicKey,
+            WrappedPrivateKey = V2UserKeyWrappedPrivateKey,
+            SignedPublicKey = SignedPublicKey,
+        },
+        SignatureKeyPair = new SignatureKeyPairRequestModel
+        {
+            SignatureAlgorithm = "mldsa44",
+            WrappedSigningKey = V2UserKeyWrappedSigningKey,
+            VerifyingKey = VerifyingKey,
+        },
+        SecurityState = new SecurityStateModel
+        {
+            SecurityState = SecurityState,
+            SecurityVersion = SecurityVersion,
+        },
+    };
+
     public static async Task<(Organization Org, OrganizationInviteLink InviteLink)> SeedOrgWithClaimedDomainAndInviteLinkAsync(
         IdentityApplicationFactory factory, string claimedDomain, IEnumerable<string>? allowedDomains = null)
     {

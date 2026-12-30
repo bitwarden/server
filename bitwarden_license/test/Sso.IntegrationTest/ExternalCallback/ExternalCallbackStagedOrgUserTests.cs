@@ -36,6 +36,7 @@ public class ExternalCallbackStagedOrgUserTests
         var testData = await new SsoTestDataBuilder()
             .WithSsoConfig()
             .WithStagedOrganizationUser()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         // Capture the seeded row's RevisionDate so we can prove it was bumped by the promotion.
@@ -62,6 +63,59 @@ public class ExternalCallbackStagedOrgUserTests
         Assert.NotNull(refreshedOrgUser.UserId);
         Assert.True(refreshedOrgUser.RevisionDate > stagedRowInitialRevisionDate,
             $"RevisionDate should be bumped after promotion. Before: {stagedRowInitialRevisionDate:O}, After: {refreshedOrgUser.RevisionDate:O}.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_PromotesWithEmailKeptAndNoKey(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithStagedOrganizationUser()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+        Assert.NotNull(promotedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
+        Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
+        Assert.Null(promotedOrgUser.Key);
+    }
+
+    [Fact]
+    public async Task ExternalCallback_WithJitProvisioning_AgainstStagedOrgUser_FlagOn_PromotesWithoutUserId()
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithStagedOrganizationUser()
+            .WithSsoJitProvisionValidOrgUserFlag()
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+        Assert.NotNull(promotedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
+        Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
+        Assert.Null(promotedOrgUser.UserId);
     }
 
     /*
@@ -151,6 +205,7 @@ public class ExternalCallbackStagedOrgUserTests
                 org.Seats = 5;
             })
             .WithAutoscaleSucceeds()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -199,6 +254,7 @@ public class ExternalCallbackStagedOrgUserTests
                 org.MaxAutoscaleSeats = 5;
             })
             .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(false)
             .BuildAsync();
 
         var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -309,6 +365,37 @@ public class ExternalCallbackStagedOrgUserTests
             r.Users[0].Id == testData.OrganizationUser!.Id &&
             r.Organization.Id == testData.Organization!.Id &&
             r.InvitingUserId == null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_PromotesToValidInvitedShape(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithUser()
+            .WithStagedOrganizationUser()
+            .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
+            .BuildAsync();
+
+        var client = testData.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        ExternalCallbackAssertions.AssertStagedInviteAcceptanceRequiredRedirect(response);
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var promotedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+        Assert.NotNull(promotedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Invited, promotedOrgUser.Status);
+        Assert.Equal(testData.OrganizationUser.Email, promotedOrgUser.Email);
+        Assert.Null(promotedOrgUser.UserId);
+        Assert.Null(promotedOrgUser.Key);
     }
 
     /*
@@ -444,5 +531,42 @@ public class ExternalCallbackStagedOrgUserTests
         Assert.NotNull(refreshedOrgUser);
         Assert.Equal(OrganizationUserStatusType.Staged, refreshedOrgUser.Status);
         Assert.Null(refreshedOrgUser.UserId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalCallback_WithExistingUser_AndStagedOrgUser_WhenInviteSendFails_RestoresStagedShape(
+        bool ssoJitProvisionValidOrgUserFlagEnabled)
+    {
+        var testData = await new SsoTestDataBuilder()
+            .WithSsoConfig()
+            .WithUser()
+            .WithStagedOrganizationUser(ou => ou.ExternalId = "external-id")
+            .WithMockedSendOrganizationInvitesCommand()
+            .WithSsoJitProvisionValidOrgUserFlag(ssoJitProvisionValidOrgUserFlagEnabled)
+            .BuildAsync();
+
+        var inviteCommand = testData.Factory.Services.GetRequiredService<ISendOrganizationInvitesCommand>();
+        inviteCommand
+            .When(x => x.SendInvitesAsync(Arg.Any<SendInvitesRequest>()))
+            .Do(_ => throw new Exception("simulated invite send failure"));
+
+        var orgUserRepo = testData.Factory.Services.GetRequiredService<IOrganizationUserRepository>();
+        var stagedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser!.Id);
+
+        var client = testData.Factory.CreateClient();
+
+        var response = await client.GetAsync("/Account/ExternalCallback");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var revertedOrgUser = await orgUserRepo.GetByIdAsync(testData.OrganizationUser.Id);
+        Assert.NotNull(revertedOrgUser);
+        Assert.Equal(OrganizationUserStatusType.Staged, revertedOrgUser.Status);
+        Assert.Equal(stagedOrgUser!.Email, revertedOrgUser.Email);
+        Assert.Equal("external-id", revertedOrgUser.ExternalId);
+        Assert.Null(revertedOrgUser.UserId);
+        Assert.Null(revertedOrgUser.Key);
+        Assert.Equal(stagedOrgUser.RevisionDate, revertedOrgUser.RevisionDate);
     }
 }

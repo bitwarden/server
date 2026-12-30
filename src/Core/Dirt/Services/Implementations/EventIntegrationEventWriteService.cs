@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System.Text;
+using System.Text.Json;
 using Bit.Core.Models.Data;
 using Bit.Core.Services;
 
@@ -6,6 +7,15 @@ namespace Bit.Core.Dirt.Services.Implementations;
 
 public class EventIntegrationEventWriteService : IEventWriteService, IAsyncDisposable
 {
+    /// <summary>
+    /// The largest message body, in bytes, sent for a batch of events.
+    /// </summary>
+    /// <remarks>
+    /// 90% of 256 KB, the smallest maximum message size of any supported bus (Azure Service Bus Standard). The rest
+    /// is left for the message's headers and properties.
+    /// </remarks>
+    internal const int MaxMessageBodyBytes = 256 * 1024 * 9 / 10;
+
     private readonly IEventIntegrationPublisher _eventIntegrationPublisher;
 
     public EventIntegrationEventWriteService(IEventIntegrationPublisher eventIntegrationPublisher)
@@ -21,16 +31,43 @@ public class EventIntegrationEventWriteService : IEventWriteService, IAsyncDispo
 
     public async Task CreateManyAsync(IEnumerable<IEvent> events)
     {
-        var eventList = events as IList<IEvent> ?? events.ToList();
-        if (eventList.Count == 0)
+        var batch = new List<string>();
+        var batchBytes = 0;
+        string? organizationId = null;
+
+        foreach (var e in events)
         {
-            return;
+            var json = JsonSerializer.Serialize(e);
+            var jsonBytes = Encoding.UTF8.GetByteCount(json);
+
+            // The body is "[" + the batch joined by "," + "]"; an event too big on its own is still sent alone.
+            if (batch.Count > 0 && batchBytes + jsonBytes + batch.Count + 2 > MaxMessageBodyBytes)
+            {
+                await PublishBatchAsync(batch, organizationId);
+                batch.Clear();
+                batchBytes = 0;
+            }
+
+            if (batch.Count == 0)
+            {
+                organizationId = e.OrganizationId?.ToString();
+            }
+
+            batch.Add(json);
+            batchBytes += jsonBytes;
         }
 
-        var organizationId = eventList[0].OrganizationId?.ToString();
-        var body = JsonSerializer.Serialize(eventList);
-        await _eventIntegrationPublisher.PublishEventAsync(body: body, organizationId: organizationId);
+        if (batch.Count > 0)
+        {
+            await PublishBatchAsync(batch, organizationId);
+        }
     }
+
+    private Task PublishBatchAsync(List<string> serializedEvents, string? organizationId) =>
+        _eventIntegrationPublisher.PublishEventAsync(
+            body: string.Concat("[", string.Join(',', serializedEvents), "]"),
+            organizationId: organizationId);
+
     public async ValueTask DisposeAsync()
     {
         await _eventIntegrationPublisher.DisposeAsync();

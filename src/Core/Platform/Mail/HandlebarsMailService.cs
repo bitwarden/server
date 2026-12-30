@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
@@ -45,9 +46,13 @@ public class HandlebarsMailService : IMailService
     private readonly IMailEnqueuingService _mailEnqueuingService;
     private readonly IDistributedCache _distributedCache;
     private readonly ILogger<HandlebarsMailService> _logger;
-    private readonly Dictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
+    private readonly ConcurrentDictionary<string, HandlebarsTemplate<object, object>> _templateCache = new();
 
-    private bool _registeredHelpersAndPartials = false;
+    /// <summary>
+    /// Started once in the constructor, so concurrent first renders wait for the same registration
+    /// instead of rendering before the layouts and helpers exist.
+    /// </summary>
+    private readonly Task _registerHelpersAndPartials;
 
     public HandlebarsMailService(
         GlobalSettings globalSettings,
@@ -61,6 +66,7 @@ public class HandlebarsMailService : IMailService
         _mailEnqueuingService = mailEnqueuingService;
         _distributedCache = distributedCache;
         _logger = logger;
+        _registerHelpersAndPartials = RegisterHelpersAndPartialsAsync();
     }
 
     public async Task SendVerifyEmailEmailAsync(string email, Guid userId, string token)
@@ -956,14 +962,14 @@ public class HandlebarsMailService : IMailService
     private async Task<string?> RenderAsync<T>(string templateName, T model)
         where T : notnull
     {
-        await RegisterHelpersAndPartialsAsync();
+        await _registerHelpersAndPartials;
         if (!_templateCache.TryGetValue(templateName, out var template))
         {
             var source = await ReadSourceAsync(templateName);
             if (source != null)
             {
                 template = Handlebars.Compile(source);
-                _templateCache.Add(templateName, template);
+                _templateCache.TryAdd(templateName, template);
             }
         }
         return template != null ? template(model) : null;
@@ -1028,12 +1034,6 @@ public class HandlebarsMailService : IMailService
 
     private async Task RegisterHelpersAndPartialsAsync()
     {
-        if (_registeredHelpersAndPartials)
-        {
-            return;
-        }
-        _registeredHelpersAndPartials = true;
-
         var basicHtmlLayoutSource = await ReadSourceAsync("Layouts.Basic.html");
         Handlebars.RegisterTemplate("BasicHtmlLayout", basicHtmlLayoutSource);
         var basicTextLayoutSource = await ReadSourceAsync("Layouts.Basic.text");
@@ -1234,9 +1234,11 @@ public class HandlebarsMailService : IMailService
         }
 
         var message = CreateDefaultMessage($"Emergency Access Contact Invite", emergencyAccess.Email);
+        var sanitizedName = CoreHelpers.SanitizeForEmail(name);
         var model = new EmergencyAccessInvitedViewModel
         {
-            Name = CoreHelpers.SanitizeForEmail(name),
+            Name = sanitizedName,
+            NameUrlEncoded = WebUtility.UrlEncode(sanitizedName),
             Email = WebUtility.UrlEncode(emergencyAccess.Email),
             Id = emergencyAccess.Id.ToString(),
             Token = WebUtility.UrlEncode(token),

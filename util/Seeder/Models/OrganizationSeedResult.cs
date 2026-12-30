@@ -1,8 +1,5 @@
 ﻿namespace Bit.Seeder.Models;
 
-/// <summary>
-/// Result of seeding an organization with summary statistics for created users, groups, collections, and ciphers.
-/// </summary>
 public record OrganizationSeedResult(
     Guid OrganizationId,
     string? OwnerEmail,
@@ -13,8 +10,12 @@ public record OrganizationSeedResult(
     int CollectionsCount,
     int CiphersCount,
     string? SsoIdentifier,
+    SeedCredentials Credentials,
     string? GatewayCustomerId = null,
-    string? GatewaySubscriptionId = null)
+    string? GatewaySubscriptionId = null,
+    int ProjectsCount = 0,
+    int SecretsCount = 0,
+    int MachineAccountsCount = 0)
 {
     internal static OrganizationSeedResult From(PipelineExecutionResult result) =>
         new(result.OrganizationId!.Value,
@@ -26,6 +27,10 @@ public record OrganizationSeedResult(
             result.CollectionsCount,
             result.CiphersCount,
             result.SsoIdentifier,
+            result.Credentials,
             result.GatewayCustomerId,
-            result.GatewaySubscriptionId);
+            result.GatewaySubscriptionId,
+            result.ProjectsCount,
+            result.SecretsCount,
+            result.MachineAccountsCount);
 }

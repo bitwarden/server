@@ -1,23 +1,23 @@
 ﻿using Bit.Core.Exceptions;
-using Bit.Core.Platform.Push;
 using Bit.Core.Vault.Commands.Interfaces;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
+using Bit.Core.Vault.Services;
 
 namespace Bit.Core.Vault.Commands;
 
 public class UnarchiveCiphersCommand : IUnarchiveCiphersCommand
 {
     private readonly ICipherRepository _cipherRepository;
-    private readonly IPushNotificationService _pushService;
+    private readonly ICipherSyncPushService _cipherSyncPushService;
 
     public UnarchiveCiphersCommand(
         ICipherRepository cipherRepository,
-        IPushNotificationService pushService
+        ICipherSyncPushService cipherSyncPushService
     )
     {
         _cipherRepository = cipherRepository;
-        _pushService = pushService;
+        _cipherSyncPushService = cipherSyncPushService;
     }
 
     public async Task<ICollection<CipherDetails>> UnarchiveManyAsync(IEnumerable<Guid> cipherIds,
@@ -40,21 +40,17 @@ public class UnarchiveCiphersCommand : IUnarchiveCiphersCommand
             .Where(c => cipherIdsSet.Contains(c.Id) && c is { ArchivedDate: not null })
             .ToList();
 
-        var revisionDate =
-            await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
-        // Adding specifyKind because revisionDate is currently coming back as Unspecified from the database
-        revisionDate = DateTime.SpecifyKind(revisionDate, DateTimeKind.Utc);
+        await _cipherRepository.UnarchiveAsync(unarchivingCiphers.Select(c => c.Id), unarchivingUserId);
 
         unarchivingCiphers.ForEach(c =>
         {
-            c.RevisionDate = revisionDate;
             c.ArchivedDate = null;
         });
         // Will not log an event because the archive feature is limited to individual ciphers, and event logs only apply to organization ciphers.
 
         // ExcludeCurrentContext to avoid double syncing when unarchiving a cipher
 
-        await _pushService.PushSyncCiphersAsync(unarchivingUserId, true);
+        await _cipherSyncPushService.PushSyncCipherUserFieldsAsync(unarchivingUserId, unarchivingCiphers, true);
 
         return unarchivingCiphers;
     }

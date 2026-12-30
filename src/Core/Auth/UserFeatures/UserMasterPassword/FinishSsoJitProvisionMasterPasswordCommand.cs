@@ -54,8 +54,9 @@ public class FinishSsoJitProvisionMasterPasswordCommand(
         var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
             ?? throw new BadRequestException("User not found within organization.");
 
-        var updateUserDataTasks = new List<UpdateUserData>
+        var actions = new List<DatabaseTransactionAction>
         {
+            _userRepository.SetV2AccountCryptographicState(user.Id, masterPasswordDataModel.AccountKeys),
             _masterPasswordService.BuildUpdateUserDelegateSetInitialMasterPassword(
                 user,
                 masterPasswordDataModel.ToSetInitialPasswordData())
@@ -64,11 +65,10 @@ public class FinishSsoJitProvisionMasterPasswordCommand(
         var containedKeyId = masterPasswordDataModel.MasterPasswordUnlock.ContainedKeyId;
         if (containedKeyId is not null)
         {
-            updateUserDataTasks.Add(_userRepository.SetUserKeyId(user.Id, containedKeyId));
+            actions.Add(_userRepository.SetUserKeyId(user.Id, containedKeyId));
         }
 
-        await _userRepository.SetV2AccountCryptographicStateAsync(user.Id, masterPasswordDataModel.AccountKeys,
-            updateUserDataTasks);
+        await _userRepository.ExecuteInTransactionAsync(actions);
 
         await _eventService.LogUserEventAsync(user.Id, EventType.User_ChangedPassword);
 

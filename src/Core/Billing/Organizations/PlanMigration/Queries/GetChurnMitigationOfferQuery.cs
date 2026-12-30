@@ -4,6 +4,7 @@ using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Organizations.Helpers;
 using Bit.Core.Billing.Organizations.PlanMigration.Models;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Microsoft.Extensions.Logging;
 using Stripe;
 
@@ -14,6 +15,7 @@ using static StripeConstants;
 public class GetChurnMitigationOfferQuery(
     IGetChurnOfferCohortMembershipQuery getChurnOfferCohortMembershipQuery,
     IStripeAdapter stripeAdapter,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery,
     ILogger<GetChurnMitigationOfferQuery> logger) : IGetChurnMitigationOfferQuery
 {
     public async Task<ChurnMitigationOfferResult?> Run(Organization organization)
@@ -40,19 +42,18 @@ public class GetChurnMitigationOfferQuery(
     {
         var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
             stripeAdapter, logger, organization,
-            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon"]);
+            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon", "schedule"]);
         if (subscription is null)
         {
             return null;
         }
 
-        var schedules = await stripeAdapter.ListSubscriptionSchedulesAsync(
-            new SubscriptionScheduleListOptions { Customer = subscription.CustomerId });
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
+        {
+            return null;
+        }
 
-        var activeSchedule = schedules.Data.FirstOrDefault(s =>
-            s.Status == SubscriptionScheduleStatus.Active && s.SubscriptionId == subscription.Id);
-
-        if (activeSchedule is not { Phases.Count: > 0 })
+        if (subscription.Schedule is not { Status: SubscriptionScheduleStatus.Active, Phases.Count: > 0 } activeSchedule)
         {
             return null;
         }
@@ -114,8 +115,13 @@ public class GetChurnMitigationOfferQuery(
 
         var subscription = await OrganizationSubscriptionHelpers.TryGetSubscriptionAsync(
             stripeAdapter, logger, organization,
-            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon"]);
+            ["customer.discount.source.coupon", "test_clock", "discounts.source.coupon", "schedule"]);
         if (subscription is null)
+        {
+            return null;
+        }
+
+        if (await subscriptionChangesBlockedQuery.Run(organization, subscription))
         {
             return null;
         }

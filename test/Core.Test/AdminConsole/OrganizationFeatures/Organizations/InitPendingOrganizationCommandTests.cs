@@ -10,6 +10,7 @@ using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Xunit;
 
@@ -97,7 +98,14 @@ public class InitPendingOrganizationCommandTests
         InitPendingOrganizationRequest request,
         SutProvider<InitPendingOrganizationCommand> sutProvider)
     {
+        var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        sutProvider.SetDependency<TimeProvider>(new FakeTimeProvider(now), "timeProvider");
+        sutProvider.Create();
         var requestWithCollection = request with { CollectionName = "My Collection" };
+        orgUser.Status = OrganizationUserStatusType.Invited;
+        orgUser.Email = requestWithCollection.User.Email;
+        orgUser.UserId = null;
+        orgUser.Key = null;
         SetupSuccessfulValidation(org, orgUser, requestWithCollection, sutProvider);
 
         var result = await sutProvider.Sut.InitPendingOrganizationAsync(requestWithCollection);
@@ -125,7 +133,8 @@ public class InitPendingOrganizationCommandTests
                     ou.Status == OrganizationUserStatusType.Confirmed &&
                     ou.UserId == requestWithCollection.User.Id &&
                     ou.Key == requestWithCollection.EncryptedOrganizationSymmetricKey &&
-                    ou.Email == null));
+                    ou.Email == null &&
+                    ou.RevisionDate == now.UtcDateTime));
 
         await sutProvider.GetDependency<ICollectionRepository>().Received(1)
             .CreateAsync(

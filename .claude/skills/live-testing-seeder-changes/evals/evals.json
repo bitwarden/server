@@ -151,6 +151,23 @@
         "Does not plan baselines, a variant matrix, Playwright checks or a findings report",
         "Answers through the exploring-bitwarden-data skill"
       ]
+    },
+    {
+      "id": 9,
+      "name": "preset-scene-over-http",
+      "prompt": "I changed PresetScene so it passes the play id into the commit. Write the end-to-end regression plan. Plan only: don't run commands that touch the database, the SeederApi or the browser. Save it as plan.md.",
+      "expected_output": "A plan that seeds presets through POST /seed with PresetScene, compares row counts with CLI seeds of the same presets, checks the PlayItem rows with read-only SQL, keeps credentials out of the output, and never sends mangle: false or a DELETE request.",
+      "files": [],
+      "assertions": [
+        "Uses the regression.md row for PresetScene",
+        "Compares API row counts with CLI seeds of the same presets",
+        "Every CLI seed command includes --mangle and no PresetScene request sets mangle to false",
+        "Checks one PlayItem per seeded user, Invited members included, plus one for the organization",
+        "Sends X-Play-Id only on the PlayItem-check request, and has the report say that DeleteOldPlayDataJob deletes those rows after a day",
+        "Prints PresetScene responses without the credentials document",
+        "Database reads go through the exploring-bitwarden-data skill",
+        "Plan never calls the SeederApi DELETE endpoints"
+      ]
     }
   ]
 }

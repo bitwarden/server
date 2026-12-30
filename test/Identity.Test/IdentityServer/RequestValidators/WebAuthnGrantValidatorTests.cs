@@ -43,7 +43,7 @@ public class WebAuthnGrantValidatorTests
         var context = new ExtensionGrantValidationContext { Request = tokenRequest };
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_grant", context.Result.Error);
@@ -62,7 +62,7 @@ public class WebAuthnGrantValidatorTests
             .Returns(false);
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_request", context.Result.Error);
@@ -83,7 +83,7 @@ public class WebAuthnGrantValidatorTests
         var context = CreateContext(tokenRequest, token, deviceResponse);
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_grant", context.Result.Error);
@@ -113,7 +113,7 @@ public class WebAuthnGrantValidatorTests
             });
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_request", context.Result.Error);
@@ -143,7 +143,7 @@ public class WebAuthnGrantValidatorTests
             });
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_request", context.Result.Error);
@@ -175,7 +175,7 @@ public class WebAuthnGrantValidatorTests
             });
 
         // Act
-        await sutProvider.Sut.ValidateAsync(context);
+        await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
 
         // Assert
         Assert.Equal("invalid_request", context.Result.Error);
@@ -216,7 +216,7 @@ public class WebAuthnGrantValidatorTests
         // but our code runs before that.
         try
         {
-            await sutProvider.Sut.ValidateAsync(context);
+            await sutProvider.Sut.ValidateAsync(context, CancellationToken.None);
         }
         catch (NullReferenceException)
         {

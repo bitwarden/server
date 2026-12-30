@@ -1,4 +1,5 @@
-﻿using Bit.Admin.Enums;
+﻿using Bit.Admin.Billing.Filters;
+using Bit.Admin.Enums;
 using Bit.Admin.Utilities;
 using Bit.Core.AdminConsole.Providers.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
@@ -12,6 +13,7 @@ namespace Bit.Admin.Providers.Controllers;
 
 [Authorize]
 [SelfHosted(NotSelfHostedOnly = true)]
+[RequirePaymentProcessorPortal]
 public class ProviderOrganizationsController : Controller
 {
     private readonly IProviderRepository _providerRepository;

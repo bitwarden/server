@@ -91,8 +91,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
         // Add user to organization
         var user = await _userRepository.GetByEmailAsync(userEmail);
         Assert.NotNull(user);
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, userEmail,
-            OrganizationUserType.User, userStatusType: OrganizationUserStatusType.Invited);
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, userEmail);
 
         // Login as the user
         await _loginHelper.LoginAsync(userEmail);
@@ -212,8 +211,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
         // Add user to organization
         var user = await _userRepository.GetByEmailAsync(userEmail);
         Assert.NotNull(user);
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, userEmail,
-            OrganizationUserType.User, userStatusType: OrganizationUserStatusType.Invited);
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, userEmail);
 
         // Login as the user
         await _loginHelper.LoginAsync(userEmail);
@@ -467,8 +465,7 @@ public class SetInitialPasswordTests : IClassFixture<ApiApplicationFactory>, IAs
         // Add user to organization
         var user = await _userRepository.GetByEmailAsync(userEmail);
         Assert.NotNull(user);
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, userEmail,
-            OrganizationUserType.User, userStatusType: OrganizationUserStatusType.Invited);
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, userEmail);
 
         // Login as the user
         await _loginHelper.LoginAsync(userEmail);

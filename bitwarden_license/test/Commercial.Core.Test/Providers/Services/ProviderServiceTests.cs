@@ -1004,12 +1004,11 @@ public class ProviderServiceTests
     [Theory]
     [BitAutoData(ProviderType.Msp)]
     [BitAutoData(ProviderType.BusinessUnit)]
-    [BitAutoData(ProviderType.Reseller)]
     public async Task AddOrganization_OrganizationUsesPam_Throws(ProviderType providerType,
         Provider provider, Organization organization, string key, SutProvider<ProviderService> sutProvider)
     {
         provider.Type = providerType;
-        organization.PlanType = providerType == ProviderType.Reseller ? PlanType.EnterpriseAnnually : PlanType.EnterpriseMonthly;
+        organization.PlanType = PlanType.EnterpriseMonthly;
         organization.UsePam = true;
 
         sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
@@ -1019,8 +1018,30 @@ public class ProviderServiceTests
 
         var exception = await Assert.ThrowsAsync<BadRequestException>(
             () => sutProvider.Sut.AddOrganization(provider.Id, organization.Id, key));
-        Assert.Equal("Organizations managed by a provider can't use Privileged Controls. Please contact Customer Support.", exception.Message);
+        Assert.Equal("This organization has Privileged Controls turned on. Please contact Customer Support to add it to your provider.", exception.Message);
         await providerOrganizationRepository.DidNotReceiveWithAnyArgs().CreateAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AddOrganization_ResellerWithPam_Succeeds(Provider provider, Organization organization, string key,
+        SutProvider<ProviderService> sutProvider)
+    {
+        provider.Type = ProviderType.Reseller;
+        organization.PlanType = PlanType.EnterpriseAnnually;
+        organization.UsePam = true;
+        organization.UseSecretsManager = false;
+
+        sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
+        var providerOrganizationRepository = sutProvider.GetDependency<IProviderOrganizationRepository>();
+        providerOrganizationRepository.GetByOrganizationId(organization.Id).ReturnsNull();
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+
+        await sutProvider.Sut.AddOrganization(provider.Id, organization.Id, key);
+
+        await providerOrganizationRepository.Received(1)
+            .CreateAsync(Arg.Is<ProviderOrganization>(providerOrganization =>
+                providerOrganization.ProviderId == provider.Id &&
+                providerOrganization.OrganizationId == organization.Id));
     }
 
     [Theory, BitAutoData]
@@ -1193,7 +1214,7 @@ public class ProviderServiceTests
     }
 
     [Theory, BitAutoData]
-    public async Task AddOrganizationsToReseller_OrganizationUsesPam_Throws(Provider provider, List<Organization> organizations, SutProvider<ProviderService> sutProvider)
+    public async Task AddOrganizationsToReseller_OrganizationUsesPam_Succeeds(Provider provider, List<Organization> organizations, SutProvider<ProviderService> sutProvider)
     {
         provider.Type = ProviderType.Reseller;
         sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
@@ -1208,11 +1229,10 @@ public class ProviderServiceTests
 
         var organizationIds = organizations.Select(o => o.Id).ToArray();
 
-        var exception = await Assert.ThrowsAsync<BadRequestException>(() => sutProvider.Sut.AddOrganizationsToReseller(provider.Id, organizationIds));
-        Assert.Equal("Organizations managed by a provider can't use Privileged Controls. Turn it off for the selected organizations and try again.", exception.Message);
+        await sutProvider.Sut.AddOrganizationsToReseller(provider.Id, organizationIds);
 
-        await sutProvider.GetDependency<IProviderOrganizationRepository>().DidNotReceiveWithAnyArgs().CreateManyAsync(default);
-        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs().LogProviderOrganizationEventsAsync(default);
+        await sutProvider.GetDependency<IProviderOrganizationRepository>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<ProviderOrganization>>(i => i.Select(po => po.OrganizationId).SequenceEqual(organizationIds)));
     }
 
     [Theory, BitAutoData]

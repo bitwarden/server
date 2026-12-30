@@ -1,23 +1,23 @@
 ﻿using Bit.Core.Exceptions;
-using Bit.Core.Platform.Push;
 using Bit.Core.Vault.Commands.Interfaces;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
+using Bit.Core.Vault.Services;
 
 namespace Bit.Core.Vault.Commands;
 
 public class ArchiveCiphersCommand : IArchiveCiphersCommand
 {
     private readonly ICipherRepository _cipherRepository;
-    private readonly IPushNotificationService _pushService;
+    private readonly ICipherSyncPushService _cipherSyncPushService;
 
     public ArchiveCiphersCommand(
         ICipherRepository cipherRepository,
-        IPushNotificationService pushService
+        ICipherSyncPushService cipherSyncPushService
     )
     {
         _cipherRepository = cipherRepository;
-        _pushService = pushService;
+        _cipherSyncPushService = cipherSyncPushService;
     }
 
     public async Task<ICollection<CipherDetails>> ArchiveManyAsync(IEnumerable<Guid> cipherIds,
@@ -40,22 +40,21 @@ public class ArchiveCiphersCommand : IArchiveCiphersCommand
             .Where(c => cipherIdsSet.Contains(c.Id) && c is { ArchivedDate: null })
             .ToList();
 
-        var revisionDate = await _cipherRepository.ArchiveAsync(archivingCiphers.Select(c => c.Id), archivingUserId);
+        var archiveDate = await _cipherRepository.ArchiveAsync(archivingCiphers.Select(c => c.Id), archivingUserId);
 
-        // Adding specifyKind because revisionDate is currently coming back as Unspecified from the database
-        revisionDate = DateTime.SpecifyKind(revisionDate, DateTimeKind.Utc);
+        // Adding specifyKind because archiveDate is currently coming back as Unspecified from the database
+        archiveDate = DateTime.SpecifyKind(archiveDate, DateTimeKind.Utc);
 
         archivingCiphers.ForEach(c =>
         {
-            c.RevisionDate = revisionDate;
-            c.ArchivedDate = revisionDate;
+            c.ArchivedDate = archiveDate;
         });
 
         // Will not log an event because the archive feature is limited to individual ciphers, and event logs only apply to organization ciphers.
 
         // ExcludeCurrentContext to avoid double syncing when archiving a cipher
 
-        await _pushService.PushSyncCiphersAsync(archivingUserId, true);
+        await _cipherSyncPushService.PushSyncCipherUserFieldsAsync(archivingUserId, archivingCiphers, true);
 
         return archivingCiphers;
     }

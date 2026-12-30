@@ -66,6 +66,12 @@ public class SsoJitProvisionFinishPasswordRequestModel : IValidatableObject
                 [nameof(AccountKeys), nameof(Keys)]);
         }
 
+        if (AccountKeys != null && !AccountKeys.ToAccountKeysData().IsV2Encryption())
+        {
+            yield return new ValidationResult(
+                $"{nameof(AccountKeys)} are only supported for V2 encryption.", [nameof(AccountKeys)]);
+        }
+
         // Validate KDF equality, salt equality, and KDF settings across MPAD and MPUD
         foreach (var validationResult in KdfSettingsValidator.ValidateAuthenticationAndUnlockData(
                      MasterPasswordAuthentication.ToData(), MasterPasswordUnlock.ToData()))

@@ -11,7 +11,6 @@ public sealed record OrganizationOverrides
     public bool? LimitItemDeletion { get; init; }
     public bool? LimitCollectionCreation { get; init; }
     public bool? LimitCollectionDeletion { get; init; }
-
     public bool? UseGroups { get; init; }
     public bool? UsePolicies { get; init; }
     public bool? UseSso { get; init; }
@@ -36,4 +35,5 @@ public sealed record OrganizationOverrides
     public bool? UsePam { get; init; }
     public bool? UsePhishingBlocker { get; init; }
     public bool? UseSecretsManager { get; init; }
+    public SecretsManagerOptions? SecretsManager { get; init; }
 }

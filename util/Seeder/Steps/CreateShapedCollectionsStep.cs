@@ -5,6 +5,7 @@ using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -46,7 +47,7 @@ internal sealed class CreateShapedCollectionsStep(
         var hotCollectionGroups = HotCollectionGroups(hotCollections.Count, grantShape.HotPairs ?? []);
         var sizes = DrawSizes(hotCollections, collectionShape, random);
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingCollections, count));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingCollections, count));
         var collectionIds = AddCollections(context, orgId, orgKey, progress, sizes, collectionShape.MaxCollectionsPerCipher ?? 1);
 
         var build = new ShapedCollectionBuild(
@@ -61,7 +62,7 @@ internal sealed class CreateShapedCollectionsStep(
         build.AddInactiveMemberAccess(shape.InactiveAccessRate ?? 0, new Random(seed + 3));
         build.CommitTo(context);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingCollections));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingCollections));
     }
 
     /// <summary>
@@ -142,11 +143,11 @@ internal sealed class CreateShapedCollectionsStep(
         SeederContext context,
         Guid orgId,
         string orgKey,
-        IProgress<SeederProgressEvent>? progress,
+        IProgress<ProgressEvent>? progress,
         int[] sizes,
         int maxCollectionsPerCipher)
     {
-        var ticker = new ProgressTicker(progress, SeederPhases.CreatingCollections, count);
+        var ticker = new ProgressTicker(progress, PhaseNames.CreatingCollections, count);
         var collections = new List<Collection>(count);
         for (var i = 0; i < count; i++)
         {

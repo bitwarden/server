@@ -4,6 +4,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
 using Bit.Core.Billing.Services.Implementations;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Test.Billing.Mocks.Plans;
@@ -2135,5 +2136,46 @@ public class StripePaymentServiceTests
         Assert.Equal("prod_teams_2020", item.ProductId);
         Assert.Equal(5.00m, item.Amount);
         Assert.Equal(10, item.Quantity);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetSubscriptionAsync_Organization_SetsSubscriptionChangesBlockedFromQuery(
+        SutProvider<StripePaymentService> sutProvider,
+        Organization organization)
+    {
+        organization.GatewayCustomerId = null;
+        var subscription = new Subscription { Id = organization.GatewaySubscriptionId, Status = SubscriptionStatus.Active };
+
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(
+                organization.GatewaySubscriptionId,
+                Arg.Is<SubscriptionGetOptions>(o => o.Expand.Contains("schedule")))
+            .Returns(subscription);
+        sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .Run(organization, subscription)
+            .Returns(true);
+
+        var result = await sutProvider.Sut.GetSubscriptionAsync(organization);
+
+        Assert.True(result.Subscription!.SubscriptionChangesBlocked);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task GetSubscriptionAsync_User_DoesNotRunSubscriptionChangesBlockedQuery(
+        SutProvider<StripePaymentService> sutProvider,
+        User user)
+    {
+        user.GatewayCustomerId = null;
+        sutProvider.GetDependency<IStripeAdapter>()
+            .GetSubscriptionAsync(user.GatewaySubscriptionId, Arg.Any<SubscriptionGetOptions>())
+            .Returns(new Subscription { Id = user.GatewaySubscriptionId, Status = SubscriptionStatus.Active });
+
+        var result = await sutProvider.Sut.GetSubscriptionAsync(user);
+
+        Assert.False(result.Subscription!.SubscriptionChangesBlocked);
+        await sutProvider.GetDependency<ISubscriptionChangesBlockedQuery>()
+            .DidNotReceiveWithAnyArgs().Run(default!, default);
     }
 }

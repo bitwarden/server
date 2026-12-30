@@ -27,7 +27,9 @@ public interface ICollectionRepository : IRepository<Collection, Guid>
     Task<ICollection<Collection>> GetManySharedCollectionsByOrganizationIdAsync(Guid organizationId);
 
     /// <summary>
-    /// Return all shared collections that belong to the organization. Includes group/user access relationships for each collection.
+    /// Return all collections that belong to the organization, both shared collections and My Items collections.
+    /// Includes group/user access relationships for each collection. Does not include the caller's permissions.
+    /// This does not perform any authorization checks internally!
     /// </summary>
     Task<ICollection<Tuple<Collection, CollectionAccessDetails>>> GetManyByOrganizationIdWithAccessAsync(Guid organizationId);
 
@@ -46,14 +48,6 @@ public interface ICollectionRepository : IRepository<Collection, Guid>
     /// Excludes default collections (My Items collections) - used by Admin Console Collections tab.
     /// </summary>
     Task<ICollection<CollectionAdminDetails>> GetManySharedByOrganizationIdWithPermissionsAsync(Guid organizationId, Guid userId, bool includeAccessRelationships);
-
-    /// <summary>
-    /// Returns all shared and default collections for an organization, including the caller's effective
-    /// permissions and full access relationships. Always includes access relationships.
-    /// Purpose-built for reporting surfaces that need complete member attribution.
-    /// This does not perform any authorization checks internally!
-    /// </summary>
-    Task<ICollection<CollectionAdminDetails>> GetManyOrganizationCollectionsWithPermissionsAsync(Guid organizationId, Guid userId);
 
     /// <summary>
     /// Returns the collection by Id, including permission info for the specified user.

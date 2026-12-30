@@ -16,12 +16,14 @@ internal record SeedPreset
     public List<string>? FolderNames { get; init; }
     public SeedPresetCiphers? Ciphers { get; init; }
     public SeedPresetPersonalCiphers? PersonalCiphers { get; init; }
+    public SeedPresetSecrets? Secrets { get; init; }
     public int? KdfIterations { get; init; }
     public SeedPresetDensity? Density { get; init; }
     public SeedPresetAccessShape? AccessShape { get; init; }
     public List<SeedCollectionAssignment>? CollectionAssignments { get; init; }
     public List<SeedFolderAssignment>? FolderAssignments { get; init; }
     public List<SeedFavoriteAssignment>? FavoriteAssignments { get; init; }
+    public List<SeedSecretsManagerGrant>? SecretsManagerGrants { get; init; }
     public SeedPresetIndividualUser? User { get; init; }
     internal bool IsIndividual => User is not null;
 }
@@ -40,6 +42,7 @@ internal record SeedPresetOrganization
     public bool? LimitCollectionCreation { get; init; }
     public bool? LimitCollectionDeletion { get; init; }
     public bool? UsePam { get; init; }
+    public SeedPresetSecretsManager? SecretsManager { get; init; }
 }
 
 internal record SeedPresetSso
@@ -134,6 +137,14 @@ internal record SeedPresetPersonalCiphers
     public int RepromptEveryNthCipher { get; init; }
 }
 
+internal record SeedPresetSecrets
+{
+    public string? Fixture { get; init; }
+    public int Count { get; init; }
+    public int Projects { get; init; }
+    public int MachineAccounts { get; init; }
+}
+
 internal record SeedCollectionAssignment
 {
     public required string Cipher { get; init; }
@@ -151,6 +162,19 @@ internal record SeedFavoriteAssignment
 {
     public required string Cipher { get; init; }
     public required string User { get; init; }
+}
+
+/// <summary>
+/// Gives one member or group access to one project or machine account.
+/// </summary>
+internal record SeedSecretsManagerGrant
+{
+    public string? User { get; init; }
+    public string? Group { get; init; }
+    public string? Project { get; init; }
+    public string? MachineAccount { get; init; }
+    public bool Read { get; init; } = true;
+    public bool Write { get; init; }
 }
 
 internal record SeedPresetIndividualUser

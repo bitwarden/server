@@ -113,16 +113,19 @@ public class CollectionRepositoryMemberStatusTests
         Assert.NotNull(byId);
         AssertNoPermissions(byId);
 
+        var byManyIds =
+            await collectionRepository.GetManyByIdsWithPermissionsAsync(
+                collection.OrganizationId,
+                [collection.Id],
+                user.Id,
+                false);
+        AssertNoPermissions(Assert.Single(byManyIds, c => c.Id == collection.Id));
+
         var shared = await collectionRepository.GetManySharedByOrganizationIdWithPermissionsAsync(
             collection.OrganizationId,
             user.Id,
             false);
         AssertNoPermissions(Assert.Single(shared, c => c.Id == collection.Id));
-
-        var all = await collectionRepository.GetManyOrganizationCollectionsWithPermissionsAsync(
-            collection.OrganizationId,
-            user.Id);
-        AssertNoPermissions(Assert.Single(all, c => c.Id == collection.Id));
     }
 
     private static void AssertNoPermissions(CollectionAdminDetails actual)

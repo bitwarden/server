@@ -6,6 +6,7 @@ using Bit.Seeder.Data.Static;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -17,6 +18,8 @@ namespace Bit.Seeder.Steps;
 /// <c>UserId</c> set and <c>OrganizationId</c> null. Personal ciphers are not assigned
 /// to collections. When a <see cref="DensityProfile.PersonalCipherDistribution"/> is set,
 /// each user's count varies according to the distribution instead of using a flat count.
+/// Cipher types come from <c>typeDist</c>, then <see cref="DensityProfile.CipherTypeDistribution"/>,
+/// then <see cref="CipherTypeDistributions.Realistic"/>.
 /// </remarks>
 internal sealed class GeneratePersonalCiphersStep(
     int countPerUser,
@@ -36,7 +39,7 @@ internal sealed class GeneratePersonalCiphersStep(
         var progress = context.Progress;
 
         var userDigests = context.Registry.UserDigests;
-        var typeDistribution = typeDist ?? CipherTypeDistributions.Realistic;
+        var typeDistribution = typeDist ?? density?.CipherTypeDistribution ?? CipherTypeDistributions.Realistic;
         var passwordDistribution = pwDist ?? PasswordDistributions.Realistic;
         var companies = Companies.All;
         var personalDist = density?.PersonalCipherDistribution;
@@ -91,7 +94,7 @@ internal sealed class GeneratePersonalCiphersStep(
 
         var userCiphers = new Cipher[userDigests.Count][];
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingPersonalCiphers, expectedTotal));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingPersonalCiphers, expectedTotal));
         var batchSize = Math.Max(1, expectedTotal / 100);
 
         Parallel.For(
@@ -127,7 +130,7 @@ internal sealed class GeneratePersonalCiphersStep(
                 localTicked += localCount;
                 if (progress is not null && localTicked >= batchSize)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingPersonalCiphers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingPersonalCiphers, localTicked));
                     localTicked = 0;
                 }
                 return localTicked;
@@ -136,7 +139,7 @@ internal sealed class GeneratePersonalCiphersStep(
             {
                 if (progress is not null && localTicked > 0)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingPersonalCiphers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingPersonalCiphers, localTicked));
                 }
             });
 
@@ -157,7 +160,7 @@ internal sealed class GeneratePersonalCiphersStep(
         context.Ciphers.AddRange(ciphers);
         context.Registry.CipherIds.AddRange(cipherIds);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingPersonalCiphers));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingPersonalCiphers));
     }
 
     /// <summary>

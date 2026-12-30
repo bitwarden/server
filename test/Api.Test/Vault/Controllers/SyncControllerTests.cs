@@ -11,6 +11,7 @@ using Bit.Core.AdminConsole.Models.Data.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Models;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth.Interfaces;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -348,6 +349,35 @@ public class SyncControllerTests
                 Assert.Equal(providerOrgProductType, profProviderOrg.ProductTierType);
             }
         }
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task Get_ReversePremiumTrialUser_ProfileReturnsTrialEndDateOnlyWhenFlagEnabled(
+        bool flagEnabled, User user, SutProvider<SyncController> sutProvider)
+    {
+        user.EquivalentDomains = null;
+        user.ExcludedGlobalEquivalentDomains = null;
+        user.Premium = false;
+        user.ReversePremiumTrialGroup = ReversePremiumTrialGroup.Trial;
+        user.ReversePremiumTrialEndDate = new DateTime(2027, 1, 31, 8, 30, 0, DateTimeKind.Utc);
+
+        sutProvider.GetDependency<IUserAccountKeysQuery>().Run(user).Returns(new UserAccountKeysData
+        {
+            PublicKeyEncryptionKeyPairData = user.GetPublicKeyEncryptionKeyPair(),
+            SignatureKeyPairData = null,
+        });
+        var userService = sutProvider.GetDependency<IUserService>();
+        userService.GetUserByPrincipalAsync(Arg.Any<ClaimsPrincipal>()).ReturnsForAnyArgs(user);
+        userService.HasPremiumFromOrganization(user).Returns(false);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.PM35254_ReversePremiumTrial).Returns(flagEnabled);
+
+        var result = await sutProvider.Sut.Get();
+
+        Assert.Equal(flagEnabled ? user.ReversePremiumTrialEndDate : null, result.Profile.PremiumTrialEndDate);
+        Assert.False(result.Profile.Premium);
     }
 
     [Theory]

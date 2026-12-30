@@ -43,7 +43,7 @@ public static class SsoAuthorizationCodeTestHelpers
 
         using var scope = factory.Services.CreateScope();
         var authorizationCodeStore = scope.ServiceProvider.GetRequiredService<IAuthorizationCodeStore>();
-        return await authorizationCodeStore.StoreAuthorizationCodeAsync(authorizationCode);
+        return await authorizationCodeStore.StoreAuthorizationCodeAsync(authorizationCode, CancellationToken.None);
     }
 
     private static ClaimsPrincipal BuildSsoSubject(Guid userId, string email, Guid organizationId)

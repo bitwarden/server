@@ -4,6 +4,7 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Implementations;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyEventHandlers;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyUpdateEvents.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Exceptions;
@@ -284,6 +285,83 @@ public class SavePolicyCommandTests
 
         // Assert
         Assert.Contains("Turn off the Require single sign-on (SSO) policy because it requires the Single organization policy", badRequestException.Message, StringComparison.OrdinalIgnoreCase);
+        await AssertPolicyNotSavedAsync(sutProvider);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_EnablingAutotypeGaPolicy_SingleOrgNotEnabled_Throws(
+        [PolicyUpdate(PolicyType.AutotypeGaPolicy)] PolicyUpdate policyUpdate,
+        [Policy(PolicyType.SingleOrg, false)] Policy singleOrgPolicy)
+    {
+        // Arrange
+        var sutProvider = SutProviderFactory(
+            [
+                new AutotypeGaPolicyEventHandler(),
+                new FakeSingleOrgDependencyEvent()
+            ]);
+
+        ArrangeOrganization(sutProvider, policyUpdate);
+        sutProvider.GetDependency<IPolicyRepository>()
+            .GetManyByOrganizationIdAsync(policyUpdate.OrganizationId)
+            .Returns([singleOrgPolicy]);
+
+        // Act
+        var badRequestException = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SaveAsync(new SavePolicyModel(policyUpdate)));
+
+        // Assert
+        Assert.Contains("Turn on the Single organization policy because it is required for the Desktop app autofill policy", badRequestException.Message, StringComparison.OrdinalIgnoreCase);
+        await AssertPolicyNotSavedAsync(sutProvider);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_EnablingAutotypeGaPolicy_SingleOrgEnabled_Success(
+        [PolicyUpdate(PolicyType.AutotypeGaPolicy)] PolicyUpdate policyUpdate,
+        [Policy(PolicyType.SingleOrg)] Policy singleOrgPolicy)
+    {
+        // Arrange
+        var sutProvider = SutProviderFactory(
+            [
+                new AutotypeGaPolicyEventHandler(),
+                new FakeSingleOrgDependencyEvent()
+            ]);
+
+        ArrangeOrganization(sutProvider, policyUpdate);
+        sutProvider.GetDependency<IPolicyRepository>()
+            .GetManyByOrganizationIdAsync(policyUpdate.OrganizationId)
+            .Returns([singleOrgPolicy]);
+
+        // Act
+        await sutProvider.Sut.SaveAsync(new SavePolicyModel(policyUpdate));
+
+        // Assert
+        await AssertPolicySavedAsync(sutProvider, policyUpdate);
+    }
+
+    [Theory, BitAutoData]
+    public async Task SaveAsync_DisablingSingleOrg_AutotypeGaPolicyEnabled_Throws(
+        [PolicyUpdate(PolicyType.SingleOrg, false)] PolicyUpdate policyUpdate,
+        [Policy(PolicyType.SingleOrg)] Policy currentPolicy,
+        [Policy(PolicyType.AutotypeGaPolicy)] Policy autotypeGaPolicy)
+    {
+        // Arrange
+        var sutProvider = SutProviderFactory(
+            [
+                new AutotypeGaPolicyEventHandler(),
+                new FakeSingleOrgDependencyEvent()
+            ]);
+
+        ArrangeOrganization(sutProvider, policyUpdate);
+        sutProvider.GetDependency<IPolicyRepository>()
+            .GetManyByOrganizationIdAsync(policyUpdate.OrganizationId)
+            .Returns([currentPolicy, autotypeGaPolicy]);
+
+        // Act
+        var badRequestException = await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.SaveAsync(new SavePolicyModel(policyUpdate)));
+
+        // Assert
+        Assert.Contains("Turn off the Desktop app autofill policy because it requires the Single organization policy", badRequestException.Message, StringComparison.OrdinalIgnoreCase);
         await AssertPolicyNotSavedAsync(sutProvider);
     }
 

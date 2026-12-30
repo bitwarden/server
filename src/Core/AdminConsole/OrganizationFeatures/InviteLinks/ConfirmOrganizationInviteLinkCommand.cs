@@ -5,6 +5,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.Utilities;
 using Bit.Core.AdminConsole.Utilities.v2.Results;
+using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
 using Bit.Core.Billing.Organizations;
 using Bit.Core.Billing.Organizations.Commands;
 using Bit.Core.Billing.Organizations.Models;
@@ -26,8 +27,9 @@ namespace Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 /// </summary>
 /// <remarks>
 /// Eligibility is delegated to <see cref="IConfirmOrganizationInviteLinkValidator"/>, which performs the
-/// read-only prechecks, including all policy checks. This command owns the write side effects: creating the
-/// membership when needed, confirming it with the organization key, and running the policy-driven follow-ups.
+/// read-only prechecks, including all policy checks. This command owns the write side effects: removing the
+/// user's emergency access when the Automatic User Confirmation policy applies, creating the membership when
+/// needed, confirming it with the organization key, and running the policy-driven follow-ups.
 /// </remarks>
 public class ConfirmOrganizationInviteLinkCommand(
     IConfirmOrganizationInviteLinkValidator confirmOrganizationInviteLinkValidator,
@@ -38,6 +40,7 @@ public class ConfirmOrganizationInviteLinkCommand(
     IOrganizationService organizationService,
     IStripePaymentService stripePaymentService,
     IUpdateUserResetPasswordEnrollmentCommand updateUserResetPasswordEnrollmentCommand,
+    IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand,
     IPushNotificationService pushNotificationService,
     IReservePrivilegedControlsSeatsCommand reservePrivilegedControlsSeatsCommand,
     ISendPrivilegedControlsSeatNeededEmailCommand sendPrivilegedControlsSeatNeededEmailCommand,
@@ -62,10 +65,18 @@ public class ConfirmOrganizationInviteLinkCommand(
             return validationResult.AsError;
         }
 
-        var organization = validationResult.AsSuccess.Organization;
-        var existingOrganizationUser = validationResult.AsSuccess.ExistingOrganizationUser;
+        // Checked before the membership is written, so a rejected enrollment leaves nothing written
+        if (validationResult.AsSuccess.AccountRecoveryAutoEnrollEnabled &&
+            request.ResetPasswordKeyContainedKeyId is not null)
+        {
+            var currentUserKeyId = user.GetUserKeyId();
+            if (currentUserKeyId is not null && !currentUserKeyId.Equals(request.ResetPasswordKeyContainedKeyId))
+            {
+                return new ResetPasswordKeyUserKeyNotCurrentError();
+            }
+        }
 
-        var membershipResult = await AddUserToOrganizationAsync(request, existingOrganizationUser, user, organization);
+        var membershipResult = await AddUserToOrganizationAsync(request, validationResult.AsSuccess, user);
         if (membershipResult.IsError)
         {
             return membershipResult.AsError;
@@ -91,7 +102,7 @@ public class ConfirmOrganizationInviteLinkCommand(
         if (validationResult.AccountRecoveryAutoEnrollEnabled)
         {
             await updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(
-                organization.Id, user.Id, request.ResetPasswordKey, user.Id);
+                organization.Id, user.Id, request.ResetPasswordKey, request.ResetPasswordKeyContainedKeyId, user.Id);
         }
 
         // The membership now carries the organization key, so notify the user's other devices to sync it.
@@ -99,14 +110,32 @@ public class ConfirmOrganizationInviteLinkCommand(
     }
 
     private async Task<Result<OrganizationUser, InviteLinkValidationError>> AddUserToOrganizationAsync(ConfirmOrganizationInviteLinkRequest request,
-        OrganizationUser? existingOrganizationUser, User user, Organization organization)
+        ConfirmOrganizationInviteLinkValidationResult validationResult, User user)
     {
+        var organization = validationResult.Organization;
+        var existingOrganizationUser = validationResult.ExistingOrganizationUser;
+        var autoConfirmPolicyEnabled = validationResult.AutoConfirmPolicyEnabled;
+
         if (existingOrganizationUser is not null)
         {
-            return await ConfirmExistingMembershipAsync(organization, existingOrganizationUser, user, request.OrgUserKey);
+            return await ConfirmExistingMembershipAsync(organization, existingOrganizationUser, user, request.OrgUserKey,
+                autoConfirmPolicyEnabled);
         }
 
-        return await CreateConfirmedMembershipAsync(organization, user, request.OrgUserKey);
+        return await CreateConfirmedMembershipAsync(organization, user, request.OrgUserKey, autoConfirmPolicyEnabled);
+    }
+
+    /// <summary>
+    /// The Automatic User Confirmation policy forbids emergency access for members, so the user's grants are
+    /// removed before the membership is written. Doing it first means a failed delete never leaves a confirmed
+    /// member who still holds emergency access.
+    /// </summary>
+    private async Task RemoveEmergencyAccessIfRequiredAsync(User user, bool autoConfirmPolicyEnabled)
+    {
+        if (autoConfirmPolicyEnabled)
+        {
+            await deleteEmergencyAccessCommand.DeleteAllByUserIdAsync(user.Id);
+        }
     }
 
     /// <summary>
@@ -117,7 +146,8 @@ public class ConfirmOrganizationInviteLinkCommand(
     /// so their other devices sync.
     /// </summary>
     private async Task<Result<OrganizationUser, InviteLinkValidationError>> ConfirmExistingMembershipAsync(
-        Organization organization, OrganizationUser existingOrganizationUser, User user, string orgUserKey)
+        Organization organization, OrganizationUser existingOrganizationUser, User user, string orgUserKey,
+        bool autoConfirmPolicyEnabled)
     {
         PrivilegedControlsSeatReservationResult? privilegedControlsSeatReservation = null;
         if (existingOrganizationUser.Status == OrganizationUserStatusType.Staged)
@@ -139,11 +169,19 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var memberEmail = existingOrganizationUser.Email ?? user.Email;
-        existingOrganizationUser.Status = OrganizationUserStatusType.Confirmed;
-        existingOrganizationUser.UserId = user.Id;
-        existingOrganizationUser.Email = null;
-        existingOrganizationUser.Key = orgUserKey;
-        existingOrganizationUser.ClearInviteReminders();
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Staged)
+        {
+            existingOrganizationUser.Invite();
+        }
+
+        if (existingOrganizationUser.Status == OrganizationUserStatusType.Invited)
+        {
+            existingOrganizationUser.Accept(user.Id);
+        }
+
+        existingOrganizationUser.Confirm(orgUserKey);
+
+        await RemoveEmergencyAccessIfRequiredAsync(user, autoConfirmPolicyEnabled);
 
         await organizationUserRepository.ReplaceAsync(existingOrganizationUser);
 
@@ -161,7 +199,7 @@ public class ConfirmOrganizationInviteLinkCommand(
     /// leaves no orphaned seat.
     /// </summary>
     private async Task<Result<OrganizationUser, InviteLinkValidationError>> CreateConfirmedMembershipAsync(
-        Organization organization, User user, string orgUserKey)
+        Organization organization, User user, string orgUserKey, bool autoConfirmPolicyEnabled)
     {
         var seatReservationError = await ReserveSeatAsync(organization);
         if (seatReservationError is not null)
@@ -170,16 +208,11 @@ public class ConfirmOrganizationInviteLinkCommand(
         }
 
         var accessSecretsManager = await stripePaymentService.HasSecretsManagerStandalone(organization);
-        var organizationUser = new OrganizationUser
-        {
-            OrganizationId = organization.Id,
-            UserId = user.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-            AccessSecretsManager = accessSecretsManager,
-            Key = orgUserKey,
-        };
-        organizationUser.SetNewId();
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, orgUserKey,
+            OrganizationUserType.User);
+        organizationUser.AccessSecretsManager = accessSecretsManager;
+
+        await RemoveEmergencyAccessIfRequiredAsync(user, autoConfirmPolicyEnabled);
 
         await organizationUserRepository.CreateAsync(organizationUser);
 

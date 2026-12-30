@@ -1,25 +1,25 @@
 ﻿using Bit.Api.Auth.Models.Response.TwoFactor;
 using Bit.Core.Entities;
+using Bit.Core.Settings;
 using Bit.Test.Common.AutoFixture.Attributes;
+using Bit.Test.Common.Fakes;
+using Fido2NetLib.Objects;
 using Xunit;
+using static Bit.Api.Test.Auth.Models.Response.TwoFactor.WebAuthnTwoFactorTestData;
 
 namespace Bit.Api.Test.Auth.Models.Response.TwoFactor;
 
 public class TwoFactorWebAuthnDetailsTests
 {
-    // WebAuthnData properties have internal setters not accessible from Api.Test, so
-    // these tests seed the provider data via raw JSON — the same shape the User entity's
-    // serializer produces in production. Mirrors the integration test's EnrollUserInWebAuthn.
-    private const string WebAuthnKeyJson =
-        "{\"Name\":\"{NAME}\",\"Descriptor\":{\"Id\":\"AAAA\",\"Type\":0,\"Transports\":null}," +
-        "\"PublicKey\":\"AAAA\",\"UserHandle\":\"AAAA\",\"SignatureCounter\":0," +
-        "\"RegDate\":\"2024-01-01T00:00:00\",\"Migrated\":{MIGRATED}," +
-        "\"AaGuid\":\"00000000-0000-0000-0000-000000000000\"}";
+    // Three zero bytes: a stored public key that is not a COSE_Key.
+    private static readonly byte[] _unreadablePublicKey = [0, 0, 0];
+
+    private static readonly GlobalSettings.WebAuthnSettings _settings = new() { AlgorithmsNeedingReview = ["RS256"] };
 
     [Fact]
     public void Ctor_NullUser_ThrowsArgumentNullException()
     {
-        Assert.Throws<ArgumentNullException>(() => new TwoFactorWebAuthnDetails(null!));
+        Assert.Throws<ArgumentNullException>(() => new TwoFactorWebAuthnDetails(null!, _settings));
     }
 
     [Theory, BitAutoData]
@@ -27,7 +27,7 @@ public class TwoFactorWebAuthnDetailsTests
     {
         user.TwoFactorProviders = null;
 
-        var details = new TwoFactorWebAuthnDetails(user);
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
 
         Assert.False(details.Enabled);
         Assert.Null(details.Keys);
@@ -36,9 +36,9 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderWithEmptyMetaData_KeysEmpty(User user)
     {
-        user.TwoFactorProviders = "{\"7\":{\"Enabled\":false,\"MetaData\":{}}}";
+        SetKeys(user, enabled: false);
 
-        var details = new TwoFactorWebAuthnDetails(user);
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
 
         Assert.False(details.Enabled);
         Assert.NotNull(details.Keys);
@@ -48,12 +48,11 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderWithKeys_PopulatesKeysCollection(User user)
     {
-        var key0 = WebAuthnKeyJson.Replace("{NAME}", "Yubikey 5").Replace("{MIGRATED}", "false");
-        var key1 = WebAuthnKeyJson.Replace("{NAME}", "Backup").Replace("{MIGRATED}", "true");
-        user.TwoFactorProviders =
-            $"{{\"7\":{{\"Enabled\":true,\"MetaData\":{{\"Key0\":{key0},\"Key1\":{key1}}}}}}}";
+        SetKeys(user, enabled: true,
+            ("Key0", Key("Yubikey 5", _unreadablePublicKey)),
+            ("Key1", Key("Backup", _unreadablePublicKey, migrated: true)));
 
-        var details = new TwoFactorWebAuthnDetails(user);
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
 
         Assert.True(details.Enabled);
         Assert.NotNull(details.Keys);
@@ -66,15 +65,99 @@ public class TwoFactorWebAuthnDetailsTests
     [Theory, BitAutoData]
     public void Ctor_ProviderDisabledButHasKeys_EnabledFalse_KeysStillPopulated(User user)
     {
-        var key0 = WebAuthnKeyJson.Replace("{NAME}", "OldKey").Replace("{MIGRATED}", "false");
-        user.TwoFactorProviders =
-            $"{{\"7\":{{\"Enabled\":false,\"MetaData\":{{\"Key0\":{key0}}}}}}}";
+        SetKeys(user, enabled: false, ("Key0", Key("OldKey", _unreadablePublicKey)));
 
-        var details = new TwoFactorWebAuthnDetails(user);
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
 
         Assert.False(details.Enabled);
         Assert.NotNull(details.Keys);
         Assert.Single(details.Keys);
         Assert.Equal("OldKey", details.Keys.First().Name);
+    }
+
+    [Theory, BitAutoData]
+    public void Ctor_KeyAlgorithmInSettings_NeedsReview(User user)
+    {
+        using var listed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        using var notListed = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.ES384);
+        SetKeys(user, enabled: true,
+            ("Key1", Key("Listed", listed.GetCosePublicKey())),
+            ("Key2", Key("Not listed", notListed.GetCosePublicKey())));
+
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
+
+        var keys = details.Keys!.ToList();
+        var listedKey = Assert.Single(keys, k => k.Id == 1);
+        Assert.Equal(COSE.Algorithm.RS256, listedKey.Algorithm);
+        Assert.True(listedKey.NeedsReview);
+        var notListedKey = Assert.Single(keys, k => k.Id == 2);
+        Assert.Equal(COSE.Algorithm.ES384, notListedKey.Algorithm);
+        Assert.False(notListedKey.NeedsReview);
+    }
+
+    [Theory, BitAutoData]
+    public void Ctor_SettingsEmpty_NoKeyNeedsReview(User user)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(algorithm: COSE.Algorithm.RS256);
+        SetKeys(user, enabled: true, ("Key1", Key("Key", authenticator.GetCosePublicKey())));
+
+        var details = new TwoFactorWebAuthnDetails(user, new GlobalSettings.WebAuthnSettings());
+
+        var key = Assert.Single(details.Keys!);
+        Assert.Equal(COSE.Algorithm.RS256, key.Algorithm);
+        Assert.False(key.NeedsReview);
+    }
+
+    /// <summary>
+    /// A stored key whose public key is not a COSE_Key gives no algorithm and does not need review, and the key list
+    /// still loads.
+    /// </summary>
+    [Theory, BitAutoData]
+    public void Ctor_KeyWithUnreadablePublicKey_AlgorithmNullAndNoReview(User user)
+    {
+        SetKeys(user, enabled: true, ("Key1", Key("Key", _unreadablePublicKey)));
+        var settings = new GlobalSettings.WebAuthnSettings
+        {
+            AlgorithmsNeedingReview = Enum.GetNames<COSE.Algorithm>(),
+        };
+
+        var details = new TwoFactorWebAuthnDetails(user, settings);
+
+        var keyModel = Assert.Single(details.Keys!);
+        Assert.Null(keyModel.Algorithm);
+        Assert.False(keyModel.NeedsReview);
+    }
+
+    [Theory, BitAutoData]
+    public void Ctor_KeyWithoutPublicKey_AlgorithmNull(User user)
+    {
+        SetKeys(user, enabled: true, ("Key1", Key("Key", publicKey: null)));
+
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
+
+        var keyModel = Assert.Single(details.Keys!);
+        Assert.Null(keyModel.Algorithm);
+        Assert.False(keyModel.NeedsReview);
+    }
+
+    /// <summary>
+    /// A key that was converted from a FIDO U2F key gives ES256, both in the record that the conversion wrote and
+    /// after a 2FA login saved the key again.
+    /// </summary>
+    [Theory]
+    [BitAutoData(false)]
+    [BitAutoData(true)]
+    public void Ctor_MigratedU2fKey_AlgorithmES256(bool savedAgain, User user)
+    {
+        using var authenticator = new FakeWebAuthnAuthenticator(FakeWebAuthnAuthenticator.GetLegacyU2fKeyHandle());
+        user.TwoFactorProviders = savedAgain
+            ? authenticator.GetResavedMigratedU2fTwoFactorProvidersJson("Key", 1)
+            : authenticator.GetMigratedU2fTwoFactorProvidersJson("Key", 1);
+
+        var details = new TwoFactorWebAuthnDetails(user, _settings);
+
+        var key = Assert.Single(details.Keys!);
+        Assert.True(key.Migrated);
+        Assert.Equal(COSE.Algorithm.ES256, key.Algorithm);
     }
 }

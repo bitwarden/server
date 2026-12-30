@@ -24,7 +24,7 @@ public class AuthorizationCodeStoreTests
     public AuthorizationCodeStoreTests()
     {
         _handleGenerationService = Substitute.For<IHandleGenerationService>();
-        _handleGenerationService.GenerateAsync(Arg.Any<int>()).Returns(Handle);
+        _handleGenerationService.GenerateAsync(Arg.Any<CancellationToken>(), Arg.Any<int>()).Returns(Handle);
 
         _serializer = new PersistentGrantSerializer(new PersistentGrantOptions(),
             new EphemeralDataProtectionProvider());
@@ -36,12 +36,12 @@ public class AuthorizationCodeStoreTests
         // Arrange
         var persistedGrantStore = Substitute.For<IPersistedGrantStore>();
         PersistedGrant storedGrant = null;
-        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g));
+        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g), Arg.Any<CancellationToken>());
         var sut = CreateSut(persistedGrantStore);
         var code = CreateAuthorizationCode();
 
         // Act
-        var result = await sut.StoreAuthorizationCodeAsync(code);
+        var result = await sut.StoreAuthorizationCodeAsync(code, CancellationToken.None);
 
         // Assert
         Assert.StartsWith(Handle, result);
@@ -62,11 +62,11 @@ public class AuthorizationCodeStoreTests
         // Arrange
         var persistedGrantStore = Substitute.For<IPersistedGrantStore>();
         PersistedGrant storedGrant = null;
-        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g));
+        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g), Arg.Any<CancellationToken>());
         var sut = CreateSut(persistedGrantStore);
 
         // Act
-        await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode());
+        await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode(), CancellationToken.None);
 
         // Assert
         Assert.NotNull(storedGrant);
@@ -81,10 +81,10 @@ public class AuthorizationCodeStoreTests
         // Arrange
         var sut = CreateSut(new InMemoryPersistedGrantStore());
         var code = CreateAuthorizationCode();
-        var handle = await sut.StoreAuthorizationCodeAsync(code);
+        var handle = await sut.StoreAuthorizationCodeAsync(code, CancellationToken.None);
 
         // Act
-        var result = await sut.GetAuthorizationCodeAsync(handle);
+        var result = await sut.GetAuthorizationCodeAsync(handle, CancellationToken.None);
 
         // Assert
         Assert.NotNull(result);
@@ -105,7 +105,7 @@ public class AuthorizationCodeStoreTests
         var sut = CreateSut(new InMemoryPersistedGrantStore());
 
         // Act
-        var result = await sut.GetAuthorizationCodeAsync("unknown-code");
+        var result = await sut.GetAuthorizationCodeAsync("unknown-code", CancellationToken.None);
 
         // Assert
         Assert.Null(result);
@@ -117,16 +117,16 @@ public class AuthorizationCodeStoreTests
         // Arrange
         var persistedGrantStore = Substitute.For<IPersistedGrantStore>();
         PersistedGrant storedGrant = null;
-        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g));
+        await persistedGrantStore.StoreAsync(Arg.Do<PersistedGrant>(g => storedGrant = g), Arg.Any<CancellationToken>());
         var sut = CreateSut(persistedGrantStore);
-        var handle = await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode());
-        persistedGrantStore.GetAsync(storedGrant.Key).Returns(storedGrant);
-        Assert.NotNull(await sut.GetAuthorizationCodeAsync(handle)); // Lookup reaches the grant.
+        var handle = await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode(), CancellationToken.None);
+        persistedGrantStore.GetAsync(storedGrant.Key, Arg.Any<CancellationToken>()).Returns(storedGrant);
+        Assert.NotNull(await sut.GetAuthorizationCodeAsync(handle, CancellationToken.None)); // Lookup reaches the grant.
 
         storedGrant.Type = IdentityServerConstants.PersistedGrantTypes.RefreshToken;
 
         // Act
-        var result = await sut.GetAuthorizationCodeAsync(handle);
+        var result = await sut.GetAuthorizationCodeAsync(handle, CancellationToken.None);
 
         // Assert
         Assert.Null(result);
@@ -137,13 +137,13 @@ public class AuthorizationCodeStoreTests
     {
         // Arrange
         var sut = CreateSut(new InMemoryPersistedGrantStore());
-        var handle = await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode());
+        var handle = await sut.StoreAuthorizationCodeAsync(CreateAuthorizationCode(), CancellationToken.None);
 
         // Act
-        await sut.RemoveAuthorizationCodeAsync(handle);
+        await sut.RemoveAuthorizationCodeAsync(handle, CancellationToken.None);
 
         // Assert
-        Assert.NotNull(await sut.GetAuthorizationCodeAsync(handle));
+        Assert.NotNull(await sut.GetAuthorizationCodeAsync(handle, CancellationToken.None));
     }
 
     [Fact]
@@ -154,11 +154,11 @@ public class AuthorizationCodeStoreTests
         var sut = CreateSut(persistedGrantStore);
 
         // Act
-        await sut.RemoveAuthorizationCodeAsync(Handle);
+        await sut.RemoveAuthorizationCodeAsync(Handle, CancellationToken.None);
 
         // Assert
-        await persistedGrantStore.DidNotReceiveWithAnyArgs().RemoveAsync(default);
-        await persistedGrantStore.DidNotReceiveWithAnyArgs().RemoveAllAsync(default);
+        await persistedGrantStore.DidNotReceiveWithAnyArgs().RemoveAsync(default, default);
+        await persistedGrantStore.DidNotReceiveWithAnyArgs().RemoveAllAsync(default, default);
     }
 
     private AuthorizationCodeStore CreateSut(IPersistedGrantStore persistedGrantStore)

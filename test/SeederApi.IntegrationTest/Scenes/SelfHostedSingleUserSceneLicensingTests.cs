@@ -1,5 +1,5 @@
 ﻿using Bit.Seeder.Scenes;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Xunit;
 
 namespace Bit.SeederApi.IntegrationTest.Scenes;

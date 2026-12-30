@@ -75,7 +75,6 @@ public class ImportOrganizationUsersAndGroupsCommandTests : IClassFixture<ApiApp
 
         Assert.NotNull(orgUser);
         Assert.Equal(ou.Id, orgUser.Id);
-        Assert.Equal(email, orgUser.Email);
         Assert.Equal(OrganizationUserType.User, orgUser.Type);
         Assert.Equal(externalId, orgUser.ExternalId);
         Assert.Equal(OrganizationUserStatusType.Confirmed, orgUser.Status);
@@ -159,7 +158,6 @@ public class ImportOrganizationUsersAndGroupsCommandTests : IClassFixture<ApiApp
         // Existing user
         var existingOrgUser = await organizationUserRepository.GetByIdAsync(ou.Id);
         Assert.NotNull(existingOrgUser);
-        Assert.Equal(existingEmail, existingOrgUser.Email);
         Assert.Equal(OrganizationUserType.User, existingOrgUser.Type);
         Assert.Equal(existingExternalId, existingOrgUser.ExternalId);
         Assert.Equal(OrganizationUserStatusType.Confirmed, existingOrgUser.Status);

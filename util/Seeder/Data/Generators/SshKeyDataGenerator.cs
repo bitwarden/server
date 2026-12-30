@@ -55,6 +55,23 @@ internal static class SshKeyDataGenerator
         return _keyPool[slot].Value;
     }
 
+    /// <summary>
+    /// Generates the key of every empty pool slot in parallel and returns the pool size.
+    /// </summary>
+    internal static int FillPool(CancellationToken cancellationToken)
+    {
+        var options = new ParallelOptions
+        {
+            // Key generation on every core starves the thread pool for seconds, so one core stays free for other work.
+            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1),
+            CancellationToken = cancellationToken
+        };
+
+        Parallel.ForEach(_keyPool, options, slot => _ = slot.Value);
+
+        return _keyPool.Length;
+    }
+
     private static Lazy<SshKeyViewDto>[] CreateKeyPool()
     {
         var pool = new Lazy<SshKeyViewDto>[_poolSize];

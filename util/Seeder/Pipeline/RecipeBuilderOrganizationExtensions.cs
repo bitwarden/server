@@ -75,7 +75,7 @@ public static class RecipeBuilderOrganizationExtensions
         /// <summary>
         /// Create organization policy rows, enabled or disabled, with optional per-type Data JSON.
         /// </summary>
-        /// <param name="policies">Policy type, enabled flag and Data JSON (null uses the step's default) per row</param>
+        /// <param name="policies">Policy type, enabled flag and Data JSON (null leaves the settings unset) per row</param>
         /// <returns>The builder for fluent chaining</returns>
         /// <exception cref="InvalidOperationException">Thrown when no organization exists</exception>
         internal RecipeBuilder AddPolicies(IReadOnlyList<(PolicyType Type, bool Enabled, string? Data)> policies)

@@ -239,110 +239,28 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
     }
 
     /// <inheritdoc />
-    public async Task UpdateUserKeyAndEncryptedDataAsync(
-        User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions)
+    public DatabaseTransactionAction UpdateUserKeysV2(User user)
     {
-        await using var connection = new SqlConnection(ConnectionString);
-        connection.Open();
+        user.AccountRevisionDate = user.RevisionDate;
 
-        await using var transaction = connection.BeginTransaction();
-        try
+        return async (connection, transaction) =>
         {
-            // Update user
-            await using (var cmd = new SqlCommand("[dbo].[User_UpdateKeys]", connection, transaction))
-            {
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.Parameters.Add("@Id", SqlDbType.UniqueIdentifier).Value = user.Id;
-                cmd.Parameters.Add("@SecurityStamp", SqlDbType.NVarChar).Value = user.SecurityStamp;
-                cmd.Parameters.Add("@Key", SqlDbType.VarChar).Value = user.Key;
-
-                cmd.Parameters.Add("@PrivateKey", SqlDbType.VarChar).Value =
-                    string.IsNullOrWhiteSpace(user.PrivateKey) ? DBNull.Value : user.PrivateKey;
-
-                cmd.Parameters.Add("@RevisionDate", SqlDbType.DateTime2).Value = user.RevisionDate;
-                cmd.Parameters.Add("@AccountRevisionDate", SqlDbType.DateTime2).Value =
-                    user.AccountRevisionDate;
-                cmd.Parameters.Add("@LastKeyRotationDate", SqlDbType.DateTime2).Value =
-                    user.LastKeyRotationDate;
-
-                // User_UpdateKeys assigns UserKeyId unconditionally, so the parameter has to be
-                // supplied even when it is null or a rotation would clear a key id it should keep.
-                cmd.Parameters.Add("@UserKeyId", SqlDbType.VarChar).Value =
-                    (object?)user.UserKeyId ?? DBNull.Value;
-
-                cmd.ExecuteNonQuery();
-            }
-
-            //  Update re-encrypted data
-            foreach (var action in updateDataActions)
-            {
-                await action(connection, transaction);
-            }
-
-            transaction.Commit();
-        }
-        catch
-        {
-            transaction.Rollback();
-            throw;
-        }
-    }
-
-    public async Task UpdateUserKeyAndEncryptedDataV2Async(
-        User user,
-        IEnumerable<DatabaseTransactionAction> updateDataActions)
-    {
-        await using var connection = new SqlConnection(ConnectionString);
-        connection.Open();
-
-        await using var transaction = connection.BeginTransaction();
-        try
-        {
-            user.AccountRevisionDate = user.RevisionDate;
-
-            ProtectData(user);
             await connection.ExecuteAsync(
                 $"[{Schema}].[{Table}_Update]",
-                user,
+                WithProtectedFields(user),
                 transaction: transaction,
                 commandType: CommandType.StoredProcedure);
-
-            //  Update re-encrypted data
-            foreach (var action in updateDataActions)
-            {
-                await action(connection, transaction);
-            }
-            transaction.Commit();
-        }
-        catch
-        {
-            transaction.Rollback();
-            UnprotectData(user);
-            throw;
-        }
-        UnprotectData(user);
+        };
     }
 
-    public async Task SetV2AccountCryptographicStateAsync(
-        Guid userId,
-        UserAccountKeysData accountKeysData,
-        IEnumerable<UpdateUserData>? updateUserDataActions = null)
+    /// <inheritdoc />
+    public DatabaseTransactionAction SetV2AccountCryptographicState(Guid userId,
+        UserAccountKeysData accountKeysData)
     {
-        if (!accountKeysData.IsV2Encryption())
+        return async (connection, transaction) =>
         {
-            throw new ArgumentException("Provided account keys data is not valid V2 encryption data.", nameof(accountKeysData));
-        }
+            var timestamp = DateTime.UtcNow;
 
-        var timestamp = DateTime.UtcNow;
-        var signatureKeyPairId = CoreHelpers.GenerateComb();
-
-        await using var connection = new SqlConnection(ConnectionString);
-        await connection.OpenAsync();
-
-        await using var transaction = connection.BeginTransaction();
-        try
-        {
             await connection.ExecuteAsync(
                 "[dbo].[User_UpdateAccountCryptographicState]",
                 new
@@ -353,7 +271,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
                     SignedPublicKey = accountKeysData.PublicKeyEncryptionKeyPairData.SignedPublicKey,
                     SecurityState = accountKeysData.SecurityStateData!.SecurityState,
                     SecurityVersion = accountKeysData.SecurityStateData!.SecurityVersion,
-                    SignatureKeyPairId = signatureKeyPairId,
+                    SignatureKeyPairId = CoreHelpers.GenerateComb(),
                     SignatureAlgorithm = accountKeysData.SignatureKeyPairData!.SignatureAlgorithm,
                     SigningKey = accountKeysData.SignatureKeyPairData!.WrappedSigningKey,
                     VerifyingKey = accountKeysData.SignatureKeyPairData!.VerifyingKey,
@@ -362,23 +280,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
                 },
                 transaction: transaction,
                 commandType: CommandType.StoredProcedure);
-
-            //  Update user data that depends on cryptographic state
-            if (updateUserDataActions != null)
-            {
-                foreach (var action in updateUserDataActions)
-                {
-                    await action(connection, transaction);
-                }
-            }
-
-            await transaction.CommitAsync();
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
+        };
     }
 
     public async Task<IEnumerable<User>> GetManyAsync(IEnumerable<Guid> ids)
@@ -436,7 +338,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         return result.SingleOrDefault();
     }
 
-    public UpdateUserData SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey)
+    public DatabaseTransactionAction SetKeyConnectorUserKey(Guid userId, string keyConnectorWrappedUserKey)
     {
         var protectedKeyConnectorWrappedUserKey = string.Concat(Constants.DatabaseFieldProtectedPrefix,
             _dataProtector.Protect(keyConnectorWrappedUserKey));
@@ -445,7 +347,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         {
             var timestamp = DateTime.UtcNow;
 
-            await connection!.ExecuteAsync(
+            await connection.ExecuteAsync(
                 "[dbo].[User_UpdateKeyConnectorUserKey]",
                 new
                 {
@@ -465,7 +367,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         };
     }
 
-    public UpdateUserData SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
+    public DatabaseTransactionAction SetMasterPassword(Guid userId, MasterPasswordUnlockData masterPasswordUnlockData,
         string serverSideHashedMasterPasswordAuthenticationHash, string? masterPasswordHint)
     {
         var protectedMasterKeyWrappedUserKey = string.Concat(Constants.DatabaseFieldProtectedPrefix,
@@ -479,7 +381,7 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         {
             var timestamp = DateTime.UtcNow;
 
-            await connection!.ExecuteAsync(
+            await connection.ExecuteAsync(
                 "[dbo].[User_UpdateMasterPassword]",
                 new
                 {
@@ -504,59 +406,30 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         };
     }
 
-    public async Task UpdateUserDataAsync(IEnumerable<UpdateUserData> updateUserDataActions)
+    /// <inheritdoc />
+    public DatabaseTransactionAction CreateUser(User user)
     {
-        await using var connection = new SqlConnection(ConnectionString);
-        await connection.OpenAsync();
-
-        await using var transaction = connection.BeginTransaction();
-        try
+        if (user.Id == default)
         {
-            foreach (var action in updateUserDataActions)
-            {
-                await action(connection, transaction);
-            }
-
-            await transaction.CommitAsync();
+            throw new ArgumentException("The user must have an assigned id.", nameof(user));
         }
-        catch
-        {
-            await transaction.RollbackAsync();
-            throw;
-        }
-    }
 
-    public UpdateUserData UpdateMasterPasswordUnlockData(Guid userId, RegisterFinishData registerFinishData)
-    {
         return async (connection, transaction) =>
         {
-            var timestamp = DateTime.UtcNow;
-
-            await connection!.ExecuteAsync(
-                "[dbo].[User_UpdateMasterPasswordUnlockData]",
-                new
-                {
-                    Id = userId,
-                    Kdf = registerFinishData.Kdf.KdfType,
-                    KdfIterations = registerFinishData.Kdf.Iterations,
-                    KdfMemory = registerFinishData.Kdf.Memory,
-                    KdfParallelism = registerFinishData.Kdf.Parallelism,
-                    MasterPasswordSalt = registerFinishData.Salt,
-                    Key = registerFinishData.MasterKeyWrappedUserKey,
-                    RevisionDate = timestamp,
-                    AccountRevisionDate = timestamp,
-                },
+            await connection.ExecuteAsync(
+                $"[{Schema}].[{Table}_Create]",
+                WithProtectedFields(user),
                 transaction: transaction,
                 commandType: CommandType.StoredProcedure);
         };
     }
 
     /// <inheritdoc />
-    public UpdateUserData SetUserKeyId(Guid userId, KeyId userKeyId)
+    public DatabaseTransactionAction SetUserKeyId(Guid userId, KeyId userKeyId)
     {
         return async (connection, transaction) =>
         {
-            await connection!.ExecuteAsync(
+            await connection.ExecuteAsync(
                 "[dbo].[User_SetUserKeyId]",
                 new { Id = userId, UserKeyId = userKeyId.ToString(), RevisionDate = DateTime.UtcNow },
                 transaction: transaction,
@@ -600,7 +473,19 @@ public class UserRepository : Repository<User, Guid>, IUserRepository
         }
     }
 
-    private string ProtectValue(string value) => DatabaseFieldProtectionHelper.Protect(_dataProtector, value)!;
+    private string? ProtectValue(string? value) => DatabaseFieldProtectionHelper.Protect(_dataProtector, value);
+
+    /// <summary>
+    /// Builds the stored procedure parameters from every property of <paramref name="user"/>, with the protected
+    /// fields replaced by their protected values. The <paramref name="user"/> keeps its plaintext values.
+    /// </summary>
+    private DynamicParameters WithProtectedFields(User user)
+    {
+        var parameters = new DynamicParameters(user);
+        parameters.Add(nameof(User.MasterPassword), ProtectValue(user.MasterPassword));
+        parameters.Add(nameof(User.Key), ProtectValue(user.Key));
+        return parameters;
+    }
 
     private void UnprotectData(User? user)
     {

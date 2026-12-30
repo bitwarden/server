@@ -1,4 +1,6 @@
-﻿using Dapper;
+﻿using Bit.Core.Repositories;
+using Dapper;
+using Microsoft.Data.SqlClient;
 
 #nullable enable
 
@@ -29,4 +31,21 @@ public abstract class BaseRepository
 
     protected string ConnectionString { get; private set; }
     protected string ReadOnlyConnectionString { get; private set; }
+
+    /// <inheritdoc cref="IBaseRepository.ExecuteInTransactionAsync"/>
+    public async Task ExecuteInTransactionAsync(IEnumerable<DatabaseTransactionAction> actions)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+
+        // Disposing the uncommitted transaction rolls it back. An explicit Rollback() throws when the connection
+        // is broken, and that exception replaces the original one.
+        await using var transaction = await connection.BeginTransactionAsync();
+        foreach (var action in actions)
+        {
+            await action(connection, transaction);
+        }
+
+        await transaction.CommitAsync();
+    }
 }

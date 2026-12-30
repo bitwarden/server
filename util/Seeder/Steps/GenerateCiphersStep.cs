@@ -15,9 +15,9 @@ namespace Bit.Seeder.Steps;
 /// Creates N random cipher entities using the deterministic <see cref="GeneratorContext"/>.
 /// </summary>
 /// <remarks>
-/// Requires <see cref="InitGeneratorStep"/> to have run first. Picks cipher types (login, card,
-/// identity, secureNote, sshKey) from a configurable distribution, delegates to the existing
-/// cipher factories, and assigns ciphers to collections (configurable via density profile). Designed for load
+/// Requires <see cref="InitGeneratorStep"/> to have run first. Picks cipher types from a
+/// configurable distribution, delegates to the existing cipher factories, and assigns ciphers
+/// to collections (configurable via density profile). Designed for load
 /// testing scenarios where you need thousands of realistic vault items.
 /// </remarks>
 /// <seealso cref="InitGeneratorStep"/>

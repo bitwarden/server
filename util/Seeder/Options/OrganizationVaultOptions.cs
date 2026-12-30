@@ -1,4 +1,5 @@
-﻿using Bit.Core.Billing.Enums;
+﻿using Bit.Core.AdminConsole.Enums;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Vault.Enums;
 using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Data.Enums;
@@ -26,6 +27,11 @@ public class OrganizationVaultOptions
     public IReadOnlyList<string> ClaimedDomains { get; init; } = [];
 
     /// <summary>
+    /// Policies to seed for the organization. Null data leaves the policy's settings unset.
+    /// </summary>
+    public IReadOnlyList<(PolicyType Type, bool Enabled, string? Data)> Policies { get; init; } = [];
+
+    /// <summary>
     /// Number of member users to create.
     /// </summary>
     public required int Users { get; init; }
@@ -34,6 +40,21 @@ public class OrganizationVaultOptions
     /// Number of login ciphers to create.
     /// </summary>
     public int Ciphers { get; init; } = 0;
+
+    /// <summary>
+    /// Number of Secrets Manager projects to create.
+    /// </summary>
+    public int Projects { get; init; }
+
+    /// <summary>
+    /// Number of Secrets Manager secrets to create. When <see cref="Projects"/> is 0, none is in a project.
+    /// </summary>
+    public int Secrets { get; init; }
+
+    /// <summary>
+    /// Number of Secrets Manager machine accounts to create, without access tokens or access policies.
+    /// </summary>
+    public int MachineAccounts { get; init; }
 
     /// <summary>
     /// Number of groups to create.
@@ -107,7 +128,7 @@ public class OrganizationVaultOptions
 
     /// <summary>
     /// Override email for the organization owner. When null, defaults to <c>owner@&lt;Domain&gt;</c>.
-    /// Passed through the mangler, so <c>--mangle</c> applies a unique prefix when enabled.
+    /// Passed through the mangler, so <c>--mangle</c> adds a unique plus-address tag (<c>local+id@domain</c>) when enabled.
     /// </summary>
     public string? OwnerEmail { get; init; }
 

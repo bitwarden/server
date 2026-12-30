@@ -1,4 +1,5 @@
-﻿using Bit.Core.Enums;
+﻿using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.RustSDK;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
@@ -18,19 +19,23 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
         var orgId = context.RequireOrgId();
         var domain = context.RequireDomain();
         var roster = context.SeedReader.Read<SeedRoster>($"rosters.{fixtureName}");
+        var password = context.Password;
         var kdfIterations = context.KdfIterations;
+        var mangler = context.Mangler;
+        var passwordHasher = context.PasswordHasher;
 
-        // Phase 1: Create users — build emailPrefix → orgUserId lookup
-        var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        // Phase 1a: Validate the roster and choose emails (ManglerService is not thread-safe)
+        var members = new (string EmailPrefix, string MangledEmail, OrganizationUserType Type)[roster.Users.Count];
         var emailPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var ownerEmailOverride = context.OwnerEmailOverride;
 
-        var rosterIndex = 0;
-        foreach (var rosterUser in roster.Users)
+        int? ownerIndex = null;
+        for (var i = 0; i < members.Length; i++)
         {
-            var emailPrefix = $"{rosterUser.FirstName}.{rosterUser.LastName}".ToLowerInvariant();
+            var rosterUser = roster.Users[i];
+            var emailPrefix = rosterUser.EmailPrefix;
 
             if (!emailPrefixes.Add(emailPrefix))
             {
@@ -44,11 +49,17 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             // Email precedence: --owner-email CLI override (first owner only) → roster email override → derived.
             // Roster references (groups, collections) still resolve by FirstName.LastName prefix, so only the
             // stored email changes; downstream lookups continue to work.
-            var useOwnerOverride = orgUserType == OrganizationUserType.Owner
+            // The first owner-role user becomes the pipeline owner, unless an earlier step already set one.
+            var isPipelineOwner = orgUserType == OrganizationUserType.Owner
                 && context.Owner is null
-                && !string.IsNullOrWhiteSpace(ownerEmailOverride);
-            var email = useOwnerOverride
-                ? ownerEmailOverride!
+                && ownerIndex is null;
+            if (isPipelineOwner)
+            {
+                ownerIndex = i;
+            }
+
+            var email = isPipelineOwner && !string.IsNullOrWhiteSpace(ownerEmailOverride)
+                ? ownerEmailOverride
                 : !string.IsNullOrWhiteSpace(rosterUser.Email)
                     ? rosterUser.Email
                     : $"{emailPrefix}@{domain}";
@@ -60,26 +71,49 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
                     "Check the roster's email overrides for collisions.");
             }
 
-            var mangledEmail = context.Mangler.Mangle(email);
-            var password = context.Password;
-            var userKeys = RustSdkService.GenerateUserKeys(mangledEmail, password, kdfIterations, (uint)rosterIndex++);
-            var (user, _) = UserSeeder.Create(
-                new UserSeed
-                {
-                    Email = mangledEmail,
-                    Name = $"{rosterUser.FirstName} {rosterUser.LastName}",
-                    Keys = userKeys,
-                    Password = password,
-                    KdfIterations = kdfIterations
-                },
-                context.PasswordHasher,
-                context.Mangler);
-            var userOrgKey = RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, orgKey);
+            members[i] = (emailPrefix, mangler.Mangle(email), orgUserType);
+        }
+
+        // Phase 1b: Generate keys and users in parallel
+        var results = new (User User, UserKeys Keys, string UserOrgKey)[members.Length];
+
+        Parallel.For(
+            0,
+            members.Length,
+            new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
+            i =>
+            {
+                var rosterUser = roster.Users[i];
+                var mangledEmail = members[i].MangledEmail;
+                var userKeys = RustSdkService.GenerateUserKeys(mangledEmail, password, kdfIterations, (uint)i);
+                var (user, _) = UserSeeder.Create(
+                    new UserSeed
+                    {
+                        Email = mangledEmail,
+                        Name = $"{rosterUser.FirstName} {rosterUser.LastName}",
+                        Keys = userKeys,
+                        Password = password,
+                        KdfIterations = kdfIterations
+                    },
+                    passwordHasher,
+                    mangler);
+                var userOrgKey = RustSdkService.GenerateUserOrganizationKey(userKeys.PublicKey, orgKey);
+
+                results[i] = (user, userKeys, userOrgKey);
+            });
+
+        // Phase 1c: Record users in roster order and build the emailPrefix → orgUserId lookup
+        var userLookup = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < members.Length; i++)
+        {
+            var rosterUser = roster.Users[i];
+            var (emailPrefix, _, orgUserType) = members[i];
+            var (user, userKeys, userOrgKey) = results[i];
             var orgUser = org.CreateOrganizationUserWithKey(
                 user, orgUserType, OrganizationUserStatusType.Confirmed, userOrgKey);
 
-            // Promote the first owner-role user to pipeline owner
-            if (orgUserType == OrganizationUserType.Owner && context.Owner is null)
+            if (i == ownerIndex)
             {
                 context.Owner = user;
                 context.OwnerOrgUser = orgUser;
@@ -92,6 +126,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             context.Registry.HardenedOrgUserIds.Add(orgUser.Id);
             context.Registry.UserDigests.Add(
                 new EntityRegistry.UserDigest(user.Id, orgUser.Id, userKeys.Key));
+            context.Registry.UserCredentials.Add(SeededUserCredentials.ForOrganizationMember(user, orgUser, userKeys));
             context.Registry.UserEmailPrefixToUserId[emailPrefix] = user.Id;
 
             // Create named folders declared on this user
@@ -132,6 +167,7 @@ internal sealed class CreateRosterStep(string fixtureName) : IStep
             {
                 var group = GroupSeeder.Create(orgId, rosterGroup.Name);
                 groupLookup[rosterGroup.Name] = group.Id;
+                context.Registry.FixtureGroupNameToId[rosterGroup.Name] = group.Id;
                 context.Groups.Add(group);
                 context.Registry.GroupIds.Add(group.Id);
 

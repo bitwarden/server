@@ -105,10 +105,6 @@ public class CollectionRepositoryHighestPermissionTests
         var shared = await collectionRepository.GetManySharedByOrganizationIdWithPermissionsAsync(
             collection.OrganizationId, user.Id, false);
         AssertAdminDetails(Assert.Single(shared, c => c.Id == collection.Id), readOnly, hidePasswords, manage);
-
-        var all = await collectionRepository.GetManyOrganizationCollectionsWithPermissionsAsync(
-            collection.OrganizationId, user.Id);
-        AssertAdminDetails(Assert.Single(all, c => c.Id == collection.Id), readOnly, hidePasswords, manage);
     }
 
     private static void AssertAdminDetails(CollectionAdminDetails actual, bool readOnly, bool hidePasswords, bool manage)

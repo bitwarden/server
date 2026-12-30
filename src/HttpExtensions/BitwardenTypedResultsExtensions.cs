@@ -10,7 +10,7 @@ public static class BitwardenTypedResultsExtensions
         /// Produces an RFC 7807 problem response, mirroring <c>TypedResults.ValidationProblem</c> but typing
         /// each error entry as an array of <see cref="ErrorCode"/> rather than <c>string[]</c>.
         /// Defaults to 400 Bad Request. When <paramref name="type"/> or <paramref name="title"/> is omitted, the
-        /// missing value is taken from <paramref name="statusCode"/>; only 400 and 404 have defaults.
+        /// missing value is taken from <paramref name="statusCode"/>; only 400, 404 and 422 have defaults.
         /// <remarks>
         /// WARNING: This is currently experimental and may change in the future.
         /// </remarks>
@@ -35,6 +35,8 @@ public static class BitwardenTypedResultsExtensions
                 {
                     StatusCodes.Status400BadRequest => ("validation_error", "One or more validation errors occurred."),
                     StatusCodes.Status404NotFound => ("not_found", "The requested resource was not found."),
+                    StatusCodes.Status422UnprocessableEntity =>
+                        ("validation_error", "One or more validation errors occurred."),
                     _ => throw new ArgumentOutOfRangeException(nameof(statusCode), statusCode,
                         "No default type and title exist for this status code. Provide both explicitly.")
                 };

@@ -23,5 +23,9 @@ internal record PipelineExecutionResult(
     int CiphersCount,
     int FoldersCount,
     string? SsoIdentifier,
+    SeedCredentials Credentials,
     string? GatewayCustomerId = null,
-    string? GatewaySubscriptionId = null);
+    string? GatewaySubscriptionId = null,
+    int ProjectsCount = 0,
+    int SecretsCount = 0,
+    int MachineAccountsCount = 0);

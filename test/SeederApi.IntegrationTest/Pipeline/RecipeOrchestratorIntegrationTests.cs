@@ -5,6 +5,7 @@ using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Core.Vault.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
+using Bit.RustSDK;
 using Bit.Seeder.Data.Enums;
 using Bit.Seeder.Options;
 using Bit.Seeder.Pipeline;
@@ -265,6 +266,75 @@ public sealed class RecipeOrchestratorIntegrationTests : IDisposable
         Assert.Equal("sub_test_stub", result.GatewaySubscriptionId);
         Assert.Equal(1, _db.Organizations.Count());
         Assert.Equal(1, _db.Users.Count());
+    }
+
+    [Fact]
+    public async Task Execute_Options_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewOrchestrator(
+            new NoOpManglerService(),
+            mapper: CreateRealMapper(),
+            attachmentStorageService: new NoopAttachmentStorageService());
+        var options = new OrganizationVaultOptions
+        {
+            Name = "Credentials Org",
+            Domain = "credentials.example",
+            Users = 3,
+            Collections = 1
+        };
+
+        var result = await orchestrator.ExecuteAsync(options);
+
+        var committedApiKey = _db.OrganizationApiKeys.Single();
+        var organizationApi = result.Credentials.OrganizationApi;
+        Assert.Equal(
+            _db.Users.Select(u => u.Email).OrderBy(e => e).ToList(),
+            result.Credentials.Users.Select(u => u.Email).OrderBy(e => e).ToList());
+        Assert.NotNull(organizationApi);
+        Assert.Equal($"organization.{committedApiKey.OrganizationId}", organizationApi.ClientId);
+        Assert.Equal(committedApiKey.ApiKey, organizationApi.ClientSecret);
+        Assert.NotNull(result.Credentials.OrganizationKeyB64);
+        Assert.Equal(
+            "Collection 1",
+            RustSdkService.DecryptString(_db.Collections.Single().Name, result.Credentials.OrganizationKeyB64));
+    }
+
+    [Fact]
+    public async Task Execute_Options_SecretsManagerCounts_SeedThatManyAsync()
+    {
+        var orchestrator = NewOrchestrator(
+            new NoOpManglerService(),
+            mapper: CreateRealMapper(),
+            attachmentStorageService: new NoopAttachmentStorageService());
+        var options = new OrganizationVaultOptions
+        {
+            Name = "Counts Org",
+            Domain = "counts.example",
+            Users = 0,
+            Projects = 5,
+            Secrets = 40,
+            MachineAccounts = 3,
+            Overrides = new OrganizationOverrides { SecretsManager = new SecretsManagerOptions() }
+        };
+
+        var result = await orchestrator.ExecuteAsync(options);
+
+        Assert.Equal((5, 40, 3), (result.ProjectsCount, result.SecretsCount, result.MachineAccountsCount));
+        Assert.Equal((5, 40, 3), (_db.Project.Count(), _db.Secret.Count(), _db.ServiceAccount.Count()));
+    }
+
+    [Fact]
+    public async Task Execute_Individual_CredentialsReachTheResultAsync()
+    {
+        var orchestrator = NewFullPipelineOrchestrator(new RecordingUserStripeBillingService());
+
+        var result = await orchestrator.ExecuteAsync(IndividualBillingOptions() with { StripeBilling = null });
+
+        var credentials = Assert.Single(result.Credentials.Users);
+        Assert.Equal(_db.Users.Single().Email, credentials.Email);
+        Assert.Null(credentials.Status);
+        Assert.Equal(64, Convert.FromBase64String(credentials.UserKeyB64).Length);
+        Assert.Null(result.Credentials.OrganizationKeyB64);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Services;
+using Bit.Seeder.Steps;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -120,13 +121,49 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     /// <param name="options">The CLI options describing the organization to seed</param>
     /// <param name="services">The service collection to register steps in</param>
     /// <returns>The recipe name the steps are keyed under</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the Secrets Manager opt-in doesn't fit the organization</exception>
     internal static string RegisterRecipe(OrganizationVaultOptions options, IServiceCollection services)
     {
+        var seats = options.Users + 1;
+        if (options.Overrides?.SecretsManager is { } secretsManager)
+        {
+            PlanFeatures.ValidateSecretsManagerSubscription(
+                $"Organization '{options.Name}'",
+                options.PlanType,
+                seats,
+                1 + CreateUsersStep.CountSeatOccupants(options.Users, options.RealisticStatusMix),
+                secretsManager.Seats,
+                secretsManager.MachineAccountLimit);
+
+            var projectLimit = PlanFeatures.ResolveProjectLimit(options.PlanType);
+            if (options.Projects > projectLimit)
+            {
+                throw new InvalidOperationException(
+                    $"Organization '{options.Name}' asks for {options.Projects} Secrets Manager projects, but the " +
+                    $"{options.PlanType} plan allows {projectLimit}.");
+            }
+
+            var machineAccountLimit =
+                PlanFeatures.ResolveMachineAccountLimit(options.PlanType, secretsManager.MachineAccountLimit);
+            if (options.MachineAccounts > machineAccountLimit)
+            {
+                throw new InvalidOperationException(
+                    $"Organization '{options.Name}' asks for {options.MachineAccounts} machine accounts, but its limit " +
+                    $"is {machineAccountLimit}. Raise the machine account limit, or ask for fewer.");
+            }
+        }
+
         var recipeName = "from-options";
         var builder = services.AddRecipe(recipeName);
 
-        builder.CreateOrganization(options.Name, options.Domain, options.Users + 1, options.PlanType, options.Overrides);
+        builder.CreateOrganization(
+            options.Name, options.Domain, seats, options.PlanType, options.Overrides);
         builder.AddOrganizationApiKey();
+
+        if (options.Policies.Count > 0)
+        {
+            builder.AddPolicies(options.Policies);
+        }
 
         if (options.ClaimedDomains.Count > 0)
         {
@@ -159,6 +196,16 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         {
             builder.AddFolders(options.Density);
             builder.AddCiphers(options.Ciphers, options.CipherTypeDistribution, options.PasswordDistribution, density: options.Density);
+        }
+
+        if (options.Secrets > 0 || options.Projects > 0)
+        {
+            builder.AddSecrets(options.Secrets, options.Projects);
+        }
+
+        if (options.MachineAccounts > 0)
+        {
+            builder.AddMachineAccounts(options.MachineAccounts);
         }
 
         if (options.StripeBilling is not null)
@@ -250,7 +297,12 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
         }
 
         await using var serviceProvider = services.BuildServiceProvider();
-        var committer = new BulkCommitter(deps.Db, deps.Mapper, deps.DisableDataProtection);
+        var committer = new BulkCommitter(
+            deps.Db,
+            deps.Mapper,
+            deps.DisableDataProtection,
+            deps.ManglerService.IsEnabled,
+            deps.PlayId);
         var executor = new RecipeExecutor(recipeName, serviceProvider, committer);
         return await executor.ExecuteAsync();
     }
@@ -282,7 +334,7 @@ internal sealed class RecipeOrchestrator(SeederDependencies deps)
     /// actionable error instead of a SQL unique-constraint exception from the BulkCommitter.
     /// </summary>
     /// <remarks>
-    /// Skipped when mangling is enabled — the mangler prepends a per-run unique tag, so collisions are
+    /// Skipped when mangling is enabled — the mangler adds a per-run unique tag, so collisions are
     /// effectively impossible regardless of the override value.
     /// </remarks>
     internal static void EnsureOwnerEmailUnique(

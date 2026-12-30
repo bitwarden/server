@@ -21,7 +21,7 @@ public class PersistedGrantStore : IPersistedGrantStore
         _toGrant = toGrant;
     }
 
-    public async Task<PersistedGrant> GetAsync(string key)
+    public async Task<PersistedGrant> GetAsync(string key, CancellationToken ct)
     {
         var grant = await _grantRepository.GetByKeyAsync(key);
         if (grant == null)
@@ -33,25 +33,25 @@ public class PersistedGrantStore : IPersistedGrantStore
         return pGrant;
     }
 
-    public async Task<IEnumerable<PersistedGrant>> GetAllAsync(PersistedGrantFilter filter)
+    public async Task<IReadOnlyCollection<PersistedGrant>> GetAllAsync(PersistedGrantFilter filter, CancellationToken ct)
     {
         var grants = await _grantRepository.GetManyAsync(filter.SubjectId, filter.SessionId,
             filter.ClientId, filter.Type);
-        var pGrants = grants.Select(g => ToPersistedGrant(g));
+        var pGrants = grants.Select(g => ToPersistedGrant(g)).ToList();
         return pGrants;
     }
 
-    public async Task RemoveAllAsync(PersistedGrantFilter filter)
+    public async Task RemoveAllAsync(PersistedGrantFilter filter, CancellationToken ct)
     {
         await _grantRepository.DeleteManyAsync(filter.SubjectId, filter.SessionId, filter.ClientId, filter.Type);
     }
 
-    public async Task RemoveAsync(string key)
+    public async Task RemoveAsync(string key, CancellationToken ct)
     {
         await _grantRepository.DeleteByKeyAsync(key);
     }
 
-    public async Task StoreAsync(PersistedGrant pGrant)
+    public async Task StoreAsync(PersistedGrant pGrant, CancellationToken ct)
     {
         var grant = _toGrant(pGrant);
         await _grantRepository.SaveAsync(grant);

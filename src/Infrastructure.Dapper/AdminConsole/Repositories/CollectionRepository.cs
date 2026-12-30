@@ -99,46 +99,31 @@ public class CollectionRepository : Repository<Collection, Guid>, ICollectionRep
 
     public async Task<ICollection<Tuple<Collection, CollectionAccessDetails>>> GetManyByOrganizationIdWithAccessAsync(Guid organizationId)
     {
-        using (var connection = new SqlConnection(ConnectionString))
-        {
-            var results = await connection.QueryMultipleAsync(
-                $"[{Schema}].[Collection_ReadWithGroupsAndUsersByOrganizationId]",
-                new { OrganizationId = organizationId },
-                commandType: CommandType.StoredProcedure);
+        await using var connection = new SqlConnection(ConnectionString);
 
-            var collections = (await results.ReadAsync<Collection>());
-            var groups = (await results.ReadAsync<CollectionGroup>())
-                .GroupBy(g => g.CollectionId);
-            var users = (await results.ReadAsync<CollectionUser>())
-                .GroupBy(u => u.CollectionId);
+        var results = await connection.QueryMultipleAsync(
+            $"[{Schema}].[Collection_ReadWithGroupsAndUsersByOrganizationId]",
+            new { OrganizationId = organizationId },
+            commandType: CommandType.StoredProcedure);
 
-            return collections.Select(collection =>
-                new Tuple<Collection, CollectionAccessDetails>(
-                    collection,
-                    new CollectionAccessDetails
-                    {
-                        Groups = groups
-                            .FirstOrDefault(g => g.Key == collection.Id)?
-                            .Select(g => new CollectionAccessSelection
-                            {
-                                Id = g.GroupId,
-                                HidePasswords = g.HidePasswords,
-                                ReadOnly = g.ReadOnly,
-                                Manage = g.Manage
-                            }).ToList() ?? new List<CollectionAccessSelection>(),
-                        Users = users
-                            .FirstOrDefault(u => u.Key == collection.Id)?
-                            .Select(c => new CollectionAccessSelection
-                            {
-                                Id = c.OrganizationUserId,
-                                HidePasswords = c.HidePasswords,
-                                ReadOnly = c.ReadOnly,
-                                Manage = c.Manage
-                            }).ToList() ?? new List<CollectionAccessSelection>()
-                    }
-                )
-            ).ToList();
-        }
+        var collections = (await results.ReadAsync<Collection>()).ToList();
+        var groups = (await results.ReadAsync<CollectionGroup>())
+            .ToLookup(g => g.CollectionId);
+        var users = (await results.ReadAsync<CollectionUser>())
+            .ToLookup(u => u.CollectionId);
+
+        return collections.Select(collection =>
+            new Tuple<Collection, CollectionAccessDetails>(
+                collection,
+                new CollectionAccessDetails
+                {
+                    Groups = groups[collection.Id]
+                        .Select(g => new CollectionAccessSelection(g)),
+                    Users = users[collection.Id]
+                        .Select(c => new CollectionAccessSelection(c)),
+                }
+            )
+        ).ToList();
     }
 
     public async Task<ICollection<CollectionDetails>> GetManyByUserIdAsync(Guid userId)
@@ -200,47 +185,6 @@ public class CollectionRepository : Repository<Collection, Guid>, ICollectionRep
             }
 
             return collections;
-        }
-    }
-
-    public async Task<ICollection<CollectionAdminDetails>> GetManyOrganizationCollectionsWithPermissionsAsync(
-        Guid organizationId, Guid userId)
-    {
-        using (var connection = new SqlConnection(ConnectionString))
-        {
-            var results = await connection.QueryMultipleAsync(
-                $"[{Schema}].[Collection_ReadOrganizationCollectionsWithPermissions]",
-                new { OrganizationId = organizationId, UserId = userId },
-                commandType: CommandType.StoredProcedure);
-
-            var allCollections = (await results.ReadAsync<CollectionAdminDetails>()).ToList();
-
-            var groups = (await results.ReadAsync<CollectionGroup>())
-                .ToLookup(g => g.CollectionId);
-            var users = (await results.ReadAsync<CollectionUser>())
-                .ToLookup(u => u.CollectionId);
-
-            foreach (var collection in allCollections)
-            {
-                collection.Groups = groups[collection.Id]
-                    .Select(g => new CollectionAccessSelection
-                    {
-                        Id = g.GroupId,
-                        HidePasswords = g.HidePasswords,
-                        ReadOnly = g.ReadOnly,
-                        Manage = g.Manage
-                    }).ToList();
-                collection.Users = users[collection.Id]
-                    .Select(c => new CollectionAccessSelection
-                    {
-                        Id = c.OrganizationUserId,
-                        HidePasswords = c.HidePasswords,
-                        ReadOnly = c.ReadOnly,
-                        Manage = c.Manage
-                    }).ToList();
-            }
-
-            return allCollections;
         }
     }
 

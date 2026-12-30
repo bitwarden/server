@@ -1016,7 +1016,7 @@ public class MasterPasswordServiceTests
                 .HashPassword(Arg.Any<User>(), Arg.Any<string>())
                 .Returns("hashed");
 
-            UpdateUserData noopWrite = (_, _) => Task.CompletedTask;
+            DatabaseTransactionAction noopWrite = (_, _) => Task.CompletedTask;
             sutProvider.GetDependency<IUserRepository>()
                 .SetMasterPassword(Arg.Any<Guid>(), Arg.Any<MasterPasswordUnlockData>(),
                     Arg.Any<string>(), Arg.Any<string?>())
@@ -1070,7 +1070,7 @@ public class MasterPasswordServiceTests
                 .HashPassword(Arg.Any<User>(), Arg.Any<string>())
                 .Returns(expectedHash);
 
-            UpdateUserData noopWrite = (_, _) => Task.CompletedTask;
+            DatabaseTransactionAction noopWrite = (_, _) => Task.CompletedTask;
             sutProvider.GetDependency<IUserRepository>()
                 .SetMasterPassword(Arg.Any<Guid>(), Arg.Any<MasterPasswordUnlockData>(),
                     Arg.Any<string>(), Arg.Any<string?>())
@@ -1105,7 +1105,7 @@ public class MasterPasswordServiceTests
             user.MasterPasswordSalt = null;
             user.UsesKeyConnector = false;
 
-            UpdateUserData noopWrite = (_, _) => Task.CompletedTask;
+            DatabaseTransactionAction noopWrite = (_, _) => Task.CompletedTask;
             sutProvider.GetDependency<IUserRepository>()
                 .SetMasterPassword(Arg.Any<Guid>(), Arg.Any<MasterPasswordUnlockData>(),
                     Arg.Any<string>(), Arg.Any<string?>())
@@ -1140,7 +1140,7 @@ public class MasterPasswordServiceTests
                 SecurityStamp = "original-stamp"
             };
 
-            UpdateUserData noopWrite = (_, _) => Task.CompletedTask;
+            DatabaseTransactionAction noopWrite = (_, _) => Task.CompletedTask;
             sutProvider.GetDependency<IUserRepository>()
                 .SetMasterPassword(Arg.Any<Guid>(), Arg.Any<MasterPasswordUnlockData>(),
                     Arg.Any<string>(), Arg.Any<string?>())

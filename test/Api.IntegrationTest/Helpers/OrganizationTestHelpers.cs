@@ -54,7 +54,8 @@ public static class OrganizationTestHelpers
     }
 
     /// <summary>
-    /// Creates an OrganizationUser. The user account must already be created.
+    /// Creates an OrganizationUser in a valid shape for <paramref name="userStatusType"/>. Revoked members are
+    /// revoked from Confirmed. The user account must already be created.
     /// </summary>
     public static async Task<OrganizationUser> CreateUserAsync<T>(
         WebApplicationFactoryBase<T> factory,
@@ -73,17 +74,23 @@ public static class OrganizationTestHelpers
         var user = await userRepository.GetByEmailAsync(userEmail);
         Debug.Assert(user is not null);
 
-        var orgUser = new OrganizationUser
+        var orgUser = userStatusType switch
         {
-            OrganizationId = organizationId,
-            UserId = user.Id,
-            Key = null,
-            Type = type,
-            Status = userStatusType,
-            ExternalId = externalId,
-            AccessSecretsManager = accessSecretsManager,
-            Email = userEmail
+            OrganizationUserStatusType.Invited =>
+                OrganizationUser.CreateInvited(organizationId, userEmail, type, externalId),
+            OrganizationUserStatusType.Accepted =>
+                OrganizationUser.CreateAccepted(organizationId, user.Id, type, externalId),
+            OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked =>
+                OrganizationUser.CreateConfirmed(organizationId, user.Id, "test-key", type, externalId),
+            _ => throw new ArgumentOutOfRangeException(nameof(userStatusType), userStatusType, null),
         };
+
+        if (userStatusType == OrganizationUserStatusType.Revoked)
+        {
+            orgUser.Revoke(RevocationReason.Manual);
+        }
+
+        orgUser.AccessSecretsManager = accessSecretsManager;
 
         if (permissions != null)
         {
@@ -91,6 +98,25 @@ public static class OrganizationTestHelpers
         }
 
         await organizationUserRepository.CreateAsync(orgUser);
+
+        return orgUser;
+    }
+
+    /// <summary>
+    /// Creates an Invited OrganizationUser that is also linked by UserId, the shape SSO JIT provisioning writes today
+    /// (PM-34092). The SSO finish flows still look the member up by UserId until PM-45130 lands.
+    /// </summary>
+    public static async Task<OrganizationUser> CreateSsoJitProvisionedUserAsync<T>(
+        WebApplicationFactoryBase<T> factory,
+        Guid organizationId,
+        string userEmail) where T : class
+    {
+        var user = await factory.GetService<IUserRepository>().GetByEmailAsync(userEmail);
+        Debug.Assert(user is not null);
+
+        var orgUser = OrganizationUser.CreateInvited(organizationId, userEmail, OrganizationUserType.User);
+        orgUser.UserId = user.Id;
+        await factory.GetService<IOrganizationUserRepository>().CreateAsync(orgUser);
 
         return orgUser;
     }

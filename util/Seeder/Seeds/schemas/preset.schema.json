@@ -78,6 +78,23 @@
         "usePam": {
           "type": "boolean",
           "description": "When true, the organization is subscribed to Privileged Access Management and seeded members are created with PAM access."
+        },
+        "secretsManager": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Turns on Secrets Manager with seats. Every seeded member gets Secrets Manager access.",
+          "properties": {
+            "seats": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Secrets Manager seats. Defaults to the organization's seats, or 2 on the Free plan."
+            },
+            "machineAccountLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Machine account limit. Defaults to the plan's base: 50 on Enterprise and Teams annual, 20 on Teams monthly and Teams Starter, 3 on Free."
+            }
+          }
         }
       }
     },
@@ -211,6 +228,32 @@
       },
       "required": ["countPerUser"]
     },
+    "secrets": {
+      "type": "object",
+      "description": "Secrets Manager projects, secrets and machine accounts. Use 'fixture' for a named fixture, or 'count', 'projects' and 'machineAccounts' for generated data. Requires 'organization.secretsManager'.",
+      "additionalProperties": false,
+      "properties": {
+        "fixture": {
+          "type": "string",
+          "description": "Name of a secrets fixture file (e.g., 'enterprise-basic'). Wins over 'count', 'projects' and 'machineAccounts'."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of secrets to generate."
+        },
+        "projects": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of projects to generate. With 0, every generated secret is in no project."
+        },
+        "machineAccounts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of machine accounts to generate, without access tokens or access policies. It can't exceed the organization's machine account limit."
+        }
+      }
+    },
     "policies": {
       "type": "object",
       "description": "Organization policy configuration.",
@@ -239,7 +282,7 @@
         "data": {
           "type": "object",
           "additionalProperties": true,
-          "description": "Policy Data JSON keyed by PolicyType name; overrides the built-in default."
+          "description": "Policy Data JSON keyed by PolicyType name. A policy not listed here is stored without settings."
         }
       }
     },
@@ -636,6 +679,26 @@
         }
       }
     },
+    "secretsManagerGrants": {
+      "type": "array",
+      "description": "Gives roster members and groups access to the secrets fixture's projects and machine accounts. Each entry names one 'user' or 'group', and one 'project' or 'machineAccount'.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "allOf": [
+          { "oneOf": [{ "required": ["user"] }, { "required": ["group"] }] },
+          { "oneOf": [{ "required": ["project"] }, { "required": ["machineAccount"] }] }
+        ],
+        "properties": {
+          "user": { "type": "string", "minLength": 1, "description": "User email prefix (e.g., 'john.doe') from the roster." },
+          "group": { "type": "string", "minLength": 1, "description": "Group name from the roster." },
+          "project": { "type": "string", "minLength": 1, "description": "Project name from the secrets fixture." },
+          "machineAccount": { "type": "string", "minLength": 1, "description": "Machine account name from the secrets fixture." },
+          "read": { "const": true, "default": true, "description": "Read access. Every grant has it." },
+          "write": { "type": "boolean", "default": false, "description": "Write access." }
+        }
+      }
+    },
     "kdfIterations": {
       "type": "integer",
       "minimum": 5000,
@@ -819,7 +882,7 @@
         },
         "cipherTypes": {
           "type": "object",
-          "description": "Cipher type distribution for generated ciphers. Use 'preset' for a named distribution or specify custom weights per type.",
+          "description": "Cipher type distribution for generated ciphers. Personal ciphers use the same mix. Use 'preset' for a named distribution or specify custom weights per type.",
           "additionalProperties": false,
           "properties": {
             "preset": {
@@ -828,7 +891,8 @@
                 "realistic",
                 "loginOnly",
                 "documentationHeavy",
-                "developerFocused"
+                "developerFocused",
+                "allTypes"
               ],
               "description": "Named cipher type distribution. Mutually exclusive with custom weights."
             },

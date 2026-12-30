@@ -5,6 +5,7 @@ using Bit.Seeder.Data.Distributions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 
 namespace Bit.Seeder.Steps;
 
@@ -23,16 +24,28 @@ internal sealed class CreateUsersStep(
 {
     private const int _rsaPoolSize = 100;
 
+    /// <summary>
+    /// Invited, Accepted and Confirmed members, as <c>OrganizationUser_ReadOccupiedSmSeatCountByOrganizationId</c>
+    /// counts them. Revoked members don't.
+    /// </summary>
+    internal static int CountSeatOccupants(
+        int count,
+        bool realisticStatusMix,
+        Distribution<OrganizationUserStatusType>? statusMix = null) =>
+        ResolveStatusMix(count, realisticStatusMix, statusMix)
+            .GetCounts(count)
+            .Where(c => c.Value is OrganizationUserStatusType.Invited
+                or OrganizationUserStatusType.Accepted
+                or OrganizationUserStatusType.Confirmed)
+            .Sum(c => c.Count);
+
     public void Execute(SeederContext context)
     {
         var org = context.RequireOrganization();
         var orgKey = context.RequireOrgKey();
         var domain = context.RequireDomain();
 
-        var statusDistribution = statusMix
-            ?? (realisticStatusMix && count >= 10
-                ? UserStatusDistributions.Realistic
-                : UserStatusDistributions.AllConfirmed);
+        var statusDistribution = ResolveStatusMix(count, realisticStatusMix, statusMix);
 
         var password = context.Password;
         var kdfIterations = context.KdfIterations;
@@ -63,7 +76,7 @@ internal sealed class CreateUsersStep(
 
         var results = new (User User, OrganizationUser OrgUser, UserKeys Keys, bool IsConfirmed)[count];
 
-        progress?.Report(new PhaseStarted(SeederPhases.CreatingUsers, count));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CreatingUsers, count));
         var batchSize = Math.Max(1, count / 100);
 
         Parallel.For(
@@ -97,7 +110,7 @@ internal sealed class CreateUsersStep(
                 localTicked++;
                 if (progress is not null && localTicked >= batchSize)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingUsers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingUsers, localTicked));
                     localTicked = 0;
                 }
                 return localTicked;
@@ -106,7 +119,7 @@ internal sealed class CreateUsersStep(
             {
                 if (progress is not null && localTicked > 0)
                 {
-                    progress.Report(new PhaseAdvanced(SeederPhases.CreatingUsers, localTicked));
+                    progress.Report(new PhaseAdvancedEvent(PhaseNames.CreatingUsers, localTicked));
                 }
             });
 
@@ -115,12 +128,14 @@ internal sealed class CreateUsersStep(
         var hardenedOrgUserIds = new List<Guid>(count);
         var inactiveOrgUserIds = new List<Guid>();
         var userDigests = new List<EntityRegistry.UserDigest>(count);
+        var userCredentials = new List<SeededUserCredentials>(count);
 
         for (var i = 0; i < count; i++)
         {
             var r = results[i];
             users.Add(r.User);
             organizationUsers.Add(r.OrgUser);
+            userCredentials.Add(SeededUserCredentials.ForOrganizationMember(r.User, r.OrgUser, r.Keys));
 
             if (r.IsConfirmed)
             {
@@ -138,9 +153,19 @@ internal sealed class CreateUsersStep(
         context.Registry.HardenedOrgUserIds.AddRange(hardenedOrgUserIds);
         context.Registry.InactiveOrgUserIds.AddRange(inactiveOrgUserIds);
         context.Registry.UserDigests.AddRange(userDigests);
+        context.Registry.UserCredentials.AddRange(userCredentials);
 
-        progress?.Report(new PhaseCompleted(SeederPhases.CreatingUsers));
+        progress?.Report(new PhaseCompletedEvent(PhaseNames.CreatingUsers));
     }
+
+    private static Distribution<OrganizationUserStatusType> ResolveStatusMix(
+        int count,
+        bool realisticStatusMix,
+        Distribution<OrganizationUserStatusType>? statusMix) =>
+        statusMix
+            ?? (realisticStatusMix && count >= 10
+                ? UserStatusDistributions.Realistic
+                : UserStatusDistributions.AllConfirmed);
 
     private static bool StatusRequiresOrgKey(OrganizationUserStatusType status) =>
         status is OrganizationUserStatusType.Confirmed or OrganizationUserStatusType.Revoked;

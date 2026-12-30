@@ -195,14 +195,10 @@ public static class TwoFactorLoginTestHelpers
         var organizationUserRepository = factory.Services.GetRequiredService<IOrganizationUserRepository>();
         var orgUserPermissions =
             (permissions == null) ? null : JsonSerializer.Serialize(permissions, JsonHelpers.CamelCase);
-        var organizationUser = await organizationUserRepository.CreateAsync(new OrganizationUser
-        {
-            UserId = user.Id,
-            OrganizationId = organization.Id,
-            Status = OrganizationUserStatusType.Confirmed,
-            Type = OrganizationUserType.User,
-            Permissions = orgUserPermissions
-        });
+        var organizationUser = OrganizationUser.CreateConfirmed(organization.Id, user.Id, "test-key",
+            OrganizationUserType.User);
+        organizationUser.Permissions = orgUserPermissions;
+        await organizationUserRepository.CreateAsync(organizationUser);
 
         // Configure SSO
         var ssoConfigRepository = factory.Services.GetRequiredService<ISsoConfigRepository>();

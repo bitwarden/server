@@ -9,10 +9,17 @@ on:
         type: string
         description: "Identifier label for Datadog metrics"
         default: "server-load-test"
-      k6-test-path:
+      suite:
         type: string
-        description: "Path to load test files"
-        default: "perf/load/*.js"
+        description: "Suite name from perf/load/suites.json"
+        default: "weekly"
+      load-profile:
+        type: choice
+        description: "Load shape for every scenario in the suite"
+        default: "constant"
+        options:
+          - constant
+          - ramping
       k6-flags:
         type: string
         description: "Additional k6 flags"
@@ -39,7 +46,8 @@ env:
   AZURE_KEY_VAULT_SECRETS: DD-API-KEY, K6-CLIENT-ID, K6-AUTH-USER-EMAIL, K6-AUTH-USER-PASSWORD-HASH, K6-AUTH-CLIENT-ID, K6-AUTH-CLIENT-SECRET
   # Specify defaults for scheduled runs
   TEST_ID: ${{ inputs.test-id || 'server-load-test' }}
-  K6_TEST_PATH: ${{ inputs.k6-test-path || 'perf/load/*.js' }}
+  SUITE: ${{ inputs.suite || 'weekly' }}
+  LOAD_PROFILE: ${{ inputs.load-profile || 'constant' }}
   API_ENV_URL: ${{ inputs.api-env-url || 'https://api.qa.bitwarden.pw' }}
   IDENTITY_ENV_URL: ${{ inputs.identity-env-url || 'https://identity.qa.bitwarden.pw' }}
   CLIENT_VERSION: ${{ inputs.client-version || '2026.9.0' }}
@@ -96,8 +104,55 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Resolve suite
+        id: suite
+        working-directory: perf/load
+        run: |
+          if ! jq -e --arg suite "$SUITE" 'has($suite)' suites.json > /dev/null; then
+            echo "::error::Unknown suite. Valid suites: $(jq -r 'keys | join(", ")' suites.json)"
+            exit 1
+          fi
+
+          paths=$(jq -r --arg suite "$SUITE" '.[$suite][]' suites.json)
+          while IFS= read -r path; do
+            if [[ ! -f "$path" ]]; then
+              echo "::error::suites.json lists a file that does not exist: $path"
+              exit 1
+            fi
+          done <<< "$paths"
+
+          {
+            echo "paths<<EOF"
+            while IFS= read -r path; do
+              echo "perf/load/$path"
+            done <<< "$paths"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Set up k6
         uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
+
+      - name: Check every suite file starts
+        env:
+          API_URL: ${{ env.API_ENV_URL }}
+          IDENTITY_URL: ${{ env.IDENTITY_ENV_URL }}
+          CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-CLIENT-ID }}
+          AUTH_USER_EMAIL: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-EMAIL }}
+          AUTH_USER_PASSWORD_HASH: ${{ steps.get-kv-secrets.outputs.K6-AUTH-USER-PASSWORD-HASH }}
+          AUTH_CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-ID }}
+          AUTH_CLIENT_SECRET: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-SECRET }}
+          CLIENT_VERSION: ${{ env.CLIENT_VERSION }}
+          LOAD_PROFILE: ${{ env.LOAD_PROFILE }}
+          PATHS: ${{ steps.suite.outputs.paths }}
+        run: |
+          failed=0
+          while IFS= read -r path; do
+            if ! k6 inspect --include-system-env-vars "$path" > /dev/null; then
+              echo "::error::$path failed its startup check"
+              failed=1
+            fi
+          done <<< "$PATHS"
+          exit "$failed"
 
       - name: Run k6 tests
         uses: grafana/run-k6-action@4082a08c7e40cf6d65863911077dfb60ae0a4f04 # v1.5.0
@@ -114,9 +169,11 @@ jobs:
           AUTH_CLIENT_ID: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-ID }}
           AUTH_CLIENT_SECRET: ${{ steps.get-kv-secrets.outputs.K6-AUTH-CLIENT-SECRET }}
           CLIENT_VERSION: ${{ env.CLIENT_VERSION }}
+          LOAD_PROFILE: ${{ env.LOAD_PROFILE }}
         with:
           flags: >-
             --tag test-id=${{ env.TEST_ID }}
             -o opentelemetry
             ${{ inputs.k6-flags }}
-          path: ${{ env.K6_TEST_PATH }}
+          path: ${{ steps.suite.outputs.paths }}
+          inspect-flags: --include-system-env-vars

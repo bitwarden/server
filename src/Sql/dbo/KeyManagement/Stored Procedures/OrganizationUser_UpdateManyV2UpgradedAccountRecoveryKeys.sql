@@ -10,7 +10,8 @@ BEGIN
     DECLARE @OrganizationUserInput AS TABLE (
         [Id] UNIQUEIDENTIFIER PRIMARY KEY,
         [UserKeyId] VARCHAR(32),
-        [AccountRecoveryKey] VARCHAR(MAX)
+        [AccountRecoveryKey] VARCHAR(MAX),
+        [AccountRecoveryKeyContainedKeyId] VARCHAR(32)
     )
 
     DECLARE @Updated AS TABLE (
@@ -24,12 +25,14 @@ BEGIN
     SELECT
         [Id],
         [UserKeyId],
-        [AccountRecoveryKey]
+        [AccountRecoveryKey],
+        [AccountRecoveryKeyContainedKeyId]
     FROM OPENJSON(@OrganizationUserJson)
     WITH (
         [Id] UNIQUEIDENTIFIER '$.OrganizationUserId',
         [UserKeyId] VARCHAR(32) '$.UserKeyId',
-        [AccountRecoveryKey] VARCHAR(MAX) '$.AccountRecoveryKey'
+        [AccountRecoveryKey] VARCHAR(MAX) '$.AccountRecoveryKey',
+        [AccountRecoveryKeyContainedKeyId] VARCHAR(32) '$.AccountRecoveryKeyContainedKeyId'
     )
 
     -- The key id and the enrollment are checked in the statement, so a rotation or a withdrawal cannot slip in
@@ -38,6 +41,7 @@ BEGIN
         [dbo].[OrganizationUser]
     SET
         [ResetPasswordKey] = OUI.[AccountRecoveryKey],
+        [ResetPasswordKeyContainedKeyId] = OUI.[AccountRecoveryKeyContainedKeyId],
         [V2UpgradeToken] = NULL,
         [RevisionDate] = @RevisionDate
     OUTPUT

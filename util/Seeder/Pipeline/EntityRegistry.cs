@@ -1,4 +1,6 @@
-﻿namespace Bit.Seeder.Pipeline;
+﻿using Bit.Seeder.Models;
+
+namespace Bit.Seeder.Pipeline;
 
 /// <summary>
 /// Persistent cross-step reference store that survives bulk-commit flushes.
@@ -35,6 +37,16 @@ internal sealed class EntityRegistry
     /// </summary>
     /// <seealso cref="UserDigest"/>
     internal List<UserDigest> UserDigests { get; } = [];
+
+    /// <summary>
+    /// Login credentials of every seeded user, organization members of every status included.
+    /// </summary>
+    internal List<SeededUserCredentials> UserCredentials { get; } = [];
+
+    /// <summary>
+    /// Access tokens of every seeded machine account.
+    /// </summary>
+    internal List<SeededAccessToken> AccessTokens { get; } = [];
 
     /// <summary>
     /// Group IDs for collection-group assignment.
@@ -76,6 +88,21 @@ internal sealed class EntityRegistry
     /// Collection name → collection ID lookup for roster collections. Used by assignment steps to resolve collection references.
     /// </summary>
     internal Dictionary<string, Guid> FixtureCollectionNameToId { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Group name → group ID lookup for roster groups. Used by grant steps to resolve group references.
+    /// </summary>
+    internal Dictionary<string, Guid> FixtureGroupNameToId { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Project name → project ID lookup. Used by grant steps to resolve project references.
+    /// </summary>
+    internal Dictionary<string, Guid> ProjectNameToId { get; } = [];
+
+    /// <summary>
+    /// Machine account name → service account ID lookup. Used by grant steps to resolve machine account references.
+    /// </summary>
+    internal Dictionary<string, Guid> MachineAccountNameToId { get; } = [];
 
     /// <summary>
     /// Member count per group. Populated by the access-shape group step for grant weighting.
@@ -139,6 +166,8 @@ internal sealed class EntityRegistry
         HardenedOrgUserIds.Clear();
         InactiveOrgUserIds.Clear();
         UserDigests.Clear();
+        UserCredentials.Clear();
+        AccessTokens.Clear();
         GroupIds.Clear();
         CollectionIds.Clear();
         CipherIds.Clear();
@@ -147,6 +176,9 @@ internal sealed class EntityRegistry
         UserEmailPrefixToUserId.Clear();
         FixtureCipherNameToId.Clear();
         FixtureCollectionNameToId.Clear();
+        FixtureGroupNameToId.Clear();
+        ProjectNameToId.Clear();
+        MachineAccountNameToId.Clear();
         GroupMemberCounts.Clear();
         EveryoneGroupId = null;
         HotGroupIds.Clear();

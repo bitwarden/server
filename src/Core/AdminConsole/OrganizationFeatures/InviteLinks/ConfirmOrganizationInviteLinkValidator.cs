@@ -95,6 +95,7 @@ public class ConfirmOrganizationInviteLinkValidator(
         {
             Organization = organization,
             ExistingOrganizationUser = existingOrganizationUser,
+            AutoConfirmPolicyEnabled = joinRequirementsResult.AutoConfirmPolicyEnabled,
             AccountRecoveryAutoEnrollEnabled = accountRecoveryResult.AutoEnrollEnabled,
         };
     }

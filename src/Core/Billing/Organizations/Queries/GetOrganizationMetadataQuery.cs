@@ -3,8 +3,11 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Organizations.Models;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Billing.Services;
+using Bit.Core.Billing.Settings;
+using Bit.Core.Billing.Subscriptions.Schedules;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
+using Microsoft.Extensions.Options;
 using Stripe;
 
 namespace Bit.Core.Billing.Organizations.Queries;
@@ -15,10 +18,12 @@ public interface IGetOrganizationMetadataQuery
 }
 
 public class GetOrganizationMetadataQuery(
+    IOptions<BillingCapabilitySettings> billingCapabilitySettings,
     IGlobalSettings globalSettings,
     IOrganizationRepository organizationRepository,
     IPricingClient pricingClient,
-    ISubscriberService subscriberService) : IGetOrganizationMetadataQuery
+    ISubscriberService subscriberService,
+    ISubscriptionChangesBlockedQuery subscriptionChangesBlockedQuery) : IGetOrganizationMetadataQuery
 {
     public async Task<OrganizationMetadata?> Run(Organization organization)
     {
@@ -29,7 +34,8 @@ public class GetOrganizationMetadataQuery(
 
         var orgOccupiedSeats = await organizationRepository.GetOccupiedSeatCountByOrganizationIdAsync(organization.Id);
 
-        if (string.IsNullOrWhiteSpace(organization.GatewaySubscriptionId))
+        if (!billingCapabilitySettings.Value.HasPaymentProcessor ||
+            string.IsNullOrWhiteSpace(organization.GatewaySubscriptionId))
         {
             return OrganizationMetadata.Default with
             {
@@ -41,7 +47,7 @@ public class GetOrganizationMetadataQuery(
 
         var subscription = await subscriberService.GetSubscription(organization, new SubscriptionGetOptions
         {
-            Expand = ["discounts.source.coupon.applies_to"]
+            Expand = ["discounts.source.coupon.applies_to", "schedule"]
         });
 
         if (customer == null || subscription == null)
@@ -54,9 +60,12 @@ public class GetOrganizationMetadataQuery(
 
         var isOnSecretsManagerStandalone = await IsOnSecretsManagerStandalone(organization, customer, subscription);
 
+        var subscriptionChangesBlocked = await subscriptionChangesBlockedQuery.Run(organization, subscription);
+
         return new OrganizationMetadata(
             isOnSecretsManagerStandalone,
-            orgOccupiedSeats.Total);
+            orgOccupiedSeats.Total,
+            subscriptionChangesBlocked);
     }
 
     private async Task<bool> IsOnSecretsManagerStandalone(

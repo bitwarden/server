@@ -38,6 +38,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
     private static readonly string _mockEncryptedType2String2 =
         "2.06CDSJjTZaigYHUuswIq5A==|trxgZl2RCkYrrmCvGE9WNA==|w5p05eI5wsaYeSyWtsAPvBX63vj798kIMxBTfSB0BQg=";
     private static readonly string _mockEncryptedType7String = "7.AOs41Hd8OQiCPXjyJKCiDA==";
+    private static readonly string _mockUnsignedSharedKey = "4.06CDSJjTZaigYHUuswIq5A==";
     private static readonly string _mockEncryptedType7String2 = "7.Mi1iaXR3YXJkZW4tZGF0YQo=";
     private static readonly string _mockEncryptedType7WrappedSigningKey = "7.DRv74Kg1RSlFSam1MNFlGD==";
     private const string _mockKeyId = "0123456789abcdef0123456789abcdef";
@@ -964,7 +965,7 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
             new OrganizationUserAccountRecoveryRequestModel
             {
                 OrganizationId = organization.Id,
-                ResetPasswordKey = _mockEncryptedType2String2
+                ResetPasswordKey = _mockUnsignedSharedKey
             }
         ];
 
@@ -1281,8 +1282,15 @@ public class AccountsKeyManagementControllerTests : IClassFixture<ApiApplication
         await _factory.LoginWithNewAccount(ssoUserEmail);
         await _loginHelper.LoginAsync(ssoUserEmail);
 
-        await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
-            OrganizationUserType.User, userStatusType: userStatusType);
+        if (userStatusType == OrganizationUserStatusType.Invited)
+        {
+            await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, organization.Id, ssoUserEmail);
+        }
+        else
+        {
+            await OrganizationTestHelpers.CreateUserAsync(_factory, organization.Id, ssoUserEmail,
+                OrganizationUserType.User, userStatusType: userStatusType);
+        }
 
         return (ssoUserEmail, organization);
     }

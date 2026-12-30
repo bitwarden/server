@@ -19,8 +19,8 @@
             <table class="table table-striped table-hover">
                 <thead>
                     <tr>
-                        <th style="width: 50%;">Name</th>
-                        <th style="width: 50%;">Status</th>
+                        <th class="w-50">Name</th>
+                        <th class="w-50">Status</th>
                         <th>
                             @if (Model.Provider.Type == ProviderType.Reseller)
                             {
@@ -57,13 +57,13 @@
                                     <div class="float-end">
                                         @if (canEditProvider)
                                         {
-                                            <a href="#" class="text-danger float-end" onclick="return unlinkProvider('@Model.Provider.Id', '@providerOrganization.Id');">
+                                            <a href="#" class="text-danger float-end" data-unlink-provider-id="@Model.Provider.Id" data-unlink-id="@providerOrganization.Id">
                                                 Unlink provider
                                             </a>
                                         }
                                         @if (providerOrganization.Status == OrganizationStatusType.Pending)
                                         {
-                                            <a href="#" class="float-end me-3" onclick="return resendOwnerInvite('@providerOrganization.OrganizationId');">
+                                            <a href="#" class="float-end me-3" data-resend-owner-invite-id="@providerOrganization.OrganizationId">
                                                 Resend invitation
                                             </a>
                                         }

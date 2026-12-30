@@ -9,7 +9,6 @@ using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
-using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Test.Common.Helpers;
@@ -421,21 +420,9 @@ public class PoliciesControllerTests : IClassFixture<ApiApplicationFactory>, IAs
             Enabled = true
         });
 
-        // Create a user account and add them to the org in Invited status (but with UserId populated)
         var invitedEmail = $"integration-test{Guid.NewGuid()}@bitwarden.com";
         await _factory.LoginWithNewAccount(invitedEmail);
-
-        var userRepository = _factory.GetService<IUserRepository>();
-        var user = await userRepository.GetByEmailAsync(invitedEmail);
-
-        var organizationUserRepository = _factory.GetService<IOrganizationUserRepository>();
-        await organizationUserRepository.CreateAsync(new OrganizationUser
-        {
-            OrganizationId = _organization.Id,
-            UserId = user!.Id,
-            Type = OrganizationUserType.User,
-            Status = OrganizationUserStatusType.Invited
-        });
+        await OrganizationTestHelpers.CreateSsoJitProvisionedUserAsync(_factory, _organization.Id, invitedEmail);
 
         await _loginHelper.LoginAsync(invitedEmail);
 

@@ -19,12 +19,17 @@ BEGIN
         AND (@BeforeDate IS NOT NULL OR [Date] <= @EndDate)
         AND (@BeforeDate IS NULL OR [Date] < @BeforeDate)
         AND (
-            (@OrganizationId IS NULL AND [OrganizationId] IS NULL)
-            OR (@OrganizationId IS NOT NULL AND [OrganizationId] = @OrganizationId)
-        )
-        AND (
-            (@UserId IS NULL AND [UserId] IS NULL)
-            OR (@UserId IS NOT NULL AND [UserId] = @UserId)
+            -- An organization item's events are scoped by the organization alone. Some of them carry a
+            -- UserId (for example, PAM events record the requester), and they still belong to the item.
+            (@OrganizationId IS NOT NULL AND [OrganizationId] = @OrganizationId)
+            OR (
+                @OrganizationId IS NULL
+                AND [OrganizationId] IS NULL
+                AND (
+                    (@UserId IS NULL AND [UserId] IS NULL)
+                    OR (@UserId IS NOT NULL AND [UserId] = @UserId)
+                )
+            )
         )
         AND [CipherId]  = @CipherId
     ORDER BY [Date] DESC

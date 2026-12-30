@@ -219,6 +219,7 @@ public class ApplyOrganizationUserV2UpgradesCommandTests
         {
             OrganizationUserId = organizationUserId,
             UserKeyId = userKeyId,
-            AccountRecoveryKey = accountRecoveryKey
+            AccountRecoveryKey = accountRecoveryKey,
+            AccountRecoveryKeyContainedKeyId = accountRecoveryKey is null ? null : userKeyId
         };
 }

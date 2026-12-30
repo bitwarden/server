@@ -62,7 +62,7 @@ public static class RecipeBuilderMemberExtensions
             builder.HasRosterUsers = true;
 
             var roster = reader.Read<SeedRoster>($"rosters.{fixture}");
-            if (roster.Users.Any(u => string.Equals(u.Role, "owner", StringComparison.OrdinalIgnoreCase)))
+            if (roster.HasOwner)
             {
                 builder.HasRosterOwner = true;
             }

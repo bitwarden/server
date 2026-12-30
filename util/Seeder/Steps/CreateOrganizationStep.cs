@@ -56,6 +56,9 @@ internal sealed class CreateOrganizationStep : IStep
         OrganizationOverrides? overrides = null) =>
         new(null, name, domain, seats, planType, overrides);
 
+    internal static int ResolveSeats(int? seats, PlanType planType, string domain) =>
+        seats ?? PlanFeatures.GenerateRealisticSeatCount(planType, domain);
+
     public void Execute(SeederContext context)
     {
         string name, domain;
@@ -78,7 +81,7 @@ internal sealed class CreateOrganizationStep : IStep
             name = nameOverride;
         }
 
-        var seats = _seats ?? PlanFeatures.GenerateRealisticSeatCount(_planType, domain);
+        var seats = ResolveSeats(_seats, _planType, domain);
         var orgKeys = RustSdkService.GenerateOrganizationKeys();
         var organization = OrganizationSeeder.Create(
             new OrganizationSeed

@@ -1,4 +1,6 @@
 ﻿using Bit.Api.Models.Response;
+using Bit.Core.Billing.Enums;
+using Bit.Core.Billing.Pricing.NoPaymentProcessor;
 using Bit.Core.Test.Billing.Mocks.Plans;
 using Xunit;
 
@@ -19,6 +21,15 @@ public class PlanResponseModelTests
         Assert.NotNull(model.PrivilegedControls);
         Assert.Equal(expectedStripeSeatPlanId, model.PrivilegedControls.StripeSeatPlanId);
         Assert.Equal(expectedSeatPrice, model.PrivilegedControls.SeatPrice);
+    }
+
+    [Fact]
+    public void Constructor_StaticEnterpriseAnnuallyPlan_LeavesPrivilegedControlsNull()
+    {
+        var model = new PlanResponseModel(new StaticEnterpriseAnnuallyPlan(), includePrivilegedControls: true);
+
+        Assert.Equal(PlanType.EnterpriseAnnually, model.Type);
+        Assert.Null(model.PrivilegedControls);
     }
 
     [Fact]

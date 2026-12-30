@@ -1,4 +1,5 @@
 ﻿using Bit.Seeder.Models;
+using Bit.Seeder.Progress;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bit.Seeder.Pipeline;
@@ -72,24 +73,33 @@ internal sealed class RecipeExecutor
             context.Ciphers.Count,
             context.Folders.Count,
             context.SsoIdentifier,
+            SeedCredentials.From(
+                context.Organization,
+                context.OrganizationApiKey,
+                context.OrgKeys?.Key,
+                context.Registry.UserCredentials,
+                context.Registry.AccessTokens),
             context.Owner?.GatewayCustomerId,
-            context.Owner?.GatewaySubscriptionId);
+            context.Owner?.GatewaySubscriptionId,
+            context.Projects.Count,
+            context.Secrets.Count,
+            context.ServiceAccounts.Count);
 
         var progress = context.Progress;
-        progress?.Report(new PhaseStarted(SeederPhases.CommittingToDatabase, null));
+        progress?.Report(new PhaseStartedEvent(PhaseNames.CommittingToDatabase, null));
         try
         {
             _committer.Commit(context);
         }
         finally
         {
-            progress?.Report(new PhaseCompleted(SeederPhases.CommittingToDatabase));
+            progress?.Report(new PhaseCompletedEvent(PhaseNames.CommittingToDatabase));
         }
 
         var postCommit = steps.Where(s => s.IsPostCommit).ToList();
         if (postCommit.Count > 0)
         {
-            progress?.Report(new PhaseStarted(SeederPhases.PostCommit, null));
+            progress?.Report(new PhaseStartedEvent(PhaseNames.PostCommit, null));
             try
             {
                 foreach (var step in postCommit)
@@ -99,7 +109,7 @@ internal sealed class RecipeExecutor
             }
             finally
             {
-                progress?.Report(new PhaseCompleted(SeederPhases.PostCommit));
+                progress?.Report(new PhaseCompletedEvent(PhaseNames.PostCommit));
             }
         }
 

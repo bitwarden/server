@@ -27,8 +27,8 @@ ORG_ID=${1:-$(q "SELECT TOP 1 CAST(Id AS VARCHAR(36)) FROM dbo.Organization WHER
 ORG_NAME=$(q "SELECT [Name] FROM dbo.Organization WHERE Id = '$ORG_ID'")
 MANGLE_PREFIX=${ORG_NAME%-Sterling Cooper}
 # user43 reaches some items through more than one path, so COUNT(*) and COUNT(DISTINCT Id) differ
-PROBE_USER_EMAIL="${MANGLE_PREFIX}+user43@sterlingcooper.example"
-PERM_PROBE_USER_EMAIL="${MANGLE_PREFIX}+user90@sterlingcooper.example"
+PROBE_USER_EMAIL="user43+${MANGLE_PREFIX}@sterlingcooper.example"
+PERM_PROBE_USER_EMAIL="user90+${MANGLE_PREFIX}@sterlingcooper.example"
 
 # Hand-curated grading text, kept verbatim so a rerun preserves it
 PERSONAL_GRADING_NOTE="Prompt says 'own in total' — ambiguous. Either value passes when the run states its interpretation. Ambiguity found during iteration-1; rubric applied identically to both configs."

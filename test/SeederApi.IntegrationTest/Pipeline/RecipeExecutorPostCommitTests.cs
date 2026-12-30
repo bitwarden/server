@@ -5,6 +5,7 @@ using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder;
 using Bit.Seeder.Pipeline;
+using Bit.Seeder.Progress;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceCollection _services = new();
     private readonly List<Observation> _log = [];
-    private readonly List<SeederProgressEvent> _events = [];
+    private readonly List<ProgressEvent> _events = [];
 
     private ServiceProvider? _provider;
 
@@ -39,7 +40,7 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
         _services.AddDbContext<DatabaseContext>(opts => opts.UseSqlite(_connection));
         _services.AddAutoMapper(typeof(UserRepository));
         _services.AddSingleton(new SeederSettings());
-        _services.AddSingleton<IProgress<SeederProgressEvent>>(new RecordingProgress(_events));
+        _services.AddSingleton<IProgress<ProgressEvent>>(new RecordingProgress(_events));
     }
 
     public void Dispose()
@@ -179,8 +180,8 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
         await BuildExecutor().ExecuteAsync();
 
         Assert.Collection(_events,
-            e => Assert.Equal(new PhaseStarted(SeederPhases.CommittingToDatabase, null), e),
-            e => Assert.Equal(new PhaseCompleted(SeederPhases.CommittingToDatabase), e));
+            e => Assert.Equal(new PhaseStartedEvent(PhaseNames.CommittingToDatabase, null), e),
+            e => Assert.Equal(new PhaseCompletedEvent(PhaseNames.CommittingToDatabase), e));
     }
 
     [Fact]
@@ -212,7 +213,9 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
         var committer = new BulkCommitter(
             _provider.GetRequiredService<DatabaseContext>(),
             _provider.GetRequiredService<IMapper>(),
-            disableDataProtection: false);
+            disableDataProtection: false,
+            manglingEnabled: true,
+            playId: null);
 
         return new RecipeExecutor(_recipe, _provider, committer);
     }
@@ -256,9 +259,9 @@ public sealed class RecipeExecutorPostCommitTests : IDisposable
                 context.Owner?.Id);
     }
 
-    private sealed class RecordingProgress(List<SeederProgressEvent> events) : IProgress<SeederProgressEvent>
+    private sealed class RecordingProgress(List<ProgressEvent> events) : IProgress<ProgressEvent>
     {
-        public void Report(SeederProgressEvent value) => events.Add(value);
+        public void Report(ProgressEvent value) => events.Add(value);
     }
 
     private sealed class RecordingStep(string label, List<Observation> log, Action<SeederContext>? stage = null) : IStep

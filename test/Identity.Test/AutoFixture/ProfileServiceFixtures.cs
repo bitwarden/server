@@ -18,8 +18,8 @@ internal class ProfileDataRequestContextCustomization : ICustomization
                 new Claim("name", "Test User"),
                 new Claim("email", "test@example.com")
             ])))
-            .With(o => o.Client, new Client { ClientId = "web" })
-            .With(o => o.ValidatedRequest, () => null)
+            .With(o => o.Application, new Client { ClientId = "web" })
+            .With(o => o.ProtocolRequest, () => null)
             .With(o => o.RequestedResources, new ResourceValidationResult())
             .With(o => o.IssuedClaims, [])
             .Without(o => o.Caller));
@@ -43,7 +43,7 @@ internal class IsActiveContextCustomization : ICustomization
                 new Claim("sub", Guid.NewGuid().ToString()),
                 new Claim(Claims.SecurityStamp, "test-security-stamp")
             ])))
-            .With(o => o.Client, new Client { ClientId = "web" })
+            .With(o => o.Application, new Client { ClientId = "web" })
             .With(o => o.IsActive, false)
             .Without(o => o.Caller));
     }

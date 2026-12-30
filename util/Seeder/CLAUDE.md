@@ -31,6 +31,7 @@ Need to create test data?
 ├─ ONE cipher from a SeedVaultItem? → CipherSeed.FromSeedItem() + {Type}CipherSeeder.Create()
 ├─ MANY entities as cohesive operation? → Recipe or Pipeline
 ├─ Flexible preset-based seeding? → Pipeline (RecipeBuilder + Steps)
+├─ Existing preset over HTTP? → PresetScene (SeederApi)
 ├─ Complete test scenario with ID mangling? → Scene
 ├─ READ existing seeded data? → Query
 └─ Plaintext or encrypted cipher DTO? → Model (Factories/CipherEncryption.cs encrypts)
@@ -50,12 +51,20 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 - **RecipeExecutor**: Awaits steps sequentially, captures statistics, commits via BulkCommitter, then runs any post-commit steps
 - **RecipeOrchestrator**: Orchestrates recipe building and execution (from presets or options)
 - **SeederDependencies** (`Options/`): one record of the infrastructure services that `OrganizationRecipe`, `IndividualUserRecipe`, and the Orchestrator take instead of loose parameters. `ILicensingService` and the two Stripe billing services are factories: `LicensingService` throws on construction when the licensing certificate cannot be loaded, and only commands that opt into billing should build the billing DI graph. The CLI builds the record via `SeederServiceFactory.Create(...).ToDependencies()`. Add new optional services as `init` properties rather than growing the positional list.
+- **Play tracking**: BulkCopy bypasses the repository decorators that record `PlayItem` rows. When `SeederDependencies.PlayId` is set, `BulkCommitter` inserts them itself, right after the organization and the users, so a commit that fails later still leaves a play that can be deleted. `PresetScene` sets it; the CLI doesn't.
+- **Unmangled repeats**: with mangling off, `BulkCommitter` throws before its first insert when a seeded email already exists.
 
 **Keep both step interfaces; don't unify them into one async contract.** Collapsing to one `Task ExecuteAsync(SeederContext)` costs: rewrite every step class in `Steps/` plus the step test doubles in `test/SeederApi.IntegrationTest/`; force every `.Execute(context)` site in `test/SeederApi.IntegrationTest/Steps/` to `await`, their test methods to `async`; and `TreatWarningsAsErrors` is on repo-wide (`Directory.Build.props`), so CS1998 makes `async` without `await` a build error, which means every sync step needs `return Task.CompletedTask`. The split costs less: two-arm union in `OrderedStep`, `object`-typed `Inner`, one duplicated `RecipeBuilder` registration. `IScene` and `IQuery` differ: each has one `Task`-returning method and no sync twin.
 
-**Fixture/preset separation**: Fixtures (organizations, rosters, ciphers) are independent and never reference each other. The preset is the only layer that composes fixtures and defines cross-cutting relationships (folder assignments, favorites). See `Seeds/docs/architecture.md`.
+**Fixture/preset separation**: Fixtures (organizations, rosters, ciphers, secrets) are independent and never reference each other. The preset is the only layer that composes fixtures and defines cross-cutting relationships (folder assignments, favorites). See `Seeds/docs/architecture.md`.
 
-**Step order**: steps run in the order the builder registers them. `Pipeline/PresetLoader.cs` sets it for presets, and `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
+**Step order**: steps run in the order the builder registers them. `OrganizationPresetRegistrations.InStepOrder` (`Pipeline/Presets/`) sets it for organization presets, and the order of the builder calls inside each `Register` sets it within a block. `Pipeline/PresetLoader.cs` adds the Stripe step last and sets the order for individual presets. `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
+
+**Preset blocks**: each organization preset block has one class in `Pipeline/Presets/` that implements `IPresetRegistration`. Its rules go in `Validate`, its steps in `Register`, and its JSON keys in `OrganizationOnlyFields`, so an individual preset that sets them is rejected. To add a block, add the class and one line in `OrganizationPresetRegistrations`; don't add block code to `PresetLoader` or `PresetValidator`. A value that two or more registrations need goes on `OrganizationPreset`. A block that needs generated data also goes in the `GeneratorRegistration` condition. Test the rules through `PresetValidator.Validate` in `PresetValidatorTests`.
+
+**Organization opt-ins**: a new organization feature or subscription setting goes on `OrganizationOverrides`, as `UsePam` and `SecretsManager` do. Don't add a parameter to `CreateOrganizationStep` and the builder methods for it.
+
+**Output streams**: stdout carries only the CLI result, which is the summary rows or the `--output json` credentials document. A step never writes to stdout, and the CLI's logger writes to stderr, so a later change must not send either back to stdout.
 
 **Individual user presets** use the Pipeline with `CreateIndividualUserStep` (no org, no groups, no collections). These presets live in `Seeds/fixtures/presets/individual/` and are identified by having a `"user"` key instead of `"organization"`. They support `folderNames`, `folderAssignments`, and `favoriteAssignments` for fixture-driven personal vault organization. See `Seeds/docs/presets.md` for the catalog.
 
@@ -63,7 +72,7 @@ See `Pipeline/` folder for implementation.
 
 ## Parallelism
 
-Steps execute sequentially (phase order preserved by RecipeExecutor). Async steps are awaited one at a time and MUST NOT be batched with `Task.WhenAll`, because each step reads state written by the ones before it. Within a step, `CreateUsersStep`, `GeneratePersonalCiphersStep` and `CreateDefaultCollectionsStep` use `Parallel.For` internally for CPU-bound Rust FFI work (key generation, encryption).
+Steps execute sequentially (phase order preserved by RecipeExecutor). Async steps are awaited one at a time and MUST NOT be batched with `Task.WhenAll`, because each step reads state written by the ones before it. Within a step, `CreateUsersStep`, `CreateRosterStep`, `GeneratePersonalCiphersStep` and `CreateDefaultCollectionsStep` use `Parallel.For` internally for CPU-bound Rust FFI work (key generation, encryption).
 
 **Thread-safety requirements:**
 
@@ -107,7 +116,7 @@ Density-aware steps accept an optional `DensityProfile` that controls relationsh
 
 A preset with an `accessShape` block (the `scale.*-migrated-cyberdyne*` presets) replaces the density group, collection and
 cipher-assignment algorithms with `CreateShapedGroupsStep` and `CreateShapedCollectionsStep`. Presets without
-`accessShape` are unchanged. `PresetValidator.ValidateAccessShape` rejects density settings the shape would ignore;
+`accessShape` are unchanged. `AccessRegistration` rejects density settings the shape would ignore;
 cipher types, permissions and orphan/archive/delete rates still apply. Shaped loops fail the run if they fall more
 than 1% short of a preset target (`ShapeTargets`).
 
@@ -115,7 +124,7 @@ Design, knobs and calibration: `Seeds/docs/access-shape.md`.
 
 ## Regression Testing
 
-Changes to `Factories/`, `Steps/`, `Scenes/`, or `Recipes/` need a regression pass against a live local SQL Server database. `Seeds/docs/regression.md` maps each changed path to the preset that reaches it and the assertion that proves it, and lists the known non-regressions. The `live-testing-seeder-changes` skill drives the pass: the CLI, the SeederApi, SQL through `exploring-bitwarden-data`, and the web vault through the Playwright MCP.
+Changes to `Data/`, `Factories/`, `Pipeline/`, `Steps/`, `Scenes/`, or `Recipes/` need a regression pass against a live local SQL Server database. `Seeds/docs/regression.md` maps each changed path to the preset that reaches it and the assertion that proves it, and lists the known non-regressions. The `live-testing-seeder-changes` skill drives the pass: the CLI, the SeederApi, SQL through `exploring-bitwarden-data`, and the web vault through the Playwright MCP.
 
 ## Data/ File Organization
 
@@ -127,12 +136,12 @@ New files under `Data/` belong in the matching subfolder (`Distributions/`, `Enu
 
 Recipes follow strict rules:
 
-1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need.
-2. A Recipe SHALL have one public entry-point name: `Seed()` when synchronous, `SeedAsync()` when it returns `Task`/`Task<T>`. Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) are async; the direct-to-database Recipes (`CollectionsRecipe`, `GroupsRecipe`, `OrganizationDomainRecipe`, `OrganizationWithUsersRecipe`) remain synchronous.
+1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need. `ProviderRecipe` saves through repositories, so it takes those repositories and the services it needs.
+2. A Recipe SHALL have one public entry-point name: `Seed()` when synchronous, `SeedAsync()` when it returns `Task`/`Task<T>`. Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) and `ProviderRecipe` are async; the direct-to-database Recipes (`CollectionsRecipe`, `GroupsRecipe`, `OrganizationDomainRecipe`, `OrganizationWithUsersRecipe`) remain synchronous.
 3. A Recipe MUST produce one cohesive result
 4. A Recipe MAY overload that entry point with different parameters
 5. A Recipe SHALL use private helper methods for internal steps
-6. A Recipe SHALL use BulkCopy for performance when creating multiple entities
+6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception: it writes a handful of rows
 7. A Pipeline-backed Recipe SHALL create entities through `RecipeOrchestrator` steps, which compose Factories
 8. A Recipe SHALL NOT expose implementation details as public methods
 

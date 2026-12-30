@@ -1,5 +1,5 @@
 ﻿using System.Net;
-using Bit.SeederApi.IntegrationTest.ApplicationFactories;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Bit.SeederApi.Models.Request;
 using Bit.Test.Common.Helpers;
 using Xunit;
