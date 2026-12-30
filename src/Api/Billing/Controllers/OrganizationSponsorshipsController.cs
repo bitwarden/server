@@ -175,7 +175,9 @@ public class OrganizationSponsorshipsController : Controller
         var isFreeFamilyPolicyEnabled = false;
         string sponsoringOrganizationName = null;
         var (isValid, sponsorship) = await _validateRedemptionTokenCommand.ValidateRedemptionTokenAsync(sponsorshipToken, (await CurrentUser).Email);
-        if (isValid && sponsorship.SponsoringOrganizationId.HasValue)
+        // An offer whose sponsoring organization no longer exists cannot be redeemed.
+        isValid = isValid && sponsorship.SponsoringOrganizationId.HasValue;
+        if (isValid)
         {
             var policy = await _policyQuery.RunAsync(sponsorship.SponsoringOrganizationId.Value,
                 PolicyType.FreeFamiliesSponsorshipPolicy);
@@ -226,19 +228,25 @@ public class OrganizationSponsorshipsController : Controller
             throw new BadRequestException("Can only redeem sponsorship for an organization you own.");
         }
 
-        if (sponsorship.SponsoringOrganizationId.HasValue)
+        if (!sponsorship.SponsoringOrganizationId.HasValue)
         {
-            var freeFamiliesSponsorshipPolicy = await _policyQuery.RunAsync(
-                sponsorship.SponsoringOrganizationId.Value, PolicyType.FreeFamiliesSponsorshipPolicy);
+            _logger.LogWarning(
+                "Sponsorship redemption failed: sponsorship has no sponsoring organization. SponsoredOrganizationId={SponsoredOrganizationId}, SponsorshipId={SponsorshipId}",
+                model.SponsoredOrganizationId,
+                sponsorship.Id);
+            throw new BadRequestException("This sponsorship offer is no longer valid.");
+        }
 
-            if (freeFamiliesSponsorshipPolicy.Enabled)
-            {
-                _logger.LogWarning(
-                    "Sponsorship redemption failed: Free Families sponsorship has been disabled by org admin policy. SponsoredOrganizationId={SponsoredOrganizationId}, SponsorshipId={SponsorshipId}",
-                    model.SponsoredOrganizationId,
-                    sponsorship.Id);
-                throw new BadRequestException("Free Bitwarden Families sponsorship has been disabled by your organization administrator.");
-            }
+        var freeFamiliesSponsorshipPolicy = await _policyQuery.RunAsync(
+            sponsorship.SponsoringOrganizationId.Value, PolicyType.FreeFamiliesSponsorshipPolicy);
+
+        if (freeFamiliesSponsorshipPolicy.Enabled)
+        {
+            _logger.LogWarning(
+                "Sponsorship redemption failed: Free Families sponsorship has been disabled by org admin policy. SponsoredOrganizationId={SponsoredOrganizationId}, SponsorshipId={SponsorshipId}",
+                model.SponsoredOrganizationId,
+                sponsorship.Id);
+            throw new BadRequestException("Free Bitwarden Families sponsorship has been disabled by your organization administrator.");
         }
 
         await _setUpSponsorshipCommand.SetUpSponsorshipAsync(
