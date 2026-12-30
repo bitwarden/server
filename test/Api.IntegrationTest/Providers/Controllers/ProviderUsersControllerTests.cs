@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Text.Json;
 using Bit.Api.IntegrationTest.Factories;
 using Bit.Api.IntegrationTest.Helpers;
 using Bit.Core.AdminConsole.Entities.Provider;
@@ -151,5 +152,27 @@ public class ProviderUsersControllerTests : IClassFixture<ApiApplicationFactory>
         await _loginHelper.LoginAsync(_providerAdminEmail);
         var response = await _client.GetAsync($"providers/{_provider.Id}/users/{otherProviderUser.Id}");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task BulkDelete_OwnMembership_ReturnsErrorAndKeepsMembership()
+    {
+        var callerEmail = $"{Guid.NewGuid()}@test.com";
+        await _factory.LoginWithNewAccount(callerEmail);
+        var callerMembership = await ProviderTestHelpers.CreateProviderUserAsync(
+            _factory, _provider.Id, callerEmail, ProviderUserType.ProviderAdmin);
+        await _loginHelper.LoginAsync(callerEmail);
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"providers/{_provider.Id}/users")
+        {
+            Content = JsonContent.Create(new { Ids = new[] { callerMembership.Id } })
+        };
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var result = Assert.Single(body.RootElement.GetProperty("data").EnumerateArray());
+        Assert.Equal("You cannot remove yourself.", result.GetProperty("error").GetString());
+        Assert.NotNull(await _factory.GetService<IProviderUserRepository>().GetByIdAsync(callerMembership.Id));
     }
 }
