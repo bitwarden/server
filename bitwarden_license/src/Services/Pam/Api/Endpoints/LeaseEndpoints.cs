@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.Services.Pam.Api.Endpoints.Handlers;
+﻿using Bit.Services.Pam.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Api.Models.Request;
 
 namespace Bit.Services.Pam.Api.Endpoints;
@@ -14,23 +13,23 @@ internal static class LeaseEndpoints
     {
         group.WithTags("Leases");
 
-        group.MapGet("active", (LeaseEndpointsHandler handler, ClaimsPrincipal user) => handler.GetActive(user))
+        group.MapGet("active", (LeaseEndpointsHandler handler) => handler.GetActive())
             .WithName("Pam_Leases_GetActive");
 
-        group.MapGet("mine", (LeaseEndpointsHandler handler, ClaimsPrincipal user) => handler.GetMine(user))
+        group.MapGet("mine", (LeaseEndpointsHandler handler) => handler.GetMine())
             .WithName("Pam_Leases_GetMine");
 
         group.MapPost("{id:guid}/revoke",
-            async (Guid id, AccessLeaseRevokeRequestModel model, LeaseEndpointsHandler handler, ClaimsPrincipal user) =>
+            async (Guid id, AccessLeaseRevokeRequestModel model, LeaseEndpointsHandler handler) =>
             {
-                await handler.Revoke(user, id, model);
+                await handler.Revoke(id, model);
                 return TypedResults.NoContent();
             })
             .WithName("Pam_Leases_Revoke");
 
         group.MapPost("{id:guid}/extend",
-            (Guid id, AccessLeaseExtensionRequestModel model, LeaseEndpointsHandler handler, ClaimsPrincipal user) =>
-                handler.Extend(user, id, model))
+            (Guid id, AccessLeaseExtensionRequestModel model, LeaseEndpointsHandler handler) =>
+                handler.Extend(id, model))
             .WithName("Pam_Leases_Extend");
 
         return group;

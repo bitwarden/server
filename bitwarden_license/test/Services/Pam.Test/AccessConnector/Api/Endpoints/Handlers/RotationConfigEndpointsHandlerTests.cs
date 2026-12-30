@@ -1,6 +1,5 @@
-﻿using System.Security.Claims;
-using Bit.Core.Exceptions;
-using Bit.Core.Services;
+﻿using Bit.Core.Exceptions;
+using Bit.CurrentUser;
 using Bit.Pam.Entities;
 using Bit.Pam.Models;
 using Bit.Pam.Repositories;
@@ -32,23 +31,23 @@ public class RotationConfigEndpointsHandlerTests
         SetCanEdit(sutProvider, organizationId, model.CipherId, false);
 
         await Assert.ThrowsAsync<NotFoundException>(
-            () => sutProvider.Sut.Post(new ClaimsPrincipal(), organizationId, model));
+            () => sutProvider.Sut.Post(organizationId, model));
 
         Assert.Empty(sutProvider.GetDependency<ICreateRotationConfigCommand>().ReceivedCalls());
     }
 
     [Theory, BitAutoData]
     public async Task Post_CipherEditable_CreatesTheConfig(
-        Guid organizationId, CreateRotationConfigRequestModel model, PamRotationConfigDetails details,
+        Guid organizationId, Guid userId, CreateRotationConfigRequestModel model, PamRotationConfigDetails details,
         SutProvider<RotationConfigEndpointsHandler> sutProvider)
     {
         SetCanEdit(sutProvider, organizationId, model.CipherId, true);
-        SetUpWrites(sutProvider, details);
+        SetUpWrites(sutProvider, userId, details);
 
-        await sutProvider.Sut.Post(new ClaimsPrincipal(), organizationId, model);
+        await sutProvider.Sut.Post(organizationId, model);
 
         await sutProvider.GetDependency<ICreateRotationConfigCommand>().Received(1).CreateAsync(
-            organizationId, Arg.Any<Guid>(), model.CipherId, model.TargetSystemId, model.SealedData,
+            organizationId, userId, model.CipherId, model.TargetSystemId, model.SealedData,
             model.WrappedKey, model.ScheduleCron, model.RotateOnAccessEnd);
     }
 
@@ -117,16 +116,18 @@ public class RotationConfigEndpointsHandlerTests
     [BitAutoData(nameof(RotationConfigEndpointsHandler.RecordManual))]
     [BitAutoData(nameof(RotationConfigEndpointsHandler.Delete))]
     public async Task ConfigWrite_CipherEditable_RunsTheCommand(
-        string write, PamRotationConfig config, PamRotationConfigDetails details,
+        string write, Guid userId, PamRotationConfig config, PamRotationConfigDetails details,
         SutProvider<RotationConfigEndpointsHandler> sutProvider)
     {
         sutProvider.GetDependency<IPamRotationConfigRepository>().GetByIdAsync(config.Id).Returns(config);
         SetCanEdit(sutProvider, config.OrganizationId, config.CipherId, true);
-        SetUpWrites(sutProvider, details);
+        SetUpWrites(sutProvider, userId, details);
 
         await InvokeAsync(sutProvider.Sut, write, config.OrganizationId, config.Id);
 
-        Assert.Single(CommandFor(sutProvider, write).ReceivedCalls());
+        var call = Assert.Single(CommandFor(sutProvider, write).ReceivedCalls());
+        // Every config write command takes the organization id, then the acting user id.
+        Assert.Equal(userId, call.GetArguments()[1]);
     }
 
     private static void SetCanEdit(
@@ -139,9 +140,9 @@ public class RotationConfigEndpointsHandlerTests
 
     /// <summary>Lets a write reach its command and re-read the detail view.</summary>
     private static void SetUpWrites(
-        SutProvider<RotationConfigEndpointsHandler> sutProvider, PamRotationConfigDetails details)
+        SutProvider<RotationConfigEndpointsHandler> sutProvider, Guid userId, PamRotationConfigDetails details)
     {
-        sutProvider.GetDependency<IUserService>().GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(Guid.NewGuid());
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         sutProvider.GetDependency<ICreateRotationConfigCommand>()
             .CreateAsync(default, default, default, default, default!, default!, default, default)
             .ReturnsForAnyArgs(details);
@@ -155,16 +156,15 @@ public class RotationConfigEndpointsHandlerTests
 
     private static Task InvokeAsync(RotationConfigEndpointsHandler handler, string write, Guid orgId, Guid id)
     {
-        var user = new ClaimsPrincipal();
         return write switch
         {
             nameof(RotationConfigEndpointsHandler.Put) =>
-                handler.Put(user, orgId, id, new UpdateRotationConfigRequestModel { SealedData = "sealed" }),
-            nameof(RotationConfigEndpointsHandler.Pause) => handler.Pause(user, orgId, id),
-            nameof(RotationConfigEndpointsHandler.Resume) => handler.Resume(user, orgId, id),
-            nameof(RotationConfigEndpointsHandler.Rotate) => handler.Rotate(user, orgId, id),
-            nameof(RotationConfigEndpointsHandler.RecordManual) => handler.RecordManual(user, orgId, id),
-            nameof(RotationConfigEndpointsHandler.Delete) => handler.Delete(user, orgId, id),
+                handler.Put(orgId, id, new UpdateRotationConfigRequestModel { SealedData = "sealed" }),
+            nameof(RotationConfigEndpointsHandler.Pause) => handler.Pause(orgId, id),
+            nameof(RotationConfigEndpointsHandler.Resume) => handler.Resume(orgId, id),
+            nameof(RotationConfigEndpointsHandler.Rotate) => handler.Rotate(orgId, id),
+            nameof(RotationConfigEndpointsHandler.RecordManual) => handler.RecordManual(orgId, id),
+            nameof(RotationConfigEndpointsHandler.Delete) => handler.Delete(orgId, id),
             _ => throw new ArgumentOutOfRangeException(nameof(write)),
         };
     }

@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.Core.Services;
+﻿using Bit.CurrentUser;
 using Bit.HttpExtensions;
 using Bit.Services.Pam.AccessConnector.Api.Models.Request;
 using Bit.Services.Pam.AccessConnector.Api.Models.Response;
@@ -13,7 +12,7 @@ namespace Bit.Services.Pam.AccessConnector.Api.Endpoints.Handlers;
 /// <c>ManageAccessConnectorRequirement</c>. The commands check the plan and edit access.
 /// </summary>
 public class AccessConnectorEndpointsHandler(
-    IUserService userService,
+    ICurrentUserContext currentUserContext,
     IListAccessConnectorsQuery listAccessConnectorsQuery,
     IGetAccessConnectorDetailsQuery getAccessConnectorDetailsQuery,
     IRegisterAccessConnectorCommand registerAccessConnectorCommand,
@@ -36,40 +35,40 @@ public class AccessConnectorEndpointsHandler(
     }
 
     public async Task<RegisterAccessConnectorResponseModel> Post(
-        ClaimsPrincipal user, Guid orgId, RegisterAccessConnectorRequestModel model)
+        Guid orgId, RegisterAccessConnectorRequestModel model)
     {
         var result = await registerAccessConnectorCommand.RegisterAsync(
-            orgId, userService.GetProperUserId(user)!.Value, model.Name, model.EncryptedPayload, model.Key);
+            orgId, currentUserContext.UserId, model.Name, model.EncryptedPayload, model.Key);
         return new RegisterAccessConnectorResponseModel(result);
     }
 
-    public async Task Enable(ClaimsPrincipal user, Guid orgId, Guid id)
+    public async Task Enable(Guid orgId, Guid id)
     {
         await setAccessConnectorStatusCommand.SetStatusAsync(
-            orgId, userService.GetProperUserId(user)!.Value, id, enable: true);
+            orgId, currentUserContext.UserId, id, enable: true);
     }
 
-    public async Task Disable(ClaimsPrincipal user, Guid orgId, Guid id)
+    public async Task Disable(Guid orgId, Guid id)
     {
         await setAccessConnectorStatusCommand.SetStatusAsync(
-            orgId, userService.GetProperUserId(user)!.Value, id, enable: false);
+            orgId, currentUserContext.UserId, id, enable: false);
     }
 
-    public async Task Delete(ClaimsPrincipal user, Guid orgId, Guid id)
+    public async Task Delete(Guid orgId, Guid id)
     {
-        await deleteAccessConnectorCommand.DeleteAsync(orgId, userService.GetProperUserId(user)!.Value, id);
+        await deleteAccessConnectorCommand.DeleteAsync(orgId, currentUserContext.UserId, id);
     }
 
     public async Task AssignTarget(
-        ClaimsPrincipal user, Guid orgId, Guid id, AssignAccessConnectorTargetRequestModel model)
+        Guid orgId, Guid id, AssignAccessConnectorTargetRequestModel model)
     {
         await assignAccessConnectorToTargetCommand.AssignAsync(
-            orgId, userService.GetProperUserId(user)!.Value, id, model.TargetSystemId);
+            orgId, currentUserContext.UserId, id, model.TargetSystemId);
     }
 
-    public async Task UnassignTarget(ClaimsPrincipal user, Guid orgId, Guid id, Guid targetSystemId)
+    public async Task UnassignTarget(Guid orgId, Guid id, Guid targetSystemId)
     {
         await unassignAccessConnectorFromTargetCommand.UnassignAsync(
-            orgId, userService.GetProperUserId(user)!.Value, id, targetSystemId);
+            orgId, currentUserContext.UserId, id, targetSystemId);
     }
 }

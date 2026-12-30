@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.OrganizationAuthorization;
+﻿using Bit.OrganizationAuthorization;
 using Bit.Services.Pam.Api.Authorization;
 using Bit.Services.Pam.Api.Endpoints.Handlers;
 using Bit.Services.Pam.Api.Models.Request;
@@ -25,16 +24,16 @@ internal static class AccessRuleEndpoints
         group.MapGet("{id:guid}", ([FromRoute] Guid orgId, Guid id, AccessRuleEndpointsHandler handler) => handler.Get(orgId, id))
             .WithName("Pam_AccessRules_Get");
 
-        group.MapPost("", ([FromRoute] Guid orgId, AccessRuleRequestModel model, AccessRuleEndpointsHandler handler, ClaimsPrincipal user) => handler.Post(user, orgId, model))
+        group.MapPost("", ([FromRoute] Guid orgId, AccessRuleRequestModel model, AccessRuleEndpointsHandler handler) => handler.Post(orgId, model))
             .WithName("Pam_AccessRules_Post");
 
-        group.MapPut("{id:guid}", ([FromRoute] Guid orgId, Guid id, AccessRuleRequestModel model, AccessRuleEndpointsHandler handler, ClaimsPrincipal user) => handler.Put(user, orgId, id, model))
+        group.MapPut("{id:guid}", ([FromRoute] Guid orgId, Guid id, AccessRuleRequestModel model, AccessRuleEndpointsHandler handler) => handler.Put(orgId, id, model))
             .WithName("Pam_AccessRules_Put");
 
         group.MapDelete("{id:guid}",
-            async ([FromRoute] Guid orgId, Guid id, AccessRuleEndpointsHandler handler, ClaimsPrincipal user) =>
+            async ([FromRoute] Guid orgId, Guid id, AccessRuleEndpointsHandler handler) =>
             {
-                await handler.Delete(user, orgId, id);
+                await handler.Delete(orgId, id);
                 return TypedResults.NoContent();
             })
             .WithName("Pam_AccessRules_Delete");

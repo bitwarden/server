@@ -1,6 +1,5 @@
-﻿using System.Security.Claims;
-using Bit.Core.Exceptions;
-using Bit.Core.Services;
+﻿using Bit.Core.Exceptions;
+using Bit.CurrentUser;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
@@ -20,8 +19,6 @@ namespace Bit.Services.Pam.Test.Api.Endpoints;
 [SutProviderCustomize]
 public class AccessRequestEndpointsHandlerTests
 {
-    private static readonly ClaimsPrincipal _user = new();
-
     // Pinned far from the wall clock so a derivation reading the real clock instead of TimeProvider fails loudly.
     private static readonly DateTime _now = new(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);
 
@@ -32,7 +29,7 @@ public class AccessRequestEndpointsHandlerTests
         row.Status = AccessRequestStatus.Pending;
         sutProvider.GetDependency<IListInboxRequestsQuery>().GetPendingAsync(userId, _now).Returns([row]);
 
-        var result = await sutProvider.Sut.GetInbox(_user);
+        var result = await sutProvider.Sut.GetInbox();
 
         Assert.Single(result.Data);
         Assert.Equal(row.Id, result.Data.First().Id);
@@ -45,7 +42,7 @@ public class AccessRequestEndpointsHandlerTests
         row.Status = AccessRequestStatus.Approved;
         sutProvider.GetDependency<IListInboxRequestsQuery>().GetApprovedAsync(userId, _now).Returns([row]);
 
-        var result = await sutProvider.Sut.GetApproved(_user);
+        var result = await sutProvider.Sut.GetApproved();
 
         Assert.Equal(row.Id, Assert.Single(result.Data).Id);
     }
@@ -67,7 +64,7 @@ public class AccessRequestEndpointsHandlerTests
             .GetHistoryAsync(userId, _now, Arg.Is<AccessRequestHistoryQueryOptions>(o => o.Page == 2 && o.PageSize == 25))
             .Returns(page);
 
-        var result = await sutProvider.Sut.GetHistory(_user, new AccessRequestHistoryRequestModel { Page = 2 });
+        var result = await sutProvider.Sut.GetHistory(new AccessRequestHistoryRequestModel { Page = 2 });
 
         Assert.Equal(row.Id, Assert.Single(result.Data).Id);
         Assert.Equal(51, result.Total);
@@ -81,7 +78,7 @@ public class AccessRequestEndpointsHandlerTests
         var sutProvider = Setup(Guid.NewGuid());
 
         await Assert.ThrowsAsync<BadRequestException>(() =>
-            sutProvider.Sut.GetHistory(_user, new AccessRequestHistoryRequestModel { Status = ["pending"] }));
+            sutProvider.Sut.GetHistory(new AccessRequestHistoryRequestModel { Status = ["pending"] }));
     }
 
     [Theory, BitAutoData]
@@ -91,7 +88,7 @@ public class AccessRequestEndpointsHandlerTests
         row.Status = AccessRequestStatus.Pending;
         sutProvider.GetDependency<IListMyAccessRequestsQuery>().GetMineAsync(userId, _now).Returns([row]);
 
-        var result = (await sutProvider.Sut.GetMine(_user)).Data.ToList();
+        var result = (await sutProvider.Sut.GetMine()).Data.ToList();
 
         Assert.Single(result);
         Assert.Equal(row.Id, result[0].Id);
@@ -104,7 +101,7 @@ public class AccessRequestEndpointsHandlerTests
         var sutProvider = Setup(userId);
         sutProvider.GetDependency<IListMyAccessRequestsQuery>().GetMineAsync(userId, _now).Returns([]);
 
-        var result = await sutProvider.Sut.GetMine(_user);
+        var result = await sutProvider.Sut.GetMine();
 
         Assert.Empty(result.Data);
     }
@@ -119,7 +116,7 @@ public class AccessRequestEndpointsHandlerTests
         sutProvider.GetDependency<IGetAccessRequestDetailsQuery>()
             .GetDetailsAsync(userId, requestId, _now).Returns(details);
 
-        var result = await sutProvider.Sut.GetDetails(_user, requestId);
+        var result = await sutProvider.Sut.GetDetails(requestId);
 
         Assert.Equal(details.Id, result.Id);
         Assert.Equal(AccessRequestStatus.Approved, result.Status);
@@ -135,7 +132,7 @@ public class AccessRequestEndpointsHandlerTests
             .DecideAsync(userId, requestId, Arg.Any<AccessDecisionSubmission>())
             .Returns(updated);
 
-        var result = await sutProvider.Sut.Decide(_user, requestId, new AccessDecisionRequestModel { Verdict = AccessDecisionVerdict.Approve });
+        var result = await sutProvider.Sut.Decide(requestId, new AccessDecisionRequestModel { Verdict = AccessDecisionVerdict.Approve });
 
         Assert.Equal(updated.Id, result.Id);
         Assert.Equal(AccessRequestStatus.Approved, result.Status);
@@ -153,7 +150,7 @@ public class AccessRequestEndpointsHandlerTests
             .ActivateAsync(userId, requestId, _now)
             .Returns(lease);
 
-        var result = await sutProvider.Sut.Activate(_user, requestId);
+        var result = await sutProvider.Sut.Activate(requestId);
 
         Assert.Equal(lease.Id, result.Id);
         Assert.Equal(AccessLeaseStatus.Active, result.Status);
@@ -164,7 +161,7 @@ public class AccessRequestEndpointsHandlerTests
     {
         var sutProvider = Setup(userId);
 
-        await sutProvider.Sut.Revoke(_user, requestId, new AccessRequestRevokeRequestModel { Reason = "no longer needed" });
+        await sutProvider.Sut.Revoke(requestId, new AccessRequestRevokeRequestModel { Reason = "no longer needed" });
 
         await sutProvider.GetDependency<ICancelAccessRequestCommand>().Received(1)
             .CancelAsync(userId, requestId, "no longer needed");
@@ -175,7 +172,7 @@ public class AccessRequestEndpointsHandlerTests
     {
         var sutProvider = Setup(userId);
 
-        await sutProvider.Sut.Revoke(_user, requestId, null);
+        await sutProvider.Sut.Revoke(requestId, null);
 
         await sutProvider.GetDependency<ICancelAccessRequestCommand>().Received(1).CancelAsync(userId, requestId, null);
     }
@@ -184,9 +181,7 @@ public class AccessRequestEndpointsHandlerTests
     {
         var sutProvider = new SutProvider<AccessRequestEndpointsHandler>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<ClaimsPrincipal>())
-            .Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         return sutProvider;
     }
 }
