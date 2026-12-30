@@ -28,7 +28,7 @@ dotnet run --project util/SeederUtility -- <command> --help
 ## 2. Select a preset
 
 Presets are reviewed, reproducible data. Match the request to one through `util/Seeder/Seeds/docs/scenarios/README.md`.
-Use `organization` or `individual` only when no preset fits.
+Use `organization` or `individual` only when no preset fits. No preset seeds a provider, so use the `provider` command for that.
 If neither a preset nor a custom command fits, offer the closest preset and say what it lacks.
 
 ## 3. Run

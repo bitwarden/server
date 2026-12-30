@@ -90,4 +90,7 @@ public class Program
 
     [Subcommand]
     public IndividualCommand Individual { get; set; } = null!;
+
+    [Subcommand]
+    public ProviderCommand Provider { get; set; } = null!;
 }

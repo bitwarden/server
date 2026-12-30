@@ -1,0 +1,73 @@
+﻿using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.Core.Billing.Enums;
+using Bit.Seeder.Options;
+using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Bit.SeederApi.IntegrationTest.Recipes;
+
+public class ProviderRecipeTests(
+    SeederApiApplicationFactory factory,
+    SelfHostedSeederApiApplicationFactory selfHostedFactory)
+    : IClassFixture<SeederApiApplicationFactory>, IClassFixture<SelfHostedSeederApiApplicationFactory>
+{
+    [Fact]
+    public async Task SeedAsync_WritesBillableProviderWithConfirmedAdminAndPlans()
+    {
+        var result = await factory.SeedProviderAsync(UniqueOptions());
+
+        var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
+        Assert.Equal((ProviderType.Msp, ProviderStatusType.Billable), (provider.Type, provider.Status));
+
+        var admin = await factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Email == result.AdminEmail));
+        var providerUser = await factory.Data.ReadAsync(db =>
+            db.ProviderUsers.SingleAsync(pu => pu.ProviderId == result.ProviderId));
+        Assert.Equal(admin.Id, providerUser.UserId);
+        Assert.Equal(
+            (ProviderUserType.ProviderAdmin, ProviderUserStatusType.Confirmed),
+            (providerUser.Type, providerUser.Status));
+
+        var plans = await factory.Data.ReadAsync(db =>
+            db.ProviderPlans.Where(pp => pp.ProviderId == result.ProviderId).OrderBy(pp => pp.PlanType).ToListAsync());
+        Assert.Equal(
+            [(PlanType.TeamsMonthly, 25, 0), (PlanType.EnterpriseMonthly, 40, 0)],
+            plans.Select(pp => (pp.PlanType, pp.SeatMinimum, pp.AllocatedSeats)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_AdminEmailExists_ThrowsWithoutWritingProvider()
+    {
+        var options = UniqueOptions();
+        await factory.SeedProviderAsync(options);
+        var repeat = options with { Name = $"{options.Name} repeat" };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => factory.SeedProviderAsync(repeat));
+
+        Assert.Contains("--mangle", ex.Message);
+        Assert.False(await factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name == repeat.Name)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_SelfHosted_ThrowsWithoutWritingUserOrProvider()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => selfHostedFactory.SeedProviderAsync(UniqueOptions()));
+
+        Assert.StartsWith("Providers cannot exist on a self-hosted instance", ex.Message);
+        Assert.False(await selfHostedFactory.Data.ReadAsync(db => db.Users.AnyAsync()));
+        Assert.False(await selfHostedFactory.Data.ReadAsync(db => db.Providers.AnyAsync()));
+    }
+
+    private static ProviderOptions UniqueOptions()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return new ProviderOptions
+        {
+            Name = $"MSP {id}",
+            Domain = $"msp-{id}.example",
+            TeamsSeatMinimum = 25,
+            EnterpriseSeatMinimum = 40
+        };
+    }
+}
