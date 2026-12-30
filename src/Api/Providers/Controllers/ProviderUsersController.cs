@@ -11,6 +11,7 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
+using Bit.CurrentUser;
 using Bit.OrganizationAuthorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,15 +25,18 @@ public class ProviderUsersController : Controller
     private readonly IProviderUserRepository _providerUserRepository;
     private readonly IProviderService _providerService;
     private readonly IUserService _userService;
+    private readonly ICurrentUserContext _currentUserContext;
 
     public ProviderUsersController(
         IProviderUserRepository providerUserRepository,
         IProviderService providerService,
-        IUserService userService)
+        IUserService userService,
+        ICurrentUserContext currentUserContext)
     {
         _providerUserRepository = providerUserRepository;
         _providerService = providerService;
         _userService = userService;
+        _currentUserContext = currentUserContext;
     }
 
     [HttpGet("{id:guid}")]
@@ -62,7 +66,7 @@ public class ProviderUsersController : Controller
     public async Task Invite([FromRoute] Guid providerId, [FromBody] ProviderUserInviteRequestModel model)
     {
         var invite = ProviderUserInviteFactory.CreateInitialInvite(model.Emails, model.Type.Value,
-            _userService.GetProperUserId(User).Value, providerId);
+            _currentUserContext.UserId, providerId);
         await _providerService.InviteUserAsync(invite);
     }
 
@@ -70,7 +74,7 @@ public class ProviderUsersController : Controller
     [Authorize<ManageProviderUsersRequirement>]
     public async Task<ListResponseModel<ProviderUserBulkResponseModel>> BulkReinvite([FromRoute] Guid providerId, [FromBody] ProviderUserBulkRequestModel model)
     {
-        var invite = ProviderUserInviteFactory.CreateReinvite(model.Ids, _userService.GetProperUserId(User).Value, providerId);
+        var invite = ProviderUserInviteFactory.CreateReinvite(model.Ids, _currentUserContext.UserId, providerId);
         var result = await _providerService.ResendInvitesAsync(invite);
         return new ListResponseModel<ProviderUserBulkResponseModel>(
             result.Select(t => new ProviderUserBulkResponseModel(t.Item1.Id, t.Item2)));
@@ -81,7 +85,7 @@ public class ProviderUsersController : Controller
     public async Task Reinvite([FromRoute] Guid providerId, Guid id)
     {
         var invite = ProviderUserInviteFactory.CreateReinvite(new[] { id },
-            _userService.GetProperUserId(User).Value, providerId);
+            _currentUserContext.UserId, providerId);
         await _providerService.ResendInvitesAsync(invite);
     }
 
@@ -102,8 +106,8 @@ public class ProviderUsersController : Controller
     [Authorize<ManageProviderUsersRequirement>]
     public async Task Confirm([FromRoute] Guid providerId, Guid id, [FromBody] ProviderUserConfirmRequestModel model)
     {
-        var userId = _userService.GetProperUserId(User);
-        await _providerService.ConfirmUsersAsync(providerId, new Dictionary<Guid, string> { [id] = model.Key }, userId.Value);
+        var userId = _currentUserContext.UserId;
+        await _providerService.ConfirmUsersAsync(providerId, new Dictionary<Guid, string> { [id] = model.Key }, userId);
     }
 
     [HttpPost("confirm")]
@@ -111,8 +115,8 @@ public class ProviderUsersController : Controller
     public async Task<ListResponseModel<ProviderUserBulkResponseModel>> BulkConfirm([FromRoute] Guid providerId,
         [FromBody] ProviderUserBulkConfirmRequestModel model)
     {
-        var userId = _userService.GetProperUserId(User);
-        var results = await _providerService.ConfirmUsersAsync(providerId, model.ToDictionary(), userId.Value);
+        var userId = _currentUserContext.UserId;
+        var results = await _providerService.ConfirmUsersAsync(providerId, model.ToDictionary(), userId);
 
         return new ListResponseModel<ProviderUserBulkResponseModel>(results.Select(r =>
             new ProviderUserBulkResponseModel(r.Item1.Id, r.Item2)));
@@ -137,24 +141,24 @@ public class ProviderUsersController : Controller
             throw new NotFoundException();
         }
 
-        var userId = _userService.GetProperUserId(User);
-        await _providerService.SaveUserAsync(model.ToProviderUser(providerUser), userId.Value);
+        var userId = _currentUserContext.UserId;
+        await _providerService.SaveUserAsync(model.ToProviderUser(providerUser), userId);
     }
 
     [HttpDelete("{id:guid}")]
     [Authorize<ManageProviderUsersRequirement>]
     public async Task Delete([FromRoute] Guid providerId, Guid id)
     {
-        var userId = _userService.GetProperUserId(User);
-        await _providerService.DeleteUsersAsync(providerId, new[] { id }, userId.Value);
+        var userId = _currentUserContext.UserId;
+        await _providerService.DeleteUsersAsync(providerId, new[] { id }, userId);
     }
 
     [HttpDelete("")]
     [Authorize<ManageProviderUsersRequirement>]
     public async Task<ListResponseModel<ProviderUserBulkResponseModel>> BulkDelete([FromRoute] Guid providerId, [FromBody] ProviderUserBulkRequestModel model)
     {
-        var userId = _userService.GetProperUserId(User);
-        var result = await _providerService.DeleteUsersAsync(providerId, model.Ids, userId.Value);
+        var userId = _currentUserContext.UserId;
+        var result = await _providerService.DeleteUsersAsync(providerId, model.Ids, userId);
         return new ListResponseModel<ProviderUserBulkResponseModel>(result.Select(r =>
             new ProviderUserBulkResponseModel(r.Item1.Id, r.Item2)));
     }
