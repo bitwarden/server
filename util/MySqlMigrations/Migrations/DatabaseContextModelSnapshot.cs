@@ -1571,6 +1571,10 @@ namespace Bit.MySqlMigrations.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("Details")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
                     b.Property<byte?>("DeviceType")
                         .HasColumnType("tinyint unsigned");
 

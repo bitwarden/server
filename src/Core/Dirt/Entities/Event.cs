@@ -9,6 +9,8 @@ namespace Bit.Core.Entities;
 
 public class Event : ITableObject<Guid>, IEvent
 {
+    public const int DetailsMaxLength = 256;
+
     public Event() { }
 
     public Event(IEvent e)
@@ -38,6 +40,7 @@ public class Event : ITableObject<Guid>, IEvent
         SendId = e.SendId;
         AccessRequestId = e.AccessRequestId;
         AccessLeaseId = e.AccessLeaseId;
+        Details = e.Details;
     }
 
     public Guid Id { get; set; }
@@ -67,6 +70,8 @@ public class Event : ITableObject<Guid>, IEvent
     public Guid? SendId { get; set; }
     public Guid? AccessRequestId { get; set; }
     public Guid? AccessLeaseId { get; set; }
+    [MaxLength(DetailsMaxLength)]
+    public string? Details { get; set; }
     public void SetNewId()
     {
         Id = CoreHelpers.GenerateComb();

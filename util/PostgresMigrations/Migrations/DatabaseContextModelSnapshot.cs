@@ -1576,6 +1576,10 @@ namespace Bit.PostgresMigrations.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Details")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<byte?>("DeviceType")
                         .HasColumnType("smallint");
 

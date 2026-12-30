@@ -43,4 +43,5 @@ public class EventMessage : IEvent
     public Guid? SendId { get; set; }
     public Guid? AccessRequestId { get; set; }
     public Guid? AccessLeaseId { get; set; }
+    public string Details { get; set; }
 }

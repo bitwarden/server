@@ -41,6 +41,7 @@ public class AzureEvent : ITableEntity
     public Guid? SendId { get; set; }
     public Guid? AccessRequestId { get; set; }
     public Guid? AccessLeaseId { get; set; }
+    public string Details { get; set; }
 
     public EventTableEntity ToEventTableEntity()
     {
@@ -75,7 +76,8 @@ public class AzureEvent : ITableEntity
             GrantedServiceAccountId = GrantedServiceAccountId,
             SendId = SendId,
             AccessRequestId = AccessRequestId,
-            AccessLeaseId = AccessLeaseId
+            AccessLeaseId = AccessLeaseId,
+            Details = Details
         };
     }
 }
@@ -111,6 +113,7 @@ public class EventTableEntity : IEvent
         SendId = e.SendId;
         AccessRequestId = e.AccessRequestId;
         AccessLeaseId = e.AccessLeaseId;
+        Details = e.Details;
     }
 
     public string PartitionKey { get; set; }
@@ -143,6 +146,7 @@ public class EventTableEntity : IEvent
     public Guid? SendId { get; set; }
     public Guid? AccessRequestId { get; set; }
     public Guid? AccessLeaseId { get; set; }
+    public string Details { get; set; }
 
     public AzureEvent ToAzureEvent()
     {
@@ -177,7 +181,8 @@ public class EventTableEntity : IEvent
             GrantedServiceAccountId = GrantedServiceAccountId,
             SendId = SendId,
             AccessRequestId = AccessRequestId,
-            AccessLeaseId = AccessLeaseId
+            AccessLeaseId = AccessLeaseId,
+            Details = Details
         };
     }
 

@@ -32,4 +32,5 @@ public interface IEvent
     Guid? SendId { get; set; }
     Guid? AccessRequestId { get; set; }
     Guid? AccessLeaseId { get; set; }
+    string Details { get; set; }
 }

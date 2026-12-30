@@ -411,19 +411,31 @@ public class EventService : IEventService
     }
 
     public async Task LogProviderOrganizationEventAsync(ProviderOrganization providerOrganization, EventType type,
-        DateTime? date = null)
+        DateTime? date = null, string details = null)
     {
-        await LogProviderOrganizationEventsAsync(new[] { (providerOrganization, type, date) });
+        await WriteProviderOrganizationEventsAsync(new[] { (providerOrganization, type, date, details) });
     }
 
     public async Task LogProviderOrganizationEventsAsync(IEnumerable<(ProviderOrganization, EventType, DateTime?)> events)
+    {
+        await WriteProviderOrganizationEventsAsync(events.Select(e => (e.Item1, e.Item2, e.Item3, (string)null)));
+    }
+
+    private async Task WriteProviderOrganizationEventsAsync(
+        IEnumerable<(ProviderOrganization, EventType, DateTime?, string)> events)
     {
         var materializedEvents = events.ToList();
         var providerAbilities = await _providerAbilityCacheService.GetProviderAbilitiesAsync(
             materializedEvents.Select(materializedEvent => materializedEvent.Item1.ProviderId));
         var eventMessages = new List<IEvent>();
-        foreach (var (providerOrganization, type, date) in materializedEvents)
+        foreach (var (providerOrganization, type, date, details) in materializedEvents)
         {
+            if (details?.Length > Event.DetailsMaxLength)
+            {
+                throw new ArgumentException(
+                    $"Event details cannot exceed {Event.DetailsMaxLength} characters.", nameof(events));
+            }
+
             if (!CanUseProviderEvents(providerAbilities, providerOrganization.ProviderId))
             {
                 continue;
@@ -435,7 +447,8 @@ public class EventService : IEventService
                 ProviderOrganizationId = providerOrganization.Id,
                 Type = type,
                 ActingUserId = _currentContext?.UserId,
-                Date = date.GetValueOrDefault(DateTime.UtcNow)
+                Date = date.GetValueOrDefault(DateTime.UtcNow),
+                Details = details
             };
 
             eventMessages.Add(e);

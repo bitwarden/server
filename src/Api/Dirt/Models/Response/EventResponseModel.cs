@@ -39,6 +39,7 @@ public class EventResponseModel : ResponseModel
         SendId = ev.SendId;
         AccessRequestId = ev.AccessRequestId;
         AccessLeaseId = ev.AccessLeaseId;
+        Details = ev.Details;
     }
 
     public EventType Type { get; set; }
@@ -66,4 +67,5 @@ public class EventResponseModel : ResponseModel
     public Guid? SendId { get; set; }
     public Guid? AccessRequestId { get; set; }
     public Guid? AccessLeaseId { get; set; }
+    public string Details { get; set; }
 }

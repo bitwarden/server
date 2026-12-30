@@ -462,6 +462,77 @@ public class EventServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task LogProviderOrganizationEventAsync_WithDetails_WritesDetails(Provider provider,
+        ProviderOrganization providerOrganization, EventType eventType, string details,
+        SutProvider<EventService> sutProvider)
+    {
+        providerOrganization.ProviderId = provider.Id;
+        sutProvider.GetDependency<IProviderAbilityCacheService>().GetProviderAbilitiesAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, ProviderAbility>
+            {
+                { provider.Id, new ProviderAbility() { UseEvents = true, Enabled = true } }
+            });
+
+        await sutProvider.Sut.LogProviderOrganizationEventAsync(providerOrganization, eventType, details: details);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(events => events.Single().Details == details));
+    }
+
+    [Theory, BitAutoData]
+    public async Task LogProviderOrganizationEventAsync_DetailsAtMaxLength_WritesDetails(Provider provider,
+        ProviderOrganization providerOrganization, EventType eventType, SutProvider<EventService> sutProvider)
+    {
+        var details = new string('a', Event.DetailsMaxLength);
+        providerOrganization.ProviderId = provider.Id;
+        sutProvider.GetDependency<IProviderAbilityCacheService>().GetProviderAbilitiesAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, ProviderAbility>
+            {
+                { provider.Id, new ProviderAbility() { UseEvents = true, Enabled = true } }
+            });
+
+        await sutProvider.Sut.LogProviderOrganizationEventAsync(providerOrganization, eventType, details: details);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(events => events.Single().Details == details));
+    }
+
+    [Theory, BitAutoData]
+    public async Task LogProviderOrganizationEventAsync_DetailsTooLong_ThrowsAndWritesNothing(Provider provider,
+        ProviderOrganization providerOrganization, EventType eventType, SutProvider<EventService> sutProvider)
+    {
+        var details = new string('a', Event.DetailsMaxLength + 1);
+        providerOrganization.ProviderId = provider.Id;
+        sutProvider.GetDependency<IProviderAbilityCacheService>().GetProviderAbilitiesAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, ProviderAbility>
+            {
+                { provider.Id, new ProviderAbility() { UseEvents = true, Enabled = true } }
+            });
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            sutProvider.Sut.LogProviderOrganizationEventAsync(providerOrganization, eventType, details: details));
+
+        await sutProvider.GetDependency<IEventWriteService>().DidNotReceiveWithAnyArgs().CreateManyAsync(default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task LogProviderOrganizationEventAsync_WithoutDetails_WritesNullDetails(Provider provider,
+        ProviderOrganization providerOrganization, EventType eventType, SutProvider<EventService> sutProvider)
+    {
+        providerOrganization.ProviderId = provider.Id;
+        sutProvider.GetDependency<IProviderAbilityCacheService>().GetProviderAbilitiesAsync(Arg.Any<IEnumerable<Guid>>())
+            .Returns(new Dictionary<Guid, ProviderAbility>
+            {
+                { provider.Id, new ProviderAbility() { UseEvents = true, Enabled = true } }
+            });
+
+        await sutProvider.Sut.LogProviderOrganizationEventAsync(providerOrganization, eventType);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(events => events.Single().Details == null));
+    }
+
+    [Theory, BitAutoData]
     public async Task LogUserEvent_IncludeAcceptedStatusOrgs_AcceptedOrgUser_CreatesOrgScopedEvent(
         Guid userId, EventType eventType, OrganizationUser orgUser, SutProvider<EventService> sutProvider)
     {

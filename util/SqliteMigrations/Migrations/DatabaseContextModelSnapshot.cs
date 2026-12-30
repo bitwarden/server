@@ -1560,6 +1560,10 @@ namespace Bit.SqliteMigrations.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Details")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
                     b.Property<byte?>("DeviceType")
                         .HasColumnType("INTEGER");
 

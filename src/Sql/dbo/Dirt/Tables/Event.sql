@@ -25,6 +25,7 @@
     [SendId]                 UNIQUEIDENTIFIER NULL,
     [AccessRequestId]        UNIQUEIDENTIFIER NULL,
     [AccessLeaseId]          UNIQUEIDENTIFIER NULL,
+    [Details]                VARCHAR(256)     NULL,
     CONSTRAINT [PK_Event] PRIMARY KEY CLUSTERED ([Id] ASC)
 );
 

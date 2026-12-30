@@ -24,7 +24,8 @@
     @GrantedServiceAccountId UNIQUEIDENTIFIER = null,
     @SendId UNIQUEIDENTIFIER = null,
     @AccessRequestId UNIQUEIDENTIFIER = null,
-    @AccessLeaseId UNIQUEIDENTIFIER = null
+    @AccessLeaseId UNIQUEIDENTIFIER = null,
+    @Details VARCHAR(256) = null
 AS
 BEGIN
     SET NOCOUNT ON
@@ -56,7 +57,8 @@ BEGIN
         [GrantedServiceAccountId],
         [SendId],
         [AccessRequestId],
-        [AccessLeaseId]
+        [AccessLeaseId],
+        [Details]
     )
     VALUES
     (
@@ -85,6 +87,7 @@ BEGIN
         @GrantedServiceAccountId,
         @SendId,
         @AccessRequestId,
-        @AccessLeaseId
+        @AccessLeaseId,
+        @Details
     )
 END

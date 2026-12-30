@@ -81,7 +81,7 @@ public class NoopEventService : IEventService
     }
 
     public Task LogProviderOrganizationEventAsync(ProviderOrganization providerOrganization, EventType type,
-        DateTime? date = null)
+        DateTime? date = null, string? details = null)
     {
         return Task.FromResult(0);
     }
