@@ -20,6 +20,7 @@ using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NSubstitute.ReturnsExtensions;
 using Xunit;
 
@@ -315,6 +316,111 @@ public class ProviderClientsControllerTests
             .ReplaceAsync(Arg.Is<Organization>(org => org.Seats == requestBody.AssignedSeats && org.Name == requestBody.Name));
 
         Assert.IsType<Ok>(result);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_NameChanged_LogsNameChangedEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Name = "Old Name";
+        requestBody.Name = "New Name";
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderOrganizationEventAsync(
+            providerOrganization, EventType.ProviderOrganization_NameChanged);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_NameUnchanged_DoesNotLogEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        requestBody.Name = organization.Name;
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_StoredNameIsHtmlEncoded_NameNotChanged_DoesNotLogEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Name = "Joe&#39;s Shop";
+        requestBody.Name = "Joe's Shop";
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_ScaleSeatsThrows_DoesNotLogEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Name = "Old Name";
+        requestBody.Name = "New Name";
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+        sutProvider.GetDependency<IProviderBillingService>()
+            .ScaleSeats(provider, organization.PlanType, Arg.Any<int>())
+            .ThrowsAsync(new InvalidOperationException());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody));
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    private static void ConfigureClientUpdate(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.PlanType = PlanType.TeamsMonthly;
+        organization.Status = OrganizationStatusType.Managed;
+        requestBody.AssignedSeats = organization.Seats ?? 0;
+        providerOrganization.ProviderId = provider.Id;
+
+        ConfigureStableProviderInputs(provider, sutProvider);
+
+        sutProvider.GetDependency<IProviderOrganizationRepository>().GetByIdAsync(providerOrganizationId)
+            .Returns(providerOrganization);
+
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(providerOrganization.OrganizationId)
+            .Returns(organization);
     }
 
     private static void ConfigureStableProviderInputs(

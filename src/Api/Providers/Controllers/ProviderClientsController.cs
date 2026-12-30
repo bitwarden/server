@@ -1,6 +1,7 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using System.Net;
 using Bit.Api.AdminConsole.Authorization.Providers.Requirements;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.Billing.Models.Requests;
@@ -28,6 +29,7 @@ namespace Bit.Api.Providers.Controllers;
 [RequirePaymentProcessor]
 public class ProviderClientsController(
     ICurrentContext currentContext,
+    IEventService eventService,
     ILogger<ProviderClientsController> logger,
     IOrganizationRepository organizationRepository,
     IProviderBillingService providerBillingService,
@@ -144,10 +146,18 @@ public class ProviderClientsController(
 
         await providerBillingService.ScaleSeats(provider, clientOrganization.PlanType, seatAdjustment);
 
+        var nameChanged = clientOrganization.DisplayName() != WebUtility.HtmlDecode(requestBody.Name);
+
         clientOrganization.Name = requestBody.Name;
         clientOrganization.Seats = requestBody.AssignedSeats;
 
         await organizationRepository.ReplaceAsync(clientOrganization);
+
+        if (nameChanged)
+        {
+            await eventService.LogProviderOrganizationEventAsync(providerOrganization,
+                EventType.ProviderOrganization_NameChanged);
+        }
 
         return TypedResults.Ok();
     }
