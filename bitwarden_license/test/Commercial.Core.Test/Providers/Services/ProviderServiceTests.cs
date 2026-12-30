@@ -693,6 +693,55 @@ public class ProviderServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task AcceptUserAsync_LogsAcceptedEvent(
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser, User user,
+        SutProvider<ProviderService> sutProvider)
+    {
+        var token = SetupValidAcceptInvite(sutProvider, providerUser, user);
+
+        await sutProvider.Sut.AcceptUserAsync(providerUser.Id, user, token);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderUserEventAsync(
+            Arg.Is<ProviderUser>(pu => pu.Id == providerUser.Id && pu.UserId == user.Id &&
+                                       pu.Status == ProviderUserStatusType.Accepted),
+            EventType.ProviderUser_Accepted, null);
+    }
+
+    [Theory, BitAutoData]
+    public async Task AcceptUserAsync_TokenIsInvalid_DoesNotLogEvent(
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser, User user,
+        SutProvider<ProviderService> sutProvider)
+    {
+        sutProvider.GetDependency<IProviderUserRepository>().GetByIdAsync(providerUser.Id).Returns(providerUser);
+
+        await Assert.ThrowsAsync<BadRequestException>(
+            () => sutProvider.Sut.AcceptUserAsync(providerUser.Id, user, default));
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderUserEventAsync(default, default, default);
+    }
+
+    private static string SetupValidAcceptInvite(SutProvider<ProviderService> sutProvider, ProviderUser providerUser,
+        User user)
+    {
+        sutProvider.GetDependency<IProviderUserRepository>().GetByIdAsync(providerUser.Id).Returns(providerUser);
+
+        var dataProtectionProvider = DataProtectionProvider.Create("ApplicationName");
+        var protector = dataProtectionProvider.CreateProtector("ProviderServiceDataProtector");
+        sutProvider.GetDependency<IDataProtectionProvider>().CreateProtector("ProviderServiceDataProtector")
+            .Returns(protector);
+        sutProvider.Create();
+
+        providerUser.Email = user.Email;
+        sutProvider.GetDependency<IPolicyRequirementQuery>()
+            .GetAsync<AutomaticUserConfirmationPolicyRequirement>(user.Id)
+            .Returns(new AutomaticUserConfirmationPolicyRequirement([]));
+
+        return protector.Protect(
+            $"ProviderUserInvite {providerUser.Id} {user.Email} {CoreHelpers.ToEpocMilliseconds(DateTime.UtcNow)}");
+    }
+
+    [Theory, BitAutoData]
     public async Task AcceptUserAsync_WithAutoConfirmEnabledAndPolicyExists_Throws(
         [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser providerUser,
         User user,

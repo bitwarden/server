@@ -286,6 +286,8 @@ public class ProviderService : IProviderService
 
         await _providerUserRepository.ReplaceAsync(providerUser);
 
+        await _eventService.LogProviderUserEventAsync(providerUser, EventType.ProviderUser_Accepted);
+
         return providerUser;
     }
 

@@ -128,6 +128,7 @@ public enum EventType : int
     ProviderUser_Confirmed = 1801,
     ProviderUser_Updated = 1802,
     ProviderUser_Removed = 1803,
+    ProviderUser_Accepted = 1807,
 
     ProviderOrganization_Created = 1900,
     ProviderOrganization_Added = 1901,
