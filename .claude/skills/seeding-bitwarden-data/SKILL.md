@@ -39,10 +39,10 @@ Tell the user you are invoking the Seeder and show the command, then run it:
 dotnet run --project util/SeederUtility -- <command> [options] --mangle
 ```
 
-Pass `--mangle` unless the user wants exact emails. Read that from their wording: they name an email to log in with (pass it through `--owner-email`, or for `individual`, `--email` with `--first-name` and `--last-name`), say the database is fresh, reset, or empty, or ask for plain, real, or unprefixed logins. When the wording is unclear, mangle; don't ask.
+Pass `--mangle` unless the user wants exact emails. Read that from their wording: they name an email to log in with (pass it through `--owner-email`, or for `individual`, `--email` with `--first-name` and `--last-name`; `provider` takes only `--domain`, and its admin is always `admin@<domain>`), say the database is fresh, reset, or empty, or ask for plain, real, or unprefixed logins. When the wording is unclear, mangle; don't ask.
 
 If the permission system blocks the run, give the user the command to run with `! <command>`.
 
 ## 4. Report
 
-Finish with a table of the logins, password, org ID, and counts the CLI printed, with emails exactly as printed. For `dev.playground`, the role logins are in `util/Seeder/Seeds/docs/presets.md`.
+Finish with a table of the logins, password, org or provider ID, and counts the CLI printed, with emails exactly as printed. For `dev.playground`, the role logins are in `util/Seeder/Seeds/docs/presets.md`.
