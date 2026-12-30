@@ -184,6 +184,28 @@ public class RegistrationEmailVerificationTokenableTests
     }
 
 
+    [Theory]
+    [InlineData("user@example.com")]
+    [InlineData("USER@Example.COM")]
+    public void TokenIsValid_SameEmailIgnoringAsciiCase_ReturnsTrue(string email)
+    {
+        var token = RegistrationEmailVerificationTokenTestHelper.Create("user@example.com");
+
+        Assert.True(token.TokenIsValid(email));
+    }
+
+    [Theory]
+    [InlineData("user@b\uA74Fks.example", "user@books.example")]
+    [InlineData("user@be\u1EFBs.example", "user@bells.example")]
+    [InlineData("user@exam\u200Bple.com", "user@example.com")]
+    [InlineData("user@b\u043E\u043Eks.example", "user@books.example")]
+    public void TokenIsValid_NonMatchingUnicodeEmail_ReturnsFalse(string tokenEmail, string email)
+    {
+        var token = RegistrationEmailVerificationTokenTestHelper.Create(tokenEmail);
+
+        Assert.False(token.TokenIsValid(email));
+    }
+
     /// <summary>
     /// Tests the deserialization of a token to ensure that the expiration date is preserved.
     /// </summary>

@@ -1107,6 +1107,52 @@ public class RegisterUserCommandTests
 
     [Theory]
     [BitAutoData]
+    public async Task RegisterUserViaEmailVerificationTokenAndOpenOrgInvite_NonMatchingUnicodeEmail_ThrowsBadRequestException(
+        SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
+        string emailVerificationToken, bool receiveMarketingMaterials, Guid organizationId, Guid code,
+        [Policy(PolicyType.TwoFactorAuthentication, false)] PolicyStatus policy)
+    {
+        // Arrange
+        user.Email = "user@books.example";
+        var openOrgInvite = new OpenOrgInviteRequestModel { OrganizationId = organizationId, Code = code };
+
+        sutProvider.GetDependency<IValidateOrganizationInviteLinkQuery>()
+            .ValidateAsync(organizationId, code, Arg.Any<string>())
+            .Returns(new CommandResult(new None()));
+
+        sutProvider.GetDependency<IOrganizationDomainRepository>()
+            .HasVerifiedDomainWithBlockClaimedDomainPolicyAsync(Arg.Any<string>(), Arg.Any<Guid?>())
+            .Returns(false);
+
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(organizationId, PolicyType.TwoFactorAuthentication)
+            .Returns(policy);
+
+        sutProvider.GetDependency<ICreateUserCommand>()
+            .CreateAsync(user, registerFinishData)
+            .Returns(IdentityResult.Success);
+
+        // Token unprotect yields a tokenable bound to a different email.
+        sutProvider.GetDependency<IDataProtectorTokenFactory<RegistrationEmailVerificationTokenable>>()
+            .TryUnprotect(emailVerificationToken, out Arg.Any<RegistrationEmailVerificationTokenable>())
+            .Returns(callInfo =>
+            {
+                callInfo[1] = RegistrationEmailVerificationTokenTestHelper.Create("user@b\uA74Fks.example", user.Name, receiveMarketingMaterials, emailSent: true);
+                return true;
+            });
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.RegisterUserViaEmailVerificationTokenAndOpenOrgInvite(user, registerFinishData, emailVerificationToken, openOrgInvite));
+        Assert.Equal("Invalid email verification token.", exception.Message);
+
+        await sutProvider.GetDependency<ICreateUserCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .CreateAsync(default, default(RegisterFinishData));
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task RegisterUserViaEmailVerificationTokenAndOpenOrgInvite_TwoFactorPolicyEnabled_SeedsEmail2FaBeforeCreate(
         SutProvider<RegisterUserCommand> sutProvider, User user, RegisterFinishData registerFinishData,
         string emailVerificationToken, bool receiveMarketingMaterials, Guid organizationId, Guid code,
