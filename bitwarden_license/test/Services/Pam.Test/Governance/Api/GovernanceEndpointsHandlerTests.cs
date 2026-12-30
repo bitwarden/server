@@ -26,4 +26,21 @@ public class GovernanceEndpointsHandlerTests
         Assert.Equal(new(9, 4, 5, 2), model.Items);
         Assert.Equal(new(2), model.Rules);
     }
+
+    [Theory, BitAutoData]
+    public async Task GetGatingGaps_MapsEveryGap_WithNoContinuationToken(
+        Guid orgId, GatingGap gap, SutProvider<GovernanceEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<IListGatingGapsQuery>().ListAsync(orgId).Returns([gap]);
+
+        var model = await sutProvider.Sut.GetGatingGaps(orgId);
+
+        Assert.Null(model.ContinuationToken);
+        var item = Assert.Single(model.Data);
+        Assert.Equal("governanceGatingGap", item.Object);
+        Assert.Equal(gap.CipherId, item.CipherId);
+        Assert.Equal(gap.GatedCollectionIds, item.GatedCollectionIds);
+        Assert.Equal(gap.UngatedCollectionIds, item.UngatedCollectionIds);
+        Assert.Equal(gap.GatingRuleIds, item.GatingRuleIds);
+    }
 }

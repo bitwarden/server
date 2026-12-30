@@ -26,7 +26,7 @@ public static class PamEndpointsExtensions
         endpoints.MapGroup("/access-requests").WithPamDefaults().MapAccessRequestEndpoints();
         endpoints.MapGroup("/organizations/{orgId:guid}/access-rules").WithPamDefaults().MapAccessRuleEndpoints();
         endpoints.MapGroup("/leases/ciphers/{id:guid}").WithPamDefaults().MapCipherLeaseEndpoints();
-        endpoints.MapGroup("/organizations/{orgId:guid}/pam/governance").WithPamGovernanceDefaults().MapGovernanceEndpoints();
+        endpoints.MapGroup("/organizations/{orgId:guid}/governance-coverage").WithPamGovernanceDefaults().MapGovernanceEndpoints();
 
         // Access connectors -- the admin surface. The connector fleet sits at the group root; rotation -- the target
         // systems credentials are rotated on, and the per-credential configs -- hangs beneath it.
