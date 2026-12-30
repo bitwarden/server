@@ -221,10 +221,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task SendAsync_IncludesRequiredHeaders(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
+        var userId = new Guid("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
         sutProvider.GetDependency<GlobalSettings>().SelfHosted = false;
         sutProvider.GetDependency<IUserService>()
@@ -250,7 +250,8 @@ public class HibpControllerTests : IDisposable
         // Assert
         Assert.NotNull(capturedRequest);
         Assert.True(capturedRequest.Headers.Contains("hibp-api-key"));
-        Assert.True(capturedRequest.Headers.Contains("hibp-client-id"));
+        Assert.Equal("iqexkUQeVYgKv8wDtvV+8UFb2jSxZFiS0F+EWqZBr60=",
+            capturedRequest.Headers.GetValues("hibp-client-id").Single());
         Assert.True(capturedRequest.Headers.Contains("User-Agent"));
         Assert.Equal("Bitwarden", capturedRequest.Headers.GetValues("User-Agent").First());
     }

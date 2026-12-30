@@ -1,11 +1,16 @@
 ﻿using Bit.Api.Dirt.Controllers;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Entities;
+using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
+using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Repositories;
+using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -201,5 +206,31 @@ public class EventsControllerTests
 
         await sutProvider.GetDependency<IEventRepository>().Received(1)
             .GetManyBySendAsync(orgId, id, Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<PageOptions>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetSecrets_NonAdminMember_ChecksSecretAccessForTheCaller(
+        SutProvider<EventsController> sutProvider, Guid orgId, Guid id, Guid userId)
+    {
+        var secret = new Secret { Id = id, OrganizationId = orgId };
+        sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(id).Returns(secret);
+        sutProvider.GetDependency<ISecretRepository>()
+            .AccessToSecretAsync(id, userId, AccessClientType.User).Returns((true, false));
+        sutProvider.GetDependency<IUserService>()
+            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>()).Returns(userId);
+        var currentContext = sutProvider.GetDependency<ICurrentContext>();
+        currentContext.GetOrganization(orgId).Returns(new CurrentContextOrganization { Id = orgId });
+        currentContext.AccessEventLogs(orgId).Returns(true);
+        currentContext.AccessSecretsManager(orgId).Returns(true);
+        currentContext.OrganizationAdmin(orgId).Returns(false);
+        currentContext.IdentityClientType.Returns(IdentityClientType.User);
+        sutProvider.GetDependency<IEventRepository>()
+            .GetManyBySecretAsync(secret, Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<PageOptions>())
+            .Returns(new PagedResult<IEvent>());
+
+        await sutProvider.Sut.GetSecrets(id, orgId);
+
+        await sutProvider.GetDependency<ISecretRepository>().Received(1)
+            .AccessToSecretAsync(id, userId, AccessClientType.User);
     }
 }
