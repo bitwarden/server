@@ -407,7 +407,7 @@ public class WebAuthnAlgorithmPolicyTests :
             Name = "Test PRF Passkey",
             Token = options.Token,
             SupportsPrf = true,
-            EncryptedUserKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
+            EncryptedUserKey = TestEncryptionConstants.RSA2048_OAEPSHA1_B64_Encstring,
             EncryptedPublicKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
             EncryptedPrivateKey = TestEncryptionConstants.AES256_CBC_HMAC_Encstring,
         });
