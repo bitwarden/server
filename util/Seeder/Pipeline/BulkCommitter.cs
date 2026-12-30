@@ -1,13 +1,16 @@
 ﻿using AutoMapper;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Infrastructure.EntityFramework.Repositories;
+using LinqToDB;
 using LinqToDB.Data;
 using LinqToDB.EntityFrameworkCore;
+using LinqToDB.Mapping;
 using Microsoft.EntityFrameworkCore;
 using EfAccessPolicy = Bit.Infrastructure.EntityFramework.SecretsManager.Models.AccessPolicy;
 using EfApiKey = Bit.Infrastructure.EntityFramework.SecretsManager.Models.ApiKey;
 using EfCipher = Bit.Infrastructure.EntityFramework.Vault.Models.Cipher;
 using EfCollection = Bit.Infrastructure.EntityFramework.AdminConsole.Models.Collection;
+using EfCollectionCipher = Bit.Infrastructure.EntityFramework.Models.CollectionCipher;
 using EfCollectionGroup = Bit.Infrastructure.EntityFramework.AdminConsole.Models.CollectionGroup;
 using EfCollectionUser = Bit.Infrastructure.EntityFramework.AdminConsole.Models.CollectionUser;
 using EfFolder = Bit.Infrastructure.EntityFramework.Vault.Models.Folder;
@@ -38,8 +41,7 @@ namespace Bit.Seeder.Pipeline;
 /// </summary>
 /// <remarks>
 /// Entities are committed in foreign-key-safe order (Organizations → OrgApiKeys → Policies → Users → OrgUsers → … → Folders → Ciphers → Projects → Secrets → ProjectSecrets → SecretVersions → ServiceAccounts → ApiKeys → AccessPolicies).
-/// Most Core entities require AutoMapper conversion to their EF counterparts before insert;
-/// a few (CollectionCipher) share the same type across layers and copy directly.
+/// Most Core entities require AutoMapper conversion to their EF counterparts before insert.
 /// Cipher uses a seeder-internal <see cref="CipherBulkRow"/> projection — see <see cref="BulkInsertCiphers"/>.
 /// With data protection disabled, User uses <see cref="UserBulkRow"/> — see <see cref="BulkInsertUnprotectedUsers"/>.
 /// Each list is cleared after insert so the context is ready for the next pipeline run.
@@ -107,7 +109,7 @@ internal sealed class BulkCommitter(
 
         BulkInsertCiphers(context.Ciphers);
 
-        CopyAndClear(context.CollectionCiphers);
+        MapCopyAndClear<Core.Entities.CollectionCipher, EfCollectionCipher>(context.CollectionCiphers);
 
         MapCopyAndClear<Project, EfProject>(context.Projects);
 
@@ -203,17 +205,6 @@ internal sealed class BulkCommitter(
 
         var mapped = mapper.Map<TEf>(entity);
         db.BulkCopy(WithoutTimeout(), new[] { mapped });
-    }
-
-    private void CopyAndClear<T>(List<T> entities) where T : class
-    {
-        if (entities.Count is 0)
-        {
-            return;
-        }
-
-        db.BulkCopy(WithoutTimeout(), entities);
-        entities.Clear();
     }
 
     /// <summary>
@@ -346,13 +337,18 @@ internal sealed class BulkCommitter(
     /// <summary>
     /// Seeder-internal projection of <c>dbo.Cipher</c> with primitive column types.
     /// Property names match DB column names exactly so LinqToDB maps them by convention.
+    /// On SQLite, LinqToDB writes a <see cref="Guid"/> as a blob by default and EF writes it as text, so the IDs are
+    /// mapped to text there. Otherwise no foreign key matches.
     /// </summary>
     private sealed class CipherBulkRow
     {
+        [Column(DataType = DataType.Text, Configuration = ProviderName.SQLite)]
         public Guid Id { get; init; }
 
+        [Column(DataType = DataType.Text, Configuration = ProviderName.SQLite)]
         public Guid? UserId { get; init; }
 
+        [Column(DataType = DataType.Text, Configuration = ProviderName.SQLite)]
         public Guid? OrganizationId { get; init; }
 
         public short Type { get; init; }
