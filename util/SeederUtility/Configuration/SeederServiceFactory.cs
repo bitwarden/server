@@ -4,6 +4,7 @@ using Bit.Core.Entities;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Seeder.Options;
+using Bit.Seeder.Recipes;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,6 +60,9 @@ internal sealed class SeederServiceScope : IDisposable
             UserStripeBillingService = UserStripeBillingService,
             DisableDataProtection = _disableDataProtection,
         };
+
+    internal ProviderRecipe CreateProviderRecipe()
+        => ActivatorUtilities.CreateInstance<ProviderRecipe>(_scope.ServiceProvider);
 
     private readonly ServiceProvider _provider;
 
