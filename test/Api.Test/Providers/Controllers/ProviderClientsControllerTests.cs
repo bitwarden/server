@@ -13,6 +13,7 @@ using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
+using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Test.Common.AutoFixture;
@@ -390,6 +391,7 @@ public class ProviderClientsControllerTests
         requestBody.Name = "New Name";
         ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
             sutProvider);
+        requestBody.AssignedSeats = (organization.Seats ?? 0) + 1;
         sutProvider.GetDependency<IProviderBillingService>()
             .ScaleSeats(provider, organization.PlanType, Arg.Any<int>())
             .ThrowsAsync(new InvalidOperationException());
@@ -399,6 +401,77 @@ public class ProviderClientsControllerTests
 
         await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
             .LogProviderOrganizationEventAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_SeatsChanged_LogsSeatsChangedEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Seats = 10;
+        requestBody.Name = organization.Name;
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+        requestBody.AssignedSeats = 20;
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderOrganizationEventAsync(
+            providerOrganization, EventType.ProviderOrganization_SeatsChanged, null,
+            new EventChangeDetails(10, 20).Serialize());
+        await sutProvider.GetDependency<IEventService>().DidNotReceive().LogProviderOrganizationEventAsync(
+            Arg.Any<ProviderOrganization>(), EventType.ProviderOrganization_NameChanged, Arg.Any<DateTime?>(),
+            Arg.Any<string>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_SeatsUnchanged_DoesNotLogSeatsChangedEvent(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Name = "Old Name";
+        requestBody.Name = "New Name";
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceive().LogProviderOrganizationEventAsync(
+            Arg.Any<ProviderOrganization>(), EventType.ProviderOrganization_SeatsChanged, Arg.Any<DateTime?>(),
+            Arg.Any<string>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task UpdateAsync_NameAndSeatsChanged_LogsBothEvents(
+        Provider provider,
+        Guid providerOrganizationId,
+        UpdateClientOrganizationRequestBody requestBody,
+        ProviderOrganization providerOrganization,
+        Organization organization,
+        SutProvider<ProviderClientsController> sutProvider)
+    {
+        organization.Name = "Old Name";
+        organization.Seats = 10;
+        requestBody.Name = "New Name";
+        ConfigureClientUpdate(provider, providerOrganizationId, requestBody, providerOrganization, organization,
+            sutProvider);
+        requestBody.AssignedSeats = 20;
+
+        await sutProvider.Sut.UpdateAsync(provider.Id, providerOrganizationId, requestBody);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderOrganizationEventAsync(
+            providerOrganization, EventType.ProviderOrganization_NameChanged);
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderOrganizationEventAsync(
+            providerOrganization, EventType.ProviderOrganization_SeatsChanged, null,
+            new EventChangeDetails(10, 20).Serialize());
     }
 
     private static void ConfigureClientUpdate(

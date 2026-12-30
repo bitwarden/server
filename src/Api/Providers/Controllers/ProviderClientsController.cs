@@ -15,6 +15,7 @@ using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Models.Api;
 using Bit.Core.Models.Business;
+using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Utilities;
@@ -147,6 +148,7 @@ public class ProviderClientsController(
         await providerBillingService.ScaleSeats(provider, clientOrganization.PlanType, seatAdjustment);
 
         var nameChanged = clientOrganization.DisplayName() != WebUtility.HtmlDecode(requestBody.Name);
+        var originalSeats = clientOrganization.Seats ?? 0;
 
         clientOrganization.Name = requestBody.Name;
         clientOrganization.Seats = requestBody.AssignedSeats;
@@ -157,6 +159,13 @@ public class ProviderClientsController(
         {
             await eventService.LogProviderOrganizationEventAsync(providerOrganization,
                 EventType.ProviderOrganization_NameChanged);
+        }
+
+        if (seatAdjustment != 0)
+        {
+            await eventService.LogProviderOrganizationEventAsync(providerOrganization,
+                EventType.ProviderOrganization_SeatsChanged,
+                details: new EventChangeDetails(originalSeats, requestBody.AssignedSeats).Serialize());
         }
 
         return TypedResults.Ok();
