@@ -62,7 +62,7 @@ internal sealed class SeederServiceScope : IDisposable
         };
 
     internal ProviderRecipe CreateProviderRecipe()
-        => ActivatorUtilities.CreateInstance<ProviderRecipe>(_scope.ServiceProvider);
+        => ActivatorUtilities.CreateInstance<ProviderRecipe>(_scope.ServiceProvider, ToDependencies());
 
     private readonly ServiceProvider _provider;
 

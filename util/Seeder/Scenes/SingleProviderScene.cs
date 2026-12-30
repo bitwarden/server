@@ -7,7 +7,6 @@ using Bit.Core.Billing.Constants;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Extensions;
 using Bit.Core.Billing.Providers.Repositories;
-using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.RustSDK;
@@ -116,20 +115,6 @@ public class SingleProviderScene(
 
         var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
 
-        var clients = new List<(Organization Organization, string WrappedKey, PlanType? ManagedPlanType)>();
-        foreach (var link in links)
-        {
-            var organization = await organizationRepository.GetByIdAsync(link.OrganizationId)
-                ?? throw new InvalidOperationException($"Organization {link.OrganizationId} not found.");
-            var managedPlanType = convertsToManagedClient
-                ? GetManagedPlanType(request, organization)
-                : (PlanType?)null;
-            // Must be WrapSymmetricKey (raw key bytes), not EncryptString (base64 text), so clients unwrap it
-            // back into the organization key.
-            var wrappedKey = RustSdkService.WrapSymmetricKey(link.OrganizationKeyB64, providerKey);
-            clients.Add((organization, wrappedKey, managedPlanType));
-        }
-
         var domain = string.IsNullOrWhiteSpace(request.Domain)
             ? $"{Guid.NewGuid():N}.provider.test"
             : request.Domain;
@@ -146,6 +131,20 @@ public class SingleProviderScene(
                 GatewaySubscriptionId = request.GatewaySubscriptionId
             },
             manglerService);
+
+        var clients = new List<(Organization Organization, ProviderOrganization Link, PlanType? ManagedPlanType)>();
+        foreach (var link in links)
+        {
+            var organization = await organizationRepository.GetByIdAsync(link.OrganizationId)
+                ?? throw new InvalidOperationException($"Organization {link.OrganizationId} not found.");
+            var managedPlanType = convertsToManagedClient
+                ? GetManagedPlanType(request, organization)
+                : (PlanType?)null;
+            var providerOrganization = ProviderOrganizationSeeder.Create(
+                provider, organization, link.OrganizationKeyB64, providerKey);
+            clients.Add((organization, providerOrganization, managedPlanType));
+        }
+
         await providerRepository.CreateAsync(provider);
 
         var providerUser = ProviderUserSeeder.CreateConfirmedAdmin(provider, owner, providerKey);
@@ -161,20 +160,14 @@ public class SingleProviderScene(
         }
 
         var providerOrganizationIds = new List<Guid>();
-        foreach (var (organization, wrappedKey, managedPlanType) in clients)
+        foreach (var (organization, providerOrganization, managedPlanType) in clients)
         {
             if (managedPlanType is { } planType)
             {
-                ConvertToManagedClient(organization, provider, planType);
+                organization.ConvertToManagedClient(provider, planType);
                 await organizationRepository.ReplaceAsync(organization);
             }
 
-            var providerOrganization = new ProviderOrganization
-            {
-                ProviderId = provider.Id,
-                OrganizationId = organization.Id,
-                Key = wrappedKey
-            };
             await providerOrganizationRepository.CreateAsync(providerOrganization);
             providerOrganizationIds.Add(providerOrganization.Id);
         }
@@ -254,39 +247,5 @@ public class SingleProviderScene(
         }
 
         return resolved;
-    }
-
-    private static void ConvertToManagedClient(Organization organization, Provider provider, PlanType managedPlanType)
-    {
-        var plan = new Organization();
-        PlanFeatures.Apply(plan, managedPlanType);
-
-        organization.Plan = plan.Plan;
-        organization.PlanType = plan.PlanType;
-        organization.MaxCollections = plan.MaxCollections;
-        organization.MaxStorageGb = plan.MaxStorageGb;
-        organization.UsePolicies = plan.UsePolicies;
-        organization.UseMyItems = plan.UseMyItems;
-        organization.UseSso = plan.UseSso;
-        organization.UseOrganizationDomains = plan.UseOrganizationDomains;
-        organization.UseGroups = plan.UseGroups;
-        organization.UseEvents = plan.UseEvents;
-        organization.UseDirectory = plan.UseDirectory;
-        organization.UseTotp = plan.UseTotp;
-        organization.Use2fa = plan.Use2fa;
-        organization.UseApi = plan.UseApi;
-        organization.UseResetPassword = plan.UseResetPassword;
-        organization.SelfHost = plan.SelfHost;
-        organization.UsersGetPremium = plan.UsersGetPremium;
-        organization.UseCustomPermissions = plan.UseCustomPermissions;
-        organization.UseScim = plan.UseScim;
-        organization.UseRiskInsights = plan.UseRiskInsights;
-        organization.UseKeyConnector = plan.UseKeyConnector;
-
-        organization.BillingEmail = provider.BillingEmail!;
-        organization.GatewaySubscriptionId = null;
-        organization.ExpirationDate = null;
-        organization.MaxAutoscaleSeats = null;
-        organization.Status = OrganizationStatusType.Managed;
     }
 }

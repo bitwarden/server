@@ -1,6 +1,8 @@
 ﻿using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
+using Bit.Core.Enums;
 using Bit.Seeder.Options;
+using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -57,6 +59,55 @@ public class ProviderRecipeTests(
         Assert.StartsWith("Providers cannot exist on a self-hosted instance", ex.Message);
         Assert.False(await selfHostedFactory.Data.ReadAsync(db => db.Users.AnyAsync()));
         Assert.False(await selfHostedFactory.Data.ReadAsync(db => db.Providers.AnyAsync()));
+    }
+
+    [Fact]
+    public async Task SeedAsync_WithClients_LinksManagedOrganizationsOnAlternatingPlans()
+    {
+        var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 2 });
+
+        var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
+        var linkedIds = await factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.Where(po => po.ProviderId == result.ProviderId)
+                .Select(po => po.OrganizationId).ToListAsync());
+        var organizations = await factory.Data.ReadAsync(db =>
+            db.Organizations.Where(o => linkedIds.Contains(o.Id)).OrderBy(o => o.Name).ToListAsync());
+        Assert.Equal(
+            [
+                (PlanType.TeamsMonthly, OrganizationStatusType.Managed, 6, null, provider.BillingEmail),
+                (PlanType.EnterpriseMonthly, OrganizationStatusType.Managed, 6, null, provider.BillingEmail)
+            ],
+            organizations.Select(o => (o.PlanType, o.Status, o.Seats, o.GatewaySubscriptionId, o.BillingEmail)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_WithClients_AllocatesSummedClientSeatsPerPlan()
+    {
+        var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 3 });
+
+        var plans = await factory.Data.ReadAsync(db =>
+            db.ProviderPlans.Where(pp => pp.ProviderId == result.ProviderId).OrderBy(pp => pp.PlanType).ToListAsync());
+        Assert.Equal(
+            [(PlanType.TeamsMonthly, 12), (PlanType.EnterpriseMonthly, 6)],
+            plans.Select(pp => (pp.PlanType, pp.AllocatedSeats)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_ClientOwnerEmailExists_ThrowsWithoutWritingAdminProviderOrOrganization()
+    {
+        var options = UniqueOptions() with { Clients = 1 };
+        var clientDomain = $"client1.{options.Domain}";
+        await factory.PostSceneAsync(Guid.NewGuid().ToString(), nameof(SingleUserScene), new SingleUserScene.Request
+        {
+            Email = $"owner@{clientDomain}",
+            Password = "asdfasdfasdf"
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => factory.SeedProviderAsync(options));
+
+        Assert.False(await factory.Data.ReadAsync(db => db.Users.AnyAsync(u => u.Email == $"admin@{options.Domain}")));
+        Assert.False(await factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name == options.Name)));
+        Assert.False(await factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Identifier == clientDomain)));
     }
 
     private static ProviderOptions UniqueOptions()
