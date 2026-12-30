@@ -579,6 +579,55 @@ public class ProviderServiceTests
     }
 
     [Theory, BitAutoData]
+    public async Task ResendInvitesAsync_LogsReinvitedEventForResentMembersOnly(Provider provider,
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser pu1,
+        [ProviderUser(ProviderUserStatusType.Accepted)] ProviderUser pu2,
+        [ProviderUser(ProviderUserStatusType.Confirmed)] ProviderUser pu3,
+        [ProviderUser(ProviderUserStatusType.Invited)] ProviderUser pu4,
+        SutProvider<ProviderService> sutProvider)
+    {
+        pu1.ProviderId = pu2.ProviderId = pu3.ProviderId = provider.Id;
+        var invite = SetupResendInvites(sutProvider, provider, [pu1, pu2, pu3, pu4]);
+
+        await sutProvider.Sut.ResendInvitesAsync(invite);
+
+        await sutProvider.GetDependency<IEventService>().Received(1).LogProviderUsersEventAsync(
+            Arg.Is<IEnumerable<(ProviderUser, EventType, DateTime?)>>(events =>
+                events.Count() == 1 &&
+                events.All(e => e.Item1.Id == pu1.Id && e.Item2 == EventType.ProviderUser_Reinvited)));
+    }
+
+    [Theory, BitAutoData]
+    public async Task ResendInvitesAsync_NoMemberResent_DoesNotLogEvent(Provider provider,
+        [ProviderUser(ProviderUserStatusType.Accepted)] ProviderUser pu1,
+        [ProviderUser(ProviderUserStatusType.Confirmed)] ProviderUser pu2,
+        SutProvider<ProviderService> sutProvider)
+    {
+        pu1.ProviderId = pu2.ProviderId = provider.Id;
+        var invite = SetupResendInvites(sutProvider, provider, [pu1, pu2]);
+
+        await sutProvider.Sut.ResendInvitesAsync(invite);
+
+        await sutProvider.GetDependency<IEventService>().DidNotReceiveWithAnyArgs()
+            .LogProviderUsersEventAsync(default);
+    }
+
+    private static ProviderUserInvite<Guid> SetupResendInvites(SutProvider<ProviderService> sutProvider,
+        Provider provider, ProviderUser[] providerUsers)
+    {
+        sutProvider.GetDependency<IProviderRepository>().GetByIdAsync(provider.Id).Returns(provider);
+        sutProvider.GetDependency<IProviderUserRepository>().GetManyAsync(default)
+            .ReturnsForAnyArgs(providerUsers.ToList());
+        sutProvider.GetDependency<ICurrentContext>().ProviderManageUsers(provider.Id).Returns(true);
+
+        return new ProviderUserInvite<Guid>
+        {
+            UserIdentifiers = providerUsers.Select(pu => pu.Id),
+            ProviderId = provider.Id
+        };
+    }
+
+    [Theory, BitAutoData]
     public async Task SendProviderSetupInviteEmailAsync_Success(Provider provider, string email, SutProvider<ProviderService> sutProvider)
     {
         await sutProvider.Sut.SendProviderSetupInviteEmailAsync(provider, email);

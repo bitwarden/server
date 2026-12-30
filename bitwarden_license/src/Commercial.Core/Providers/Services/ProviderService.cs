@@ -243,6 +243,15 @@ public class ProviderService : IProviderService
             result.Add(Tuple.Create(providerUser, ""));
         }
 
+        var reinvitedEvents = result
+            .Where(r => string.IsNullOrEmpty(r.Item2))
+            .Select(r => (r.Item1, EventType.ProviderUser_Reinvited, (DateTime?)null))
+            .ToList();
+        if (reinvitedEvents.Count > 0)
+        {
+            await _eventService.LogProviderUsersEventAsync(reinvitedEvents);
+        }
+
         return result;
     }
 
