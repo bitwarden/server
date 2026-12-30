@@ -149,10 +149,8 @@ public class SendControlsSyncPolicyEvent(
             }
             catch (BadRequestException)
             {
-                // Send data not sent from our clients may not have validation guaranteeing their
-                // emails field contains valid email addresses. We can't verify such a Send against
-                // the allowed-domains list, so treat it as non-compliant and disable it rather than
-                // aborting the org-wide sweep.
+                // Emails for email-protected Sends now have their validity enforced by the server, but there
+                // may be some older Sends with invalid addresses. Mark such Sends as non-compliant.
                 return true;
             }
         }

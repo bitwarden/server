@@ -132,9 +132,10 @@ public class NonAnonymousSendCommand : INonAnonymousSendCommand
         }
     }
 
-    // Returns the comma-separated email list with each entry trimmed and lowercased, or the
+    // Returns the comma-separated email list with each entry validated, trimmed and lowercased, or the
     // original value when there are no emails (password / no-auth Sends). Idempotent, so re-saving an
-    // already-normalized Send is a no-op.
+    // already-normalized Send is a no-op. Throws an error if any of the specified emails are not valid
+    // or are in display-name form (e.g. "user@evil.co <user@legitimate.co>")
     private static string NormalizeEmails(string emails)
     {
         if (string.IsNullOrWhiteSpace(emails))
@@ -145,6 +146,12 @@ public class NonAnonymousSendCommand : INonAnonymousSendCommand
         var normalized = emails
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(email => email.ToLowerInvariant());
+
+        var strictEmailAttribute = new StrictEmailAddressAttribute();
+        if (normalized.Any(ne => !strictEmailAttribute.IsValid(ne)))
+        {
+            throw new BadRequestException("One or more email addresses are not in a supported format");
+        }
 
         return string.Join(",", normalized);
     }
