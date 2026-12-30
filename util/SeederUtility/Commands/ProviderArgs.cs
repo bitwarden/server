@@ -44,7 +44,7 @@ public class ProviderArgs : IArgumentModel
 
         if (Clients < 0)
         {
-            throw new ArgumentException("--clients must be greater than zero.");
+            throw new ArgumentException("--clients must be zero or greater.");
         }
     }
 
