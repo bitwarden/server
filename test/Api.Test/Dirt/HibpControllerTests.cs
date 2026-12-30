@@ -1,9 +1,8 @@
 ﻿using System.Net;
 using System.Reflection;
 using Bit.Api.Dirt.Controllers;
-using Bit.Core.Entities;
 using Bit.Core.Exceptions;
-using Bit.Core.Services;
+using Bit.CurrentUser;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Microsoft.AspNetCore.Mvc;
@@ -50,15 +49,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task Get_WithValidApiKeyAndNoBreaches_Returns200WithEmptyArray(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        var user = new User { Id = userId };
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         // Mock HttpClient to return 404 (no breaches found)
         var mockHttpClient = CreateMockHttpClient(HttpStatusCode.NotFound, "");
@@ -76,14 +70,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task Get_WithValidApiKeyAndBreachesFound_Returns200WithBreachData(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         var breachData = "[{\"Name\":\"Adobe\",\"Title\":\"Adobe\",\"Domain\":\"adobe.com\"}]";
         var mockHttpClient = CreateMockHttpClient(HttpStatusCode.OK, breachData);
@@ -101,14 +91,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task Get_WithRateLimiting_RetriesWithDelay(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         // First response is rate limited, second is success
         var requestCount = 0;
@@ -145,14 +131,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task Get_WithServerError_ThrowsBadRequestException(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         var mockHttpClient = CreateMockHttpClient(HttpStatusCode.InternalServerError, "");
         _httpClientField.SetValue(null, mockHttpClient);
@@ -166,14 +148,10 @@ public class HibpControllerTests : IDisposable
     [Theory, BitAutoData]
     public async Task Get_WithBadRequest_ThrowsBadRequestException(
         SutProvider<HibpController> sutProvider,
-        string username,
-        Guid userId)
+        string username)
     {
         // Arrange
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         var mockHttpClient = CreateMockHttpClient(HttpStatusCode.BadRequest, "");
         _httpClientField.SetValue(null, mockHttpClient);
@@ -186,15 +164,11 @@ public class HibpControllerTests : IDisposable
 
     [Theory, BitAutoData]
     public async Task Get_EncodesUsernameCorrectly(
-        SutProvider<HibpController> sutProvider,
-        Guid userId)
+        SutProvider<HibpController> sutProvider)
     {
         // Arrange
         var usernameWithSpecialChars = "test+user@example.com";
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
 
         string capturedUrl = null;
         var mockHandler = new MockHttpMessageHandler((request, cancellationToken) =>
@@ -227,9 +201,7 @@ public class HibpControllerTests : IDisposable
         var userId = new Guid("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
         sutProvider.GetDependency<GlobalSettings>().HibpApiKey = "test-api-key";
         sutProvider.GetDependency<GlobalSettings>().SelfHosted = false;
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>())
-            .Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
 
         HttpRequestMessage capturedRequest = null;
         var mockHandler = new MockHttpMessageHandler((request, cancellationToken) =>

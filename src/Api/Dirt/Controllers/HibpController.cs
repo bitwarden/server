@@ -5,9 +5,9 @@ using System.Net;
 using System.Security.Cryptography;
 using Bit.Core.Context;
 using Bit.Core.Exceptions;
-using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
+using Bit.CurrentUser;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,7 +21,7 @@ public class HibpController : Controller
         "?truncateResponse=false&includeUnverified=false";
     private static HttpClient _httpClient;
 
-    private readonly IUserService _userService;
+    private readonly ICurrentUserContext _currentUserContext;
     private readonly ICurrentContext _currentContext;
     private readonly GlobalSettings _globalSettings;
     private readonly string _userAgent;
@@ -32,11 +32,11 @@ public class HibpController : Controller
     }
 
     public HibpController(
-        IUserService userService,
+        ICurrentUserContext currentUserContext,
         ICurrentContext currentContext,
         GlobalSettings globalSettings)
     {
-        _userService = userService;
+        _currentUserContext = currentUserContext;
         _currentContext = currentContext;
         _globalSettings = globalSettings;
         _userAgent = _globalSettings.SelfHosted ? "Bitwarden Self-Hosted" : "Bitwarden";
@@ -93,7 +93,7 @@ public class HibpController : Controller
 
     private string GetClientId()
     {
-        var userId = _userService.GetProperUserId(User).Value;
+        var userId = _currentUserContext.UserId;
         using (var sha256 = SHA256.Create())
         {
             var hash = sha256.ComputeHash(userId.ToByteArray());

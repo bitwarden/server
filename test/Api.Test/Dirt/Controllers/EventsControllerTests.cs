@@ -10,7 +10,7 @@ using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
-using Bit.Core.Services;
+using Bit.CurrentUser;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using NSubstitute;
@@ -216,8 +216,7 @@ public class EventsControllerTests
         sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(id).Returns(secret);
         sutProvider.GetDependency<ISecretRepository>()
             .AccessToSecretAsync(id, userId, AccessClientType.User).Returns((true, false));
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<System.Security.Claims.ClaimsPrincipal>()).Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         var currentContext = sutProvider.GetDependency<ICurrentContext>();
         currentContext.GetOrganization(orgId).Returns(new CurrentContextOrganization { Id = orgId });
         currentContext.AccessEventLogs(orgId).Returns(true);
