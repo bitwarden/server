@@ -33,6 +33,11 @@ public class ProviderArgs : IArgumentModel
         {
             throw new ArgumentException("Domain must end with '.example' (RFC 2606). Example: acme-msp.example");
         }
+
+        if (TeamsSeats <= 0 || EnterpriseSeats <= 0)
+        {
+            throw new ArgumentException("--teams-seats and --enterprise-seats must be greater than zero.");
+        }
     }
 
     public ProviderOptions ToOptions() => new()

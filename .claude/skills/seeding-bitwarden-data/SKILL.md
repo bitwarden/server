@@ -1,6 +1,6 @@
 ---
 name: seeding-bitwarden-data
-description: Seed a local Bitwarden development database with the Seeder CLI. Picks an existing preset before building a custom org or user, runs the command, and lists the logins it created. Use whenever someone needs test data to log into or test against, even without the word seed ("seed my DB", "I need an org with N users", "give me a premium user", "fresh database to log into", "reproduce a customer's org shape", "org with collection permission edge cases"). DO NOT use for querying or verifying seeded data (use exploring-bitwarden-data), changing Seeder code, or the SeederApi HTTP service.
+description: Seed a local Bitwarden development database with the Seeder CLI. Picks an existing preset before building a custom org, user, or provider, runs the command, and lists the logins it created. Use whenever someone needs test data to log into or test against, even without the word seed ("seed my DB", "I need an org with N users", "give me a premium user", "give me an MSP to log into", "fresh database to log into", "reproduce a customer's org shape", "org with collection permission edge cases"). DO NOT use for querying or verifying seeded data (use exploring-bitwarden-data), changing Seeder code, or the SeederApi HTTP service.
 argument-hint: "<the data you need, in plain words>"
 allowed-tools: "Bash(dotnet run --project util/SeederUtility:*)"
 ---
