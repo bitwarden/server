@@ -14,6 +14,7 @@ using Bit.Core.Vault.Repositories;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
 using Bit.Pam.Repositories;
+using Bit.Test.Common.Helpers;
 using NSubstitute;
 using Xunit;
 
@@ -115,7 +116,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
                 conditions = JsonNode.Parse("""[{"kind":"human_approval","approverCount":1}]"""),
                 collections = Array.Empty<Guid>(),
             });
-        created.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(created);
         var ruleId = (await created.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
 
         var renamed = await Client.PutAsJsonAsync(
@@ -127,10 +128,10 @@ public class AuditTrailTests(ApiApplicationFactory factory)
                 conditions = JsonNode.Parse("""[{"kind":"human_approval","approverCount":1}]"""),
                 collections = Array.Empty<Guid>(),
             });
-        renamed.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(renamed);
 
         var deleted = await Client.DeleteAsync($"organizations/{Organization.Id}/access-rules/{ruleId}");
-        deleted.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(deleted);
 
         var rows = (await GetJsonAsync(AuditUrl))["data"]!.AsArray();
 
@@ -167,7 +168,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
         };
         create.Headers.Add("X-Connecting-IP", "203.0.113.7");
         create.Headers.Add("Device-Type", ((int)DeviceType.ChromeBrowser).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        (await Client.SendAsync(create)).EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(await Client.SendAsync(create));
 
         var row = Assert.Single((await GetJsonAsync(AuditUrl))["data"]!.AsArray())!;
 
@@ -233,7 +234,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
                 collections = Array.Empty<Guid>(),
             });
         // The rule write itself still succeeds.
-        created.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(created);
 
         var stored = await Factory.GetService<IAccessAuditEventRepository>()
             .GetPageByOrganizationIdAsync(Organization.Id, new AccessAuditTrailFilter
@@ -278,7 +279,7 @@ public class AuditTrailTests(ApiApplicationFactory factory)
             conditions = JsonNode.Parse("""[{"kind":"ip_allowlist","cidrs":["10.0.0.0/8"]}]"""),
             collections = new[] { gated.Id },
         });
-        rule.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(rule);
 
         // The test client's address is never in 10.0.0.0/8, and an unknown address fails closed.
         var submit = await Client.PostAsJsonAsync($"leases/ciphers/{cipher.Id}", new { durationSeconds = 3600 });

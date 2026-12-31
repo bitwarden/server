@@ -49,7 +49,7 @@ public class SendAccessGrantPasswordTests(IdentityApplicationFactory _factory) :
         var response = await client.PostAsync("/connect/token", requestBody);
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode);
+        await Assert.SuccessResponseAsync(response);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains(OidcConstants.TokenResponse.AccessToken, content);
         Assert.Contains("bearer", content.ToLower());

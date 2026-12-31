@@ -17,6 +17,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Xunit;
@@ -281,7 +282,7 @@ public class WebAuthnNeedsReviewTests
             SupportsPrf = false,
         });
 
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        await Assert.SuccessResponseAsync(response);
         return await ReadJsonRootAsync(response);
     }
 
@@ -314,7 +315,7 @@ public class WebAuthnNeedsReviewTests
             UserVerificationToken = userVerificationToken,
         });
 
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        await Assert.SuccessResponseAsync(response);
         return await ReadJsonRootAsync(response);
     }
 

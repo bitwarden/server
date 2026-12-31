@@ -12,6 +12,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.IntegrationTestCommon.Factories;
 using Bit.Test.Common.Fakes;
+using Bit.Test.Common.Helpers;
 using Duende.IdentityModel;
 using Fido2NetLib.Objects;
 using Xunit;
@@ -52,7 +53,7 @@ public class WebAuthnLoginCredentialSqlServerTests
             Token = createOptions.Token,
             SupportsPrf = false,
         });
-        Assert.True(registerResponse.IsSuccessStatusCode, await registerResponse.Content.ReadAsStringAsync());
+        await Assert.SuccessResponseAsync(registerResponse);
 
         var user = await factory.GetService<IUserRepository>().GetByEmailAsync(email);
         Assert.NotNull(user);
@@ -80,7 +81,7 @@ public class WebAuthnLoginCredentialSqlServerTests
                 { "deviceResponse", JsonSerializer.Serialize(assertion) },
             }));
         var loginContent = await loginResponse.Content.ReadAsStringAsync();
-        Assert.True(loginResponse.IsSuccessStatusCode, loginContent);
+        await Assert.SuccessResponseAsync(loginResponse);
         Assert.Contains("access_token", loginContent);
 
         var stored = Assert.Single(await credentialRepository.GetManyByUserIdAsync(user.Id));
@@ -95,7 +96,7 @@ public class WebAuthnLoginCredentialSqlServerTests
         {
             MasterPasswordHash = _masterPasswordHash,
         });
-        response.EnsureSuccessStatusCode();
+        await Assert.SuccessResponseAsync(response);
         var options = await response.Content.ReadFromJsonAsync<WebAuthnCredentialCreateOptionsResponseModel>();
         Assert.NotNull(options);
         return options;

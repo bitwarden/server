@@ -48,7 +48,7 @@ public class SendAccessGrantTests(IdentityApplicationFactory _factory) : IClassF
         var response = await client.PostAsync("/connect/token", requestBody);
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode);
+        await Assert.SuccessResponseAsync(response);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("access_token", content);
         Assert.Contains("bearer", content.ToLower());
@@ -88,7 +88,7 @@ public class SendAccessGrantTests(IdentityApplicationFactory _factory) : IClassF
         var response = await client.PostAsync("/connect/token", requestBody);
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode);
+        await Assert.SuccessResponseAsync(response);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains(OidcConstants.TokenResponse.AccessToken, content);
     }
@@ -130,7 +130,7 @@ public class SendAccessGrantTests(IdentityApplicationFactory _factory) : IClassF
         var response = await client.PostAsync("/connect/token", requestBody);
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode);
+        await Assert.SuccessResponseAsync(response);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var payload = ReadPayload(AssertAccessTokenExists(body.RootElement));
 
@@ -285,7 +285,7 @@ public class SendAccessGrantTests(IdentityApplicationFactory _factory) : IClassF
         var response = await client.PostAsync("/connect/token", requestBody);
 
         // Assert
-        Assert.True(response.IsSuccessStatusCode);
+        await Assert.SuccessResponseAsync(response);
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("access_token", content);
         Assert.Contains("Bearer", content);
