@@ -298,7 +298,13 @@ public class AccountController : Controller
 
         var (organizationId, ssoConfigData) = await GetEnabledSsoConfigAsync(result.Properties);
         EnsureExpectedAcrReturned(result.Principal, ssoConfigData);
-        var (providerUserId, claims) = GetProviderUserId(result.Principal, ssoConfigData);
+        var subjectFallback = EntraSubjectFallback.From(ssoConfigData);
+        var (idClaim, claims) = GetProviderUserId(result.Principal, ssoConfigData, subjectFallback);
+        var providerUserId = idClaim.Value;
+        var legacySubject = subjectFallback != null && EntraSubjectFallback.IsObjectId(idClaim.Type)
+            ? result.Properties.GetString(subjectFallback.SubjectKey(organizationId.ToString(), providerUserId))
+                ?? throw new InvalidOperationException(_i18nService.T("ExternalAuthenticationError"))
+            : null;
 
         // See if the user has logged in with this SSO provider before and has already been provisioned.
         // This is signified by the user existing in the User table and the SSOUser table for the SSO provider they're using.
@@ -307,6 +313,28 @@ public class AccountController : Controller
         // We will look these up as required (lazy resolution) to avoid multiple DB hits.
         Organization? organization = null;
         OrganizationUser? orgUser = null;
+
+        if (possibleSsoLinkedUser == null && legacySubject != null && legacySubject != providerUserId)
+        {
+            possibleSsoLinkedUser = await _userRepository.GetBySsoUserAsync(legacySubject, organizationId);
+            if (possibleSsoLinkedUser != null)
+            {
+                var userId = possibleSsoLinkedUser.Id;
+                // Some database collations ignore case, but an OIDC subject is case-sensitive.
+                var link = await _ssoUserRepository.GetByUserIdOrganizationIdAsync(organizationId, userId);
+                if (link?.ExternalId != legacySubject)
+                {
+                    throw new InvalidOperationException(_i18nService.T("SsoLinkConflict"));
+                }
+
+                orgUser = await _organizationUserRepository.GetByOrganizationAsync(organizationId, userId)
+                    ?? throw new InvalidOperationException(_i18nService.T("CouldNotFindOrganizationUser", userId, organizationId));
+                organization = await GetOrganizationByIdAsync(organizationId);
+                EnforceAllowedOrgUserStatus(orgUser.Status,
+                    [OrganizationUserStatusType.Accepted, OrganizationUserStatusType.Confirmed], organization.DisplayName());
+                await CreateSsoUserRecordAsync(providerUserId, userId, organizationId, orgUser);
+            }
+        }
 
         // The user has not authenticated with this SSO provider before.
         // They could have an existing Bitwarden account in the User table though.
@@ -537,8 +565,8 @@ public class AccountController : Controller
     /// The id claim is left out of the other claims so it is not reused when provisioning the user.
     /// </summary>
     /// <exception cref="Exception">Thrown if no claim holds a usable user id.</exception>
-    private (string providerUserId, IEnumerable<Claim> otherClaims) GetProviderUserId(
-        ClaimsPrincipal externalUser, SsoConfigurationData ssoConfigData)
+    private (Claim idClaim, IEnumerable<Claim> otherClaims) GetProviderUserId(
+        ClaimsPrincipal externalUser, SsoConfigurationData ssoConfigData, EntraSubjectFallback? subjectFallback)
     {
         // FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
@@ -554,7 +582,17 @@ public class AccountController : Controller
         // the most common claim type for that are the sub claim and the NameIdentifier
         // depending on the external provider, some other claim type might be used
         var customUserIdClaimTypes = ssoConfigData.GetAdditionalUserIdClaimTypes();
-        var userIdClaim = externalUser.FindFirst(c => customUserIdClaimTypes.Contains(c.Type)) ??
+        var configuredClaim = externalUser.FindFirst(c => customUserIdClaimTypes.Contains(c.Type));
+        if (configuredClaim == null && subjectFallback != null)
+        {
+            // OIDC inbound mapping may expose the other spelling of the configured oid claim.
+            configuredClaim = externalUser.FindFirst(c => EntraSubjectFallback.IsObjectId(c.Type));
+            if (configuredClaim == null && customUserIdClaimTypes.All(EntraSubjectFallback.IsObjectId))
+            {
+                throw new InvalidOperationException(_i18nService.T("UnknownUserId"));
+            }
+        }
+        var userIdClaim = configuredClaim ??
                           externalUser.FindFirst(JwtClaimTypes.Subject) ??
                           externalUser.FindFirst(nameIdIsNotTransient) ??
                           // Some SAML providers may use the `uid` attribute for this
@@ -568,7 +606,7 @@ public class AccountController : Controller
         var otherClaims = externalUser.Claims.ToList();
         otherClaims.Remove(userIdClaim);
 
-        return (userIdClaim.Value, otherClaims);
+        return (userIdClaim, otherClaims);
     }
 
     /// <summary>

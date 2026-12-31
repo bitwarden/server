@@ -490,6 +490,9 @@
   <data name="ExternalAuthenticationError" xml:space="preserve">
     <value>External authentication error</value>
   </data>
+  <data name="SsoLinkConflict" xml:space="preserve">
+    <value>The SSO identifiers do not match the existing account link. Contact your organization administrator.</value>
+  </data>
   <data name="UnknownUserId" xml:space="preserve">
     <value>Unknown userid</value>
   </data>
