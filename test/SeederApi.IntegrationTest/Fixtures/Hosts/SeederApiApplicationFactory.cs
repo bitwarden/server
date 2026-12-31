@@ -235,7 +235,7 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     }
 
     /// <summary>
-    /// Seeds a provider, its admin and its clients through <see cref="ProviderRecipe"/>.
+    /// Seeds a provider, its members and its clients through <see cref="ProviderRecipe"/>.
     /// </summary>
     internal async Task<ProviderSeedResult> SeedProviderAsync(ProviderOptions options)
     {

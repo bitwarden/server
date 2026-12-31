@@ -39,7 +39,7 @@ Tell the user you are invoking the Seeder and show the command, then run it:
 dotnet run --project util/SeederUtility -- <command> [options] --mangle
 ```
 
-Pass `--mangle` unless the user wants exact emails. Read that from their wording: they name an email to log in with (pass it through `--owner-email`, or for `individual`, `--email` with `--first-name` and `--last-name`; `provider` takes only `--domain`, and its admin is `admin@<domain>`, except that a Reseller has no admin), say the database is fresh, reset, or empty, or ask for plain, real, or unprefixed logins. When the wording is unclear, mangle; don't ask.
+Pass `--mangle` unless the user wants exact emails. Read that from their wording: they name an email to log in with (pass it through `--owner-email`, or for `individual`, `--email` with `--first-name` and `--last-name`; `provider` takes only `--domain`: its first admin is `admin@<domain>`, `--admins` adds `admin<n>@<domain>`, `--service-users` adds `service-user<n>@<domain>`, and a Reseller has no members), say the database is fresh, reset, or empty, or ask for plain, real, or unprefixed logins. When the wording is unclear, mangle; don't ask.
 
 If the permission system blocks the run, give the user the command to run with `! <command>`.
 
