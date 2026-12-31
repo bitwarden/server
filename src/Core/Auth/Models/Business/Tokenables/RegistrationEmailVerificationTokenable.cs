@@ -77,7 +77,7 @@ public class RegistrationEmailVerificationTokenable : ExpiringTokenable
             return false;
         }
 
-        return Email.Equals(email, StringComparison.InvariantCultureIgnoreCase);
+        return Email.Equals(email, StringComparison.OrdinalIgnoreCase);
     }
 
     // Validates deserialized
