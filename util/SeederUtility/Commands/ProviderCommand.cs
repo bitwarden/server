@@ -4,7 +4,7 @@ using CommandDotNet;
 
 namespace Bit.SeederUtility.Commands;
 
-[Command("provider", Description = "Seed a Managed Service Provider with an admin who can log in")]
+[Command("provider", Description = "Seed a Managed Service Provider or a Business Unit, with an admin who can log in")]
 public class ProviderCommand
 {
     [DefaultCommand]

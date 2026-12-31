@@ -91,17 +91,24 @@ Use `--account-age-days N` to backdate the account's `CreationDate` by `N` days 
 
 Add `--stripe-billing` to `--subscription premium` for a premium user with a real Stripe subscription — see [Stripe billing](#stripe-billing) below.
 
-### `provider` - Seed a Managed Service Provider
+### `provider` - Seed a Managed Service Provider or Business Unit
 
-Creates a provider that has completed setup, with a confirmed Provider Admin who can log in to the Provider Portal. The provider has a Teams (Monthly) and an Enterprise (Monthly) plan, and no clients unless you pass `--clients`. The command makes no Stripe calls, so the provider has no Stripe customer or subscription.
+Creates a provider that has completed setup, with a confirmed Provider Admin who can log in to the Provider Portal. `--type` sets the kind of provider and defaults to `msp`. The provider has no clients unless you pass `--clients`. The command makes no Stripe calls, so the provider has no Stripe customer or subscription.
 
 ```bash
 dotnet run -- provider --name "Acme MSP" --domain acme-msp.example --mangle
+
+dotnet run -- provider --type business-unit --name "Acme BU" --domain acme-bu.example --clients 2 --mangle
 ```
 
-Each plan's seat minimum defaults to 10. Set them with `--teams-seats` and `--enterprise-seats`.
+| `--type`        | Plans                                    | Client plans                           |
+| --------------- | ---------------------------------------- | -------------------------------------- |
+| `msp`           | Teams (Monthly) and Enterprise (Monthly) | Alternate between Teams and Enterprise |
+| `business-unit` | Enterprise (Monthly)                     | Enterprise (Monthly)                   |
 
-`--clients` creates that many client organizations, managed by the provider and alternating between Teams and Enterprise. Each has an owner, 5 confirmed users, 6 seats and 10 vault items. The command prints each client's organization ID and owner email, and `--password` applies to the client members too.
+Each plan's seat minimum defaults to 10. Set them with `--teams-seats` (MSP only) and `--enterprise-seats`.
+
+`--clients` creates that many client organizations, managed by the provider. Each has an owner, 5 confirmed users, 6 seats and 10 vault items. The command prints each client's organization ID and owner email, and `--password` applies to the client members too.
 
 ### `preset` - Fixture-Based Seeding
 

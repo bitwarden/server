@@ -1,6 +1,8 @@
 ﻿using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
+using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
+using Bit.Infrastructure.EntityFramework.Billing.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
@@ -30,8 +32,7 @@ public class ProviderRecipeTests(
             (ProviderUserType.ProviderAdmin, ProviderUserStatusType.Confirmed),
             (providerUser.Type, providerUser.Status));
 
-        var plans = await factory.Data.ReadAsync(db =>
-            db.ProviderPlans.Where(pp => pp.ProviderId == result.ProviderId).OrderBy(pp => pp.PlanType).ToListAsync());
+        var plans = await ReadPlansAsync(result.ProviderId);
         Assert.Equal(
             [(PlanType.TeamsMonthly, 25, 0), (PlanType.EnterpriseMonthly, 40, 0)],
             plans.Select(pp => (pp.PlanType, pp.SeatMinimum, pp.AllocatedSeats)));
@@ -67,11 +68,7 @@ public class ProviderRecipeTests(
         var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 2 });
 
         var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
-        var linkedIds = await factory.Data.ReadAsync(db =>
-            db.ProviderOrganizations.Where(po => po.ProviderId == result.ProviderId)
-                .Select(po => po.OrganizationId).ToListAsync());
-        var organizations = await factory.Data.ReadAsync(db =>
-            db.Organizations.Where(o => linkedIds.Contains(o.Id)).OrderBy(o => o.Name).ToListAsync());
+        var organizations = await ReadClientsAsync(result.ProviderId);
         Assert.Equal(
             [
                 (PlanType.TeamsMonthly, OrganizationStatusType.Managed, 6, null, provider.BillingEmail),
@@ -85,11 +82,33 @@ public class ProviderRecipeTests(
     {
         var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 3 });
 
-        var plans = await factory.Data.ReadAsync(db =>
-            db.ProviderPlans.Where(pp => pp.ProviderId == result.ProviderId).OrderBy(pp => pp.PlanType).ToListAsync());
+        var plans = await ReadPlansAsync(result.ProviderId);
         Assert.Equal(
             [(PlanType.TeamsMonthly, 12), (PlanType.EnterpriseMonthly, 6)],
             plans.Select(pp => (pp.PlanType, pp.AllocatedSeats)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_BusinessUnitWithClients_ManagesEveryClientOnItsOnlyPlan()
+    {
+        var result = await factory.SeedProviderAsync(
+            UniqueOptions() with { Type = ProviderType.BusinessUnit, Clients = 2 });
+
+        var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
+        Assert.Equal((ProviderType.BusinessUnit, ProviderStatusType.Billable), (provider.Type, provider.Status));
+
+        var plans = await ReadPlansAsync(result.ProviderId);
+        Assert.Equal(
+            [(PlanType.EnterpriseMonthly, 40, 12)],
+            plans.Select(pp => (pp.PlanType, pp.SeatMinimum, pp.AllocatedSeats)));
+
+        var organizations = await ReadClientsAsync(result.ProviderId);
+        Assert.Equal(
+            [
+                (PlanType.EnterpriseMonthly, OrganizationStatusType.Managed),
+                (PlanType.EnterpriseMonthly, OrganizationStatusType.Managed)
+            ],
+            organizations.Select(o => (o.PlanType, o.Status)));
     }
 
     [Fact]
@@ -110,6 +129,19 @@ public class ProviderRecipeTests(
         Assert.False(await factory.Data.ReadAsync(db => db.Organizations.AnyAsync(o => o.Identifier == clientDomain)));
     }
 
+    private Task<List<ProviderPlan>> ReadPlansAsync(Guid providerId) =>
+        factory.Data.ReadAsync(db =>
+            db.ProviderPlans.Where(pp => pp.ProviderId == providerId).OrderBy(pp => pp.PlanType).ToListAsync());
+
+    private async Task<List<Organization>> ReadClientsAsync(Guid providerId)
+    {
+        var linkedIds = await factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.Where(po => po.ProviderId == providerId)
+                .Select(po => po.OrganizationId).ToListAsync());
+        return await factory.Data.ReadAsync(db =>
+            db.Organizations.Where(o => linkedIds.Contains(o.Id)).OrderBy(o => o.Name).ToListAsync());
+    }
+
     private static ProviderOptions UniqueOptions()
     {
         var id = Guid.NewGuid().ToString("N");
@@ -117,6 +149,7 @@ public class ProviderRecipeTests(
         {
             Name = $"MSP {id}",
             Domain = $"msp-{id}.example",
+            Type = ProviderType.Msp,
             TeamsSeatMinimum = 25,
             EnterpriseSeatMinimum = 40
         };
