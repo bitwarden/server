@@ -1,5 +1,6 @@
 ﻿using AutoMapper;
 using Bit.Core.Enums;
+using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Enums.AccessPolicies;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
@@ -336,6 +337,11 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
     {
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await LockServiceAccountsAsync(dbContext, [updates.ServiceAccountId], throwIfMissing: true);
+        await LockProjectsAsync(dbContext, updates.ProjectGrantedPolicyUpdates
+            .Select(pu => pu.AccessPolicy.GrantedProjectId!.Value), throwIfMissing: false);
+
         var currentAccessPolicies = await dbContext.ServiceAccountProjectAccessPolicy
             .Where(ap => ap.ServiceAccountId == updates.ServiceAccountId)
             .ToListAsync();
@@ -358,6 +364,7 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
             updates.ProjectGrantedPolicyUpdates.Where(pu => pu.Operation != AccessPolicyOperation.Delete).ToList());
         await UpdateServiceAccountRevisionAsync(dbContext, updates.ServiceAccountId);
         await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task<ProjectServiceAccountsAccessPolicies?> GetProjectServiceAccountsAccessPoliciesAsync(Guid projectId)
@@ -384,6 +391,9 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
         await using var scope = ServiceScopeFactory.CreateAsyncScope();
         var dbContext = GetDatabaseContext(scope);
         await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await LockServiceAccountsAsync(dbContext, updates.ServiceAccountAccessPolicyUpdates
+            .Select(sa => sa.AccessPolicy.ServiceAccountId!.Value), throwIfMissing: false);
+        await LockProjectsAsync(dbContext, [updates.ProjectId], throwIfMissing: true);
 
         var currentAccessPolicies = await dbContext.ServiceAccountProjectAccessPolicy
             .Where(ap => ap.GrantedProjectId == updates.ProjectId)
@@ -499,21 +509,17 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
                 e.GrantedProjectId == policyUpdate.AccessPolicy.GrantedProjectId!.Value &&
                 e.ServiceAccountId == policyUpdate.AccessPolicy.ServiceAccountId!.Value);
 
-            switch (policyUpdate.Operation)
+            if (currentEntity == null)
             {
-                case AccessPolicyOperation.Create when currentEntity == null:
-                    updatedEntity.SetNewId();
-                    await dbContext.AddAsync(updatedEntity);
-                    break;
-
-                case AccessPolicyOperation.Update when currentEntity != null:
-                    dbContext.AccessPolicies.Attach(currentEntity);
-                    currentEntity.Read = updatedEntity.Read;
-                    currentEntity.Write = updatedEntity.Write;
-                    currentEntity.RevisionDate = currentDate;
-                    break;
-                default:
-                    throw new InvalidOperationException("Policy updates failed due to unexpected state.");
+                updatedEntity.SetNewId();
+                await dbContext.AddAsync(updatedEntity);
+            }
+            else
+            {
+                dbContext.AccessPolicies.Attach(currentEntity);
+                currentEntity.Read = updatedEntity.Read;
+                currentEntity.Write = updatedEntity.Write;
+                currentEntity.RevisionDate = currentDate;
             }
         }
     }
@@ -616,6 +622,40 @@ public class AccessPolicyRepository : BaseEntityFrameworkRepository, IAccessPoli
             _ => throw new ArgumentOutOfRangeException(nameof(accessClientType), accessClientType, null)
         };
         return permissionDetails;
+    }
+
+    // Both update paths write the same ServiceAccountProjectAccessPolicy rows, so they must take parent
+    // locks in one global order (machine accounts by Id, then projects by Id) or they can deadlock.
+    // A no-op update takes the row's write lock, so concurrent updates run one after another and each
+    // diffs against committed state.
+    private static async Task LockServiceAccountsAsync(DatabaseContext dbContext, IEnumerable<Guid> serviceAccountIds,
+        bool throwIfMissing)
+    {
+        foreach (var id in serviceAccountIds.Distinct().Order())
+        {
+            var lockedRows = await dbContext.ServiceAccount
+                .Where(sa => sa.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(sa => sa.RevisionDate, sa => sa.RevisionDate));
+            if (lockedRows == 0 && throwIfMissing)
+            {
+                throw new NotFoundException();
+            }
+        }
+    }
+
+    private static async Task LockProjectsAsync(DatabaseContext dbContext, IEnumerable<Guid> projectIds,
+        bool throwIfMissing)
+    {
+        foreach (var id in projectIds.Distinct().Order())
+        {
+            var lockedRows = await dbContext.Project
+                .Where(p => p.Id == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.RevisionDate, p => p.RevisionDate));
+            if (lockedRows == 0 && throwIfMissing)
+            {
+                throw new NotFoundException();
+            }
+        }
     }
 
     private static async Task UpdateServiceAccountRevisionAsync(DatabaseContext dbContext, Guid serviceAccountId)
