@@ -1,6 +1,7 @@
 ﻿// FIXME: Update this file to be null safe and then delete the line below
 #nullable disable
 
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using Bit.Core.Entities;
@@ -11,6 +12,16 @@ namespace Bit.Core.Vault.Entities;
 
 public class Cipher : ITableObject<Guid>, ICloneable
 {
+    private const string _blobFormatVersionKey = "format_version";
+
+    /// <summary>
+    /// Every way JSON text can spell <see cref="_blobFormatVersionKey"/> as a property name: the literal, or the
+    /// literal with one or more characters written as a <c>\u00XX</c> escape. Its characters are all in the
+    /// ASCII range 0x5F-0x76, so an escaped spelling always contains <c>\u005</c>, <c>\u006</c> or <c>\u007</c>.
+    /// </summary>
+    private static readonly SearchValues<string> _blobFormatVersionKeySpellings = SearchValues.Create(
+        [_blobFormatVersionKey, @"\u005", @"\u006", @"\u007"], StringComparison.Ordinal);
+
     private Dictionary<string, CipherAttachment.MetaData> _attachmentData;
 
     public Guid Id { get; set; }
@@ -37,19 +48,30 @@ public class Cipher : ITableObject<Guid>, ICloneable
     {
         // Blob-encrypted data is a JSON object carrying a top-level "format_version"
         // key; legacy field-level CipherData JSON never contains it.
-        return HasTopLevelProperty("format_version");
-    }
-
-    private bool HasTopLevelProperty(string propertyName)
-    {
         if (string.IsNullOrWhiteSpace(Data))
         {
             return false;
         }
 
+        // This runs for every cipher of a sync or list response, nearly always on legacy data. Text that
+        // holds no spelling of the key cannot have a property with that name, so skip tokenizing it.
+        if (!Data.AsSpan().ContainsAny(_blobFormatVersionKeySpellings))
+        {
+            return false;
+        }
+
+        return HasTopLevelProperty(_blobFormatVersionKey);
+    }
+
+    private bool HasTopLevelProperty(string propertyName)
+    {
+        var utf8 = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(Data.Length));
+        var length = 0;
+
         try
         {
-            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(Data));
+            length = Encoding.UTF8.GetBytes(Data, utf8);
+            var reader = new Utf8JsonReader(utf8.AsSpan(0, length));
 
             // Probe only the top-level properties rather than materializing the whole document.
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -72,6 +94,12 @@ public class Cipher : ITableObject<Guid>, ICloneable
         catch (JsonException)
         {
             return false;
+        }
+        finally
+        {
+            // Same hygiene as System.Text.Json: do not leave request or vault data in the shared pool.
+            utf8.AsSpan(0, length).Clear();
+            ArrayPool<byte>.Shared.Return(utf8);
         }
     }
 
