@@ -14,6 +14,22 @@ public class FolderRequestModel
     [EncryptedStringLength(1000)]
     public string Name { get; set; }
 
+    private string _icon;
+
+    [EncryptedString]
+    [EncryptedStringLength(1000)]
+    public string Icon
+    {
+        get => _icon;
+        set
+        {
+            _icon = value;
+            HasIconUpdate = true;
+        }
+    }
+
+    internal bool HasIconUpdate { get; private set; }
+
     public Folder ToFolder(Guid userId)
     {
         return ToFolder(new Folder
@@ -25,6 +41,10 @@ public class FolderRequestModel
     public virtual Folder ToFolder(Folder existingFolder)
     {
         existingFolder.Name = Name;
+        if (HasIconUpdate)
+        {
+            existingFolder.Icon = Icon;
+        }
         return existingFolder;
     }
 }
