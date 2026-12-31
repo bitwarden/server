@@ -4,6 +4,7 @@
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Billing.Pricing;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -88,7 +89,8 @@ public class ServiceAccountsController : Controller
     public async Task<ListResponseModel<ServiceAccountSecretsDetailsResponseModel>> ListByOrganizationAsync(
         [FromRoute] Guid organizationId, [FromQuery] bool includeAccessToSecrets = false)
     {
-        if (!_currentContext.AccessSecretsManager(organizationId))
+        if (!_currentContext.AccessSecretsManager(organizationId) ||
+            _currentContext.IdentityClientType != IdentityClientType.User)
         {
             throw new NotFoundException();
         }
