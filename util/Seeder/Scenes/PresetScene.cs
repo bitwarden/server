@@ -93,9 +93,11 @@ public class PresetScene(
             PlayId = playIdService.InPlay(out var playId) ? playId : null
         };
 
-        var result = PresetCatalogService.IsIndividualPreset(request.PresetName)
-            ? await SeedIndividualAsync(deps, request)
-            : await SeedOrganizationAsync(deps, request);
+        var result = await (PresetCatalogService.GetKind(request.PresetName) switch
+        {
+            PresetKind.Organization => SeedOrganizationAsync(deps, request),
+            PresetKind.Individual => SeedIndividualAsync(deps, request)
+        });
 
         return new SceneResult<PresetSceneResult>(result, mangler.GetMangleMap());
     }

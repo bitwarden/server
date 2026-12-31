@@ -1,4 +1,5 @@
-﻿using Bit.Seeder.Options;
+﻿using Bit.Seeder.Models;
+using Bit.Seeder.Options;
 using CommandDotNet;
 
 namespace Bit.SeederUtility.Commands;
@@ -91,6 +92,20 @@ public class PresetArgs : IArgumentModel
         if (!string.IsNullOrWhiteSpace(OwnerEmail) && !OwnerEmail.Contains('@'))
         {
             throw new ArgumentException("--owner-email must be a valid email address (must contain '@').");
+        }
+    }
+
+    /// <summary>
+    /// Rejects the flags that a preset of <paramref name="kind"/> does not support.
+    /// </summary>
+    public void ValidateFor(PresetKind kind)
+    {
+        if (StripeBilling && kind == PresetKind.Individual)
+        {
+            throw new ArgumentException(
+                $"--stripe-billing is not supported for individual preset '{Name}'. " +
+                "Only organization presets can be billed; for a billed premium user, run " +
+                "'individual --subscription premium --stripe-billing'.");
         }
     }
 }

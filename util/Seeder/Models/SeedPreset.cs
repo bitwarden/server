@@ -25,7 +25,7 @@ internal record SeedPreset
     public List<SeedFavoriteAssignment>? FavoriteAssignments { get; init; }
     public List<SeedSecretsManagerGrant>? SecretsManagerGrants { get; init; }
     public SeedPresetIndividualUser? User { get; init; }
-    internal bool IsIndividual => User is not null;
+    internal PresetKind Kind => User is not null ? PresetKind.Individual : PresetKind.Organization;
 }
 
 internal record SeedPresetOrganization

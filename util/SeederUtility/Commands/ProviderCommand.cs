@@ -1,5 +1,4 @@
-﻿using Bit.Core.AdminConsole.Enums.Provider;
-using Bit.SeederUtility.Configuration;
+﻿using Bit.SeederUtility.Configuration;
 using Bit.SeederUtility.Helpers;
 using CommandDotNet;
 
@@ -19,27 +18,7 @@ public class ProviderCommand
 
             var result = await deps.CreateProviderRecipe().SeedAsync(args.ToOptions());
 
-            ConsoleOutput.PrintRow("Provider", result.ProviderId);
-            foreach (var member in result.Members)
-            {
-                var label = member.Type switch
-                {
-                    ProviderUserType.ProviderAdmin => "Admin",
-                    ProviderUserType.ServiceUser => "Service user"
-                };
-                ConsoleOutput.PrintRow(label, member.Email);
-            }
-
-            if (result.Members.Count > 0 || result.Clients.Count > 0)
-            {
-                ConsoleOutput.PrintRow("Password", result.Password);
-            }
-
-            foreach (var client in result.Clients)
-            {
-                ConsoleOutput.PrintRow("Client", $"{client.OrganizationId} {client.OwnerEmail}");
-            }
-
+            ConsoleOutput.PrintProviderSummary(result);
             ConsoleOutput.PrintMangleMap(deps);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)

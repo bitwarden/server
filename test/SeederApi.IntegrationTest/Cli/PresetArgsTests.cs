@@ -1,4 +1,5 @@
 ﻿using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.SeederUtility.Commands;
 using Xunit;
@@ -87,6 +88,15 @@ public class PresetArgsTests
     {
         var args = new PresetArgs { Name = "any", StripeBilling = true, TrialDays = 14 };
         args.Validate();
+    }
+
+    [Fact]
+    public void ValidateFor_StripeBillingOnIndividualPreset_Throws()
+    {
+        var args = new PresetArgs { Name = "individual.free", StripeBilling = true };
+
+        var ex = Assert.Throws<ArgumentException>(() => args.ValidateFor(PresetKind.Individual));
+        Assert.Contains("--stripe-billing is not supported for individual preset 'individual.free'", ex.Message);
     }
 
     [Fact]
