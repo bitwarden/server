@@ -25,7 +25,8 @@ public class ProviderRecipeTests(
         var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
         Assert.Equal((ProviderType.Msp, ProviderStatusType.Billable), (provider.Type, provider.Status));
 
-        var admin = await factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Email == result.AdminEmail));
+        var member = Assert.Single(result.Members);
+        var admin = await factory.Data.ReadAsync(db => db.Users.SingleAsync(u => u.Email == member.Email));
         var providerUser = await factory.Data.ReadAsync(db =>
             db.ProviderUsers.SingleAsync(pu => pu.ProviderId == result.ProviderId));
         Assert.Equal(admin.Id, providerUser.UserId);
@@ -122,7 +123,7 @@ public class ProviderRecipeTests(
         Assert.Empty(await ReadPlansAsync(result.ProviderId));
         Assert.False(await factory.Data.ReadAsync(db =>
             db.ProviderUsers.AnyAsync(pu => pu.ProviderId == result.ProviderId)));
-        Assert.Null(result.AdminEmail);
+        Assert.Empty(result.Members);
     }
 
     [Fact]

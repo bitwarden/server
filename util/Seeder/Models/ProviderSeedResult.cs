@@ -1,11 +1,10 @@
 ﻿namespace Bit.Seeder.Models;
 
 /// <summary>
-/// Result of seeding a provider, with the login of its admin and its client organizations. The admin email is null for
-/// a Reseller, which has no admin.
+/// Result of seeding a provider, with the logins of its members and its client organizations. A Reseller has no members.
 /// </summary>
 public record ProviderSeedResult(
     Guid ProviderId,
-    string? AdminEmail,
+    IReadOnlyList<ProviderMemberSeedResult> Members,
     string Password,
     IReadOnlyList<ProviderClientSeedResult> Clients);

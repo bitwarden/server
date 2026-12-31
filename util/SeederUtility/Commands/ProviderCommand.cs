@@ -1,4 +1,5 @@
-﻿using Bit.SeederUtility.Configuration;
+﻿using Bit.Core.AdminConsole.Enums.Provider;
+using Bit.SeederUtility.Configuration;
 using Bit.SeederUtility.Helpers;
 using CommandDotNet;
 
@@ -19,12 +20,17 @@ public class ProviderCommand
             var result = await deps.CreateProviderRecipe().SeedAsync(args.ToOptions());
 
             ConsoleOutput.PrintRow("Provider", result.ProviderId);
-            if (result.AdminEmail is not null)
+            foreach (var member in result.Members)
             {
-                ConsoleOutput.PrintRow("Admin", result.AdminEmail);
+                var label = member.Type switch
+                {
+                    ProviderUserType.ProviderAdmin => "Admin",
+                    ProviderUserType.ServiceUser => "Service user"
+                };
+                ConsoleOutput.PrintRow(label, member.Email);
             }
 
-            if (result.AdminEmail is not null || result.Clients.Count > 0)
+            if (result.Members.Count > 0 || result.Clients.Count > 0)
             {
                 ConsoleOutput.PrintRow("Password", result.Password);
             }

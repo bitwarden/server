@@ -41,16 +41,17 @@ internal static class ProviderUserSeeder
     }
 
     /// <summary>
-    /// Creates a confirmed ProviderAdmin membership linking the owner user to the provider.
-    /// The provider's symmetric key is encrypted for the owner using their public key.
+    /// Creates a confirmed membership linking the user to the provider with the requested role.
+    /// The provider's symmetric key is encrypted for the user using their public key.
     /// </summary>
-    internal static ProviderUser CreateConfirmedAdmin(Provider provider, User owner, string providerKey)
+    internal static ProviderUser CreateConfirmed(
+        Provider provider, User user, ProviderUserType type, string providerKey)
     {
         return CreateProviderUser(
             provider,
-            owner,
-            ProviderUserType.ProviderAdmin,
+            user,
+            type,
             ProviderUserStatusType.Confirmed,
-            RustSdkService.GenerateUserOrganizationKey(owner.PublicKey!, providerKey));
+            RustSdkService.GenerateUserOrganizationKey(user.PublicKey!, providerKey));
     }
 }

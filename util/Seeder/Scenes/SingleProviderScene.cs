@@ -147,7 +147,8 @@ public class SingleProviderScene(
 
         await providerRepository.CreateAsync(provider);
 
-        var providerUser = ProviderUserSeeder.CreateConfirmedAdmin(provider, owner, providerKey);
+        var providerUser = ProviderUserSeeder.CreateConfirmed(
+            provider, owner, ProviderUserType.ProviderAdmin, providerKey);
         await providerUserRepository.CreateAsync(providerUser);
 
         foreach (var plan in plans)

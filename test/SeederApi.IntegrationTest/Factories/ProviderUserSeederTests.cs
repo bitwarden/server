@@ -12,7 +12,7 @@ namespace Bit.SeederApi.IntegrationTest.Factories;
 public class ProviderUserSeederTests
 {
     [Fact]
-    public void CreateConfirmedAdmin_ProducesConfirmedProviderAdminWithWrappedKey()
+    public void CreateConfirmed_ProducesConfirmedMembershipWithWrappedKey()
     {
         var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
         var ownerKeys = RustSdkService.GenerateUserKeys("owner@provider.test", "asdfasdfasdf");
@@ -21,7 +21,8 @@ public class ProviderUserSeederTests
             new ProviderSeed { Name = "Acme MSP", Domain = "acme-msp.test" },
             new NoOpManglerService());
 
-        var providerUser = ProviderUserSeeder.CreateConfirmedAdmin(provider, owner, providerKey);
+        var providerUser = ProviderUserSeeder.CreateConfirmed(
+            provider, owner, ProviderUserType.ProviderAdmin, providerKey);
 
         Assert.NotEqual(default, providerUser.Id);
         Assert.Equal(provider.Id, providerUser.ProviderId);
