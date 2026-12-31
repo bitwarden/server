@@ -145,6 +145,7 @@ public enum EventType : int
     Secret_Deleted = 2103,
     Secret_Permanently_Deleted = 2104,
     Secret_Restored = 2105,
+    Secret_BulkExported = 2106,
 
     Project_Retrieved = 2200,
     Project_Created = 2201,
@@ -157,6 +158,8 @@ public enum EventType : int
     ServiceAccount_GroupRemoved = 2303,
     ServiceAccount_Created = 2304,
     ServiceAccount_Deleted = 2305,
+    ServiceAccount_AccessTokenCreated = 2306,
+    ServiceAccount_AccessTokenRevoked = 2307,
 
     PhishingBlocker_SiteAccessed = 2400,
     PhishingBlocker_SiteExited = 2401,

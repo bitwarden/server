@@ -24,10 +24,11 @@ public class SecretsManagerPortingController : Controller
     private readonly IMaxProjectsQuery _maxProjectsQuery;
     private readonly IImportCommand _importCommand;
     private readonly ICurrentContext _currentContext;
+    private readonly IEventService _eventService;
 
     public SecretsManagerPortingController(ISecretRepository secretRepository, IProjectRepository projectRepository,
         IUserService userService, IMaxProjectsQuery maxProjectsQuery, IImportCommand importCommand,
-        ICurrentContext currentContext)
+        ICurrentContext currentContext, IEventService eventService)
     {
         _secretRepository = secretRepository;
         _projectRepository = projectRepository;
@@ -35,6 +36,7 @@ public class SecretsManagerPortingController : Controller
         _maxProjectsQuery = maxProjectsQuery;
         _importCommand = importCommand;
         _currentContext = currentContext;
+        _eventService = eventService;
     }
 
     [HttpGet("sm/{organizationId}/export")]
@@ -52,6 +54,15 @@ public class SecretsManagerPortingController : Controller
         if (projects == null && secrets == null)
         {
             throw new NotFoundException();
+        }
+
+        // An export returns every secret value in the organization in one call. Each secret gets its own
+        // event, so the log identifies exactly which secrets left, and the dedicated type keeps a bulk
+        // export distinguishable from a burst of single-secret reads.
+        var exportedSecrets = secrets?.Select(s => s.Secret).ToList() ?? [];
+        if (exportedSecrets.Count > 0)
+        {
+            await _eventService.LogUserSecretsEventAsync(userId, exportedSecrets, EventType.Secret_BulkExported);
         }
 
         return new SMExportResponseModel(projects.Select(p => p.Project), secrets.Select(s => s.Secret));
