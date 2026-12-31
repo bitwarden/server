@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.Entities;
+﻿using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Enforcement.AutoConfirm;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
@@ -13,6 +14,7 @@ namespace Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyEventHandler
 ///
 /// This class validates that the following conditions are met:
 /// <ul>
+///     <li>The organization can use automatic user confirmation</li>
 ///     <li>The Single organization policy is enabled</li>
 ///     <li>All organization users are compliant with the Single organization policy</li>
 ///     <li>No provider users exist</li>
@@ -21,7 +23,8 @@ namespace Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyEventHandler
 public class AutomaticUserConfirmationPolicyEventHandler(
     IAutomaticUserConfirmationOrganizationPolicyComplianceHandler handler,
     IOrganizationUserRepository organizationUserRepository,
-    IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand)
+    IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand,
+    IOrganizationAbilityCacheService organizationAbilityCacheService)
     : IPolicyValidationEvent, IEnforceDependentPoliciesEvent, IOnPolicyPreUpdateEvent
 {
     public PolicyType Type => PolicyType.AutomaticUserConfirmation;
@@ -37,6 +40,12 @@ public class AutomaticUserConfirmationPolicyEventHandler(
         if (isNotEnablingPolicy || policyAlreadyEnabled)
         {
             return string.Empty;
+        }
+
+        var organizationAbility = await organizationAbilityCacheService.GetOrganizationAbilityAsync(policyUpdate.OrganizationId);
+        if (organizationAbility is not { UseAutomaticUserConfirmation: true })
+        {
+            return new AutomaticUserConfirmationNotAvailable().Message;
         }
 
         return (await handler.IsOrganizationCompliantAsync(
