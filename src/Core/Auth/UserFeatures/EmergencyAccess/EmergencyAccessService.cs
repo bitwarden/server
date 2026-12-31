@@ -2,6 +2,7 @@
 #nullable disable
 
 using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
@@ -9,6 +10,7 @@ using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Business.Tokenables;
 using Bit.Core.Auth.Models.Data;
+using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.TwoFactorAuth;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Data;
 using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
@@ -23,6 +25,7 @@ using Bit.Core.Tokens;
 using Bit.Core.Vault.Models.Data;
 using Bit.Core.Vault.Repositories;
 using Bit.Core.Vault.Services;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Identity;
 
 namespace Bit.Core.Auth.UserFeatures.EmergencyAccess;
@@ -43,6 +46,9 @@ public class EmergencyAccessService : IEmergencyAccessService
     private readonly IRemoveOrganizationUserCommand _removeOrganizationUserCommand;
     private readonly IPolicyRequirementQuery _policyRequirementQuery;
     private readonly IRevokeTwoFactorRememberTokensCommand _revokeTwoFactorRememberTokensCommand;
+    private readonly ISsoUserRepository _ssoUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
+    private readonly IFeatureService _featureService;
 
     public EmergencyAccessService(
         IEmergencyAccessRepository emergencyAccessRepository,
@@ -58,7 +64,10 @@ public class EmergencyAccessService : IEmergencyAccessService
         IDataProtectorTokenFactory<EmergencyAccessInviteTokenable> dataProtectorTokenizer,
         IRemoveOrganizationUserCommand removeOrganizationUserCommand,
         IPolicyRequirementQuery policyRequirementQuery,
-        IRevokeTwoFactorRememberTokensCommand revokeTwoFactorRememberTokensCommand)
+        IRevokeTwoFactorRememberTokensCommand revokeTwoFactorRememberTokensCommand,
+        ISsoUserRepository ssoUserRepository,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
+        IFeatureService featureService)
     {
         _emergencyAccessRepository = emergencyAccessRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -74,6 +83,9 @@ public class EmergencyAccessService : IEmergencyAccessService
         _removeOrganizationUserCommand = removeOrganizationUserCommand;
         _policyRequirementQuery = policyRequirementQuery;
         _revokeTwoFactorRememberTokensCommand = revokeTwoFactorRememberTokensCommand;
+        _ssoUserRepository = ssoUserRepository;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
+        _featureService = featureService;
     }
 
     public async Task<Entities.EmergencyAccess> InviteAsync(User grantorUser, string emergencyContactEmail, EmergencyAccessType accessType, int waitTime)
@@ -413,15 +425,7 @@ public class EmergencyAccessService : IEmergencyAccessService
 
         await _userRepository.ReplaceAsync(grantor);
 
-        // Remove grantor from all organizations unless Owner
-        var orgUser = await _organizationUserRepository.GetManyByUserAsync(grantor.Id);
-        foreach (var o in orgUser)
-        {
-            if (o.Type != OrganizationUserType.Owner)
-            {
-                await _removeOrganizationUserCommand.RemoveUserAsync(o.OrganizationId, grantor.Id);
-            }
-        }
+        await RemoveGrantorFromOrganizationsAsync(grantor);
 
         return IdentityResult.Success;
     }
@@ -454,6 +458,11 @@ public class EmergencyAccessService : IEmergencyAccessService
 
         await _userRepository.ReplaceAsync(grantor);
 
+        await RemoveGrantorFromOrganizationsAsync(grantor);
+    }
+
+    private async Task RemoveGrantorFromOrganizationsAsync(User grantor)
+    {
         // Remove grantor from all organizations unless Owner
         var orgUser = await _organizationUserRepository.GetManyByUserAsync(grantor.Id);
         foreach (var o in orgUser)
@@ -461,6 +470,23 @@ public class EmergencyAccessService : IEmergencyAccessService
             if (o.Type != OrganizationUserType.Owner)
             {
                 await _removeOrganizationUserCommand.RemoveUserAsync(o.OrganizationId, grantor.Id);
+            }
+        }
+
+        if (!_featureService.IsEnabled(FeatureFlagKeys.SsoJitProvisionValidOrgUser))
+        {
+            return;
+        }
+
+        // Invited members aren't linked by UserId yet, but can still be found through the grantor's SSO links
+        var ssoUsers = await _ssoUserRepository.GetManyByUserIdAsync(grantor.Id);
+        foreach (var ssoUser in ssoUsers.Where(su => su.OrganizationId.HasValue))
+        {
+            var invitedOrgUser = await _getOrganizationUserForUserQuery.GetAsync(ssoUser.OrganizationId.Value, grantor);
+            if (invitedOrgUser is { UserId: null, Type: not OrganizationUserType.Owner })
+            {
+                await _removeOrganizationUserCommand.RemoveUserAsync(invitedOrgUser.OrganizationId,
+                    invitedOrgUser.Id, deletingUserId: null);
             }
         }
     }

@@ -274,7 +274,7 @@ public class AccountsKeyManagementController : Controller
             throw new UnauthorizedAccessException();
         }
 
-        var details = await _keyConnectorConfirmationDetailsQuery.Run(orgSsoIdentifier, user.Id);
+        var details = await _keyConnectorConfirmationDetailsQuery.Run(orgSsoIdentifier, user);
         return new KeyConnectorConfirmationDetailsResponseModel(details);
     }
 

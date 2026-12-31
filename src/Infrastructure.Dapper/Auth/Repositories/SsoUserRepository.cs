@@ -43,4 +43,16 @@ public class SsoUserRepository : Repository<SsoUser, long>, ISsoUserRepository
             return results.SingleOrDefault();
         }
     }
+
+    public async Task<ICollection<SsoUser>> GetManyByUserIdAsync(Guid userId)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+
+        var results = await connection.QueryAsync<SsoUser>(
+            $"[{Schema}].[SsoUser_ReadManyByUserId]",
+            new { UserId = userId },
+            commandType: CommandType.StoredProcedure);
+
+        return [.. results];
+    }
 }

@@ -18,6 +18,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationApiKeys.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies;
 using Bit.Core.AdminConsole.Repositories;
@@ -70,6 +71,7 @@ public class OrganizationsController : Controller
     private readonly IOrganizationUpdateKeysCommand _organizationUpdateKeysCommand;
     private readonly IOrganizationUpdateCommand _organizationUpdateCommand;
     private readonly IOrganizationUpdateCollectionManagementCommand _organizationUpdateCollectionManagementCommand;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
 
     public OrganizationsController(
         IOrganizationRepository organizationRepository,
@@ -94,7 +96,8 @@ public class OrganizationsController : Controller
         IPricingClient pricingClient,
         IOrganizationUpdateKeysCommand organizationUpdateKeysCommand,
         IOrganizationUpdateCommand organizationUpdateCommand,
-        IOrganizationUpdateCollectionManagementCommand organizationUpdateCollectionManagementCommand)
+        IOrganizationUpdateCollectionManagementCommand organizationUpdateCollectionManagementCommand,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -119,6 +122,7 @@ public class OrganizationsController : Controller
         _organizationUpdateKeysCommand = organizationUpdateKeysCommand;
         _organizationUpdateCommand = organizationUpdateCommand;
         _organizationUpdateCollectionManagementCommand = organizationUpdateCollectionManagementCommand;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     }
 
     [HttpGet("{id}")]
@@ -172,7 +176,7 @@ public class OrganizationsController : Controller
             throw new NotFoundException();
         }
 
-        var organizationUser = await _organizationUserRepository.GetByOrganizationAsync(organization.Id, user.Id);
+        var organizationUser = await _getOrganizationUserForUserQuery.GetAsync(organization.Id, user);
         if (organizationUser == null)
         {
             throw new NotFoundException();

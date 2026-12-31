@@ -5,6 +5,7 @@ using Bit.Core.AdminConsole.Models.Business.Tokenables;
 using Bit.Core.AdminConsole.OrganizationFeatures.InviteLinks;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AcceptMembership;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements.Errors;
 using Bit.Core.Auth.UserFeatures.EmergencyAccess.Interfaces;
@@ -28,6 +29,7 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
     private readonly IAcceptOrganizationMembershipValidator _acceptOrganizationMembershipValidator;
     private readonly INotifyAdminsOfAcceptedUserCommand _notifyAdminsOfAcceptedUserCommand;
     private readonly IDeleteEmergencyAccessCommand _deleteEmergencyAccessCommand;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
 
     public AcceptOrgUserCommand(
         IOrganizationUserRepository organizationUserRepository,
@@ -36,7 +38,8 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
         IDataProtectorTokenFactory<OrgUserInviteTokenable> orgUserInviteTokenDataFactory,
         IAcceptOrganizationMembershipValidator acceptOrganizationMembershipValidator,
         INotifyAdminsOfAcceptedUserCommand notifyAdminsOfAcceptedUserCommand,
-        IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand)
+        IDeleteEmergencyAccessCommand deleteEmergencyAccessCommand,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
     {
         _organizationUserRepository = organizationUserRepository;
         _organizationRepository = organizationRepository;
@@ -45,6 +48,7 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
         _acceptOrganizationMembershipValidator = acceptOrganizationMembershipValidator;
         _notifyAdminsOfAcceptedUserCommand = notifyAdminsOfAcceptedUserCommand;
         _deleteEmergencyAccessCommand = deleteEmergencyAccessCommand;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     }
 
     public async Task<OrganizationUser> AcceptOrgUserByEmailTokenAsync(Guid organizationUserId, User user, string emailToken,
@@ -101,7 +105,7 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
             throw new BadRequestException(new OrganizationNotFoundError().Message);
         }
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id);
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user);
         if (orgUser == null)
         {
             throw new BadRequestException(new UserNotFoundInOrganizationError().Message);
@@ -118,7 +122,7 @@ public class AcceptOrgUserCommand : IAcceptOrgUserCommand
             throw new BadRequestException(new OrganizationNotFoundError().Message);
         }
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id);
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user);
         if (orgUser == null)
         {
             throw new BadRequestException(new UserNotFoundInOrganizationError().Message);

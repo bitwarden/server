@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Auth.UserFeatures.UserMasterPassword.Interfaces;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
@@ -17,7 +18,7 @@ public class SetInitialMasterPasswordCommandV1(
     IUserRepository userRepository,
     IEventService eventService,
     IAcceptOrgUserCommand acceptOrgUserCommand,
-    IOrganizationUserRepository organizationUserRepository,
+    IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
     IOrganizationRepository organizationRepository) : ISetInitialMasterPasswordCommandV1
 {
     private readonly ILogger<SetInitialMasterPasswordCommandV1> _logger = logger;
@@ -25,7 +26,7 @@ public class SetInitialMasterPasswordCommandV1(
     private readonly IUserService _userService = userService;
     private readonly IUserRepository _userRepository = userRepository;
     private readonly IEventService _eventService = eventService;
-    private readonly IOrganizationUserRepository _organizationUserRepository = organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     private readonly IAcceptOrgUserCommand _acceptOrgUserCommand = acceptOrgUserCommand;
     private readonly IOrganizationRepository _organizationRepository = organizationRepository;
 
@@ -60,7 +61,7 @@ public class SetInitialMasterPasswordCommandV1(
         var org = await _organizationRepository.GetByIdentifierAsync(orgSsoIdentifier)
             ?? throw new BadRequestException("Organization invalid.");
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(org.Id, user)
             ?? throw new BadRequestException("User not found within organization.");
 
         // TDE users who go from a user without admin acct recovery permission to having it will be

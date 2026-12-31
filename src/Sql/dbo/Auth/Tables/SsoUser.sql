@@ -19,4 +19,7 @@ GO
 CREATE UNIQUE NONCLUSTERED INDEX [IX_SsoUser_OrganizationIdUserId]
     ON [dbo].[SsoUser]([OrganizationId] ASC, [UserId] ASC);
 
+GO
+CREATE NONCLUSTERED INDEX [IX_SsoUser_UserId]
+    ON [dbo].[SsoUser]([UserId] ASC);
 

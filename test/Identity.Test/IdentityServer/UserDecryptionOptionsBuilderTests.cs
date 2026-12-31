@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Entities;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Data;
 using Bit.Core.Context;
@@ -20,7 +21,7 @@ public class UserDecryptionOptionsBuilderTests
 {
     private readonly ICurrentContext _currentContext;
     private readonly IDeviceRepository _deviceRepository;
-    private readonly IOrganizationUserRepository _organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
     private readonly ILoginApprovingClientTypes _loginApprovingClientTypes;
     private readonly UserDecryptionOptionsBuilder _builder;
 
@@ -28,9 +29,10 @@ public class UserDecryptionOptionsBuilderTests
     {
         _currentContext = Substitute.For<ICurrentContext>();
         _deviceRepository = Substitute.For<IDeviceRepository>();
-        _organizationUserRepository = Substitute.For<IOrganizationUserRepository>();
+        _getOrganizationUserForUserQuery = Substitute.For<IGetOrganizationUserForUserQuery>();
         _loginApprovingClientTypes = Substitute.For<ILoginApprovingClientTypes>();
-        _builder = new UserDecryptionOptionsBuilder(_currentContext, _deviceRepository, _organizationUserRepository, _loginApprovingClientTypes);
+        _builder = new UserDecryptionOptionsBuilder(_currentContext, _deviceRepository, _getOrganizationUserForUserQuery,
+            _loginApprovingClientTypes);
         var user = new User();
         _builder.ForUser(user);
     }
@@ -241,7 +243,7 @@ public class UserDecryptionOptionsBuilderTests
         organizationUser.OrganizationId = organization.Id;
         organizationUser.UserId = user.Id;
         organizationUser.SetPermissions(new Permissions() { ManageResetPassword = true });
-        _organizationUserRepository.GetByOrganizationAsync(ssoConfig.OrganizationId, user.Id).Returns(organizationUser);
+        _getOrganizationUserForUserQuery.GetAsync(ssoConfig.OrganizationId, user).Returns(organizationUser);
 
         var result = await _builder.ForUser(user).WithSso(ssoConfig).BuildAsync();
 
@@ -258,7 +260,7 @@ public class UserDecryptionOptionsBuilderTests
         configurationData.MemberDecryptionType = MemberDecryptionType.TrustedDeviceEncryption;
         ssoConfig.Data = configurationData.Serialize();
         organizationUser.Type = OrganizationUserType.Owner;
-        _organizationUserRepository.GetByOrganizationAsync(ssoConfig.OrganizationId, user.Id).Returns(organizationUser);
+        _getOrganizationUserForUserQuery.GetAsync(ssoConfig.OrganizationId, user).Returns(organizationUser);
 
         var result = await _builder.ForUser(user).WithSso(ssoConfig).BuildAsync();
 
@@ -275,7 +277,7 @@ public class UserDecryptionOptionsBuilderTests
         configurationData.MemberDecryptionType = MemberDecryptionType.TrustedDeviceEncryption;
         ssoConfig.Data = configurationData.Serialize();
         organizationUser.Type = OrganizationUserType.Admin;
-        _organizationUserRepository.GetByOrganizationAsync(ssoConfig.OrganizationId, user.Id).Returns(organizationUser);
+        _getOrganizationUserForUserQuery.GetAsync(ssoConfig.OrganizationId, user).Returns(organizationUser);
 
         var result = await _builder.ForUser(user).WithSso(ssoConfig).BuildAsync();
 
@@ -292,7 +294,7 @@ public class UserDecryptionOptionsBuilderTests
         configurationData.MemberDecryptionType = MemberDecryptionType.TrustedDeviceEncryption;
         ssoConfig.Data = configurationData.Serialize();
         organizationUser.ResetPasswordKey = "resetPasswordKey";
-        _organizationUserRepository.GetByOrganizationAsync(ssoConfig.OrganizationId, user.Id).Returns(organizationUser);
+        _getOrganizationUserForUserQuery.GetAsync(ssoConfig.OrganizationId, user).Returns(organizationUser);
 
         var result = await _builder.ForUser(user).WithSso(ssoConfig).BuildAsync();
 
@@ -313,7 +315,7 @@ public class UserDecryptionOptionsBuilderTests
         configurationData.MemberDecryptionType = MemberDecryptionType.TrustedDeviceEncryption;
         ssoConfig.Data = configurationData.Serialize();
         organizationUser.ResetPasswordKey = resetPasswordKey;
-        _organizationUserRepository.GetByOrganizationAsync(ssoConfig.OrganizationId, user.Id).Returns(organizationUser);
+        _getOrganizationUserForUserQuery.GetAsync(ssoConfig.OrganizationId, user).Returns(organizationUser);
 
         var result = await _builder.ForUser(user).WithSso(ssoConfig).BuildAsync();
 

@@ -21,6 +21,7 @@ using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.AutoConfirmUs
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnablePam;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.BulkEnableSecretsManager;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.DeleteClaimedAccount;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.Interfaces;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.InviteUsers;
 using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.RestoreUser.v1;
@@ -106,6 +107,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
     private readonly IGlobalSettings _globalSettings;
     private readonly IInviteStagedOrganizationUsersCommand _inviteStagedOrganizationUsersCommand;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
 
     public OrganizationUsersController(IOrganizationRepository organizationRepository,
         IOrganizationUserRepository organizationUserRepository,
@@ -147,7 +149,8 @@ public class OrganizationUsersController : BaseAdminConsoleController
         IGetActingUserForOrganizationQuery getActingUserForOrganizationQuery,
         IGlobalSettings globalSettings,
         IInviteStagedOrganizationUsersCommand inviteStagedOrganizationUsersCommand,
-        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
     {
         _organizationRepository = organizationRepository;
         _organizationUserRepository = organizationUserRepository;
@@ -190,6 +193,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         _globalSettings = globalSettings;
         _inviteStagedOrganizationUsersCommand = inviteStagedOrganizationUsersCommand;
         _featureService = featureService;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     }
 
     [HttpGet("{id}")]
@@ -672,7 +676,7 @@ public class OrganizationUsersController : BaseAdminConsoleController
         await _updateUserResetPasswordEnrollmentCommand.UpdateUserResetPasswordEnrollmentAsync(orgId, userId,
             model.ResetPasswordKey, KeyId.FromHexEncodedString(model.ResetPasswordKeyContainedKeyId), callingUserId);
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(orgId, user.Id);
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(orgId, user);
         if (orgUser.Status == OrganizationUserStatusType.Invited)
         {
             await _acceptOrgUserCommand.AcceptOrgUserByOrgIdAsync(orgId, user, _userService);

@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.UpdateUserResetPasswordEnrollment;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Repositories;
 using Bit.Core.Auth.UserFeatures.DeviceTrust.Data;
@@ -15,7 +16,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommand(
     IUserRepository userRepository,
     IUserService userService,
     ISsoConfigRepository ssoConfigRepository,
-    IOrganizationUserRepository organizationUserRepository,
+    IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
     IDeviceRepository deviceRepository,
     IDeviceService deviceService,
     IUpdateUserResetPasswordEnrollmentCommand updateUserResetPasswordEnrollmentCommand,
@@ -24,7 +25,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommand(
     private readonly IUserRepository _userRepository = userRepository;
     private readonly IUserService _userService = userService;
     private readonly ISsoConfigRepository _ssoConfigRepository = ssoConfigRepository;
-    private readonly IOrganizationUserRepository _organizationUserRepository = organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     private readonly IDeviceRepository _deviceRepository = deviceRepository;
     private readonly IDeviceService _deviceService = deviceService;
     private readonly IUpdateUserResetPasswordEnrollmentCommand _updateUserResetPasswordEnrollmentCommand =
@@ -51,7 +52,7 @@ public class FinishSsoJitProvisionTrustedDeviceCommand(
             throw new BadRequestException("Organization does not use trusted device encryption.");
         }
 
-        var orgUser = await _organizationUserRepository.GetByOrganizationAsync(data.OrganizationId, user.Id)
+        var orgUser = await _getOrganizationUserForUserQuery.GetAsync(data.OrganizationId, user)
             ?? throw new BadRequestException("User not found within organization.");
 
         // A missing key would make the enrollment command withdraw instead of enroll.

@@ -1,4 +1,5 @@
-﻿using Bit.Core.Auth.Entities;
+﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
+using Bit.Core.Auth.Entities;
 using Bit.Core.Auth.Enums;
 using Bit.Core.Auth.Models.Api.Response;
 using Bit.Core.Auth.Utilities;
@@ -22,7 +23,7 @@ public class UserDecryptionOptionsBuilder : IUserDecryptionOptionsBuilder
 {
     private readonly ICurrentContext _currentContext;
     private readonly IDeviceRepository _deviceRepository;
-    private readonly IOrganizationUserRepository _organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
     private readonly ILoginApprovingClientTypes _loginApprovingClientTypes;
     private UserDecryptionOptions _options = new UserDecryptionOptions();
     private User _user = null!;
@@ -32,13 +33,13 @@ public class UserDecryptionOptionsBuilder : IUserDecryptionOptionsBuilder
     public UserDecryptionOptionsBuilder(
         ICurrentContext currentContext,
         IDeviceRepository deviceRepository,
-        IOrganizationUserRepository organizationUserRepository,
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery,
         ILoginApprovingClientTypes loginApprovingClientTypes
     )
     {
         _currentContext = currentContext;
         _deviceRepository = deviceRepository;
-        _organizationUserRepository = organizationUserRepository;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
         _loginApprovingClientTypes = loginApprovingClientTypes;
     }
 
@@ -142,7 +143,7 @@ public class UserDecryptionOptionsBuilder : IUserDecryptionOptionsBuilder
         // database record.
         // In the TDE flow, the users will have been JIT-provisioned at SSO callback time, and the relationship between
         // user and organization user will have been codified.
-        var organizationUser = await _organizationUserRepository.GetByOrganizationAsync(_ssoConfig.OrganizationId, _user.Id);
+        var organizationUser = await _getOrganizationUserForUserQuery.GetAsync(_ssoConfig.OrganizationId, _user);
         var hasManageResetPasswordPermission = await EvaluateHasManageResetPasswordPermission();
 
         // They are only able to be approved by an admin if they have enrolled in account recovery

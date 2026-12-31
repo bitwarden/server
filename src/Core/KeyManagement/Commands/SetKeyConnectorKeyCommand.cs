@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers;
+using Bit.Core.AdminConsole.OrganizationFeatures.OrganizationUsers.GetOrganizationUserForUser;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
@@ -22,7 +23,7 @@ public class SetKeyConnectorKeyCommand : ISetKeyConnectorKeyCommand
     private readonly IUserService _userService;
     private readonly IUserRepository _userRepository;
     private readonly IOrganizationRepository _organizationRepository;
-    private readonly IOrganizationUserRepository _organizationUserRepository;
+    private readonly IGetOrganizationUserForUserQuery _getOrganizationUserForUserQuery;
 
     public SetKeyConnectorKeyCommand(
         IAuthorizationService authorizationService,
@@ -32,7 +33,7 @@ public class SetKeyConnectorKeyCommand : ISetKeyConnectorKeyCommand
         IUserService userService,
         IUserRepository userRepository,
         IOrganizationRepository organizationRepository,
-        IOrganizationUserRepository organizationUserRepository)
+        IGetOrganizationUserForUserQuery getOrganizationUserForUserQuery)
     {
         _authorizationService = authorizationService;
         _currentContext = currentContext;
@@ -41,7 +42,7 @@ public class SetKeyConnectorKeyCommand : ISetKeyConnectorKeyCommand
         _userService = userService;
         _userRepository = userRepository;
         _organizationRepository = organizationRepository;
-        _organizationUserRepository = organizationUserRepository;
+        _getOrganizationUserForUserQuery = getOrganizationUserForUserQuery;
     }
 
     /// <inheritdoc />
@@ -91,7 +92,7 @@ public class SetKeyConnectorKeyCommand : ISetKeyConnectorKeyCommand
         var org = await _organizationRepository.GetByIdentifierAsync(orgSsoIdentifier)
             ?? throw new BadRequestException(new OrganizationNotFoundError().Message);
 
-        return await _organizationUserRepository.GetByOrganizationAsync(org.Id, user.Id)
+        return await _getOrganizationUserForUserQuery.GetAsync(org.Id, user)
             ?? throw new BadRequestException(new UserNotFoundInOrganizationError().Message);
     }
 }
