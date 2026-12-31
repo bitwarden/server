@@ -41,16 +41,21 @@ public class TwoFactorControllerOrganizationDuoTests
     }
 
     [Theory, BitAutoData]
-    public async Task GetOrganizationDuo_ManagePolicies_ThrowsNotFoundException(
+    public async Task GetOrganizationDuo_NotOwner_ThrowsNotFoundException(
         User user, Organization organization, SecretVerificationRequestModel request, SutProvider<TwoFactorController> sutProvider)
     {
         // Arrange
         organization.TwoFactorProviders = GetOrganizationTwoFactorDuoProvidersJson();
         SetupValidateUserBySecretToPass(sutProvider, user);
 
-        sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
-            .ReturnsForAnyArgs(false);
+        var currentContext = sutProvider.GetDependency<ICurrentContext>();
+        currentContext.ManagePolicies(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationAdmin(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationOwner(default).ReturnsForAnyArgs(false);
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(default)
+            .ReturnsForAnyArgs(organization);
 
         // Act
         var result = () => sutProvider.Sut.GetOrganizationDuo(organization.Id.ToString(), request);
@@ -68,7 +73,7 @@ public class TwoFactorControllerOrganizationDuoTests
         SetupValidateUserBySecretToPass(sutProvider, user);
 
         sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
+            .OrganizationOwner(default)
             .ReturnsForAnyArgs(true);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -135,7 +140,7 @@ public class TwoFactorControllerOrganizationDuoTests
     }
 
     [Theory, BitAutoData]
-    public async Task PutOrganizationDuo_ManagePolicies_ThrowsNotFoundException(
+    public async Task PutOrganizationDuo_NotOwner_ThrowsNotFoundException(
         User user, Organization organization, TwoFactorDuoUpdateRequestModel request, SutProvider<TwoFactorController> sutProvider)
     {
         // Arrange
@@ -143,9 +148,14 @@ public class TwoFactorControllerOrganizationDuoTests
         SetupUserVerificationTokenFactoryToUnprotectInto(
             sutProvider, ValidUserVerificationTokenableFor(user, TwoFactorProviderType.OrganizationDuo));
 
-        sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
-            .ReturnsForAnyArgs(false);
+        var currentContext = sutProvider.GetDependency<ICurrentContext>();
+        currentContext.ManagePolicies(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationAdmin(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationOwner(default).ReturnsForAnyArgs(false);
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(default)
+            .ReturnsForAnyArgs(organization);
 
         // Act
         var result = () => sutProvider.Sut.PutOrganizationDuo(organization.Id.ToString(), request);
@@ -164,7 +174,7 @@ public class TwoFactorControllerOrganizationDuoTests
             sutProvider, ValidUserVerificationTokenableFor(user, TwoFactorProviderType.OrganizationDuo));
 
         sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
+            .OrganizationOwner(default)
             .ReturnsForAnyArgs(true);
 
         sutProvider.GetDependency<IOrganizationRepository>()
@@ -179,7 +189,7 @@ public class TwoFactorControllerOrganizationDuoTests
     }
 
     [Theory, BitAutoData]
-    public async Task DeleteOrganizationDuo_ManagePolicies_ThrowsNotFoundException(
+    public async Task DeleteOrganizationDuo_NotOwner_ThrowsNotFoundException(
         User user, Organization organization, TwoFactorOrganizationDuoDeleteRequestModel request, SutProvider<TwoFactorController> sutProvider)
     {
         // Arrange
@@ -187,9 +197,14 @@ public class TwoFactorControllerOrganizationDuoTests
         SetupUserVerificationTokenFactoryToUnprotectInto(
             sutProvider, ValidUserVerificationTokenableFor(user, TwoFactorProviderType.OrganizationDuo));
 
-        sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
-            .ReturnsForAnyArgs(false);
+        var currentContext = sutProvider.GetDependency<ICurrentContext>();
+        currentContext.ManagePolicies(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationAdmin(default).ReturnsForAnyArgs(true);
+        currentContext.OrganizationOwner(default).ReturnsForAnyArgs(false);
+
+        sutProvider.GetDependency<IOrganizationRepository>()
+            .GetByIdAsync(default)
+            .ReturnsForAnyArgs(organization);
 
         // Act
         var result = () => sutProvider.Sut.DeleteOrganizationDuo(organization.Id.ToString(), request);
@@ -208,7 +223,7 @@ public class TwoFactorControllerOrganizationDuoTests
             sutProvider, ValidUserVerificationTokenableFor(user, TwoFactorProviderType.OrganizationDuo));
 
         sutProvider.GetDependency<ICurrentContext>()
-            .ManagePolicies(default)
+            .OrganizationOwner(default)
             .ReturnsForAnyArgs(true);
 
         sutProvider.GetDependency<IOrganizationRepository>()
