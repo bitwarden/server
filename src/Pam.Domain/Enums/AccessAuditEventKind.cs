@@ -25,8 +25,14 @@ public enum AccessAuditEventKind : byte
     LeaseEndedByRequestor = 15,
 
     // Credential access
-    CredentialAccessed = 20, // not emitted yet
-    CredentialAccessDenied = 21, // not emitted yet
+    /// <summary>
+    /// A single read released a gated cipher, under a lease or the Owner/Admin exemption. One per read, including a
+    /// client's background refetch.
+    /// </summary>
+    CredentialAccessed = 20,
+
+    /// <summary>An attachment download or a mutation of a gated cipher was refused for want of a lease.</summary>
+    CredentialAccessDenied = 21,
 
     /// <summary>A collection change left a gated cipher in a collection no enabled rule gates, or in none.</summary>
     CredentialUngated = 22,

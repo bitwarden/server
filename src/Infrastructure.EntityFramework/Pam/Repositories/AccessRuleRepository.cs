@@ -28,6 +28,26 @@ public class AccessRuleRepository : Repository<CoreEntity, EfModel, Guid>, IAcce
         return Mapper.Map<List<CoreEntity>>(rules);
     }
 
+    public async Task<ICollection<CipherCollectionGate>> GetCollectionGatesByCipherIdAsync(
+        Guid organizationId, Guid cipherId)
+    {
+        using var scope = ServiceScopeFactory.CreateScope();
+        var dbContext = GetDatabaseContext(scope);
+        return await (
+            from cc in dbContext.CollectionCiphers
+            join c in dbContext.Collections on cc.CollectionId equals c.Id
+            join ar in dbContext.AccessRules.Where(r => r.OrganizationId == organizationId)
+                on c.AccessRuleId equals (Guid?)ar.Id into rules
+            from ar in rules.DefaultIfEmpty()
+            where cc.CipherId == cipherId
+            select new CipherCollectionGate
+            {
+                CollectionId = cc.CollectionId,
+                HasEnabledAccessRule = c.OrganizationId == organizationId && ar != null && ar.Enabled,
+            })
+            .ToListAsync();
+    }
+
     public async Task<AccessRuleDetails?> GetDetailsByIdAsync(Guid id)
     {
         using var scope = ServiceScopeFactory.CreateScope();

@@ -1,6 +1,9 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
+using Bit.Core.Vault.Entities;
+using Bit.Core.Vault.Enums;
+using Bit.Core.Vault.Repositories;
 using Bit.Infrastructure.IntegrationTest.AdminConsole;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
@@ -549,6 +552,83 @@ public class AccessRuleRepositoryTests
 
         // Assert
         await userRepository.AssertNotBumpedAsync(member);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetCollectionGatesByCipherIdAsync_FlagsOnlyCollectionsAnEnabledRuleGates(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        ICipherRepository cipherRepository,
+        IAccessRuleRepository accessRuleRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var gated = await collectionRepository.CreateTestCollectionAsync(organization);
+        var disabled = await collectionRepository.CreateTestCollectionAsync(organization);
+        var plain = await collectionRepository.CreateTestCollectionAsync(organization);
+        var enabledRule = await CreateRuleAsync(accessRuleRepository, organization.Id, $"Enabled {Guid.NewGuid()}");
+        var disabledRule = await CreateRuleAsync(accessRuleRepository, organization.Id, $"Disabled {Guid.NewGuid()}",
+            enabled: false);
+        await collectionRepository.SetAccessRuleAssociationsAsync(organization.Id, enabledRule.Id, [gated.Id], []);
+        await collectionRepository.SetAccessRuleAssociationsAsync(organization.Id, disabledRule.Id, [disabled.Id], []);
+        var cipher = await CreateCipherAsync(cipherRepository, organization.Id, gated.Id, disabled.Id, plain.Id);
+        await CreateCipherAsync(cipherRepository, organization.Id, gated.Id);
+
+        // Act
+        var gates = await accessRuleRepository.GetCollectionGatesByCipherIdAsync(organization.Id, cipher.Id);
+
+        // Assert
+        Assert.Equal(3, gates.Count);
+        Assert.True(Assert.Single(gates, g => g.CollectionId == gated.Id).HasEnabledAccessRule);
+        Assert.False(Assert.Single(gates, g => g.CollectionId == disabled.Id).HasEnabledAccessRule);
+        Assert.False(Assert.Single(gates, g => g.CollectionId == plain.Id).HasEnabledAccessRule);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetCollectionGatesByCipherIdAsync_CipherInNoCollection_ReturnsNothing(
+        IOrganizationRepository organizationRepository,
+        ICipherRepository cipherRepository,
+        IAccessRuleRepository accessRuleRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var cipher = await CreateCipherAsync(cipherRepository, organization.Id);
+
+        // Act
+        var gates = await accessRuleRepository.GetCollectionGatesByCipherIdAsync(organization.Id, cipher.Id);
+
+        // Assert
+        Assert.Empty(gates);
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task GetCollectionGatesByCipherIdAsync_ForAnotherOrganization_FlagsNothing(
+        IOrganizationRepository organizationRepository,
+        ICollectionRepository collectionRepository,
+        ICipherRepository cipherRepository,
+        IAccessRuleRepository accessRuleRepository)
+    {
+        // Arrange
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var otherOrganization = await organizationRepository.CreateTestOrganizationAsync();
+        var gated = await collectionRepository.CreateTestCollectionAsync(organization);
+        var rule = await CreateRuleAsync(accessRuleRepository, organization.Id, $"Enabled {Guid.NewGuid()}");
+        await collectionRepository.SetAccessRuleAssociationsAsync(organization.Id, rule.Id, [gated.Id], []);
+        var cipher = await CreateCipherAsync(cipherRepository, organization.Id, gated.Id);
+
+        // Act
+        var gates = await accessRuleRepository.GetCollectionGatesByCipherIdAsync(otherOrganization.Id, cipher.Id);
+
+        // Assert
+        Assert.False(Assert.Single(gates).HasEnabledAccessRule);
+    }
+
+    private static async Task<Cipher> CreateCipherAsync(ICipherRepository cipherRepository, Guid organizationId,
+        params Guid[] collectionIds)
+    {
+        var cipher = new Cipher { OrganizationId = organizationId, Type = CipherType.Login, Data = "{}" };
+        await cipherRepository.CreateAsync(cipher, collectionIds);
+        return cipher;
     }
 
     private static Task<AccessRule> CreateRuleAsync(

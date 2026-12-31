@@ -1,6 +1,7 @@
 ﻿using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Pam.Entities;
+using Bit.Pam.Models;
 using Bit.Pam.Repositories;
 using Bit.Services.Pam.Services;
 using Bit.Test.Common.AutoFixture;
@@ -67,4 +68,64 @@ public class GatingCollectionResolverTests
         sutProvider.GetDependency<ICollectionRepository>()
             .GetManyByOrganizationIdAsync(organizationId).Returns(collections);
     }
+
+    [Theory, BitAutoData]
+    public async Task GetCipherGatingAsync_EveryCollectionGated_IsGated(
+        SutProvider<GatingCollectionResolver> sutProvider, Guid organizationId, Guid cipherId,
+        Guid firstCollectionId, Guid secondCollectionId)
+    {
+        CipherGates(sutProvider, organizationId, cipherId, (firstCollectionId, true), (secondCollectionId, true));
+
+        var gating = await sutProvider.Sut.GetCipherGatingAsync(organizationId, cipherId);
+
+        Assert.True(gating.IsGated);
+        Assert.Equal([firstCollectionId, secondCollectionId], gating.CollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetCipherGatingAsync_AlsoInAnUngatedCollection_IsNotGated(
+        SutProvider<GatingCollectionResolver> sutProvider, Guid organizationId, Guid cipherId,
+        Guid gatedCollectionId, Guid plainCollectionId)
+    {
+        CipherGates(sutProvider, organizationId, cipherId, (gatedCollectionId, true), (plainCollectionId, false));
+
+        var gating = await sutProvider.Sut.GetCipherGatingAsync(organizationId, cipherId);
+
+        Assert.False(gating.IsGated);
+        Assert.Equal([gatedCollectionId, plainCollectionId], gating.CollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetCipherGatingAsync_InNoCollection_IsNotGated(
+        SutProvider<GatingCollectionResolver> sutProvider, Guid organizationId, Guid cipherId)
+    {
+        CipherGates(sutProvider, organizationId, cipherId);
+
+        var gating = await sutProvider.Sut.GetCipherGatingAsync(organizationId, cipherId);
+
+        Assert.False(gating.IsGated);
+        Assert.Empty(gating.CollectionIds);
+    }
+
+    [Theory, BitAutoData]
+    public async Task GetCipherGatingAsync_ReadsOnlyTheCiphersOwnCollections(
+        SutProvider<GatingCollectionResolver> sutProvider, Guid organizationId, Guid cipherId, Guid collectionId)
+    {
+        CipherGates(sutProvider, organizationId, cipherId, (collectionId, true));
+
+        await sutProvider.Sut.GetCipherGatingAsync(organizationId, cipherId);
+
+        await sutProvider.GetDependency<IAccessRuleRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByOrganizationIdAsync(default);
+        await sutProvider.GetDependency<ICollectionRepository>().DidNotReceiveWithAnyArgs()
+            .GetManyByOrganizationIdAsync(default);
+    }
+
+    private static void CipherGates(SutProvider<GatingCollectionResolver> sutProvider, Guid organizationId,
+        Guid cipherId, params (Guid CollectionId, bool Gated)[] collections) =>
+        sutProvider.GetDependency<IAccessRuleRepository>()
+            .GetCollectionGatesByCipherIdAsync(organizationId, cipherId)
+            .Returns(collections
+                .Select(c => new CipherCollectionGate { CollectionId = c.CollectionId, HasEnabledAccessRule = c.Gated })
+                .ToList());
 }
