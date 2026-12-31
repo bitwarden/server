@@ -20,7 +20,7 @@ public class TwoFactorWebAuthnDetails
         var provider = user.GetTwoFactorProvider(TwoFactorProviderType.WebAuthn);
         Enabled = provider?.Enabled ?? false;
         Keys = provider?.MetaData?
-            .Where(k => k.Key.StartsWith("Key"))
+            .Where(k => WebAuthnKeyName.IsKeyName(k.Key))
             .Select(k => new KeyModel(k.Key, new TwoFactorProvider.WebAuthnData((dynamic)k.Value), webAuthnSettings));
     }
 
@@ -33,7 +33,7 @@ public class TwoFactorWebAuthnDetails
             GlobalSettings.WebAuthnSettings webAuthnSettings)
         {
             Name = data.Name;
-            Id = Convert.ToInt32(id.Replace("Key", string.Empty));
+            Id = WebAuthnKeyName.ToId(id);
             Migrated = data.Migrated;
             Algorithm = WebAuthnCredentialAlgorithms.GetAlgorithm(data.PublicKey);
             NeedsReview = WebAuthnCredentialAlgorithms.NeedsReview(Algorithm, webAuthnSettings);

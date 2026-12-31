@@ -78,7 +78,7 @@ public class TwoFactorProviderResponseModel : ResponseModel
         }
 
         return provider.MetaData
-            .Where(k => k.Key.StartsWith("Key"))
+            .Where(k => WebAuthnKeyName.IsKeyName(k.Key))
             .Any(k => KeyNeedsReview(k.Value, settings));
     }
 
