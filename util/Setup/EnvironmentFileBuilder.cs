@@ -14,6 +14,7 @@ public class EnvironmentFileBuilder
     private IDictionary<string, string> _globalOverrideValues;
     private IDictionary<string, string> _mssqlOverrideValues;
     private IDictionary<string, string> _keyConnectorOverrideValues;
+    private IDictionary<string, string> _rabbitMqOverrideValues;
 
     public EnvironmentFileBuilder(Context context)
     {
@@ -46,6 +47,7 @@ public class EnvironmentFileBuilder
         LoadExistingValues(_globalOverrideValues, $"{_context.App.RootDirectory}/env/global.override.env");
         LoadExistingValues(_mssqlOverrideValues, $"{_context.App.RootDirectory}/env/mssql.override.env");
         LoadExistingValues(_keyConnectorOverrideValues, $"{_context.App.RootDirectory}/env/key-connector.override.env");
+        LoadExistingValues(_rabbitMqOverrideValues, $"{_context.App.RootDirectory}/env/rabbitmq.override.env");
 
         if (_context.Config.PushNotifications &&
             _globalOverrideValues.ContainsKey("globalSettings__pushRelayBaseUri") &&
@@ -129,6 +131,21 @@ public class EnvironmentFileBuilder
             ["keyConnectorSettings__certificate__filesystemPath"] = "/etc/bitwarden/key-connector/bwkc.pfx",
             ["keyConnectorSettings__certificate__filesystemPassword"] = Helpers.SecureRandomString(32, alpha: true, numeric: true),
         };
+
+        // One file for the broker and the services that connect to it. The broker applies
+        // RABBITMQ_DEFAULT_PASS only to an empty data directory, so the password must survive updates.
+        var rabbitMqPassword = _context.Stub ? "RANDOM_RABBITMQ_PASSWORD" :
+            Helpers.SecureRandomString(32, alpha: true, numeric: true);
+        _rabbitMqOverrideValues = new Dictionary<string, string>
+        {
+            ["RABBITMQ_DEFAULT_USER"] = "bitwarden",
+            ["RABBITMQ_DEFAULT_PASS"] = rabbitMqPassword,
+            ["globalSettings__eventLogging__rabbitMq__hostName"] = "rabbitmq",
+            ["globalSettings__eventLogging__rabbitMq__username"] = "bitwarden",
+            ["globalSettings__eventLogging__rabbitMq__password"] = rabbitMqPassword,
+            ["globalSettings__eventLogging__rabbitMq__eventExchangeName"] = "bitwarden-events",
+            ["globalSettings__eventLogging__rabbitMq__integrationExchangeName"] = "bitwarden-integrations",
+        };
     }
 
     private void LoadExistingValues(IDictionary<string, string> _values, string file)
@@ -209,6 +226,17 @@ public class EnvironmentFileBuilder
             }
 
             Helpers.Exec("chmod", ["600", $"{_context.App.RootDirectory}/env/key-connector.override.env"]);
+        }
+
+        // Written only when enabled. Turning the option off leaves the file, and its password, in place.
+        if (_context.Config.EnableRabbitMq)
+        {
+            using (var sw = File.CreateText($"{_context.App.RootDirectory}/env/rabbitmq.override.env"))
+            {
+                sw.Write(template(new TemplateModel(_rabbitMqOverrideValues)));
+            }
+
+            Helpers.Exec("chmod", ["600", $"{_context.App.RootDirectory}/env/rabbitmq.override.env"]);
         }
 
         // Empty uid env file. Only used on Linux hosts.

@@ -106,6 +106,11 @@ public class Configuration
     [Description("Enable Built-In MSSQL Container Generation")]
     public bool EnableBuiltInMsSql { get; set; } = true;
 
+    [Description("Enable a built-in RabbitMQ container for organization event logging.\n" +
+        "The services that write or process events connect to it, and need it running to log users\n" +
+        "in and save vault changes. Credentials are generated in `./env/rabbitmq.override.env`.")]
+    public bool EnableRabbitMq { get; set; } = false;
+
     [YamlIgnore]
     public string Domain
     {

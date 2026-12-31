@@ -34,6 +34,22 @@ services:
       - ../env/mssql.override.env
 
 {{/if}}
+{{#if EnableRabbitMq}}
+  rabbitmq:
+    image: ghcr.io/bitwarden/rabbitmq:{{{CoreVersion}}}
+    container_name: bitwarden-rabbitmq
+    # RabbitMQ names its data directory after the hostname, so it must not change when the
+    # container is recreated.
+    hostname: rabbitmq
+    restart: always
+    stop_grace_period: 60s
+    volumes:
+      - ../rabbitmq/data:/var/lib/rabbitmq
+    env_file:
+      - ../env/uid.env
+      - ../env/rabbitmq.override.env
+
+{{/if}}
   web:
     image: ghcr.io/bitwarden/web:{{{WebVersion}}}
     container_name: bitwarden-web
@@ -58,6 +74,11 @@ services:
     image: ghcr.io/bitwarden/api:{{{CoreVersion}}}
     container_name: bitwarden-api
     restart: always
+{{#if EnableRabbitMq}}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+{{/if}}
     volumes:
       - ../core:/etc/bitwarden/core
       - ../ca-certificates:/etc/bitwarden/ca-certificates
@@ -66,6 +87,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
@@ -74,6 +98,11 @@ services:
     image: ghcr.io/bitwarden/identity:{{{CoreVersion}}}
     container_name: bitwarden-identity
     restart: always
+{{#if EnableRabbitMq}}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+{{/if}}
     volumes:
       - ../identity:/etc/bitwarden/identity
       - ../core:/etc/bitwarden/core
@@ -83,6 +112,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
@@ -91,6 +123,11 @@ services:
     image: ghcr.io/bitwarden/sso:{{{CoreVersion}}}
     container_name: bitwarden-sso
     restart: always
+{{#if EnableRabbitMq}}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+{{/if}}
     volumes:
       - ../identity:/etc/bitwarden/identity
       - ../core:/etc/bitwarden/core
@@ -100,6 +137,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
@@ -108,9 +148,14 @@ services:
     image: ghcr.io/bitwarden/admin:{{{CoreVersion}}}
     container_name: bitwarden-admin
     restart: always
-{{#if EnableBuiltInMsSql}}
+{{#if AdminHasDependencies}}
     depends_on:
+{{#if EnableBuiltInMsSql}}
       - mssql
+{{/if}}
+{{#if EnableRabbitMq}}
+      - rabbitmq
+{{/if}}
 {{/if}}
     volumes:
       - ../core:/etc/bitwarden/core
@@ -120,6 +165,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
@@ -157,6 +205,11 @@ services:
     image: ghcr.io/bitwarden/events:{{{CoreVersion}}}
     container_name: bitwarden-events
     restart: always
+{{#if EnableRabbitMq}}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+{{/if}}
     volumes:
       - ../ca-certificates:/etc/bitwarden/ca-certificates
       - ../logs/events:/etc/bitwarden/logs
@@ -164,6 +217,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
@@ -219,6 +275,11 @@ services:
     image: ghcr.io/bitwarden/scim:{{{CoreVersion}}}
     container_name: bitwarden-scim
     restart: always
+{{#if EnableRabbitMq}}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+{{/if}}
     volumes:
       - ../core:/etc/bitwarden/core
       - ../ca-certificates:/etc/bitwarden/ca-certificates
@@ -227,6 +288,9 @@ services:
       - global.env
       - ../env/uid.env
       - ../env/global.override.env
+{{#if EnableRabbitMq}}
+      - ../env/rabbitmq.override.env
+{{/if}}
     networks:
       - default
       - public
