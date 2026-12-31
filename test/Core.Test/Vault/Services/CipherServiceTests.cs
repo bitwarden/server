@@ -238,6 +238,28 @@ public class CipherServiceTests
 
     [Theory]
     [BitAutoData]
+    public async Task CreateAttachmentForDelayedUploadAsync_AdminRequest_OrganizationDetailsCipher_DoesNotThrow(
+        SutProvider<CipherService> sutProvider, CipherOrganizationDetails cipher, Guid savingUserId)
+    {
+        cipher.UserId = savingUserId;
+        cipher.OrganizationId = null;
+
+        var user = new User { Id = savingUserId, MaxStorageGb = 1 };
+        sutProvider.GetDependency<IUserRepository>().GetByIdAsync(savingUserId).Returns(user);
+        sutProvider.GetDependency<IUserService>().CanAccessPremium(user).Returns(true);
+        sutProvider.GetDependency<IAttachmentStorageService>()
+            .GetAttachmentUploadUrlAsync(cipher, Arg.Any<CipherAttachment.MetaData>())
+            .Returns("https://example.com/upload");
+
+        var result = await sutProvider.Sut.CreateAttachmentForDelayedUploadAsync(cipher, "test-key", "test.txt", 100L, true, savingUserId);
+
+        Assert.Equal("https://example.com/upload", result.uploadUrl);
+        await sutProvider.GetDependency<ICipherRepository>().Received(1)
+            .ReplaceAsync(Arg.Is<CipherDetails>(c => c.Id == cipher.Id));
+    }
+
+    [Theory]
+    [BitAutoData]
     public async Task SaveDetailsAsync_PersonalVault_WithOrganizationDataOwnershipPolicyEnabled_Throws(
         SutProvider<CipherService> sutProvider,
         CipherDetails cipher,
