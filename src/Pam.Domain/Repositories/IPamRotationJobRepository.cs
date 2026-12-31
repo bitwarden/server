@@ -11,7 +11,7 @@ namespace Bit.Pam.Repositories;
 public interface IPamRotationJobRepository
 {
     /// <summary>
-    /// Inserts under <c>UPDLOCK, HOLDLOCK</c> (<c>AtMostOneActiveJobPerConfig</c>). The job must already have its id.
+    /// Inserts under a lock on the config row (<c>AtMostOneActiveJobPerConfig</c>). The job must already have its id.
     /// </summary>
     Task<PamRotationJobCreateOutcome> CreateGuardedAsync(PamRotationJob job);
 

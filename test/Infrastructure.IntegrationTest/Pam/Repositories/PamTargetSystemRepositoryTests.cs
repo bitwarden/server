@@ -1,16 +1,20 @@
-﻿using Bit.Core.Repositories;
+﻿using Bit.Core.Enums;
+using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
 using Bit.Core.Utilities;
 using Bit.Core.Vault.Entities;
 using Bit.Core.Vault.Enums;
 using Bit.Core.Vault.Repositories;
+using Bit.Infrastructure.EntityFramework.Repositories;
 using Bit.Infrastructure.IntegrationTest.AdminConsole;
 using Bit.Infrastructure.IntegrationTest.Comparers;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Repositories;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using EfRotationConfig = Bit.Infrastructure.EntityFramework.Pam.Models.PamRotationConfig;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
@@ -153,6 +157,56 @@ public class PamTargetSystemRepositoryTests
         Assert.Null(await pamTargetSystemRepository.GetByIdAsync(target.Id));
         Assert.False(await pamAccessConnectorRepository.AssignmentExistsAsync(accessConnector.Id, target.Id));
         Assert.NotNull(await pamAccessConnectorRepository.GetByIdAsync(accessConnector.Id));
+    }
+
+    [DatabaseTheory, DatabaseData]
+    public async Task DeleteWithAssignmentsAsync_WhileAConfigForTheTargetIsUncommitted_WaitsThenRefuses(
+        Database database,
+        IServiceProvider services,
+        IOrganizationRepository organizationRepository,
+        IPamTargetSystemRepository pamTargetSystemRepository,
+        ICipherRepository cipherRepository)
+    {
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.Sqlite,
+            "SQLite admits one writer at a time, so the config insert cannot be open during the delete.");
+        Assert.SkipWhen(database.Type == SupportedDatabaseProviders.SqlServer && !database.UseEf,
+            "The test adds the config through EF.");
+
+        var organization = await organizationRepository.CreateTestOrganizationAsync();
+        var now = DateTime.UtcNow;
+        var target = await pamTargetSystemRepository.CreateAsync(BuildTarget(organization.Id, "racing", now));
+        var cipher = await cipherRepository.CreateAsync(new Cipher
+        {
+            OrganizationId = organization.Id,
+            Type = CipherType.Login,
+            Data = "{\"originalSecret\":true}",
+        });
+
+        // The delete does not see the uncommitted config in its check. The FK makes the target delete wait for the
+        // config insert, and then refuse the delete.
+        using var scope = services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<DatabaseContext>();
+        await using var holder = await dbContext.Database.BeginTransactionAsync();
+        dbContext.PamRotationConfigs.Add(new EfRotationConfig
+        {
+            Id = CombGuid.Generate(),
+            OrganizationId = organization.Id,
+            CipherId = cipher.Id,
+            TargetSystemId = target.Id,
+            SealedData = "sealed-blob",
+            CreationDate = now,
+            RevisionDate = now,
+        });
+        await dbContext.SaveChangesAsync();
+
+        var delete = Task.Run(() => pamTargetSystemRepository.DeleteWithAssignmentsAsync(target.Id));
+        Assert.True(delete != await Task.WhenAny(delete, Task.Delay(TimeSpan.FromSeconds(2))),
+            "The delete finished while the config insert for the target was open.");
+
+        await holder.CommitAsync();
+
+        Assert.False(await delete.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.NotNull(await pamTargetSystemRepository.GetByIdAsync(target.Id));
     }
 
     [DatabaseTheory, DatabaseData]

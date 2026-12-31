@@ -63,7 +63,8 @@ public interface IAccessLeaseRepository
     /// Returns each lease whose window closed on its own after <paramref name="since"/> and that no earlier sweep
     /// returned, stamping each as swept in the same call so concurrent sweeps never return the same lease. A lease
     /// that closed before <paramref name="since"/> is never returned, so pass a window far longer than any sweep
-    /// outage. Records pending access ends as <see cref="RevokeAsync"/> does.
+    /// outage. Records pending access ends as <see cref="RevokeAsync"/> does. A call that fails stamps no lease, so the
+    /// next call returns all of them.
     /// </summary>
     Task<IReadOnlyList<PamExpiredLease>> ExpireDueAsync(DateTime now, DateTime since);
 }

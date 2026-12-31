@@ -1,6 +1,4 @@
-﻿using System.Data.Common;
-using AutoMapper;
-using Bit.Core.Enums;
+﻿using Bit.Core.Enums;
 using Bit.Core.Repositories;
 using Bit.Core.Utilities;
 using Bit.Infrastructure.EntityFramework.Repositories;
@@ -12,10 +10,7 @@ using Bit.Pam.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using MySqlConnector;
-using Npgsql;
 using Xunit;
-using EfAccessLease = Bit.Infrastructure.EntityFramework.Pam.Models.AccessLease;
 
 namespace Bit.Infrastructure.IntegrationTest.Pam.Repositories;
 
@@ -50,7 +45,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var newNotAfter = lease.NotAfter.AddHours(1);
         var decision = BuildAutoDecision(now);
@@ -79,8 +74,6 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_SecondExtension_ReturnsAlreadyExtended(
-        Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -91,7 +84,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
 
         var firstNotAfter = lease.NotAfter.AddHours(1);
@@ -109,8 +102,6 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_LeaseNotActive_RecordsDeniedExtensionAndLeavesLeaseAlone(
-        Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -121,7 +112,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         await accessLeaseRepository.RevokeAsync(lease, AccessLeaseAction.Revoked, BuildHumanDecision(lease.AccessRequestId, now), now);
 
@@ -151,8 +142,6 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CountExtensionsByLeaseIdAsync_CountsOnlyThatLease(
-        Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -162,9 +151,9 @@ public class AccessRequestExtensionRepositoryTests
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
 
-        var leaseA = await CreateActiveLeaseAsync(database, services,
+        var leaseA = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
-        var leaseB = await CreateActiveLeaseAsync(database, services,
+        var leaseB = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
 
         await accessRequestRepository.CreateApprovedExtensionAsync(
@@ -182,7 +171,6 @@ public class AccessRequestExtensionRepositoryTests
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_WhileAnotherExtensionHoldsTheLeaseRow_WaitsThenReturnsAlreadyExtended(
         Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -194,12 +182,12 @@ public class AccessRequestExtensionRepositoryTests
         var collection = await collectionRepository.CreateTestCollectionAsync(organization);
         var now = DateTime.UtcNow;
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now);
 
         // Simulates the winning extension mid-flight: lease claimed, extension written, end moved, not committed.
         var winner = BuildExtension(lease, lease.NotAfter.AddHours(1), now);
-        await using var held = await HeldLeaseRow.ClaimAsync(database, lease.Id);
+        await using var held = await HeldRow.ClaimAsync(database, "AccessLease", lease.Id);
         await held.ApplyExtensionAsync(winner, now);
 
         var loser = Task.Run(() => accessRequestRepository.CreateApprovedExtensionAsync(
@@ -219,7 +207,6 @@ public class AccessRequestExtensionRepositoryTests
     [DatabaseTheory, DatabaseData]
     public async Task CreateApprovedExtensionAsync_ConcurrentExtensionsOfDifferentLeases_AllExtend(
         Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -234,7 +221,7 @@ public class AccessRequestExtensionRepositoryTests
         var leases = new List<AccessLease>();
         for (var i = 0; i < _contenders; i++)
         {
-            leases.Add(await CreateActiveLeaseAsync(database, services,
+            leases.Add(await CreateActiveLeaseAsync(
                 accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, Guid.NewGuid(), now));
         }
 
@@ -276,13 +263,8 @@ public class AccessRequestExtensionRepositoryTests
             .SingleAsync();
     }
 
-    /// <summary>
-    /// Seeds an approved request and its live lease. On EF the lease row is inserted directly: the mint's guards run
-    /// Serializable there and can abort against unrelated concurrent tests, which says nothing about extensions. The
-    /// mint keeps its own coverage, and the tests below that exercise it still call it directly.
-    /// </summary>
+    /// <summary>Seeds an approved request and mints its live lease.</summary>
     private static async Task<AccessLease> CreateActiveLeaseAsync(
-        Database database, IServiceProvider services,
         IAccessRequestRepository accessRequestRepository, IAccessLeaseRepository accessLeaseRepository,
         Guid organizationId, Guid collectionId, Guid requesterId, DateTime now)
     {
@@ -309,31 +291,19 @@ public class AccessRequestExtensionRepositoryTests
             CipherId = approved.CipherId,
             RequesterId = approved.RequesterId,
             Action = AccessLeaseAction.None,
-            // The mint starts a lease at activation, so the seeded row matches what it would store.
+            // The mint starts a lease at activation, so this copy matches the stored row.
             NotBefore = now,
             NotAfter = approved.NotAfter,
             CreationDate = now,
         };
 
-        if (database.Type == SupportedDatabaseProviders.SqlServer && !database.UseEf)
-        {
-            Assert.Equal(AccessLeaseMintOutcome.Minted,
-                await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
-            return lease;
-        }
-
-        using var scope = services.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<DatabaseContext>();
-        var mapper = scope.ServiceProvider.GetRequiredService<IMapper>();
-        await dbContext.AccessLeases.AddAsync(mapper.Map<EfAccessLease>(lease));
-        await dbContext.SaveChangesAsync();
+        Assert.Equal(AccessLeaseMintOutcome.Minted,
+            await accessLeaseRepository.CreateFromApprovedRequestAsync(lease, now, false));
         return lease;
     }
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateFromApprovedRequestAsync_ExtensionRequest_PreconditionFailedAndMintsNothing(
-        Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -344,7 +314,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var newNotAfter = lease.NotAfter.AddHours(1);
         var extension = BuildExtension(lease, newNotAfter, now);
@@ -366,8 +336,6 @@ public class AccessRequestExtensionRepositoryTests
 
     [DatabaseTheory, DatabaseData]
     public async Task CreateFromApprovedRequestAsync_ExtensionRequest_ParentRevoked_StillMintsNothing(
-        Database database,
-        IServiceProvider services,
         IOrganizationRepository organizationRepository,
         ICollectionRepository collectionRepository,
         IAccessRequestRepository accessRequestRepository,
@@ -378,7 +346,7 @@ public class AccessRequestExtensionRepositoryTests
         var now = DateTime.UtcNow;
         var requesterId = Guid.NewGuid();
 
-        var lease = await CreateActiveLeaseAsync(database, services,
+        var lease = await CreateActiveLeaseAsync(
             accessRequestRepository, accessLeaseRepository, organization.Id, collection.Id, requesterId, now);
         var extension = BuildExtension(lease, lease.NotAfter.AddHours(1), now);
         Assert.Equal(AccessLeaseExtendOutcome.Extended,
@@ -456,116 +424,5 @@ public class AccessRequestExtensionRepositoryTests
         };
         decision.SetNewId();
         return decision;
-    }
-
-    /// <summary>
-    /// Holds the AccessLease row's write lock in an uncommitted transaction, as an in-flight extension does. Raw SQL,
-    /// since no repository keeps one transaction open across the counterparty's run.
-    /// </summary>
-    private sealed class HeldLeaseRow : IAsyncDisposable
-    {
-        private readonly SupportedDatabaseProviders _provider;
-        private readonly DbConnection _connection;
-        private readonly DbTransaction _transaction;
-        private readonly Guid _leaseId;
-        private bool _committed;
-
-        private HeldLeaseRow(SupportedDatabaseProviders provider, DbConnection connection,
-            DbTransaction transaction, Guid leaseId)
-        {
-            _provider = provider;
-            _connection = connection;
-            _transaction = transaction;
-            _leaseId = leaseId;
-        }
-
-        public static async Task<HeldLeaseRow> ClaimAsync(Database database, Guid leaseId)
-        {
-            var connection = Connect(database);
-            await connection.OpenAsync();
-            var transaction = await connection.BeginTransactionAsync();
-            var held = new HeldLeaseRow(database.Type, connection, transaction, leaseId);
-
-            // Mirrors the no-op UPDATE that ClaimLeaseRowAsync uses to take the row.
-            await held.ExecuteAsync(
-                $"UPDATE {held.Table("AccessLease")} SET {held.Name("Action")} = {held.Name("Action")} " +
-                $"WHERE {held.Name("Id")} = @LeaseId");
-            return held;
-        }
-
-        /// <summary>Records the extension and moves the lease's end, as an applied extension does.</summary>
-        public async Task ApplyExtensionAsync(AccessRequest extension, DateTime now)
-        {
-            await ExecuteAsync(
-                $"INSERT INTO {Table("AccessRequest")} (" +
-                $"{Name("Id")}, {Name("ExtensionOfLeaseId")}, {Name("OrganizationId")}, {Name("CollectionId")}, " +
-                $"{Name("CipherId")}, {Name("RequesterId")}, {Name("NotBefore")}, {Name("NotAfter")}, " +
-                $"{Name("Reason")}, {Name("Action")}, {Name("CreationDate")}, {Name("ActionDate")}, {Name("RuleId")}) " +
-                "VALUES (@Id, @LeaseId, @OrganizationId, @CollectionId, @CipherId, @RequesterId, @NotBefore, " +
-                "@NotAfter, @Reason, 1, @Now, @Now, NULL)",
-                ("@Id", extension.Id),
-                ("@OrganizationId", extension.OrganizationId),
-                ("@CollectionId", extension.CollectionId),
-                ("@CipherId", extension.CipherId),
-                ("@RequesterId", extension.RequesterId),
-                ("@NotBefore", extension.NotBefore),
-                ("@NotAfter", extension.NotAfter),
-                ("@Reason", extension.Reason!),
-                ("@Now", now));
-
-            await ExecuteAsync(
-                $"UPDATE {Table("AccessLease")} SET {Name("NotAfter")} = @NotAfter WHERE {Name("Id")} = @LeaseId",
-                ("@NotAfter", extension.NotAfter));
-        }
-
-        public async Task CommitAsync()
-        {
-            await _transaction.CommitAsync();
-            _committed = true;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            // Rolls back on failure so an abandoned lock doesn't hang the rest of the run.
-            if (!_committed)
-            {
-                await _transaction.RollbackAsync();
-            }
-
-            await _transaction.DisposeAsync();
-            await _connection.DisposeAsync();
-        }
-
-        private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
-        {
-            await using var command = _connection.CreateCommand();
-            command.Transaction = _transaction;
-            command.CommandText = sql;
-            command.AddParameter("@LeaseId", _leaseId);
-            foreach (var (name, value) in parameters)
-            {
-                command.AddParameter(name, value);
-            }
-
-            await command.ExecuteNonQueryAsync();
-        }
-
-        private string Table(string name)
-            => _provider == SupportedDatabaseProviders.SqlServer ? $"[dbo].[{name}]" : Name(name);
-
-        private string Name(string name) => _provider switch
-        {
-            SupportedDatabaseProviders.SqlServer => $"[{name}]",
-            SupportedDatabaseProviders.MySql => $"`{name}`",
-            _ => $"\"{name}\"",
-        };
-
-        private static DbConnection Connect(Database database) => database.Type switch
-        {
-            SupportedDatabaseProviders.SqlServer => new SqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.Postgres => new NpgsqlConnection(database.ConnectionString),
-            SupportedDatabaseProviders.MySql => new MySqlConnection(database.ConnectionString),
-            _ => throw new NotSupportedException($"No held-row connection for {database.Type}."),
-        };
     }
 }

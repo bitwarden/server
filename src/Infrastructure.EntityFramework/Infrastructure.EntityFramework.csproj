@@ -22,4 +22,8 @@
       <ProjectReference Include="..\Libraries\DataMigrations\DataMigrations.csproj" />
       <ProjectReference Include="..\Pam.Domain\Pam.Domain.csproj" />
     </ItemGroup>
+
+    <ItemGroup>
+      <InternalsVisibleTo Include="Infrastructure.IntegrationTest" />
+    </ItemGroup>
 </Project>

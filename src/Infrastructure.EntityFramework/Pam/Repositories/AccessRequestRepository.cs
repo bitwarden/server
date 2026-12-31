@@ -21,14 +21,19 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         : base(serviceScopeFactory, mapper, context => context.AccessRequests)
     { }
 
-    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    /// <remarks>
+    /// Read Committed. The write takes the named lock PamAccess:{RequesterId}:{CipherId} first, as the stored procedure
+    /// does with sp_getapplock. Then each check runs as a separate statement and sees the commit of the last holder.
+    /// Only a deadlock victim runs again.
+    /// </remarks>
     public Task<AccessRequestCreateOutcome> CreateIfNoOpenAsync(CoreEntity request, DateTime now)
-        => SerializableRetry.RunAsync(async () =>
+        => PamWriteRetry.RunAsync(async () =>
         {
             using var scope = ServiceScopeFactory.CreateScope();
             var dbContext = GetDatabaseContext(scope);
 
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+            await transaction.LockAsync(PamLockKey.Access(request.RequesterId, request.CipherId));
 
             var conflict = await FindSubmitConflictAsync(dbContext, request.RequesterId, request.CipherId, now);
             if (conflict is not null)
@@ -78,16 +83,21 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         return null;
     }
 
-    /// <remarks>Serializable, retried on a fresh transaction after a provider serialization failure.</remarks>
+    /// <remarks>
+    /// Read Committed. The write takes the named lock PamAccess:{RequesterId}:{CipherId} first, as the stored procedure
+    /// does with sp_getapplock. Then each check runs as a separate statement and sees the commit of the last holder.
+    /// Only a deadlock victim runs again.
+    /// </remarks>
     public Task<AccessRequestCreateOutcome> CreateAutoApprovedAsync(CoreEntity request, AccessDecision decision)
-        => SerializableRetry.RunAsync(() => CreateAutoApprovedCoreAsync(request, decision));
+        => PamWriteRetry.RunAsync(() => CreateAutoApprovedCoreAsync(request, decision));
 
     private async Task<AccessRequestCreateOutcome> CreateAutoApprovedCoreAsync(CoreEntity request, AccessDecision decision)
     {
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+        await transaction.LockAsync(PamLockKey.Access(request.RequesterId, request.CipherId));
 
         // CreationDate is the submit time.
         var conflict = await FindSubmitConflictAsync(dbContext, request.RequesterId, request.CipherId, request.CreationDate);
@@ -412,7 +422,7 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         var rowsAffected = await dbContext.AccessRequests
             .Where(r => r.Id == request.Id && r.Action == AccessRequestAction.None && r.NotAfter > now)
@@ -448,9 +458,9 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
-        await ClaimRequestRowAsync(dbContext, id);
+        await transaction.ClaimAsync(context => ClaimRequestRowAsync(context, id));
 
         // No decision is written, since a cancellation is not an approver verdict.
         var rowsAffected = await RetractableRequests(dbContext, id, now)
@@ -468,9 +478,9 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
-        await ClaimRequestRowAsync(dbContext, request.Id);
+        await transaction.ClaimAsync(context => ClaimRequestRowAsync(context, request.Id));
 
         // Inserted only alongside an actual transition, so a no-op never orphans a decision.
         var rowsAffected = await RetractableRequests(dbContext, request.Id, now)
@@ -537,11 +547,11 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
     }
 
     /// <remarks>
-    /// Serialized per lease by a row lock, as the procedure's UPDLOCK, HOLDLOCK does, so extensions of other leases
-    /// never conflict with it. Retried on a fresh transaction if the provider still picks it as a deadlock victim.
+    /// Read Committed. The write claims the lease row first, as the procedure does with UPDLOCK, HOLDLOCK. So an
+    /// extension of another lease does not wait for it. Only a deadlock victim runs again.
     /// </remarks>
     public Task<AccessLeaseExtendOutcome> CreateApprovedExtensionAsync(CoreEntity request, AccessDecision decision, DateTime now, string? denialComment)
-        => SerializableRetry.RunAsync(() => CreateApprovedExtensionCoreAsync(request, decision, now, denialComment));
+        => PamWriteRetry.RunAsync(() => CreateApprovedExtensionCoreAsync(request, decision, now, denialComment));
 
     private async Task<AccessLeaseExtendOutcome> CreateApprovedExtensionCoreAsync(CoreEntity request, AccessDecision decision, DateTime now, string? denialComment)
     {
@@ -550,10 +560,10 @@ public class AccessRequestRepository : Repository<CoreEntity, EfModel, Guid>, IA
 
         // Read Committed plus the lease claim below: a concurrent extension, revoke, or expiry of this lease waits for
         // the commit, and each guard after the claim reads what it committed.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         var extensionOfLeaseId = request.ExtensionOfLeaseId;
-        await ClaimLeaseRowAsync(dbContext, extensionOfLeaseId);
+        await transaction.ClaimAsync(context => ClaimLeaseRowAsync(context, extensionOfLeaseId));
 
         var lease = await dbContext.AccessLeases
             .Where(l => l.Id == extensionOfLeaseId

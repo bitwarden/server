@@ -85,7 +85,7 @@ public class AccessRuleRepository : Repository<CoreEntity, EfModel, Guid>, IAcce
 
         var now = DateTime.UtcNow;
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         // Lock the rule row before reading Enabled, so a concurrent toggle waits until this delete commits.
         await dbContext.AccessRules
@@ -135,7 +135,7 @@ public class AccessRuleRepository : Repository<CoreEntity, EfModel, Guid>, IAcce
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
 
         var toggled = await dbContext.AccessRules
             .Where(r => r.Id == accessRule.Id && r.Enabled != accessRule.Enabled)

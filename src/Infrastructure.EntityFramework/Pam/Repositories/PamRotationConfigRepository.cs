@@ -98,7 +98,13 @@ public class PamRotationConfigRepository : Repository<CoreEntity, EfModel, Guid>
 
         // Clearing the pending access end in the same transaction means a sweep retry racing the inline trigger
         // raises the obligation once.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+
+        // The claim of the config row comes before the pending rows, as in a config delete, so the two writes do not
+        // deadlock.
+        await transaction.ClaimAsync(context => context.PamRotationConfigs
+            .Where(c => c.Id == configId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.RevisionDate, c => c.RevisionDate)));
 
         var cleared = await dbContext.PamPendingAccessEnds
             .Where(p => p.RotationConfigId == configId)
@@ -127,7 +133,7 @@ public class PamRotationConfigRepository : Repository<CoreEntity, EfModel, Guid>
     }
 
     public async Task<bool> DeleteWithJobsAsync(Guid configId)
-        => await SerializableRetry.RunAsync(() => DeleteGuardedAsync(configId));
+        => await PamWriteRetry.RunAsync(() => DeleteGuardedAsync(configId));
 
     /// <summary>The FK cascade would take an active job with the config, so only DeleteWithJobsAsync deletes.</summary>
     public override Task DeleteAsync(CoreEntity obj)
@@ -138,11 +144,14 @@ public class PamRotationConfigRepository : Repository<CoreEntity, EfModel, Guid>
         using var scope = ServiceScopeFactory.CreateScope();
         var dbContext = GetDatabaseContext(scope);
 
-        // Serializable makes the active-job re-check and the deletes one indivisible step, so a job offered in
-        // between can't be torn out from under its access connector. A loser aborted at commit is replayed by
-        // SerializableRetry.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable);
+        await using var transaction = await PamWriteTransaction.BeginAsync(dbContext);
+
+        // A job create also claims the config row first. So a job create and this delete wait for each other, and the
+        // active-job check sees each committed job. No job offered in between can be torn out from under its access
+        // connector. A config that does not exist has no job, so the result is true, as in the procedure.
+        await transaction.ClaimAsync(context => context.PamRotationConfigs
+            .Where(c => c.Id == configId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.RevisionDate, c => c.RevisionDate)));
 
         var hasActiveJob = await dbContext.PamRotationJobs
             .AnyAsync(j => j.RotationConfigId == configId

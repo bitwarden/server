@@ -55,7 +55,7 @@ public class DeleteTargetSystemCommand : IDeleteTargetSystemCommand
         };
         await _accessAuditEventEmitter.EmitAsync(audit with { Phase = AccessAuditEventPhase.Attempt });
 
-        // Deletes the assignments in the same transaction, re-checking the config guard under lock so a config
+        // Deletes the assignments in the same transaction. The repository checks the config guard again, so a config
         // created since the read above blocks the delete.
         if (!await _targetSystemRepository.DeleteWithAssignmentsAsync(targetSystemId))
         {
