@@ -353,6 +353,7 @@ public static partial class FeatureFlagKeys
     /* PAM */
     public const string Pam = "pm-37044-pam-v-0";
     public const string PamAccessConnector = "pm-42354-rotation-daemon";
+    public const string PamDesktop = "pam-97-desktop-access-requests";
 
     /// <summary>
     /// Releases the Privileged Controls Coverage page: the <c>organizations/{orgId}/governance-coverage</c> reads and the
