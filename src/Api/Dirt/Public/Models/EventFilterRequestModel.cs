@@ -32,6 +32,11 @@ public class EventFilterRequestModel
     /// </summary>
     public Guid? ProjectId { get; set; }
     /// <summary>
+    /// The unique identifier of a machine account. Returns the events the machine account performed
+    /// as well as the events that describe it.
+    /// </summary>
+    public Guid? ServiceAccountId { get; set; }
+    /// <summary>
     /// A cursor for use in pagination.
     /// </summary>
     public string ContinuationToken { get; set; }

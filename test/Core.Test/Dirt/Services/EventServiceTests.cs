@@ -4,12 +4,14 @@ using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Entities.Provider;
 using Bit.Core.AdminConsole.Models.Data.Provider;
 using Bit.Core.AdminConsole.Repositories;
+using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Models.Data;
 using Bit.Core.Models.Data.Organizations;
 using Bit.Core.Repositories;
+using Bit.Core.SecretsManager.Entities;
 using Bit.Core.Services;
 using Bit.Core.Tools.Entities;
 using Bit.Test.Common.AutoFixture;
@@ -1171,5 +1173,34 @@ public class EventServiceTests
             e.InstallationId == installationId &&
             e.DeviceType == Bit.Core.Enums.DeviceType.Server &&
             e.IpAddress == null));
+    }
+
+    [Theory]
+    [BitAutoData(EventType.ServiceAccount_UserAdded)]
+    [BitAutoData(EventType.ServiceAccount_UserRemoved)]
+    public async Task LogServiceAccountPeopleEvent_RecordsMemberAsOrganizationUserId(EventType eventType,
+        Guid actingUserId, Guid serviceAccountId, OrganizationUser orgUser, SutProvider<EventService> sutProvider)
+    {
+        var policy = new UserServiceAccountAccessPolicy
+        {
+            OrganizationUserId = orgUser.Id,
+            GrantedServiceAccountId = serviceAccountId,
+        };
+        sutProvider.GetDependency<IOrganizationUserRepository>().GetByIdAsync(orgUser.Id).Returns(orgUser);
+        sutProvider.GetDependency<IOrganizationAbilityCacheService>()
+            .GetOrganizationAbilityAsync(orgUser.OrganizationId)
+            .Returns(new OrganizationAbility { UseEvents = true, Enabled = true });
+
+        await sutProvider.Sut.LogServiceAccountPeopleEventAsync(actingUserId, policy, eventType,
+            IdentityClientType.User);
+
+        await sutProvider.GetDependency<IEventWriteService>().Received(1).CreateManyAsync(
+            Arg.Is<IEnumerable<IEvent>>(events => events.Single().Type == eventType &&
+                events.Single().OrganizationId == orgUser.OrganizationId &&
+                events.Single().OrganizationUserId == orgUser.Id &&
+                events.Single().UserId == null &&
+                events.Single().ActingUserId == actingUserId &&
+                events.Single().ServiceAccountId == null &&
+                events.Single().GrantedServiceAccountId == serviceAccountId));
     }
 }
