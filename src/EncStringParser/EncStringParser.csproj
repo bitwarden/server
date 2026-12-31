@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Bit.EncStringParser</RootNamespace>
+    <!-- Required by uniffi-bindgen-cs output (unmanaged struct marshalling + fixed buffers). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <PropertyGroup Label="UniFFI build inputs">
+    <!-- Cdylib shim that depends on bitwarden-enc-string-parser. -->
+    <RustProjectDir>$(MSBuildProjectDirectory)/rust</RustProjectDir>
+    <RustTargetDir>$(RustProjectDir)/target</RustTargetDir>
+    <GeneratedBindingsDir>$(MSBuildProjectDirectory)/Generated</GeneratedBindingsDir>
+    <!-- Project-local install root for uniffi-bindgen-cs. Keeps the tool out of ~/.cargo/bin and
+         guarantees the exact version regardless of what the developer has installed globally. -->
+    <CargoToolsDir>$(MSBuildProjectDirectory)/.cargo-tools</CargoToolsDir>
+    <UniffiBindgenCs>$(CargoToolsDir)/bin/uniffi-bindgen-cs</UniffiBindgenCs>
+    <UniffiBindgenCsRepo>https://github.com/NordSecurity/uniffi-bindgen-cs</UniffiBindgenCsRepo>
+    <!-- Must track the uniffi pin in bitwarden-enc-string-parser's Cargo.toml. The tag format is
+         `v<bindgen>+v<uniffi>`; bump both sides in lockstep. -->
+    <UniffiBindgenCsTag>v0.12.0+v0.32.0</UniffiBindgenCsTag>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <RustCdylibFile>libbitwarden_enc_string_parser.so</RustCdylibFile>
+    <RuntimeRid>linux-x64</RuntimeRid>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <RustCdylibFile>libbitwarden_enc_string_parser.dylib</RustCdylibFile>
+    <RuntimeRid>osx-arm64</RuntimeRid>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <RustCdylibFile>bitwarden_enc_string_parser.dll</RustCdylibFile>
+    <RuntimeRid>win-x64</RuntimeRid>
+  </PropertyGroup>
+
+  <Target Name="InstallUniffiBindgenCs" BeforeTargets="BuildRustAndGenerateBindings">
+    <Exec Command="cargo install --quiet --root &quot;$(CargoToolsDir)&quot; --git $(UniffiBindgenCsRepo) --tag $(UniffiBindgenCsTag) --locked uniffi-bindgen-cs" />
+  </Target>
+
+  <Target Name="BuildRustAndGenerateBindings" BeforeTargets="PreBuildEvent">
+    <MakeDir Directories="$(GeneratedBindingsDir)" />
+
+    <!-- Both Execs run inside the shim's Cargo project so cargo picks up its rust-toolchain.toml
+         and uniffi-bindgen-cs can resolve the crate via `cargo metadata`. -->
+    <Exec Command="cargo build --release" WorkingDirectory="$(RustProjectDir)" />
+
+    <Exec Command="&quot;$(UniffiBindgenCs)&quot; --library --out-dir &quot;$(GeneratedBindingsDir)&quot; --config &quot;$(MSBuildProjectDirectory)/uniffi.toml&quot; --crate bitwarden_enc_string_parser &quot;$(RustTargetDir)/release/$(RustCdylibFile)&quot; --no-format"
+          WorkingDirectory="$(RustProjectDir)" />
+
+    <ItemGroup>
+      <Content Include="$(RustTargetDir)/release/$(RustCdylibFile)">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        <PackageCopyToOutput>true</PackageCopyToOutput>
+        <Link>runtimes/$(RuntimeRid)/native/$(RustCdylibFile)</Link>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+</Project>

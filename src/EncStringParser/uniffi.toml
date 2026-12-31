@@ -1,0 +1,10 @@
+# Server-local override for the uniffi.toml in bitwarden-enc-string-parser, passed via `-c` to
+# uniffi-bindgen-cs. The upstream crate's uniffi.toml is deliberately empty so sdk-internal stays
+# free of C#-specific binding settings — see
+# sdk-internal/crates/bitwarden-enc-string-parser/uniffi.toml.
+[bindings.csharp]
+namespace = "Bit.EncStringParser"
+access_modifier = "public"
+# Align the DllImport name with cargo's unprefixed output (`libbitwarden_enc_string_parser.so`),
+# so we do not need to rename the artifact at pack time.
+cdylib_name = "bitwarden_enc_string_parser"
