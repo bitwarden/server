@@ -22,11 +22,13 @@
     "prettier": "prettier --cache --write ."
   },
   "dependencies": {
+    "glob": "13.0.6",
     "mjml": "5.4.1",
     "mjml-core": "5.4.1"
   },
   "devDependencies": {
     "nodemon": "3.1.10",
     "prettier": "3.9.10"
-  }
+  },
+  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
 }
