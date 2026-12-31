@@ -33,7 +33,6 @@ public class DataMigrationStateRepositoryTests
 
         Assert.NotNull(await repository.AcquireLeaseAsync(id, "a", _lease, true, Ct));
         Assert.Null(await repository.AcquireLeaseAsync(id, "b", _lease, true, Ct));
-        Assert.NotNull(await repository.AcquireLeaseAsync(id, "a", _lease, true, Ct));
 
         ((FakeTimeProvider)timeProvider).Advance(_lease * 2);
         var acquired = await repository.AcquireLeaseAsync(id, "b", _lease, true, Ct);
@@ -56,6 +55,26 @@ public class DataMigrationStateRepositoryTests
         await repository.ResumeAsync(name, Ct);
         Assert.All(await repository.GetManyAsync(name, Ct), s => Assert.Null(s.PausedDate));
         Assert.NotNull(await repository.AcquireLeaseAsync(ids[1], "job", _lease, true, Ct));
+    }
+
+    [Theory, DatabaseData(UseFakeTimeProvider = true)]
+    public async Task RenewLeaseAsync_ExtendsOnlyItsOwnersLeaseAndRespectsPause(IServiceProvider services, TimeProvider timeProvider)
+    {
+        var repository = services.GetRequiredService<DataMigrationStateRepository>();
+        var name = NewName();
+        var id = (await repository.CreateManyAsync(Partitions(name, 1), Ct))[0].Id;
+        await repository.AcquireLeaseAsync(id, "a", _lease, false, Ct);
+
+        ((FakeTimeProvider)timeProvider).Advance(_lease * 0.75);
+        Assert.False(await repository.RenewLeaseAsync(id, "b", _lease, false, Ct));
+        Assert.True(await repository.RenewLeaseAsync(id, "a", _lease, false, Ct));
+
+        ((FakeTimeProvider)timeProvider).Advance(_lease * 0.75);
+        Assert.Null(await repository.AcquireLeaseAsync(id, "b", _lease, false, Ct));
+
+        await repository.PauseAsync(name, Ct);
+        Assert.False(await repository.RenewLeaseAsync(id, "a", _lease, true, Ct));
+        Assert.True(await repository.RenewLeaseAsync(id, "a", _lease, false, Ct));
     }
 
     [Theory, DatabaseData(UseFakeTimeProvider = true)]
@@ -106,17 +125,37 @@ public class DataMigrationStateRepositoryTests
     }
 
     [Theory, DatabaseData(UseFakeTimeProvider = true)]
-    public async Task DeleteManyAsync_DeletesOnlyThatMigration(IServiceProvider services)
+    public async Task ReplaceManyAsync_ReplacesOnlyThatMigration(IServiceProvider services)
     {
         var repository = services.GetRequiredService<DataMigrationStateRepository>();
         var (name, other) = (NewName(), NewName());
         await repository.CreateManyAsync(Partitions(name, 2), Ct);
         await repository.CreateManyAsync(Partitions(other, 1), Ct);
 
-        await repository.DeleteManyAsync(name, Ct);
+        var replacements = Partitions(name, 3);
+        await repository.ReplaceManyAsync(name, replacements, Ct);
+
+        Assert.Equal(replacements.Select(s => s.Id), (await repository.GetManyAsync(name, Ct)).Select(s => s.Id));
+        Assert.Single(await repository.GetManyAsync(other, Ct));
+
+        await repository.ReplaceManyAsync(name, [], Ct);
 
         Assert.Empty(await repository.GetManyAsync(name, Ct));
         Assert.Single(await repository.GetManyAsync(other, Ct));
+    }
+
+    [Theory, DatabaseData(UseFakeTimeProvider = true)]
+    public async Task ReplaceManyAsync_InsertFails_KeepsTheExistingPartitions(IServiceProvider services)
+    {
+        var repository = services.GetRequiredService<DataMigrationStateRepository>();
+        var name = NewName();
+        var existing = await repository.CreateManyAsync(Partitions(name, 2), Ct);
+
+        // Two of partition 0, which the unique index rejects.
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            repository.ReplaceManyAsync(name, [.. Partitions(name, 1), .. Partitions(name, 1)], Ct));
+
+        Assert.Equal(existing.Select(s => s.Id), (await repository.GetManyAsync(name, Ct)).Select(s => s.Id));
     }
 
     private static string NewName() => $"Test{Guid.NewGuid():N}";
