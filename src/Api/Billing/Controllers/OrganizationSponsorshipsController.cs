@@ -175,7 +175,9 @@ public class OrganizationSponsorshipsController : Controller
         var isFreeFamilyPolicyEnabled = false;
         string sponsoringOrganizationName = null;
         var (isValid, sponsorship) = await _validateRedemptionTokenCommand.ValidateRedemptionTokenAsync(sponsorshipToken, (await CurrentUser).Email);
-        if (isValid && sponsorship.SponsoringOrganizationId.HasValue)
+        // An offer whose sponsoring organization no longer exists cannot be redeemed.
+        isValid = isValid && sponsorship.SponsoringOrganizationId.HasValue;
+        if (isValid)
         {
             var policy = await _policyQuery.RunAsync(sponsorship.SponsoringOrganizationId.Value,
                 PolicyType.FreeFamiliesSponsorshipPolicy);
@@ -226,8 +228,17 @@ public class OrganizationSponsorshipsController : Controller
             throw new BadRequestException("Can only redeem sponsorship for an organization you own.");
         }
 
+        if (!sponsorship.SponsoringOrganizationId.HasValue)
+        {
+            _logger.LogWarning(
+                "Sponsorship redemption failed: sponsorship has no sponsoring organization. SponsoredOrganizationId={SponsoredOrganizationId}, SponsorshipId={SponsorshipId}",
+                model.SponsoredOrganizationId,
+                sponsorship.Id);
+            throw new BadRequestException("This sponsorship offer is no longer valid.");
+        }
+
         var freeFamiliesSponsorshipPolicy = await _policyQuery.RunAsync(
-            model.SponsoredOrganizationId, PolicyType.FreeFamiliesSponsorshipPolicy);
+            sponsorship.SponsoringOrganizationId.Value, PolicyType.FreeFamiliesSponsorshipPolicy);
 
         if (freeFamiliesSponsorshipPolicy.Enabled)
         {

@@ -98,13 +98,65 @@ public class OrganizationSponsorshipsControllerTests
         sutProvider.GetDependency<ICurrentContext>().OrganizationOwner(model.SponsoredOrganizationId).Returns(true);
         sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(model.SponsoredOrganizationId).Returns(sponsoringOrganization);
         sutProvider.GetDependency<IPolicyQuery>()
-            .RunAsync(Arg.Any<Guid>(), PolicyType.FreeFamiliesSponsorshipPolicy)
+            .RunAsync(sponsorship.SponsoringOrganizationId!.Value, PolicyType.FreeFamiliesSponsorshipPolicy)
             .Returns(policy);
 
         await sutProvider.Sut.RedeemSponsorship(sponsorshipToken, model);
 
         await sutProvider.GetDependency<ISetUpSponsorshipCommand>().Received(1)
             .SetUpSponsorshipAsync(sponsorship, sponsoringOrganization);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task RedeemSponsorship_SponsoringOrgPolicyEnabled_ThrowsBadRequest(string sponsorshipToken, User user,
+        OrganizationSponsorship sponsorship, OrganizationSponsorshipRedeemRequestModel model,
+        [Policy(PolicyType.FreeFamiliesSponsorshipPolicy, true)] PolicyStatus policy,
+        SutProvider<OrganizationSponsorshipsController> sutProvider)
+    {
+        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(user.Id);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id)
+            .Returns(user);
+        sutProvider.GetDependency<IValidateRedemptionTokenCommand>().ValidateRedemptionTokenAsync(sponsorshipToken,
+            user.Email).Returns((true, sponsorship));
+        sutProvider.GetDependency<ICurrentContext>().OrganizationOwner(model.SponsoredOrganizationId).Returns(true);
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(model.SponsoredOrganizationId, PolicyType.FreeFamiliesSponsorshipPolicy)
+            .Returns(new PolicyStatus(model.SponsoredOrganizationId, PolicyType.FreeFamiliesSponsorshipPolicy));
+        sutProvider.GetDependency<IPolicyQuery>()
+            .RunAsync(sponsorship.SponsoringOrganizationId!.Value, PolicyType.FreeFamiliesSponsorshipPolicy)
+            .Returns(policy);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.RedeemSponsorship(sponsorshipToken, model));
+
+        Assert.Contains("Free Bitwarden Families sponsorship has been disabled", exception.Message);
+        await sutProvider.GetDependency<ISetUpSponsorshipCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .SetUpSponsorshipAsync(default, default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task RedeemSponsorship_NoSponsoringOrg_ThrowsBadRequest(string sponsorshipToken, User user,
+        OrganizationSponsorship sponsorship, OrganizationSponsorshipRedeemRequestModel model,
+        SutProvider<OrganizationSponsorshipsController> sutProvider)
+    {
+        sponsorship.SponsoringOrganizationId = null;
+        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(user.Id);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id)
+            .Returns(user);
+        sutProvider.GetDependency<IValidateRedemptionTokenCommand>().ValidateRedemptionTokenAsync(sponsorshipToken,
+            user.Email).Returns((true, sponsorship));
+        sutProvider.GetDependency<ICurrentContext>().OrganizationOwner(model.SponsoredOrganizationId).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.RedeemSponsorship(sponsorshipToken, model));
+
+        Assert.Contains("This sponsorship offer is no longer valid.", exception.Message);
+        await sutProvider.GetDependency<ISetUpSponsorshipCommand>()
+            .DidNotReceiveWithAnyArgs()
+            .SetUpSponsorshipAsync(default, default);
     }
 
     [Theory]
@@ -151,6 +203,26 @@ public class OrganizationSponsorshipsControllerTests
         Assert.Null(response.SponsoringOrganizationName);
         await sutProvider.GetDependency<IOrganizationRepository>().DidNotReceiveWithAnyArgs()
             .GetByIdAsync(default);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task PreValidateSponsorshipToken_NoSponsoringOrg_ReturnsInvalidToken(
+        string sponsorshipToken, User user, OrganizationSponsorship sponsorship,
+        SutProvider<OrganizationSponsorshipsController> sutProvider)
+    {
+        sponsorship.SponsoringOrganizationId = null;
+        sutProvider.GetDependency<ICurrentContext>().UserId.Returns(user.Id);
+        sutProvider.GetDependency<IUserService>().GetUserByIdAsync(user.Id)
+            .Returns(user);
+        sutProvider.GetDependency<IValidateRedemptionTokenCommand>()
+            .ValidateRedemptionTokenAsync(sponsorshipToken, user.Email).Returns((true, sponsorship));
+
+        var response = await sutProvider.Sut.PreValidateSponsorshipToken(sponsorshipToken);
+
+        Assert.False(response.IsTokenValid);
+        Assert.False(response.IsFreeFamilyPolicyEnabled);
+        Assert.Null(response.SponsoringOrganizationName);
     }
 
     [Theory]
