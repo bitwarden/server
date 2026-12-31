@@ -1128,6 +1128,32 @@ public class NonAnonymousSendCommandTests
         await _sendRepository.Received(1).CreateAsync(Arg.Is<Send>(s => s.Emails == null));
     }
 
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("a@x.com,not-an-email")]
+    [InlineData("Alice <alice@example.com>")]
+    public async Task SaveSendAsync_InvalidEmailAllowList_ThrowsBadRequest_AndDoesNotSave(string input)
+    {
+        // Arrange
+        var userId = Guid.NewGuid();
+        var send = new Send
+        {
+            Id = default,
+            Type = SendType.Text,
+            UserId = userId,
+            AuthType = AuthType.Email,
+            Emails = input,
+        };
+
+        // Act
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() => _nonAnonymousSendCommand.SaveSendAsync(send));
+
+        // Assert
+        Assert.Equal("One or more email addresses are not in a supported format", exception.Message);
+        await _sendValidationService.DidNotReceiveWithAnyArgs().ValidateUserCanSaveAsync(default, default);
+        await _sendRepository.DidNotReceiveWithAnyArgs().CreateAsync(default);
+    }
+
     public static IEnumerable<object[]> SendCreatedEventTypeData()
     {
         yield return new object[] { SendType.Text, AuthType.None, EventType.Send_Created_Text };
