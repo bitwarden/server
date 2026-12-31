@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using AutoFixture.Xunit2;
+﻿using AutoFixture.Xunit2;
 using Bit.Api.AdminConsole.Models.Request.Organizations;
 using Bit.Api.Billing.Controllers;
 using Bit.Api.Models.Request.Organizations;
@@ -31,6 +30,7 @@ using Bit.Core.OrganizationFeatures.OrganizationSubscriptions.Interface;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Test.Billing.Mocks.Plans;
+using Bit.CurrentUser;
 using NSubstitute;
 using NSubstitute.ReturnsExtensions;
 using OneOf.Types;
@@ -63,6 +63,7 @@ public class OrganizationsControllerTests : IDisposable
     private readonly IReinstateSubscriptionCommand _reinstateSubscriptionCommand;
     private readonly IGetPendingAnnualUpgradeQuery _getPendingAnnualUpgradeQuery;
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
+    private readonly ICurrentUserContext _currentUserContext;
 
     private readonly OrganizationsController _sut;
 
@@ -90,6 +91,7 @@ public class OrganizationsControllerTests : IDisposable
         _reinstateSubscriptionCommand = Substitute.For<IReinstateSubscriptionCommand>();
         _getPendingAnnualUpgradeQuery = Substitute.For<IGetPendingAnnualUpgradeQuery>();
         _featureService = Substitute.For<Bitwarden.Server.Sdk.Features.IFeatureService>();
+        _currentUserContext = Substitute.For<ICurrentUserContext>();
 
         _sut = new OrganizationsController(
             _organizationRepository,
@@ -109,7 +111,8 @@ public class OrganizationsControllerTests : IDisposable
             _pricingClient,
             _reinstateSubscriptionCommand,
             _getPendingAnnualUpgradeQuery,
-            _featureService);
+            _featureService,
+            _currentUserContext);
     }
 
     public void Dispose()
@@ -164,7 +167,7 @@ public class OrganizationsControllerTests : IDisposable
         _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
             .Returns(new Tuple<bool, string>(success, paymentIntentClientSecret));
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        ArrangeOptionalUserId(userId);
 
         _organizationUserRepository.GetByOrganizationAsync(organizationId, userId).Returns(organizationUser);
 
@@ -192,7 +195,7 @@ public class OrganizationsControllerTests : IDisposable
         _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
             .Returns(new Tuple<bool, string>(success, paymentIntentClientSecret));
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        ArrangeOptionalUserId(userId);
 
         _organizationUserRepository.GetByOrganizationAsync(organizationId, userId).ReturnsNull();
 
@@ -215,7 +218,7 @@ public class OrganizationsControllerTests : IDisposable
         _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
             .Returns(new Tuple<bool, string>(true, string.Empty));
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        ArrangeOptionalUserId(userId);
 
         await _sut.PostUpgrade(organizationId, model);
 
@@ -236,7 +239,7 @@ public class OrganizationsControllerTests : IDisposable
         _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
             .Returns(new Tuple<bool, string>(true, string.Empty));
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns((Guid?)null);
+        ArrangeOptionalUserId(null);
 
         _organizationUserRepository.GetByOrganizationAsync(organizationId, Arg.Any<Guid>()).Returns(organizationUser);
 
@@ -259,7 +262,7 @@ public class OrganizationsControllerTests : IDisposable
         _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
         _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(new EnterprisePlan(isAnnual: true));
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        _currentUserContext.UserId.Returns(userId);
 
         ArrangeOrganizationDetails(organizationId, userId, organizationUserOrganizationDetails);
 
@@ -278,7 +281,7 @@ public class OrganizationsControllerTests : IDisposable
     {
         _currentContext.EditSubscription(organizationId).Returns(true);
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        _currentUserContext.UserId.Returns(userId);
 
         ArrangeOrganizationDetails(organizationId, userId, organizationUserOrganizationDetails);
 
@@ -335,7 +338,7 @@ public class OrganizationsControllerTests : IDisposable
 
         _currentContext.EditSubscription(organizationId).Returns(true);
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        _currentUserContext.UserId.Returns(userId);
 
         _organizationUserRepository.GetByOrganizationAsync(organization.Id, userId).Returns(organizationUser);
 
@@ -374,7 +377,7 @@ public class OrganizationsControllerTests : IDisposable
 
         _currentContext.EditSubscription(organizationId).Returns(true);
 
-        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+        _currentUserContext.UserId.Returns(userId);
 
         _organizationUserRepository.GetByOrganizationAsync(organization.Id, userId).ReturnsNull();
 
@@ -989,6 +992,16 @@ public class OrganizationsControllerTests : IDisposable
 
         Assert.NotNull(response);
         await _paymentService.DidNotReceiveWithAnyArgs().GetSubscriptionAsync(default);
+    }
+
+    private void ArrangeOptionalUserId(Guid? userId)
+    {
+        _currentUserContext.TryGetUserId(out Arg.Any<Guid>())
+            .Returns(call =>
+            {
+                call[0] = userId ?? Guid.Empty;
+                return userId.HasValue;
+            });
     }
 
     private void ArrangeOrganizationDetails(

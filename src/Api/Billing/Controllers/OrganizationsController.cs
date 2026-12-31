@@ -30,6 +30,7 @@ using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Settings;
 using Bit.Core.Utilities;
+using Bit.CurrentUser;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -56,7 +57,8 @@ public class OrganizationsController(
     IPricingClient pricingClient,
     IReinstateSubscriptionCommand reinstateSubscriptionCommand,
     IGetPendingAnnualUpgradeQuery getPendingAnnualUpgradeQuery,
-    Bitwarden.Server.Sdk.Features.IFeatureService featureService)
+    Bitwarden.Server.Sdk.Features.IFeatureService featureService,
+    ICurrentUserContext currentUserContext)
     : Controller
 {
     [HttpGet("{id:guid}/subscription")]
@@ -147,7 +149,7 @@ public class OrganizationsController(
             throw new NotFoundException();
         }
 
-        var userId = userService.GetProperUserId(User);
+        Guid? userId = currentUserContext.TryGetUserId(out var callerId) ? callerId : null;
 
         var (success, paymentIntentClientSecret) = await upgradeOrganizationPlanCommand.UpgradePlanAsync(id, model.ToOrganizationUpgrade(), userId);
 
@@ -181,7 +183,7 @@ public class OrganizationsController(
 
         await updateSecretsManagerSubscriptionCommand.UpdateSubscriptionAsync(organizationUpdate);
 
-        var userId = userService.GetProperUserId(User)!.Value;
+        var userId = currentUserContext.UserId;
 
         return await GetProfileOrganizationResponseModelAsync(id, userId);
     }
@@ -197,7 +199,7 @@ public class OrganizationsController(
 
         await organizationService.UpdateSubscription(id, model.SeatAdjustment, model.MaxAutoscaleSeats);
 
-        var userId = userService.GetProperUserId(User)!.Value;
+        var userId = currentUserContext.UserId;
 
         return await GetProfileOrganizationResponseModelAsync(id, userId);
     }
@@ -220,7 +222,7 @@ public class OrganizationsController(
         await addSecretsManagerSubscriptionCommand.RunAsync(organization, model.AdditionalSmSeats,
             model.AdditionalServiceAccounts);
 
-        var userId = userService.GetProperUserId(User).Value;
+        var userId = currentUserContext.UserId;
 
         await TryGrantOwnerAccessToSecretsManagerAsync(organization.Id, userId);
 
