@@ -13,8 +13,8 @@ using Bit.Core.Models.Data;
 using Bit.Core.Repositories;
 using Bit.Core.SecretsManager.Entities;
 using Bit.Core.SecretsManager.Repositories;
-using Bit.Core.Services;
 using Bit.Core.Vault.Repositories;
+using Bit.CurrentUser;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,7 +24,7 @@ namespace Bit.Api.Dirt.Controllers;
 [Authorize("Application")]
 public class EventsController : Controller
 {
-    private readonly IUserService _userService;
+    private readonly ICurrentUserContext _currentUserContext;
     private readonly ICipherRepository _cipherRepository;
     private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly IProviderUserRepository _providerUserRepository;
@@ -37,7 +37,7 @@ public class EventsController : Controller
     private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
 
 
-    public EventsController(IUserService userService,
+    public EventsController(ICurrentUserContext currentUserContext,
         ICipherRepository cipherRepository,
         IOrganizationUserRepository organizationUserRepository,
         IProviderUserRepository providerUserRepository,
@@ -49,7 +49,7 @@ public class EventsController : Controller
         ILogger<EventsController> logger,
         Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
-        _userService = userService;
+        _currentUserContext = currentUserContext;
         _cipherRepository = cipherRepository;
         _organizationUserRepository = organizationUserRepository;
         _providerUserRepository = providerUserRepository;
@@ -67,7 +67,7 @@ public class EventsController : Controller
         [FromQuery] DateTime? start = null, [FromQuery] DateTime? end = null, [FromQuery] string continuationToken = null)
     {
         var dateRange = ApiHelpers.GetDateRange(start, end);
-        var userId = _userService.GetProperUserId(User).Value;
+        var userId = _currentUserContext.UserId;
         var result = await _eventRepository.GetManyByUserAsync(userId, dateRange.Item1, dateRange.Item2,
             new PageOptions { ContinuationToken = continuationToken });
         var responses = result.Data.Select(e => new EventResponseModel(e));
@@ -91,7 +91,7 @@ public class EventsController : Controller
         }
         else if (cipher.UserId.HasValue)
         {
-            var userId = _userService.GetProperUserId(User).Value;
+            var userId = _currentUserContext.UserId;
             canView = userId == cipher.UserId.Value;
         }
 
@@ -363,7 +363,7 @@ public class EventsController : Controller
             throw new NotFoundException();
         }
 
-        var userId = _userService.GetProperUserId(User)!.Value;
+        var userId = _currentUserContext.UserId;
         var isAdmin = await _currentContext.OrganizationAdmin(secret.OrganizationId);
         var accessClient = AccessClientHelper.ToAccessClient(_currentContext.IdentityClientType, isAdmin);
         var access = await _secretRepository.AccessToSecretAsync(secret.Id, userId, accessClient);
