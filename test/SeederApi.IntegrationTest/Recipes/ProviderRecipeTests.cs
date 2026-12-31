@@ -118,9 +118,7 @@ public class ProviderRecipeTests(
         var result = await factory.SeedProviderAsync(UniqueOptions() with { Type = ProviderType.Reseller });
 
         var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
-        Assert.Equal(
-            (ProviderType.Reseller, ProviderStatusType.Created, null),
-            (provider.Type, provider.Status, provider.Gateway));
+        Assert.Equal((ProviderType.Reseller, ProviderStatusType.Created), (provider.Type, provider.Status));
         Assert.Empty(await ReadPlansAsync(result.ProviderId));
         Assert.False(await factory.Data.ReadAsync(db =>
             db.ProviderUsers.AnyAsync(pu => pu.ProviderId == result.ProviderId)));

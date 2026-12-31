@@ -71,6 +71,14 @@ public class ProviderSeederTests
     }
 
     [Fact]
+    public void Create_ResellerWithNullGateway_HasNoGateway()
+    {
+        var provider = ProviderSeeder.Create(Seed() with { Type = ProviderType.Reseller }, new NoOpManglerService());
+
+        Assert.Null(provider.Gateway);
+    }
+
+    [Fact]
     public void Create_SetsBusinessAndBillingFields()
     {
         var provider = ProviderSeeder.Create(
