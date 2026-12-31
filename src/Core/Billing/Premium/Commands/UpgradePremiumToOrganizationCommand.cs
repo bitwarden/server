@@ -102,6 +102,12 @@ public class UpgradePremiumToOrganizationCommand(
         // Fetch the current Premium subscription from Stripe
         var currentSubscription = await stripeAdapter.GetSubscriptionAsync(user.GatewaySubscriptionId);
 
+        // The upgrade's proration invoice would replace the overdue renewal as the latest invoice, which the unpaid-subscription webhook relies on
+        if (currentSubscription.Status is SubscriptionStatus.PastDue or SubscriptionStatus.Unpaid)
+        {
+            return new BadRequest("Your Premium subscription has an overdue payment. Please resolve it before upgrading to an Organization plan.");
+        }
+
         // Fetch all premium plans to find which specific plan the user is on
         var premiumPlans = await pricingClient.ListPremiumPlans();
 
@@ -136,7 +142,8 @@ public class UpgradePremiumToOrganizationCommand(
             {
                 Country = billingAddress.Country,
                 PostalCode = billingAddress.PostalCode
-            }
+            },
+            Expand = ["tax_ids"]
         };
 
         var customer = await stripeAdapter.UpdateCustomerAsync(user.GatewayCustomerId, addressUpdateOptions);
@@ -144,13 +151,38 @@ public class UpgradePremiumToOrganizationCommand(
         // Add tax ID to the customer for accurate tax calculation if provided
         if (billingAddress.TaxId != null)
         {
+            // Stripe rejects a tax ID the customer already has, which would block a retry after a failed upgrade
+            await DeleteExistingTaxIdsAsync(user.GatewayCustomerId, customer);
             await AddTaxIdToCustomerAsync(user.GatewayCustomerId!, billingAddress.Country, billingAddress.TaxId);
         }
 
         // Release any scheduled price increase before updating subscription
         await priceIncreaseScheduler.Release(user.GatewayCustomerId, currentSubscription.Id);
 
-        await UpdateSubscriptionAsync(currentSubscription.Id, organizationId, customer, subscriptionItemOptions);
+        var usingPayPal = customer.Metadata?.ContainsKey(BraintreeCustomerIdKey) ?? false;
+
+        var updatedSubscription = await UpdateSubscriptionAsync(
+            currentSubscription.Id, organizationId, usingPayPal, subscriptionItemOptions);
+
+        if (usingPayPal)
+        {
+            var outcome = await PayInvoiceUsingPayPalAsync(updatedSubscription, organizationId);
+
+            // No discard arm, so a new outcome fails the build here instead of completing an unpaid upgrade
+            var paymentCollected = outcome switch
+            {
+                BraintreePaymentOutcome.Paid => true,
+                // Nothing was due, so there was nothing to collect
+                BraintreePaymentOutcome.NotEligible => true,
+                BraintreePaymentOutcome.Declined => false
+            };
+
+            if (!paymentCollected)
+            {
+                return await RestorePremiumAsync(
+                    user, currentSubscription, usersPremiumPlan, passwordManagerItem, updatedSubscription.LatestInvoiceId);
+            }
+        }
 
         var organizationUser = await SaveOrganizationAsync(organization, user, key);
 
@@ -200,8 +232,7 @@ public class UpgradePremiumToOrganizationCommand(
         var options = new List<SubscriptionItemOptions>();
 
         // Delete the storage item if it exists for this user's plan
-        var storageItem = currentSubscription.Items.Data.FirstOrDefault(i =>
-            i.Price.Id == usersPremiumPlan.Storage.StripePriceId);
+        var storageItem = FindStorageItem(currentSubscription, usersPremiumPlan);
 
         if (storageItem != null)
         {
@@ -220,6 +251,9 @@ public class UpgradePremiumToOrganizationCommand(
 
         return options;
     }
+
+    private static SubscriptionItem? FindStorageItem(Subscription subscription, PremiumPlan premiumPlan) =>
+        subscription.Items.Data.FirstOrDefault(i => i.Price.Id == premiumPlan.Storage.StripePriceId);
 
     private Organization BuildOrganization(
         Guid organizationId,
@@ -277,14 +311,12 @@ public class UpgradePremiumToOrganizationCommand(
         };
     }
 
-    private async Task UpdateSubscriptionAsync(
+    private async Task<Subscription> UpdateSubscriptionAsync(
         string subscriptionId,
         Guid organizationId,
-        Customer customer,
+        bool usingPayPal,
         List<SubscriptionItemOptions> subscriptionItemOptions)
     {
-        var usingPayPal = customer.Metadata?.ContainsKey(BraintreeCustomerIdKey) ?? false;
-
         // Build the subscription update options
         var subscriptionUpdateOptions = new SubscriptionUpdateOptions
         {
@@ -301,13 +333,111 @@ public class UpgradePremiumToOrganizationCommand(
         };
 
         // Update the subscription in Stripe
-        var subscription = await stripeAdapter.UpdateSubscriptionAsync(subscriptionId, subscriptionUpdateOptions);
+        return await stripeAdapter.UpdateSubscriptionAsync(subscriptionId, subscriptionUpdateOptions);
+    }
 
-        // If using PayPal, pay the invoice via Braintree
-        if (usingPayPal)
+    /// <summary>
+    /// Undoes the subscription update after a declined PayPal charge, so the user keeps Premium on their existing
+    /// subscription and owes nothing for the upgrade.
+    /// </summary>
+    private async Task<BillingCommandResult<Guid>> RestorePremiumAsync(
+        User user,
+        Subscription originalSubscription,
+        PremiumPlan usersPremiumPlan,
+        SubscriptionItem passwordManagerItem,
+        string prorationInvoiceId)
+    {
+        Subscription restoredSubscription;
+
+        // Restore before voiding: voiding first could leave an active, unpaid subscription on the organization price
+        try
         {
-            await PayInvoiceUsingPayPalAsync(subscription, organizationId);
+            restoredSubscription = await stripeAdapter.UpdateSubscriptionAsync(originalSubscription.Id,
+                BuildRestoreOptions(user.Id, originalSubscription, usersPremiumPlan, passwordManagerItem));
         }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception,
+                "{Command}: Failed to restore Premium subscription ({SubscriptionId}) for user ({UserId}) after a declined PayPal payment for invoice ({InvoiceId}). Manual repair required.",
+                CommandName, originalSubscription.Id, user.Id, prorationInvoiceId);
+            return new Unhandled(exception);
+        }
+
+        var invoiceVoided = false;
+
+        try
+        {
+            await stripeAdapter.VoidInvoiceAsync(prorationInvoiceId);
+            invoiceVoided = true;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception,
+                "{Command}: Failed to void invoice ({InvoiceId}) on subscription ({SubscriptionId}) for user ({UserId}) after a declined PayPal payment. Manual void required.",
+                CommandName, prorationInvoiceId, originalSubscription.Id, user.Id);
+        }
+
+        // Only replace a schedule the upgrade released: creating a new one would suppress the renewal email
+        var scheduleReleased = !string.IsNullOrEmpty(originalSubscription.ScheduleId);
+        var scheduleRecreated = scheduleReleased &&
+                                await priceIncreaseScheduler.ScheduleForSubscription(restoredSubscription);
+
+        if (scheduleReleased && !scheduleRecreated)
+        {
+            _logger.LogError(
+                "{Command}: Price increase schedule ({ScheduleId}) released from subscription ({SubscriptionId}) for user ({UserId}) was not recreated after a declined PayPal payment. Manual recreation required.",
+                CommandName, originalSubscription.ScheduleId, originalSubscription.Id, user.Id);
+        }
+
+        _logger.LogWarning(
+            "{Command}: PayPal payment for invoice ({InvoiceId}) was declined. User ({UserId}) keeps Premium on subscription ({SubscriptionId}). Invoice voided: {InvoiceVoided}. Schedule released: {ScheduleReleased}, recreated: {ScheduleRecreated}.",
+            CommandName, prorationInvoiceId, user.Id, originalSubscription.Id, invoiceVoided, scheduleReleased, scheduleRecreated);
+
+        return new BadRequest(
+            "We couldn't process your PayPal payment, so your upgrade wasn't completed. Please try again or use a different payment method.");
+    }
+
+    private static SubscriptionUpdateOptions BuildRestoreOptions(
+        Guid userId,
+        Subscription originalSubscription,
+        PremiumPlan usersPremiumPlan,
+        SubscriptionItem passwordManagerItem)
+    {
+        var items = new List<SubscriptionItemOptions>
+        {
+            new()
+            {
+                Id = passwordManagerItem.Id,
+                Price = passwordManagerItem.Price.Id,
+                Quantity = passwordManagerItem.Quantity
+            }
+        };
+
+        // The upgrade deleted the storage item and Stripe does not allow its ID to be reused
+        var storageItem = FindStorageItem(originalSubscription, usersPremiumPlan);
+
+        if (storageItem != null)
+        {
+            items.Add(new SubscriptionItemOptions
+            {
+                Price = storageItem.Price.Id,
+                Quantity = storageItem.Quantity
+            });
+        }
+
+        return new SubscriptionUpdateOptions
+        {
+            Items = items,
+            ProrationBehavior = ProrationBehavior.None,
+            BillingCycleAnchor = SubscriptionBillingCycleAnchor.Unchanged,
+            Metadata = new Dictionary<string, string>
+            {
+                [MetadataKeys.UserId] = userId.ToString(),
+                [MetadataKeys.OrganizationId] = string.Empty // Remove organizationId to unlink the subscription from the organization
+            },
+            // Without these the scheduler cannot carry existing discounts into the recreated schedule
+            Expand = ["discounts.source.coupon", "customer.discount.source.coupon"]
+        };
     }
 
     private async Task<OrganizationUser> SaveOrganizationAsync(
@@ -372,12 +502,22 @@ public class UpgradePremiumToOrganizationCommand(
         }
     }
 
-    private async Task PayInvoiceUsingPayPalAsync(Subscription subscription, Guid organizationId)
+    private async Task<BraintreePaymentOutcome> PayInvoiceUsingPayPalAsync(Subscription subscription, Guid organizationId)
     {
         var invoice = await stripeAdapter.UpdateInvoiceAsync(subscription.LatestInvoiceId,
             new InvoiceUpdateOptions { AutoAdvance = false, Expand = ["customer"] });
 
-        await braintreeService.PayInvoice(new OrganizationId(organizationId), invoice);
+        // No email on a decline: it promises further collection attempts, and the invoice is voided instead
+        return await braintreeService.PayInvoice(
+            new OrganizationId(organizationId), invoice, sendPaymentFailedEmail: false);
+    }
+
+    private async Task DeleteExistingTaxIdsAsync(string customerId, Customer customer)
+    {
+        if (customer.TaxIds?.Any() ?? false)
+        {
+            await Task.WhenAll(customer.TaxIds.Select(taxId => stripeAdapter.DeleteTaxIdAsync(customerId, taxId.Id)));
+        }
     }
 
     /// <summary>
