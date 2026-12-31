@@ -1,6 +1,5 @@
-﻿using System.Security.Claims;
-using Bit.Core.Exceptions;
-using Bit.Core.Services;
+﻿using Bit.Core.Exceptions;
+using Bit.CurrentUser;
 using Bit.HttpExtensions;
 using Bit.Pam.Repositories;
 using Bit.Services.Pam.Api.Models.Request;
@@ -15,7 +14,7 @@ namespace Bit.Services.Pam.Api.Endpoints.Handlers;
 /// collection in the body, belongs to the route's organization.
 /// </summary>
 public class AccessRuleEndpointsHandler(
-    IUserService userService,
+    ICurrentUserContext currentUserContext,
     IAccessRuleRepository repository,
     ICreateAccessRuleCommand createCommand,
     IUpdateAccessRuleCommand updateCommand,
@@ -39,24 +38,24 @@ public class AccessRuleEndpointsHandler(
         return new AccessRuleResponseModel(rule);
     }
 
-    public async Task<AccessRuleResponseModel> Post(ClaimsPrincipal user, Guid orgId, AccessRuleRequestModel model)
+    public async Task<AccessRuleResponseModel> Post(Guid orgId, AccessRuleRequestModel model)
     {
         var toCreate = model.ToAccessRule(orgId);
-        toCreate.LastEditedBy = userService.GetProperUserId(user)!.Value;
+        toCreate.LastEditedBy = currentUserContext.UserId;
         var rule = await createCommand.CreateAsync(toCreate, model.Collections);
         return new AccessRuleResponseModel(rule);
     }
 
-    public async Task<AccessRuleResponseModel> Put(ClaimsPrincipal user, Guid orgId, Guid id, AccessRuleRequestModel model)
+    public async Task<AccessRuleResponseModel> Put(Guid orgId, Guid id, AccessRuleRequestModel model)
     {
         var toUpdate = model.ToAccessRule(orgId);
-        toUpdate.LastEditedBy = userService.GetProperUserId(user)!.Value;
+        toUpdate.LastEditedBy = currentUserContext.UserId;
         var rule = await updateCommand.UpdateAsync(orgId, id, toUpdate, model.Collections);
         return new AccessRuleResponseModel(rule);
     }
 
-    public async Task Delete(ClaimsPrincipal user, Guid orgId, Guid id)
+    public async Task Delete(Guid orgId, Guid id)
     {
-        await deleteCommand.DeleteAsync(orgId, id, userService.GetProperUserId(user)!.Value);
+        await deleteCommand.DeleteAsync(orgId, id, currentUserContext.UserId);
     }
 }

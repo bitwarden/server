@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.Core.Services;
+﻿using Bit.CurrentUser;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Pam.Models;
@@ -20,8 +19,6 @@ namespace Bit.Services.Pam.Test.Api.Endpoints;
 [SutProviderCustomize]
 public class LeaseEndpointsHandlerTests
 {
-    private static readonly ClaimsPrincipal _user = new();
-
     // Pinned far from the wall clock so a derivation reading the real clock instead of TimeProvider fails loudly.
     private static readonly DateTime _now = new(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);
 
@@ -34,7 +31,7 @@ public class LeaseEndpointsHandlerTests
         lease.NotAfter = _now.AddHours(1);
         sutProvider.GetDependency<IListActiveLeasesQuery>().GetActiveAsync(userId, _now).Returns([lease]);
 
-        var result = (await sutProvider.Sut.GetActive(_user)).Data.ToList();
+        var result = (await sutProvider.Sut.GetActive()).Data.ToList();
 
         Assert.Single(result);
         Assert.Equal(lease.Id, result[0].Id);
@@ -47,7 +44,7 @@ public class LeaseEndpointsHandlerTests
         var sutProvider = Setup(userId);
         sutProvider.GetDependency<IListActiveLeasesQuery>().GetActiveAsync(userId, _now).Returns([]);
 
-        var result = await sutProvider.Sut.GetActive(_user);
+        var result = await sutProvider.Sut.GetActive();
 
         Assert.Empty(result.Data);
     }
@@ -62,7 +59,7 @@ public class LeaseEndpointsHandlerTests
             .GetManyActiveByRequesterIdAsync(userId, _now)
             .Returns([lease]);
 
-        var result = (await sutProvider.Sut.GetMine(_user)).Data.ToList();
+        var result = (await sutProvider.Sut.GetMine()).Data.ToList();
 
         Assert.Single(result);
         Assert.Equal(lease.Id, result[0].Id);
@@ -74,7 +71,7 @@ public class LeaseEndpointsHandlerTests
     {
         var sutProvider = Setup(userId);
 
-        await sutProvider.Sut.Revoke(_user, leaseId, new AccessLeaseRevokeRequestModel { Reason = "policy" });
+        await sutProvider.Sut.Revoke(leaseId, new AccessLeaseRevokeRequestModel { Reason = "policy" });
 
         await sutProvider.GetDependency<IRevokeAccessLeaseCommand>().Received(1).RevokeAsync(userId, leaseId, "policy");
     }
@@ -90,7 +87,7 @@ public class LeaseEndpointsHandlerTests
             .ExtendAsync(userId, Arg.Any<AccessLeaseExtensionSubmission>())
             .Returns(details);
 
-        var result = await sutProvider.Sut.Extend(_user, leaseId, model);
+        var result = await sutProvider.Sut.Extend(leaseId, model);
 
         Assert.Equal(details.Id, result.Id);
         Assert.Equal(AccessRequestStatus.Approved, result.Status);
@@ -105,9 +102,7 @@ public class LeaseEndpointsHandlerTests
     {
         var sutProvider = new SutProvider<LeaseEndpointsHandler>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<ClaimsPrincipal>())
-            .Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         return sutProvider;
     }
 }

@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.Core.Services;
+﻿using Bit.CurrentUser;
 using Bit.HttpExtensions;
 using Bit.Services.Pam.Api.Models.Request;
 using Bit.Services.Pam.Api.Models.Response;
@@ -10,7 +9,7 @@ namespace Bit.Services.Pam.Api.Endpoints.Handlers;
 
 /// <summary>Handler for the <c>access-requests</c> resource.</summary>
 public class AccessRequestEndpointsHandler(
-    IUserService userService,
+    ICurrentUserContext currentUserContext,
     TimeProvider timeProvider,
     IListInboxRequestsQuery listInboxRequestsQuery,
     IListInboxHistoryQuery listInboxHistoryQuery,
@@ -20,64 +19,63 @@ public class AccessRequestEndpointsHandler(
     ICancelAccessRequestCommand cancelAccessRequestCommand,
     IGetAccessRequestDetailsQuery getAccessRequestDetailsQuery)
 {
-    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetInbox(ClaimsPrincipal user)
+    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetInbox()
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var requests = await listInboxRequestsQuery.GetPendingAsync(userId, timeProvider.GetUtcNow().UtcDateTime);
         return new ListResponseModel<AccessRequestDetailsResponseModel>(
             requests.Select(r => new AccessRequestDetailsResponseModel(r)));
     }
 
-    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetApproved(ClaimsPrincipal user)
+    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetApproved()
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var requests = await listInboxRequestsQuery.GetApprovedAsync(userId, timeProvider.GetUtcNow().UtcDateTime);
         return new ListResponseModel<AccessRequestDetailsResponseModel>(
             requests.Select(r => new AccessRequestDetailsResponseModel(r)));
     }
 
-    public async Task<AccessRequestHistoryPageResponseModel> GetHistory(ClaimsPrincipal user,
-        AccessRequestHistoryRequestModel model)
+    public async Task<AccessRequestHistoryPageResponseModel> GetHistory(AccessRequestHistoryRequestModel model)
     {
         var options = model.ToQueryOptions();
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var page = await listInboxHistoryQuery.GetHistoryAsync(userId, timeProvider.GetUtcNow().UtcDateTime, options);
         return new AccessRequestHistoryPageResponseModel(page);
     }
 
-    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetMine(ClaimsPrincipal user)
+    public async Task<ListResponseModel<AccessRequestDetailsResponseModel>> GetMine()
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var requests = await listMyAccessRequestsQuery.GetMineAsync(userId, timeProvider.GetUtcNow().UtcDateTime);
         return new ListResponseModel<AccessRequestDetailsResponseModel>(
             requests.Select(r => new AccessRequestDetailsResponseModel(r)));
     }
 
-    public async Task<AccessRequestDetailsResponseModel> GetDetails(ClaimsPrincipal user, Guid id)
+    public async Task<AccessRequestDetailsResponseModel> GetDetails(Guid id)
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var details = await getAccessRequestDetailsQuery.GetDetailsAsync(userId, id, timeProvider.GetUtcNow().UtcDateTime);
         return new AccessRequestDetailsResponseModel(details);
     }
 
-    public async Task<AccessRequestDetailsResponseModel> Decide(ClaimsPrincipal user, Guid id, AccessDecisionRequestModel model)
+    public async Task<AccessRequestDetailsResponseModel> Decide(Guid id, AccessDecisionRequestModel model)
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var result = await decideAccessRequestCommand.DecideAsync(userId, id, model.ToSubmission());
         return new AccessRequestDetailsResponseModel(result);
     }
 
-    public async Task<AccessLeaseResponseModel> Activate(ClaimsPrincipal user, Guid id)
+    public async Task<AccessLeaseResponseModel> Activate(Guid id)
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var lease = await activateAccessRequestCommand.ActivateAsync(userId, id, now);
         return new AccessLeaseResponseModel(lease, now);
     }
 
-    public async Task Revoke(ClaimsPrincipal user, Guid id, AccessRequestRevokeRequestModel? model)
+    public async Task Revoke(Guid id, AccessRequestRevokeRequestModel? model)
     {
-        var userId = userService.GetProperUserId(user)!.Value;
+        var userId = currentUserContext.UserId;
         await cancelAccessRequestCommand.CancelAsync(userId, id, model?.Reason);
     }
 }

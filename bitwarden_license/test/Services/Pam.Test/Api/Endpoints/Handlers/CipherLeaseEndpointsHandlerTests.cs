@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using Bit.Core.Services;
+﻿using Bit.CurrentUser;
 using Bit.Pam.Entities;
 using Bit.Pam.Enums;
 using Bit.Services.Pam.Api.Endpoints.Handlers;
@@ -19,21 +18,31 @@ namespace Bit.Services.Pam.Test.Api.Endpoints;
 [SutProviderCustomize]
 public class CipherLeaseEndpointsHandlerTests
 {
-    private static readonly ClaimsPrincipal _user = new();
     private static readonly DateTime _now = new(2026, 9, 25, 12, 0, 0, DateTimeKind.Utc);
+
+    [Theory, BitAutoData]
+    public async Task PreCheck_ReturnsTheCallersResultFromQuery(
+        Guid id, Guid userId, AccessPreCheckResult preCheck, SutProvider<CipherLeaseEndpointsHandler> sutProvider)
+    {
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
+        sutProvider.GetDependency<IAccessPreCheckQuery>().PreCheckAsync(userId, id).Returns(preCheck);
+
+        var result = await sutProvider.Sut.PreCheck(id);
+
+        Assert.Equal(id, result.CipherId);
+        Assert.Equal(preCheck.MaxDurationSeconds, result.MaxDurationSeconds);
+    }
 
     [Theory, BitAutoData]
     public async Task State_ReturnsSnapshotFromQuery(
         Guid id, Guid userId, Bit.Pam.Entities.AccessLease activeLease, SutProvider<CipherLeaseEndpointsHandler> sutProvider)
     {
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<ClaimsPrincipal>())
-            .Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         sutProvider.GetDependency<IGetCipherAccessStateQuery>()
             .GetStateAsync(userId, id)
             .Returns(new Bit.Services.Pam.Models.CipherAccessState(id, DateTime.UtcNow, activeLease, null, null));
 
-        var result = await sutProvider.Sut.State(_user, id);
+        var result = await sutProvider.Sut.State(id);
 
         Assert.Equal(id, result.CipherId);
         Assert.NotNull(result.ActiveLease);
@@ -47,9 +56,7 @@ public class CipherLeaseEndpointsHandlerTests
     {
         var sutProvider = new SutProvider<CipherLeaseEndpointsHandler>().WithFakeTimeProvider().Create();
         sutProvider.GetDependency<FakeTimeProvider>().SetUtcNow(_now);
-        sutProvider.GetDependency<IUserService>()
-            .GetProperUserId(Arg.Any<ClaimsPrincipal>())
-            .Returns(userId);
+        sutProvider.GetDependency<ICurrentUserContext>().UserId.Returns(userId);
         request.Action = AccessRequestAction.None;
         request.ExtensionOfLeaseId = null;
         request.NotBefore = _now;
@@ -64,7 +71,7 @@ public class CipherLeaseEndpointsHandlerTests
             Reason = "Rotate the database credentials",
         };
 
-        var result = await sutProvider.Sut.Post(_user, id, model);
+        var result = await sutProvider.Sut.Post(id, model);
 
         await sutProvider.GetDependency<ISubmitAccessRequestCommand>().Received(1).SubmitAsync(
             userId,
