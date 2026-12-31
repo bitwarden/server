@@ -32,7 +32,12 @@ internal class SecretsManagerApiKeyProvider : IClientProvider
 
         var apiKey = await _apiKeyRepository.GetDetailsByIdAsync(apiKeyId);
 
-        if (apiKey == null || apiKey.ExpireAt <= DateTime.UtcNow)
+        // A key with no client secret hash, or no encrypted payload, is not an access-token credential and must
+        // never authenticate here. It fails exactly like an unknown key.
+        if (apiKey == null
+            || apiKey.ClientSecretHash == null
+            || apiKey.EncryptedPayload == null
+            || apiKey.ExpireAt <= DateTime.UtcNow)
         {
             return null;
         }
