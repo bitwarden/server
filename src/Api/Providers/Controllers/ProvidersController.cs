@@ -10,6 +10,7 @@ using Bit.Core.Billing.Providers.Services;
 using Bit.Core.Exceptions;
 using Bit.Core.Services;
 using Bit.Core.Settings;
+using Bit.CurrentUser;
 using Bit.OrganizationAuthorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,10 +27,12 @@ public class ProvidersController : Controller
     private readonly GlobalSettings _globalSettings;
     private readonly IProviderBillingService _providerBillingService;
     private readonly ILogger<ProvidersController> _logger;
+    private readonly ICurrentUserContext _currentUserContext;
 
     public ProvidersController(IUserService userService, IProviderRepository providerRepository,
         IProviderService providerService, GlobalSettings globalSettings,
-        IProviderBillingService providerBillingService, ILogger<ProvidersController> logger)
+        IProviderBillingService providerBillingService, ILogger<ProvidersController> logger,
+        ICurrentUserContext currentUserContext)
     {
         _userService = userService;
         _providerRepository = providerRepository;
@@ -37,6 +40,7 @@ public class ProvidersController : Controller
         _globalSettings = globalSettings;
         _providerBillingService = providerBillingService;
         _logger = logger;
+        _currentUserContext = currentUserContext;
     }
 
     [HttpGet("{providerId:guid}")]
@@ -96,7 +100,7 @@ public class ProvidersController : Controller
             throw new NotFoundException();
         }
 
-        var userId = _userService.GetProperUserId(User).Value;
+        var userId = _currentUserContext.UserId;
 
         var paymentMethod = model.PaymentMethod.ToDomain();
         var billingAddress = model.BillingAddress.ToDomain();
