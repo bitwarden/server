@@ -15,7 +15,7 @@ export const options: Options = {
 };
 
 export default function (): void {
-  const client = createClient({ baseUrl: env.STUB_URL, clientId: "test" });
+  const client = createClient({ baseUrl: env.STUB_URL, rateLimitClientId: "test" });
   client.get("/429", "RateLimited");
   client.get("/503", "Unavailable");
   client.get("/200", "Ok");

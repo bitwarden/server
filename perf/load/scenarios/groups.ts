@@ -1,7 +1,7 @@
 import { check, fail } from "k6";
 import type { Options } from "k6/options";
 import { uuidv4 } from "https://jslib.k6.io/k6-utils/1.4.0/index.js";
-import { clientCredentialsLogin } from "../framework/auth.ts";
+import { organizationApiKeyLogin } from "../framework/auth.ts";
 import { createClient, isJsonObject } from "../framework/client.ts";
 import { requireEnv } from "../framework/env.ts";
 import { selectScenario } from "../framework/profiles.ts";
@@ -40,8 +40,8 @@ export const options: Options = {
 };
 
 export function setup(): { accessToken: string } {
-  const { accessToken } = clientCredentialsLogin(
-    { identityUrl: env.IDENTITY_URL, clientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
+  const accessToken = organizationApiKeyLogin(
+    { identityUrl: env.IDENTITY_URL, rateLimitClientId: env.CLIENT_ID, clientVersion: env.CLIENT_VERSION },
     { clientId: env.AUTH_CLIENT_ID, clientSecret: env.AUTH_CLIENT_SECRET },
   );
   return { accessToken };
@@ -50,9 +50,8 @@ export function setup(): { accessToken: string } {
 export default function (token: { accessToken: string }): void {
   const api = createClient({
     baseUrl: env.API_URL,
-    clientId: env.CLIENT_ID,
+    rateLimitClientId: env.CLIENT_ID,
     accessToken: token.accessToken,
-    contentType: "application/json",
   });
 
   let name = `Name ${uuidv4()}`;

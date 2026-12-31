@@ -37,6 +37,8 @@ Only framework behavior gets tests, not profile numbers or thresholds.
 - k6 writes `setup()` data into `--summary-export` files: return only fields requests use, and strip `setup_data` before keeping one.
 - `requireEnv` errors name missing variables and never print values.
 - Treat the Seeder's `--output json` as secret. It prints password hashes and an organization API key.
+- Never commit or print the file `SEED_CREDENTIALS_FILE` points to. Errors about it carry counts and variable names only.
+- User logins take their account from `framework/accounts.ts`. Don't read a user's email or password hash from an environment variable.
 
 ## Dependencies
 
