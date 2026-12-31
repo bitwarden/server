@@ -768,6 +768,53 @@ public class PresetValidatorTests
         Assert.Equal(expected, named.Order(StringComparer.Ordinal));
     }
 
+    public static TheoryData<ProviderPresetCase> ProviderPresetsWithUnsupportedBlocks() =>
+    [
+        new()
+        {
+            Organization = new SeedPresetOrganization { Name = "Acme", Domain = "acme.example" },
+            Expected = "but it has 'organization' and 'provider'"
+        },
+        new()
+        {
+            User = new SeedPresetIndividualUser { Email = "ada@acme.example", Premium = false, MaxStorageGb = 0 },
+            Expected = "but it has 'user' and 'provider'"
+        },
+        new()
+        {
+            Density = new SeedPresetDensity(),
+            Ciphers = new SeedPresetCiphers { Count = 10 },
+            Expected = "but it also has: density, ciphers."
+        }
+    ];
+
+    [Theory]
+    [MemberData(nameof(ProviderPresetsWithUnsupportedBlocks))]
+    public void Provider_WithBlockItDoesNotSupport_Throws(ProviderPresetCase presetCase)
+    {
+        var preset = new SeedPreset
+        {
+            Provider = new SeedPresetProvider { Name = "Acme MSP", Domain = "acme-msp.example", Type = "msp" },
+            Organization = presetCase.Organization,
+            User = presetCase.User,
+            Density = presetCase.Density,
+            Ciphers = presetCase.Ciphers
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => PresetValidator.Validate(preset, "provider.acme", _reader));
+
+        Assert.Contains(presetCase.Expected, ex.Message);
+    }
+
+    public sealed record ProviderPresetCase
+    {
+        internal SeedPresetOrganization? Organization { get; init; }
+        internal SeedPresetIndividualUser? User { get; init; }
+        internal SeedPresetDensity? Density { get; init; }
+        internal SeedPresetCiphers? Ciphers { get; init; }
+        public required string Expected { get; init; }
+    }
+
     public sealed record MachineAccountsPresetCase
     {
         public bool IsIndividual { get; init; }

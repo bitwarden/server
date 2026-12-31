@@ -16,7 +16,7 @@ public class PresetArgs : IArgumentModel
     [Option('l', "list", Description = "List all available presets and fixtures")]
     public bool List { get; set; }
 
-    [Option("output", Description = "Output format: text or json (default: text). With --list, json prints the preset catalog. Otherwise json prints the seeded credentials, including master password hashes, decrypted user keys, and any organization key and API key, instead of the summary rows.")]
+    [Option("output", Description = "Output format: text or json (default: text). With --list, json prints the preset catalog. Otherwise json prints the seeded credentials, including master password hashes, decrypted user keys, and any provider key, organization keys and API key, instead of the summary rows.")]
     public string? Output { get; set; }
 
     public OutputFormat GetOutputFormat() =>
@@ -27,16 +27,16 @@ public class PresetArgs : IArgumentModel
     [Option("mangle", Description = "Enable mangling for test isolation")]
     public bool Mangle { get; set; }
 
-    [Option("no-data-protection", Description = "Write User.Key and User.MasterPassword without the server's data protection, so a server with different data-protection keys can read them. DEV/QA only")]
+    [Option("no-data-protection", Description = "Write User.Key and User.MasterPassword without the server's data protection, so a server with different data-protection keys can read them. DEV/QA only. Not valid for provider presets")]
     public bool NoDataProtection { get; set; }
 
     [Option("password", Description = "Password for all seeded accounts (default: asdfasdfasdf)")]
     public string? Password { get; set; }
 
-    [Option("org-name", Description = "Override the organization display name from the preset/fixture")]
+    [Option("org-name", Description = "Override the organization display name from the preset/fixture, or the provider name of a provider preset")]
     public string? OrgName { get; set; }
 
-    [Option("owner-email", Description = "Override the organization owner email (default: owner@<preset-domain>). Must not already exist in the User table; add --mangle to make repeat runs unique.")]
+    [Option("owner-email", Description = "Override the organization owner email (default: owner@<preset-domain>), or the admin email of a provider preset (default: admin@<preset-domain>). Must not already exist in the User table; add --mangle to make repeat runs unique.")]
     public string? OwnerEmail { get; set; }
 
     [Option("kdf-iterations", Description = "KDF iteration count for all seeded users. Overrides the preset value if specified. Use 600000 for production-realistic e2e testing.")]
@@ -106,6 +106,19 @@ public class PresetArgs : IArgumentModel
                 $"--stripe-billing is not supported for individual preset '{Name}'. " +
                 "Only organization presets can be billed; for a billed premium user, run " +
                 "'individual --subscription premium --stripe-billing'.");
+        }
+
+        if (StripeBilling && kind == PresetKind.Provider)
+        {
+            throw new ArgumentException(
+                $"--stripe-billing is not supported for provider preset '{Name}'. Only organization presets can be billed.");
+        }
+
+        if (NoDataProtection && kind == PresetKind.Provider)
+        {
+            throw new ArgumentException(
+                $"--no-data-protection is not supported for provider preset '{Name}'. " +
+                "Provider members are always saved with data protection.");
         }
     }
 }

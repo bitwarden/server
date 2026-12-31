@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       preset:
-        description: "Preset name to build (empty = curated default list, all = every preset)"
+        description: "Preset name to build (empty = curated default list, all = every organization and individual preset)"
         required: false
         type: string
       database:

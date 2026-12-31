@@ -31,7 +31,7 @@
 #   ./build-seeded-image.sh qa.dunder-mifflin-enterprise-full mysql
 #   PUSH=true ./build-seeded-image.sh scale.md-balanced-sterling-cooper mssql
 #
-#   # Loop over every preset from `preset --list --output json` and build for postgres:
+#   # Loop over every organization and individual preset from `preset --list --output json` and build for postgres:
 #   dotnet run --project .. -- preset --list --output json \
 #     | jq -r '.organization[], .individual[]' \
 #     | while read -r preset; do ./build-seeded-image.sh "$preset"; done

@@ -60,13 +60,17 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 
 **Step order**: steps run in the order the builder registers them. `OrganizationPresetRegistrations.InStepOrder` (`Pipeline/Presets/`) sets it for organization presets, and the order of the builder calls inside each `Register` sets it within a block. `Pipeline/PresetLoader.cs` adds the Stripe step last and sets the order for individual presets. `Pipeline/RecipeOrchestrator.cs` sets it for the `organization` and `individual` options.
 
-**Preset blocks**: each organization preset block has one class in `Pipeline/Presets/` that implements `IPresetRegistration`. Its rules go in `Validate`, its steps in `Register`, and its JSON keys in `OrganizationOnlyFields`, so an individual preset that sets them is rejected. To add a block, add the class and one line in `OrganizationPresetRegistrations`; don't add block code to `PresetLoader` or `PresetValidator`. A value that two or more registrations need goes on `OrganizationPreset`. A block that needs generated data also goes in the `GeneratorRegistration` condition. Test the rules through `PresetValidator.Validate` in `PresetValidatorTests`.
+**Preset blocks**: each organization preset block has one class in `Pipeline/Presets/` that implements `IPresetRegistration`. Its rules go in `Validate`, its steps in `Register`, and its JSON keys in `OrganizationOnlyFields`, so an individual or provider preset that sets them is rejected. To add a block, add the class and one line in `OrganizationPresetRegistrations`; don't add block code to `PresetLoader` or `PresetValidator`. A value that two or more registrations need goes on `OrganizationPreset`. A block that needs generated data also goes in the `GeneratorRegistration` condition. Test the rules through `PresetValidator.Validate` in `PresetValidatorTests`.
 
 **Organization opt-ins**: a new organization feature or subscription setting goes on `OrganizationOverrides`, as `UsePam` and `SecretsManager` do. Don't add a parameter to `CreateOrganizationStep` and the builder methods for it.
 
 **Output streams**: stdout carries only the CLI result, which is the summary rows or the `--output json` credentials document. A step never writes to stdout, and the CLI's logger writes to stderr, so a later change must not send either back to stdout.
 
 **Individual user presets** use the Pipeline with `CreateIndividualUserStep` (no org, no groups, no collections). These presets live in `Seeds/fixtures/presets/individual/` and are identified by having a `"user"` key instead of `"organization"`. They support `folderNames`, `folderAssignments`, and `favoriteAssignments` for fixture-driven personal vault organization. See `Seeds/docs/presets.md` for the catalog.
+
+**Provider presets** don't use the Pipeline. `ProviderRecipe` reads the preset, and `PresetLoader` throws if one reaches it. They live in `Seeds/fixtures/presets/provider/` and have a `"provider"` key. The only other setting they support is `kdfIterations`. `PresetValidator` rejects the rest, so a new preset block that individual presets also support needs an entry in its `ValidateOnlyProviderFields`.
+
+**Preset kinds**: `PresetKind` picks the recipe in `PresetCommand` and `PresetScene`, through a `switch` with no default arm, so a new kind without a case fails the build.
 
 See `Pipeline/` folder for implementation.
 
@@ -108,7 +112,7 @@ Density-aware steps accept an optional `DensityProfile` that controls relationsh
 
 **Preset JSON**: Add an optional `"density": { ... }` block. See `Seeds/schemas/preset.schema.json` for the full schema.
 
-**Presets**: Organized into `dev/`, `features/`, `qa/`, `scale/`, `individual/`, `validation/` folders under `Seeds/fixtures/presets/`. See `Seeds/docs/presets.md` for the full catalog.
+**Presets**: Organized into `dev/`, `features/`, `qa/`, `scale/`, `individual/`, `provider/`, `validation/` folders under `Seeds/fixtures/presets/`. See `Seeds/docs/presets.md` for the full catalog.
 
 **Verification**: SQL queries for validating density algorithms are in `Seeds/docs/verification.md`.
 

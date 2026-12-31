@@ -30,7 +30,8 @@ public class PresetCommand
             await (kind switch
             {
                 PresetKind.Organization => RunOrganizationPresetAsync(args),
-                PresetKind.Individual => RunIndividualPresetAsync(args)
+                PresetKind.Individual => RunIndividualPresetAsync(args),
+                PresetKind.Provider => RunProviderPresetAsync(args)
             });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
@@ -142,6 +143,26 @@ public class PresetCommand
         ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
     }
 
+    private static async Task RunProviderPresetAsync(PresetArgs args)
+    {
+        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle, DisableDataProtection = false });
+
+        await Console.Error.WriteLineAsync($"Seeding provider from preset '{args.Name}'...");
+        var result = await deps.CreateProviderRecipe().SeedAsync(
+            args.Name!, args.Password, args.KdfIterations, args.OrgName, args.OwnerEmail);
+
+        if (args.GetOutputFormat() == OutputFormat.Json)
+        {
+            ConsoleOutput.PrintCredentialsJson(result.Credentials);
+        }
+        else
+        {
+            ConsoleOutput.PrintProviderSummary(result);
+        }
+
+        ConsoleOutput.PrintMangleMap(deps);
+    }
+
     private static void PrintAvailablePresets(OutputFormat format = OutputFormat.Text)
     {
         var available = PresetCatalogService.ListAvailable();
@@ -152,7 +173,8 @@ public class PresetCommand
             var output = new
             {
                 organization = presetsByKind[PresetKind.Organization],
-                individual = presetsByKind[PresetKind.Individual]
+                individual = presetsByKind[PresetKind.Individual],
+                provider = presetsByKind[PresetKind.Provider]
             };
             Console.WriteLine(JsonSerializer.Serialize(output, new JsonSerializerOptions { WriteIndented = true }));
             return;
@@ -167,6 +189,13 @@ public class PresetCommand
 
         Console.WriteLine("Individual User Presets:");
         foreach (var preset in presetsByKind[PresetKind.Individual])
+        {
+            Console.WriteLine($"  - {preset}");
+        }
+        Console.WriteLine();
+
+        Console.WriteLine("Provider Presets:");
+        foreach (var preset in presetsByKind[PresetKind.Provider])
         {
             Console.WriteLine($"  - {preset}");
         }

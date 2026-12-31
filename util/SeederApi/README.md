@@ -229,7 +229,7 @@ you can track entities created through:
 - **Regular API operations** - Users signing up, creating organizations, inviting members, etc.
 - **Integration tests** - Any HTTP requests to the Bitwarden API during test execution
 
-`PresetScene` tracks the organization and every user of the preset it seeds, including Invited and Staged members. Deleting the play removes their database rows, but the preset's attachment blobs stay in attachment storage.
+`PresetScene` tracks the organization, or the provider and its client organizations, and every user of the preset it seeds, including Invited and Staged members. Deleting the play removes their database rows, but the preset's attachment blobs stay in attachment storage.
 
 Without the `X-Play-Id` header, entities will not be tracked and cannot be cleaned up using the delete endpoints.
 
@@ -239,7 +239,7 @@ Without the `X-Play-Id` header, entities will not be tracked and cannot be clean
 > The SeederApi is intended for **development and testing environments only**. Never deploy this API to production
 > environments.
 
-The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, the organization API key, and every seeded Secrets Manager access token. Send the request over a Secure Channel, and don't log the response body.
+The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, the decrypted provider key and client organization keys, the organization API key, and every seeded Secrets Manager access token. Send the request over a Secure Channel, and don't log the response body.
 
 ## Scene Reference
 
@@ -265,7 +265,7 @@ curl -X POST http://localhost:5000/seed \
   }'
 ```
 
-The result contains `ownerEmail`, `ciphersCount` and `credentials`. An organization preset also returns `organizationId`, `usersCount`, `groupsCount` and `collectionsCount`; an individual preset returns `userId` and `foldersCount`. `credentials` is the document described in [Credentials as JSON](../SeederUtility/README.md#credentials-as-json).
+The result contains `credentials`. An organization preset also returns `organizationId`, `ownerEmail`, `usersCount`, `groupsCount`, `collectionsCount` and `ciphersCount`; an individual preset returns `userId`, `ownerEmail`, `ciphersCount` and `foldersCount`; a provider preset returns `providerId`. The provider admin is the user in `credentials.users` whose `status` is null. `credentials` is the document described in [Credentials as JSON](../SeederUtility/README.md#credentials-as-json).
 
 The scene has no equivalent of the CLI's Stripe billing options, `--no-data-protection`, `--org-name` or `--owner-email`.
 
@@ -874,6 +874,7 @@ Scenes refuse to seed data that cannot exist on the instance type the Seeder API
 | Scene                                                      | Rejected on a self-hosted Seeder API                       |
 | ---------------------------------------------------------- | ---------------------------------------------------------- |
 | `SingleProviderScene`, `ProviderUserScene`                 | Always: providers are cloud-only                           |
+| `PresetScene`                                              | When the preset is a provider preset                       |
 | `MigrationCohortExportScene`                               | Always: plan migration cohorts are cloud-only              |
 | `SingleOrganizationScene`, `SingleUserScene`               | When `gatewayCustomerId` or `gatewaySubscriptionId` is set |
 | `OrganizationStripeBillingScene`, `UserStripeBillingScene` | Always: Stripe billing requires cloud mode                 |

@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../schemas/preset.schema.json",
+  "provider": {
+    "name": "Reynholm IT",
+    "domain": "reynholm.example",
+    "type": "msp",
+    "clients": 2
+  }
+}

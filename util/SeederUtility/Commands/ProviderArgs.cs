@@ -10,8 +10,6 @@ namespace Bit.SeederUtility.Commands;
 /// </summary>
 public class ProviderArgs : IArgumentModel
 {
-    private const int _defaultSeatMinimum = 10;
-
     [Option('n', "name", Description = "Name of provider")]
     public required string Name { get; set; }
 
@@ -49,7 +47,7 @@ public class ProviderArgs : IArgumentModel
             throw new ArgumentException("Domain must end with '.example' (RFC 2606). Example: acme-msp.example");
         }
 
-        var type = ParseType(Type);
+        var type = ProviderTypeParser.Parse(Type);
 
         if (TeamsSeats is not null && type != ProviderType.Msp)
         {
@@ -88,20 +86,12 @@ public class ProviderArgs : IArgumentModel
     {
         Name = Name,
         Domain = Domain,
-        Type = ParseType(Type),
-        TeamsSeatMinimum = TeamsSeats ?? _defaultSeatMinimum,
-        EnterpriseSeatMinimum = EnterpriseSeats ?? _defaultSeatMinimum,
+        Type = ProviderTypeParser.Parse(Type),
+        TeamsSeatMinimum = TeamsSeats ?? ProviderOptions.DefaultSeatMinimum,
+        EnterpriseSeatMinimum = EnterpriseSeats ?? ProviderOptions.DefaultSeatMinimum,
         Clients = Clients ?? 0,
         ServiceUsers = ServiceUsers ?? 0,
         ExtraAdmins = Admins ?? 0,
         Password = Password
-    };
-
-    private static ProviderType ParseType(string type) => type.ToLowerInvariant() switch
-    {
-        "msp" => ProviderType.Msp,
-        "business-unit" => ProviderType.BusinessUnit,
-        "reseller" => ProviderType.Reseller,
-        _ => throw new ArgumentException($"Unknown provider type '{type}'. Use: msp, business-unit, or reseller")
     };
 }

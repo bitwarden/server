@@ -4,28 +4,26 @@ using Bit.Seeder.Services;
 namespace Bit.Seeder.Pipeline;
 
 /// <summary>
-/// Validates that a preset targets exactly one of organization or individual user,
-/// and rejects organization settings that would build an invalid or silently incomplete recipe.
+/// Validates that a preset targets exactly one of organization, individual user or provider,
+/// and rejects settings that would build an invalid or silently incomplete recipe.
 /// </summary>
 internal static class PresetValidator
 {
     internal static void Validate(Models.SeedPreset preset, string presetName, ISeedReader reader)
     {
-        var hasOrg = preset.Organization is not null;
-        var hasUser = preset.User is not null;
+        (string Key, bool IsSet)[] kindBlocks =
+        [
+            ("organization", preset.Organization is not null),
+            ("user", preset.User is not null),
+            ("provider", preset.Provider is not null)
+        ];
+        var setBlocks = kindBlocks.Where(block => block.IsSet).Select(block => $"'{block.Key}'").ToList();
 
-        if (hasOrg && hasUser)
+        if (setBlocks.Count != 1)
         {
             throw new InvalidOperationException(
-                $"Preset '{presetName}' has both 'organization' and 'user'. " +
-                "A preset must be one or the other.");
-        }
-
-        if (!hasOrg && !hasUser)
-        {
-            throw new InvalidOperationException(
-                $"Preset '{presetName}' has neither 'organization' nor 'user'. " +
-                "Every preset must specify exactly one.");
+                $"Preset '{presetName}' must have exactly one of 'organization', 'user' and 'provider', " +
+                $"but it has {(setBlocks.Count == 0 ? "none" : string.Join(" and ", setBlocks))}.");
         }
 
         if (preset.Organization is { } organization)
@@ -36,10 +34,37 @@ internal static class PresetValidator
                 registration.Validate(organizationPreset);
             }
         }
+        else if (preset.Provider is not null)
+        {
+            ValidateOnlyProviderFields(preset, presetName);
+        }
         else
         {
             ValidateIndividualFields(preset, presetName);
             ValidateNoOrganizationFields(preset, presetName);
+        }
+    }
+
+    private static void ValidateOnlyProviderFields(Models.SeedPreset preset, string presetName)
+    {
+        (string Key, bool IsSet)[] sharedFields =
+        [
+            ("folders", preset.Folders is not null),
+            ("folderNames", preset.FolderNames is not null),
+            ("ciphers", preset.Ciphers is not null),
+            ("folderAssignments", preset.FolderAssignments is not null),
+            ("favoriteAssignments", preset.FavoriteAssignments is not null)
+        ];
+        var invalidFields = OrganizationPresetRegistrations.InStepOrder
+            .SelectMany(registration => registration.OrganizationOnlyFields(preset))
+            .Concat(sharedFields.Where(field => field.IsSet).Select(field => field.Key))
+            .ToList();
+
+        if (invalidFields.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' is a provider preset, which supports only 'provider' and 'kdfIterations', " +
+                $"but it also has: {string.Join(", ", invalidFields)}.");
         }
     }
 

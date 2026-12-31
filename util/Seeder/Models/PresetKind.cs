@@ -6,5 +6,6 @@
 public enum PresetKind
 {
     Organization,
-    Individual
+    Individual,
+    Provider
 }

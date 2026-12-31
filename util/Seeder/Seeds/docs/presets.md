@@ -150,7 +150,7 @@ dotnet run -- preset --name scale.{name} --mangle
 - **`md-migrated-cyberdyne`** (1/4) and **`lg-migrated-cyberdyne`** (1/2) scale `xl-migrated-cyberdyne` down the way `sm-migrated-cyberdyne` does at 1/10, keeping team-sized group and collection sizes, for environments where the XL org is too slow to seed or browse: ~254k and ~460k member-item pairs, about 9–10% from non-confirmed members. Groups per confirmed member P50/P90/P99 stay at 1/3/6.
 - **`xl-migrated-cyberdyne-premigration`** is the same org earlier in the migration: identical shared collections, groups and grants (same seed, so the same ~976k live pairs), but only ~23% of default collections are non-empty (~37k items) and ~25k personal items are still waiting in members' own vaults (`density.personalCiphers.shape: pendingMigration`: ~780 holders, 3 with over 1,000). Together with `xl-migrated-cyberdyne` and `xl-migrated-cyberdyne-200k-default-collections` it covers before, after and 4x growth of the migration.
 - **`xl-migrated-cyberdyne-200k-default-collections`** and **`xl-migrated-cyberdyne-200k-shared`** take the same org to ~200k active org items, two ways. **default-collections** grows only the default collections (about 45% of members non-empty, a tail up to 7,200 items): member-item pairs don't move (~976k) and shared-collection sync is unchanged. It exercises org-wide volume and default collections. **shared** grows shared collections ~2.5× under the same groups and grants (largest collection ~4.5k items): member-item pairs reach ~2.6M. It is the worst case for sync and the member-access report. Each uses its own email domain, so both can share one database with `xl-migrated-cyberdyne`.
-- **Cyberdyne database support.** `sm-migrated-cyberdyne`, `md-migrated-cyberdyne` and `xl-migrated-cyberdyne-200k-shared` build on PostgreSQL, MySQL, MariaDB and SQL Server in the seeded-database workflow; the other Cyberdyne presets have only been seeded on SQL Server. Locally they seed in ~10 s (sm, md), ~20 s (lg) and 30–65 s (xl and its variants). The workflow's default preset list leaves them out, but `preset=all` builds every embedded preset, these included, on all four databases.
+- **Cyberdyne database support.** `sm-migrated-cyberdyne`, `md-migrated-cyberdyne` and `xl-migrated-cyberdyne-200k-shared` build on PostgreSQL, MySQL, MariaDB and SQL Server in the seeded-database workflow; the other Cyberdyne presets have only been seeded on SQL Server. Locally they seed in ~10 s (sm, md), ~20 s (lg) and 30–65 s (xl and its variants). The workflow's default preset list leaves them out, but `preset=all` builds every organization and individual preset, these included, on all four databases.
 - **`lg-migrated-meridian-health`** and **`md-migrated-meridian-clinics`** are Organization Data Ownership orgs with no `accessShape`. They copy Wayne Enterprises' density shapes and rates (membership, collection fan-out, permissions, cipher assignment, user collections, folders) but not its personal ciphers: Wayne uses `realistic`, LG has none and MD uses `pendingMigration`. LG is post-migration (no personal items) and fixes the default collections at exactly 18,000 active items with `targetActiveItems`. MD is mid-migration: `pendingMigration` personal items keep about 70 members' default collections empty. Both use `defaultCollections.sizing: quantile`, which makes the default-collection totals the same for every seed. The LG target and both size shapes are synthetic, not calibrated to production. Without `accessShape` the loader seeds default collections with a fixed seed of 1, so these presets test the knobs, the exact target and pending members, not seed independence.
 
 For per-preset expected values and verification queries, see [verification.md](verification.md).
@@ -175,6 +175,22 @@ dotnet run -- preset --name individual.{name} --mangle
 `encryption-modes` seeds 34 ciphers spanning all eight cipher types (login, card, identity, secure note, SSH key, bank account, driver's license, passport), both cipher-encryption modes (user-key and cipher-key), all three attachment schemes (v0/v1/v2), and some archived/deleted items. The same fixture is seeded into an org vault by `qa.paper-trail-partners-team` (see QA above).
 
 **Login emails:** `free` uses `freeuser@individual.example`; `premium` uses `premuser@individual.example`; `blob-migration` uses `blobmigration@individual.example`; `encryption-modes` uses `encryptionmodes@individual.example`.
+
+## Provider
+
+A provider with its admin and client organizations. Provider presets make no Stripe calls, and they fail on a self-hosted instance, where providers cannot exist. The seeded-database workflow builds in self-hosted mode, so `preset=all` leaves them out.
+
+```bash
+dotnet run -- preset --name provider.{name} --mangle
+```
+
+| Preset | Provider    | Type | Clients                                                                     |
+| ------ | ----------- | ---- | --------------------------------------------------------------------------- |
+| msp    | Reynholm IT | MSP  | Client 1 (Teams) and Client 2 (Enterprise), 6 seats and 10 vault items each |
+
+**Login emails:** the provider admin is `admin@reynholm.example`, and the client owners are `owner@client1.reynholm.example` and `owner@client2.reynholm.example`.
+
+A provider preset sets only `name`, `domain`, `type` and `clients`, plus the top-level `kdfIterations`. For service users, extra admins or other seat minimums, use the [`provider` command](../../../SeederUtility/README.md#provider---seed-a-managed-service-provider-business-unit-or-reseller).
 
 ## Validation
 

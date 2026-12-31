@@ -13,7 +13,7 @@ dotnet build
 dotnet run -- <command> [options]
 ```
 
-**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For the `provider` command the first admin's email is `admin@<domain>` (a Reseller has no members), and each client's owner email is `owner@client<n>.<domain>`. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
+**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For provider presets and the `provider` command the first admin's email is `admin@<domain>` (a Reseller has no members; override it on a preset with `--owner-email`), and each client's owner email is `owner@client<n>.<domain>`. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
 
 ## Commands
 
@@ -136,17 +136,22 @@ dotnet run -- preset --name scale.md-balanced-sterling-cooper --mangle
 
 # Individual user preset
 dotnet run -- preset --name individual.premium --mangle
+
+# Managed Service Provider with a Teams and an Enterprise client
+dotnet run -- preset --name provider.msp --mangle
 ```
 
 Org presets accept `--mangle` (per-run unique IDs, emails, and identifiers, so you can seed the same preset repeatedly), `--org-name` (override the org display name), and `--owner-email` (override the owner login email). Both overrides compose with `--mangle`. Org presets also accept `--stripe-billing` — see below.
 
-Pass `--no-data-protection` (on `organization`, `individual` or `preset`; SQL Server only) when another server will read the database, for example a shared DEV environment. Without it, `User.Key` and `User.MasterPassword` are protected with this machine's data-protection keys, so the seeded users can only log in on a server that holds the same keys. Use it only against DEV/QA databases that hold seeded accounts.
+Provider presets accept `--mangle`, `--org-name` (override the provider name) and `--owner-email` (override the admin login email), but not `--stripe-billing` or `--no-data-protection`. They fail on a self-hosted instance, where providers cannot exist.
+
+Pass `--no-data-protection` (on `organization`, `individual` or an org or individual `preset`; SQL Server only) when another server will read the database, for example a shared DEV environment. Without it, `User.Key` and `User.MasterPassword` are protected with this machine's data-protection keys, so the seeded users can only log in on a server that holds the same keys. Use it only against DEV/QA databases that hold seeded accounts.
 
 For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
 
 ## Credentials as JSON
 
-`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, decrypted user key (`userKeyB64`), KDF iterations and organization status (null for an individual) of every seeded user, plus the decrypted organization key (`organizationKeyB64`, null for an individual), the organization API key pair when the organization has API access, and `accessTokens`: the machine account, name and token string of every seeded Secrets Manager access token. The list is empty when the preset has no machine accounts. `provider` holds the decrypted keys of a seeded provider and its client organizations, and is null for an organization or individual preset. A load test uses the document to log in as many distinct users.
+`preset --output json` prints one JSON document on stdout instead of the summary rows: the email, master password hash, decrypted user key (`userKeyB64`), KDF iterations and organization status (null for an individual and for a provider admin) of every seeded user, plus the decrypted organization key (`organizationKeyB64`, null for an individual or provider preset), the organization API key pair when the organization has API access, and `accessTokens`: the machine account, name and token string of every seeded Secrets Manager access token. The list is empty when the preset has no machine accounts. `provider` holds the decrypted keys of a seeded provider and its client organizations, and is null for an organization or individual preset. A load test uses the document to log in as many distinct users.
 
 ## Stripe billing
 
@@ -158,7 +163,7 @@ Premium features still work without it, because they read `User.Premium`. Only *
 
 | Flag               | Applies to                                     | Effect                                                                                                                                                                                        |
 | ------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--stripe-billing` | `organization`, `preset`, `individual`         | Creates a Stripe customer + subscription for the org, or for the premium user. Not valid with `--plan-type free`, on individual presets, with `--subscription free`, or with `--self-hosted`. |
+| `--stripe-billing` | `organization`, `preset`, `individual`         | Creates a Stripe customer + subscription for the org, or for the premium user. Not valid with `--plan-type free`, on individual or provider presets, with `--subscription free`, or with `--self-hosted`. |
 | `--skip-trial`     | `--stripe-billing` on `organization`, `preset` | Subscription starts `active` instead of `trialing`, charging the test card immediately.                                                                                                       |
 | `--trial-days N`   | `--stripe-billing` on `organization`, `preset` | Trial length in days, 1–30 (default 30). Mutually exclusive with `--skip-trial`.                                                                                                              |
 | `--stripe-card`    | `--stripe-billing` on all three                | Test card the customer pays with (default `visa`). See [Cards](#cards).                                                                                                                       |
