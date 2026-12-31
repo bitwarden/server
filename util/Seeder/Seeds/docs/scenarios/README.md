@@ -20,6 +20,7 @@ For CLI flag details, see the [SeederUtility reference](../../../../SeederUtilit
 | [Encryption modes (individual)](encryption-modes.md)                        | I need ciphers and attachments encrypted the way older and newer clients wrote them       | `preset`       |
 | [Encryption modes (org)](encryption-modes-org.md)                           | I need a shared org vault covering every encryption mode across lifecycle states          | `preset`       |
 | [Aged accounts](aged-accounts.md)                                           | I need a user whose account was created weeks or months ago                               | `individual`   |
+| [Provider Portal](provider-portal.md)                                       | I need a provider with clients I can log in to                                            | `preset`       |
 
 ## Contributing a Scenario
 
