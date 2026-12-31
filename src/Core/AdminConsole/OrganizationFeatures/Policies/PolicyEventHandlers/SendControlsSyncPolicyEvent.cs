@@ -2,11 +2,11 @@
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.Models.Data.Organizations.Policies;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.Models;
+using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyRequirements;
 using Bit.Core.AdminConsole.OrganizationFeatures.Policies.PolicyUpdateEvents.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
-using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Core.Tools.Entities;
 using Bit.Core.Tools.Enums;
@@ -23,7 +23,7 @@ public class SendControlsSyncPolicyEvent(
     IPolicyRepository policyRepository,
     TimeProvider timeProvider,
     ISendRepository sendRepository,
-    IOrganizationUserRepository orgUserRepository,
+    IPolicyRequirementQuery policyRequirementQuery,
     IEventService eventService) : IOnPolicyPostUpdateEvent, IPolicyValidationEvent
 {
     public PolicyType Type => PolicyType.SendControls;
@@ -49,7 +49,7 @@ public class SendControlsSyncPolicyEvent(
             enabled: postUpsertedPolicyState.Enabled && sendControlsPolicyData.DisableHideEmail,
             policyData: sendOptionsData);
 
-        await UpdateSendsByPolicyAsync(postUpsertedPolicyState, sendControlsPolicyData);
+        await UpdateSendsByPolicyAsync(postUpsertedPolicyState);
     }
 
     private async Task UpsertLegacyPolicyAsync<T>(
@@ -84,25 +84,36 @@ public class SendControlsSyncPolicyEvent(
         return Task.FromResult(string.Empty);
     }
 
-    // Enable or disable all Sends in an org based on whether they are compliant to org policy
-    private async Task UpdateSendsByPolicyAsync(Policy postUpsertedPolicyState, SendControlsPolicyData sendControlsPolicyData)
+    // Enable or disable the Sends of an org's members based on whether they comply with each owner's
+    // effective Send Controls requirement. A member of several orgs is bound by the combination of all of
+    // their orgs' policies, so judging their Sends against only the saving org's policy would let each
+    // org's sweep reverse the other's decision.
+    private async Task UpdateSendsByPolicyAsync(Policy postUpsertedPolicyState)
     {
         var orgSendIds = await sendRepository.GetIdsByOrganizationIdAsync(postUpsertedPolicyState.OrganizationId);
-        // We fetch all of the owners and admins in the org so we can ignore their Sends when enforcing policy compliance
-        // This could be a heavy call in theory but in practice owners and admins should be a minority of org users
-        var orgOwnerAndAdminUserIds = (await orgUserRepository.GetManyByMinimumRoleAsync(postUpsertedPolicyState.OrganizationId, Core.Enums.OrganizationUserType.Admin)).Select(oud => oud.GetUserId());
         foreach (var sendIdsChunk in orgSendIds.Chunk(50))
         {
-            var sendsChunk = await sendRepository.GetManyByIdsAsync(sendIdsChunk);
+            var sendsChunk = (await sendRepository.GetManyByIdsAsync(sendIdsChunk))
+                .Where(s => s.UserId.HasValue)
+                .ToList();
 
-            // If the Send was created by an Owner or an Admin in the organization we ignore it
+            // The requirement is built from the stored policies, which already include the policy just saved,
+            // and it exempts owners and admins from the policies of the orgs they administer.
+            var requirementsByUserId = (await policyRequirementQuery.GetAsync<SendControlsPolicyRequirement>(
+                    sendsChunk.Select(s => s.UserId!.Value).Distinct()))
+                .ToDictionary(r => r.UserId, r => r.Requirement);
+
             var toDisable = sendsChunk
-                .Where(s => !s.Disabled && postUpsertedPolicyState.Enabled && !orgOwnerAndAdminUserIds.Contains(s.UserId) && SendIsNonCompliant(s, sendControlsPolicyData))
+                .Where(s => !s.Disabled && postUpsertedPolicyState.Enabled && SendIsNonCompliant(s, requirementsByUserId[s.UserId!.Value]))
                 .ToList();
+            // Re-enables any compliant disabled Send, including ones the owner disabled themselves,
+            // because a Send does not record why it was disabled.
             var toEnable = sendsChunk
-                .Where(s => s.Disabled && (!postUpsertedPolicyState.Enabled || !SendIsNonCompliant(s, sendControlsPolicyData)))
+                .Where(s => s.Disabled && !SendIsNonCompliant(s, requirementsByUserId[s.UserId!.Value]))
                 .ToList();
 
+            // Events are logged under the saving org even when another org's policy is what makes a Send
+            // non-compliant, because the sweep applies the owner's combined rules.
             await UpdateAndLogSendsAsync(toEnable, disabled: false, EventType.Send_PolicyEnabled, postUpsertedPolicyState.OrganizationId);
             await UpdateAndLogSendsAsync(toDisable, disabled: true, EventType.Send_PolicyDisabled, postUpsertedPolicyState.OrganizationId);
         }
@@ -119,22 +130,22 @@ public class SendControlsSyncPolicyEvent(
         await eventService.LogSendEventsAsync(sends.Select(s => (s, eventType)), organizationId);
     }
 
-    private static bool SendIsNonCompliant(Send send, SendControlsPolicyData policyData)
+    private static bool SendIsNonCompliant(Send send, SendControlsPolicyRequirement requirement)
     {
-        if (policyData.DisableSend)
+        if (requirement.DisableSend)
         {
             return true;
         }
-        if (policyData.DisableHideEmail && (send.HideEmail ?? false))
+        if (requirement.DisableHideEmail && (send.HideEmail ?? false))
         {
             return true;
         }
-        if (policyData.WhoCanAccess == SendWhoCanAccessType.PasswordProtected
+        if (requirement.WhoCanAccess == SendWhoCanAccessType.PasswordProtected
             && send.AuthType != AuthType.Password)
         {
             return true;
         }
-        if (policyData.WhoCanAccess == SendWhoCanAccessType.SpecificPeople)
+        if (requirement.WhoCanAccess == SendWhoCanAccessType.SpecificPeople)
         {
             if (send.AuthType != AuthType.Email)
             {
@@ -142,7 +153,7 @@ public class SendControlsSyncPolicyEvent(
             }
             try
             {
-                if (policyData.AllowedDomains != null && !SendValidationService.SendAllEmailsHaveAllowedDomains(send.Emails, policyData.AllowedDomains))
+                if (requirement.AllowedDomains != null && !SendValidationService.SendAllEmailsHaveAllowedDomains(send.Emails, requirement.AllowedDomains))
                 {
                     return true;
                 }
@@ -156,12 +167,12 @@ public class SendControlsSyncPolicyEvent(
                 return true;
             }
         }
-        if (policyData.AllowedSendTypes != null && !policyData.AllowedSendTypes.Contains(send.Type))
+        if (requirement.AllowedSendTypes != null && !requirement.AllowedSendTypes.Contains(send.Type))
         {
             return true;
         }
         // We allow for up to a minute of skew in the difference between the deletion date and the creation date
-        if (policyData.DeletionHours.HasValue && (send.DeletionDate.AddMinutes(-1) - send.CreationDate).TotalHours > policyData.DeletionHours.Value)
+        if (requirement.DeletionHours.HasValue && (send.DeletionDate.AddMinutes(-1) - send.CreationDate).TotalHours > requirement.DeletionHours.Value)
         {
             return true;
         }
