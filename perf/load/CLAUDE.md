@@ -22,13 +22,15 @@ Run `pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pn
 
 Import local files with `.ts`. tsc accepts imports without it; k6 doesn't.
 
+`ci/` runs under Node instead, with Node built-ins only, because the workflow installs no packages.
+
 ## Adding a scenario
 
 Two mistakes don't fail CI: a file missing from `suites.json` never runs, and a variable in the "Check every suite file starts" env block but not "Run k6 tests" makes the k6 action drop that file without failing the job. A variable missing from both fails the startup check.
 
 ## Tests
 
-Only framework behavior gets tests, not profile numbers or thresholds.
+Only `framework/` and `ci/` behavior gets tests, not profile numbers or thresholds.
 
 ## Secrets and data leaking
 
@@ -37,6 +39,7 @@ Only framework behavior gets tests, not profile numbers or thresholds.
 - k6 writes `setup()` data into `--summary-export` files: return only fields requests use, and strip `setup_data` before keeping one.
 - `requireEnv` errors name missing variables and never print values.
 - Treat the Seeder's `--output json` as secret. It prints password hashes and an organization API key.
+- Never print or store the whole SeederApi seed response. It also holds decrypted user and organization keys.
 - Never commit or print the file `SEED_CREDENTIALS_FILE` points to. Errors about it carry counts and variable names only.
 - User logins take their account from `framework/accounts.ts`. Don't read a user's email or password hash from an environment variable.
 
