@@ -354,16 +354,24 @@ public class DynamicAuthenticationSchemeProvider : AuthenticationSchemeProvider
 
         oidcOptions.StateDataFormat = new DistributedCacheStateDataFormatter(_serviceProvider, name);
 
-        // see: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest (acr_values)
-        if (!string.IsNullOrWhiteSpace(config.AcrValues))
+        oidcOptions.Events ??= new OpenIdConnectEvents();
+        oidcOptions.Events.OnRedirectToIdentityProvider = async ctx =>
         {
-            oidcOptions.Events ??= new OpenIdConnectEvents();
-            oidcOptions.Events.OnRedirectToIdentityProvider = ctx =>
+            // see: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest (acr_values)
+            if (!string.IsNullOrWhiteSpace(config.AcrValues))
             {
                 ctx.ProtocolMessage.AcrValues = config.AcrValues;
-                return Task.CompletedTask;
-            };
-        }
+            }
+
+            // Already fetched by the handler, so this returns the cached copy.
+            var configuration = await ctx.Options.ConfigurationManager.GetConfigurationAsync(ctx.HttpContext.RequestAborted);
+            // Every other case keeps form_post, even with no published list, so those logins do not change.
+            if (configuration.ResponseModesSupported.Contains("query") &&
+                !configuration.ResponseModesSupported.Contains("form_post"))
+            {
+                ctx.ProtocolMessage.ResponseMode = "query";
+            }
+        };
 
         return new DynamicAuthenticationScheme(name, name, typeof(OpenIdConnectHandler),
             oidcOptions, SsoType.OpenIdConnect);
