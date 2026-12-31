@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../schemas/preset.schema.json",
+  "user": {
+    "email": "perf1k@individual.example",
+    "premium": true,
+    "maxStorageGb": 1
+  },
+  "kdfIterations": 600000,
+  "folders": true,
+  "ciphers": { "count": 1000 }
+}
