@@ -205,6 +205,90 @@ public class OrganizationsControllerTests : IDisposable
     }
 
     [Theory, AutoData]
+    public async Task PostUpgrade_PassesCallerIdToUpgradeCommand(
+        Guid organizationId,
+        Guid userId,
+        OrganizationUpgradeRequestModel model)
+    {
+        _currentContext.EditSubscription(organizationId).Returns(true);
+
+        _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
+            .Returns(new Tuple<bool, string>(true, string.Empty));
+
+        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+        await _sut.PostUpgrade(organizationId, model);
+
+        await _upgradeOrganizationPlanCommand.Received(1)
+            .UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), userId);
+    }
+
+    [Theory, AutoData]
+    public async Task PostUpgrade_WithoutUserId_PassesNoIdAndGrantsNoAccess(
+        Guid organizationId,
+        OrganizationUpgradeRequestModel model,
+        OrganizationUser organizationUser)
+    {
+        model.UseSecretsManager = true;
+
+        _currentContext.EditSubscription(organizationId).Returns(true);
+
+        _upgradeOrganizationPlanCommand.UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), Arg.Any<Guid?>())
+            .Returns(new Tuple<bool, string>(true, string.Empty));
+
+        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns((Guid?)null);
+
+        _organizationUserRepository.GetByOrganizationAsync(organizationId, Arg.Any<Guid>()).Returns(organizationUser);
+
+        await _sut.PostUpgrade(organizationId, model);
+
+        await _upgradeOrganizationPlanCommand.Received(1)
+            .UpgradePlanAsync(organizationId, Arg.Any<OrganizationUpgrade>(), null);
+        await _organizationUserRepository.DidNotReceiveWithAnyArgs().ReplaceAsync(Arg.Any<OrganizationUser>());
+    }
+
+    [Theory, AutoData]
+    public async Task PostSmSubscription_ReturnsCallersOrganization(
+        Guid organizationId,
+        Guid userId,
+        SecretsManagerSubscriptionUpdateRequestModel model,
+        Organization organization,
+        OrganizationUserOrganizationDetails organizationUserOrganizationDetails)
+    {
+        _currentContext.EditSubscription(organizationId).Returns(true);
+        _organizationRepository.GetByIdAsync(organizationId).Returns(organization);
+        _pricingClient.GetPlanOrThrow(organization.PlanType).Returns(new EnterprisePlan(isAnnual: true));
+
+        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+        ArrangeOrganizationDetails(organizationId, userId, organizationUserOrganizationDetails);
+
+        var response = await _sut.PostSmSubscription(organizationId, model);
+
+        Assert.Equal(organizationUserOrganizationDetails.OrganizationId, response.Id);
+        Assert.Equal(organizationUserOrganizationDetails.Name, response.Name);
+    }
+
+    [Theory, AutoData]
+    public async Task PostSubscription_ReturnsCallersOrganization(
+        Guid organizationId,
+        Guid userId,
+        OrganizationSubscriptionUpdateRequestModel model,
+        OrganizationUserOrganizationDetails organizationUserOrganizationDetails)
+    {
+        _currentContext.EditSubscription(organizationId).Returns(true);
+
+        _userService.GetProperUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+        ArrangeOrganizationDetails(organizationId, userId, organizationUserOrganizationDetails);
+
+        var response = await _sut.PostSubscription(organizationId, model);
+
+        Assert.Equal(organizationUserOrganizationDetails.OrganizationId, response.Id);
+        Assert.Equal(organizationUserOrganizationDetails.Name, response.Name);
+    }
+
+    [Theory, AutoData]
     public async Task OrganizationsController_PostSubscribeSecretsManagerAsync_NullOrg_ThrowsNotFoundException(
         Guid organizationId,
         SecretsManagerSubscribeRequestModel model)
@@ -905,6 +989,18 @@ public class OrganizationsControllerTests : IDisposable
 
         Assert.NotNull(response);
         await _paymentService.DidNotReceiveWithAnyArgs().GetSubscriptionAsync(default);
+    }
+
+    private void ArrangeOrganizationDetails(
+        Guid organizationId,
+        Guid userId,
+        OrganizationUserOrganizationDetails organizationUserOrganizationDetails)
+    {
+        organizationUserOrganizationDetails.Permissions = string.Empty;
+        organizationUserOrganizationDetails.SsoConfig = new SsoConfigurationData().Serialize();
+
+        _organizationUserRepository.GetDetailsByUserAsync(userId, organizationId, OrganizationUserStatusType.Confirmed)
+            .Returns(organizationUserOrganizationDetails);
     }
 
     private void ArrangeCloudSubscription(
