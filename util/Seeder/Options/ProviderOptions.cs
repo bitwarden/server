@@ -3,7 +3,7 @@
 namespace Bit.Seeder.Options;
 
 /// <summary>
-/// Options for seeding a provider, its admin (if its type has one) and its client organizations.
+/// Options for seeding a provider, its members (if its type has them) and its client organizations.
 /// </summary>
 public record ProviderOptions
 {
@@ -13,7 +13,8 @@ public record ProviderOptions
     public required string Name { get; init; }
 
     /// <summary>
-    /// Base email domain. The admin's email is "admin@{Domain}", and each client's domain is "client{n}.{Domain}".
+    /// Base email domain. The first admin's email is "admin@{Domain}", and each client's domain is
+    /// "client{n}.{Domain}".
     /// </summary>
     public required string Domain { get; init; }
 
@@ -38,7 +39,17 @@ public record ProviderOptions
     public int Clients { get; init; }
 
     /// <summary>
-    /// Password for the admin and every client member. Defaults to "asdfasdfasdf" if not specified.
+    /// Number of Service Users to seed, as "service-user{n}@{Domain}". Not used for a Reseller.
+    /// </summary>
+    public int ServiceUsers { get; init; }
+
+    /// <summary>
+    /// Number of Provider Admins to seed besides the first one, as "admin{n}@{Domain}". Not used for a Reseller.
+    /// </summary>
+    public int ExtraAdmins { get; init; }
+
+    /// <summary>
+    /// Password for every provider member and client member. Defaults to "asdfasdfasdf" if not specified.
     /// </summary>
     public string? Password { get; init; }
 }

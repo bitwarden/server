@@ -16,8 +16,8 @@ using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 namespace Bit.Seeder.Recipes;
 
 /// <summary>
-/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with a confirmed Provider Admin, or a
-/// Reseller, which has no members. Each can have clients.
+/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with confirmed members, or a Reseller,
+/// which has no members. Each can have clients.
 /// </summary>
 /// <remarks>
 /// Each client organization and each repository save commits separately. A failure partway through can leave client
@@ -37,7 +37,7 @@ public class ProviderRecipe(
     private const int _ciphersPerClient = 10;
 
     /// <summary>
-    /// Seeds the provider and its clients, plus an admin and plans for every type except Reseller. An MSP has a Teams
+    /// Seeds the provider and its clients, plus members and plans for every type except Reseller. An MSP has a Teams
     /// (Monthly) and an Enterprise (Monthly) plan, and its clients alternate between them starting with Teams. A
     /// Business Unit and all its clients have only Enterprise (Monthly). A Reseller's clients keep their own billing on
     /// Enterprise (Annually). Makes no Stripe calls.
@@ -128,7 +128,12 @@ public class ProviderRecipe(
 
     private List<SeededMember> CreateMembers(ProviderOptions options, string password)
     {
-        (string Login, ProviderUserType Type)[] roster = [("admin", ProviderUserType.ProviderAdmin)];
+        (string Login, ProviderUserType Type)[] roster =
+        [
+            ("admin", ProviderUserType.ProviderAdmin),
+            .. Enumerable.Range(1, options.ExtraAdmins).Select(n => ($"admin{n}", ProviderUserType.ProviderAdmin)),
+            .. Enumerable.Range(1, options.ServiceUsers).Select(n => ($"service-user{n}", ProviderUserType.ServiceUser))
+        ];
 
         return
         [

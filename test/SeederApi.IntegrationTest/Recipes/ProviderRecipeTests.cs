@@ -41,16 +41,42 @@ public class ProviderRecipeTests(
     }
 
     [Fact]
-    public async Task SeedAsync_AdminEmailExists_ThrowsWithoutWritingProvider()
+    public async Task SeedAsync_WithServiceUsersAndExtraAdmins_ConfirmsEachMemberInItsRole()
     {
-        var options = UniqueOptions();
-        await factory.SeedProviderAsync(options);
-        var repeat = options with { Name = $"{options.Name} repeat" };
+        var options = UniqueOptions() with { ServiceUsers = 3, ExtraAdmins = 1 };
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => factory.SeedProviderAsync(repeat));
+        var result = await factory.SeedProviderAsync(options);
+
+        var members = await factory.Data.ReadAsync(db =>
+            db.ProviderUsers.Where(pu => pu.ProviderId == result.ProviderId)
+                .Join(db.Users, pu => pu.UserId, u => u.Id, (pu, u) => new { u.Email, pu.Type, pu.Status })
+                .ToListAsync());
+        Assert.Equal(
+            [
+                ($"admin1@{options.Domain}", ProviderUserType.ProviderAdmin, ProviderUserStatusType.Confirmed),
+                ($"admin@{options.Domain}", ProviderUserType.ProviderAdmin, ProviderUserStatusType.Confirmed),
+                ($"service-user1@{options.Domain}", ProviderUserType.ServiceUser, ProviderUserStatusType.Confirmed),
+                ($"service-user2@{options.Domain}", ProviderUserType.ServiceUser, ProviderUserStatusType.Confirmed),
+                ($"service-user3@{options.Domain}", ProviderUserType.ServiceUser, ProviderUserStatusType.Confirmed)
+            ],
+            members.OrderBy(m => m.Email, StringComparer.Ordinal).Select(m => (m.Email, m.Type, m.Status)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_ServiceUserEmailExists_ThrowsWithoutWritingAdminOrProvider()
+    {
+        var options = UniqueOptions() with { ServiceUsers = 1 };
+        await factory.PostSceneAsync(Guid.NewGuid().ToString(), nameof(SingleUserScene), new SingleUserScene.Request
+        {
+            Email = $"service-user1@{options.Domain}",
+            Password = "asdfasdfasdf"
+        });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => factory.SeedProviderAsync(options));
 
         Assert.Contains("--mangle", ex.Message);
-        Assert.False(await factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name == repeat.Name)));
+        Assert.False(await factory.Data.ReadAsync(db => db.Users.AnyAsync(u => u.Email == $"admin@{options.Domain}")));
+        Assert.False(await factory.Data.ReadAsync(db => db.Providers.AnyAsync(p => p.Name == options.Name)));
     }
 
     [Fact]

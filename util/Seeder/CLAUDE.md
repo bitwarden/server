@@ -141,7 +141,7 @@ Recipes follow strict rules:
 3. A Recipe MUST produce one cohesive result
 4. A Recipe MAY overload that entry point with different parameters
 5. A Recipe SHALL use private helper methods for internal steps
-6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception for the provider's own rows, which are a handful; its clients go through `OrganizationRecipe`
+6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception for the provider's own rows and its members, which are a handful; its clients go through `OrganizationRecipe`
 7. A Pipeline-backed Recipe SHALL create entities through `RecipeOrchestrator` steps, which compose Factories
 8. A Recipe SHALL NOT expose implementation details as public methods
 
