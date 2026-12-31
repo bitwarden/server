@@ -8,6 +8,7 @@ using StackExchange.Redis;
 using ZiggyCreatures.Caching.Fusion;
 using ZiggyCreatures.Caching.Fusion.Backplane;
 using ZiggyCreatures.Caching.Fusion.Backplane.StackExchangeRedis;
+using ZiggyCreatures.Caching.Fusion.Locking.AsyncKeyed;
 using ZiggyCreatures.Caching.Fusion.Serialization.SystemTextJson;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -52,6 +53,7 @@ public static class ExtendedCacheServiceCollectionExtensions
             .AddFusionCache(cacheName)
             .WithCacheKeyPrefix($"{cacheName}:")
             .AsKeyedServiceByCacheName()
+            .WithMemoryLocker(new AsyncKeyedMemoryLocker())
             .WithOptions(opt =>
             {
                 opt.DistributedCacheCircuitBreakerDuration = settings.DistributedCacheCircuitBreakerDuration;
