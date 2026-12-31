@@ -97,7 +97,7 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.Create(provider, client.Organization, client.OrganizationKey, providerKey));
         }
 
-        return ToResult(provider, members, password, clients);
+        return ToResult(provider, providerKey, members, password, clients);
     }
 
     private async Task<ProviderSeedResult> SeedResellerAsync(ProviderOptions options, string password)
@@ -123,7 +123,7 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.CreateWithoutKey(provider, client.Organization));
         }
 
-        return ToResult(provider, members: [], password, clients);
+        return ToResult(provider, providerKey: null, members: [], password, clients);
     }
 
     private List<SeededMember> CreateMembers(ProviderOptions options, string password)
@@ -139,7 +139,7 @@ public class ProviderRecipe(
         [
             .. roster.Select((member, index) =>
             {
-                var (user, _) = UserSeeder.Create(
+                var (user, keys) = UserSeeder.Create(
                     new UserSeed
                     {
                         Email = $"{member.Login}@{options.Domain}",
@@ -148,7 +148,7 @@ public class ProviderRecipe(
                     },
                     deps.PasswordHasher,
                     deps.ManglerService);
-                return new SeededMember(user, member.Type);
+                return new SeededMember(user, keys, member.Type);
             })
         ];
     }
@@ -166,7 +166,7 @@ public class ProviderRecipe(
 
     private async Task SaveMembersAsync(Provider provider, string providerKey, List<SeededMember> members)
     {
-        foreach (var (user, type) in members)
+        foreach (var (user, _, type) in members)
         {
             // Saving a User replaces its ID, so the membership has to be built after this line.
             await userRepository.CreateAsync(user);
@@ -197,24 +197,50 @@ public class ProviderRecipe(
             var organizationKey = seeded.Credentials.OrganizationKeyB64
                 ?? throw new InvalidOperationException($"Organization {seeded.OrganizationId} has no key.");
 
-            clients.Add(new SeededClient(organization, organizationKey, seeded.OwnerEmail));
+            clients.Add(new SeededClient(organization, organizationKey, seeded.OwnerEmail, seeded.Credentials.Users));
         }
 
         return clients;
     }
 
     private static ProviderSeedResult ToResult(
-        Provider provider, List<SeededMember> members, string password, List<SeededClient> clients) =>
+        Provider provider,
+        string? providerKey,
+        List<SeededMember> members,
+        string password,
+        List<SeededClient> clients) =>
         new(
             provider.Id,
             [.. members.Select(m => new ProviderMemberSeedResult(m.User.Email, m.Type))],
             password,
-            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
+            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))],
+            SeedCredentials.ForProvider(
+                new SeededProviderKeys
+                {
+                    ProviderId = provider.Id,
+                    ProviderKeyB64 = providerKey,
+                    Clients =
+                    [
+                        .. clients.Select(c => new SeededClientKey
+                        {
+                            OrganizationId = c.Organization.Id,
+                            OrganizationKeyB64 = c.OrganizationKey
+                        })
+                    ]
+                },
+                [
+                    .. members.Select(m => SeededUserCredentials.ForUser(m.User, m.Keys)),
+                    .. clients.SelectMany(c => c.Users)
+                ]));
 
     private static int SumSeats(List<SeededClient> clients, PlanType planType) =>
         clients.Where(c => c.Organization.PlanType == planType).Sum(c => c.Organization.Seats ?? 0);
 
-    private sealed record SeededMember(User User, ProviderUserType Type);
+    private sealed record SeededMember(User User, UserKeys Keys, ProviderUserType Type);
 
-    private sealed record SeededClient(Organization Organization, string OrganizationKey, string? OwnerEmail);
+    private sealed record SeededClient(
+        Organization Organization,
+        string OrganizationKey,
+        string? OwnerEmail,
+        IReadOnlyList<SeededUserCredentials> Users);
 }

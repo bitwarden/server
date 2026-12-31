@@ -7,13 +7,15 @@ namespace Bit.Seeder.Models;
 public record SeedCredentials
 {
     /// <summary>
-    /// The organization API key credentials, or null when the run has no organization or the organization has no API access.
+    /// The organization API key credentials, or null when the run has no organization, seeds a provider, or the
+    /// organization has no API access.
     /// </summary>
     [JsonPropertyName("organizationApi")]
     public required OrganizationApiCredentials? OrganizationApi { get; init; }
 
     /// <summary>
-    /// The decrypted organization key, base64 encoded, or null when the run has no organization.
+    /// The decrypted organization key, base64 encoded, or null when the run has no organization or seeds a
+    /// provider.
     /// </summary>
     [JsonPropertyName("organizationKeyB64")]
     public required string? OrganizationKeyB64 { get; init; }
@@ -26,6 +28,12 @@ public record SeedCredentials
     /// </summary>
     [JsonPropertyName("accessTokens")]
     public required IReadOnlyList<SeededAccessToken> AccessTokens { get; init; }
+
+    /// <summary>
+    /// The keys of the provider and of each client organization, or null when the run has no provider.
+    /// </summary>
+    [JsonPropertyName("provider")]
+    public required SeededProviderKeys? Provider { get; init; }
 
     /// <summary>
     /// Copies <paramref name="users"/> and <paramref name="accessTokens"/>, so later changes to the sources do not
@@ -42,6 +50,19 @@ public record SeedCredentials
             OrganizationApi = OrganizationApiCredentials.From(organization, apiKey),
             OrganizationKeyB64 = organizationKeyB64,
             Users = [.. users],
-            AccessTokens = [.. accessTokens]
+            AccessTokens = [.. accessTokens],
+            Provider = null
+        };
+
+    internal static SeedCredentials ForProvider(
+        SeededProviderKeys provider,
+        IEnumerable<SeededUserCredentials> users) =>
+        new()
+        {
+            OrganizationApi = null,
+            OrganizationKeyB64 = null,
+            Users = [.. users],
+            AccessTokens = [],
+            Provider = provider
         };
 }
