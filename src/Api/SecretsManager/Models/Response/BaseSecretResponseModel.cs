@@ -3,6 +3,8 @@
 
 using Bit.Core.Models.Api;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
+using Bit.Core.SecretsManager.Utilities;
 
 namespace Bit.Api.SecretsManager.Models.Response;
 
@@ -10,7 +12,13 @@ public class BaseSecretResponseModel : ResponseModel
 {
     private const string _objectName = "baseSecret";
 
-    public BaseSecretResponseModel(Secret secret, string objectName = _objectName) : base(objectName)
+    /// <param name="secret">The secret to return.</param>
+    /// <param name="includeExpiration">
+    /// Whether to return the expiration date and status. Pass false while the secret expiration
+    /// feature is turned off, so both come back empty.
+    /// </param>
+    /// <param name="objectName">The name of the response object.</param>
+    public BaseSecretResponseModel(Secret secret, bool includeExpiration, string objectName = _objectName) : base(objectName)
     {
         if (secret == null)
         {
@@ -25,6 +33,12 @@ public class BaseSecretResponseModel : ResponseModel
         CreationDate = secret.CreationDate;
         RevisionDate = secret.RevisionDate;
         Projects = secret.Projects?.Select(p => new SecretResponseInnerProject(p));
+
+        if (includeExpiration)
+        {
+            ExpiresAt = secret.ExpiresAt;
+            ExpirationStatus = SecretExpiration.GetStatus(secret.ExpiresAt, DateTime.UtcNow);
+        }
     }
 
     public BaseSecretResponseModel(string objectName = _objectName) : base(objectName)
@@ -48,6 +62,16 @@ public class BaseSecretResponseModel : ResponseModel
     public DateTime CreationDate { get; set; }
 
     public DateTime RevisionDate { get; set; }
+
+    /// <summary>
+    /// The date (UTC) after which the secret is considered expired. Empty when no date is set.
+    /// </summary>
+    public DateTime? ExpiresAt { get; set; }
+
+    /// <summary>
+    /// Whether the secret is active, expiring soon or expired. Empty when no date is set.
+    /// </summary>
+    public SecretExpirationStatus? ExpirationStatus { get; set; }
 
     public IEnumerable<SecretResponseInnerProject> Projects { get; set; }
 

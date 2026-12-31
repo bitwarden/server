@@ -211,7 +211,8 @@ public class SecretVersionsController : Controller
         // A restore changes the current value of the secret, so it is audited as an edit.
         await LogSecretEventAsync(updatedSecret, EventType.Secret_Edited);
 
-        return new SecretResponseModel(updatedSecret, true, true);
+        return new SecretResponseModel(updatedSecret, true, true,
+            _featureService.IsEnabled(FeatureFlagKeys.SecretExpiration));
     }
 
     [HttpPost("secret-versions/delete")]

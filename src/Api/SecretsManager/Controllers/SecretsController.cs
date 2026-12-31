@@ -4,6 +4,7 @@
 using Bit.Api.Models.Response;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.SecretsManager.Models.Response;
+using Bit.Core;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
@@ -17,7 +18,9 @@ using Bit.Core.SecretsManager.Queries.AccessPolicies.Interfaces;
 using Bit.Core.SecretsManager.Queries.Interfaces;
 using Bit.Core.SecretsManager.Queries.Secrets.Interfaces;
 using Bit.Core.SecretsManager.Repositories;
+using Bit.Core.SecretsManager.Utilities;
 using Bit.Core.Services;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -38,6 +41,7 @@ public class SecretsController : Controller
     private readonly IUserService _userService;
     private readonly IEventService _eventService;
     private readonly IAuthorizationService _authorizationService;
+    private readonly IFeatureService _featureService;
 
     public SecretsController(
         ICurrentContext currentContext,
@@ -51,7 +55,8 @@ public class SecretsController : Controller
         ISecretAccessPoliciesUpdatesQuery secretAccessPoliciesUpdatesQuery,
         IUserService userService,
         IEventService eventService,
-        IAuthorizationService authorizationService)
+        IAuthorizationService authorizationService,
+        IFeatureService featureService)
     {
         _currentContext = currentContext;
         _projectRepository = projectRepository;
@@ -65,6 +70,7 @@ public class SecretsController : Controller
         _userService = userService;
         _eventService = eventService;
         _authorizationService = authorizationService;
+        _featureService = featureService;
     }
 
     [HttpGet("organizations/{organizationId}/secrets")]
@@ -81,14 +87,21 @@ public class SecretsController : Controller
 
         var secrets = await _secretRepository.GetManyDetailsByOrganizationIdAsync(organizationId, userId, accessClient);
 
-        return new SecretWithProjectsListResponseModel(secrets);
+        return new SecretWithProjectsListResponseModel(secrets, ExpirationEnabled);
     }
 
     [HttpPost("organizations/{organizationId}/secrets")]
     public async Task<SecretResponseModel> CreateAsync([FromRoute] Guid organizationId,
         [FromBody] SecretCreateRequestModel createRequest)
     {
+        var expirationEnabled = ExpirationEnabled;
         var secret = createRequest.ToSecret(organizationId);
+        if (!expirationEnabled)
+        {
+            // The feature is turned off, so any expiration date that was sent is left out.
+            secret.ExpiresAt = null;
+        }
+
         var authorizationResult = await _authorizationService.AuthorizeAsync(User, secret, SecretOperations.Create);
         if (!authorizationResult.Succeeded)
         {
@@ -110,11 +123,23 @@ public class SecretsController : Controller
             }
         }
 
+        if (secret.ExpiresAt.HasValue)
+        {
+            ThrowIfExpirationIsInThePast(secret.ExpiresAt.Value);
+        }
+
         var result = await _createSecretCommand.CreateAsync(secret, accessPoliciesUpdates);
 
         await LogSecretEventAsync(secret, EventType.Secret_Created);
+        if (secret.ExpiresAt.HasValue)
+        {
+            // A secret created with an expiration date also gets the expiration event,
+            // so the event log shows when the date was first set.
+            await LogSecretEventAsync(secret, EventType.Secret_ExpirationChanged);
+        }
+
         // Creating a secret means you have read & write permission.
-        return new SecretResponseModel(result, true, true);
+        return new SecretResponseModel(result, true, true, expirationEnabled);
     }
 
     [HttpGet("secrets/{id}")]
@@ -140,7 +165,7 @@ public class SecretsController : Controller
 
         await LogSecretEventAsync(secret, EventType.Secret_Retrieved);
 
-        return new SecretResponseModel(secret, access.Read, access.Write);
+        return new SecretResponseModel(secret, access.Read, access.Write, ExpirationEnabled);
     }
 
     [HttpGet("projects/{projectId}/secrets")]
@@ -158,7 +183,7 @@ public class SecretsController : Controller
 
         var secrets = await _secretRepository.GetManyDetailsByProjectIdAsync(projectId, userId, accessClient);
 
-        return new SecretWithProjectsListResponseModel(secrets);
+        return new SecretWithProjectsListResponseModel(secrets, ExpirationEnabled);
     }
 
     [HttpPut("secrets/{id}")]
@@ -190,13 +215,20 @@ public class SecretsController : Controller
             }
         }
 
+        var expirationEnabled = ExpirationEnabled;
+        var expirationChanged = expirationEnabled && ApplyExpirationChange(updatedSecret, updateRequest);
+
         var result = await _updateSecretCommand.UpdateAsync(updatedSecret, accessPoliciesUpdates,
             updateRequest.ValueChanged);
 
         await LogSecretEventAsync(secret, EventType.Secret_Edited);
+        if (expirationChanged)
+        {
+            await LogSecretEventAsync(secret, EventType.Secret_ExpirationChanged);
+        }
 
         // Updating a secret means you have read & write permission.
-        return new SecretResponseModel(result, true, true);
+        return new SecretResponseModel(result, true, true, expirationEnabled);
     }
 
     [HttpPost("secrets/delete")]
@@ -258,7 +290,8 @@ public class SecretsController : Controller
 
         await LogSecretsEventAsync(secrets, EventType.Secret_Retrieved);
 
-        var responses = secrets.Select(s => new BaseSecretResponseModel(s));
+        var includeExpiration = ExpirationEnabled;
+        var responses = secrets.Select(s => new BaseSecretResponseModel(s, includeExpiration));
         return new ListResponseModel<BaseSecretResponseModel>(responses);
     }
 
@@ -296,7 +329,47 @@ public class SecretsController : Controller
             await LogSecretsEventAsync(syncResult.Secrets, EventType.Secret_Retrieved);
         }
 
-        return new SecretsSyncResponseModel(syncResult.HasChanges, syncResult.Secrets);
+        return new SecretsSyncResponseModel(syncResult.HasChanges, syncResult.Secrets, ExpirationEnabled);
+    }
+
+    private bool ExpirationEnabled => _featureService.IsEnabled(FeatureFlagKeys.SecretExpiration);
+
+    /// <summary>
+    /// Puts the requested expiration date on the secret, but only when the caller said it changed
+    /// and it is different from the saved one. Returns true when the date was set, changed or removed.
+    /// </summary>
+    /// <remarks>
+    /// The "not in the past" check only runs for a new date. A secret that has already expired
+    /// keeps its old date and can still be edited.
+    /// </remarks>
+    private static bool ApplyExpirationChange(Secret secret, SecretUpdateRequestModel updateRequest)
+    {
+        if (!updateRequest.ExpiresAtChanged)
+        {
+            return false;
+        }
+
+        var newExpiresAt = SecretExpiration.ToUtc(updateRequest.ExpiresAt);
+        if (newExpiresAt == secret.ExpiresAt)
+        {
+            return false;
+        }
+
+        if (newExpiresAt.HasValue)
+        {
+            ThrowIfExpirationIsInThePast(newExpiresAt.Value);
+        }
+
+        secret.ExpiresAt = newExpiresAt;
+        return true;
+    }
+
+    private static void ThrowIfExpirationIsInThePast(DateTime expiresAt)
+    {
+        if (SecretExpiration.IsInThePast(expiresAt, DateTime.UtcNow))
+        {
+            throw new BadRequestException("Expiration date must be in the future.");
+        }
     }
 
     private async Task LogSecretsEventAsync(IEnumerable<Secret> secrets, EventType eventType)

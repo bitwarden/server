@@ -30,6 +30,19 @@ public class SecretUpdateRequestModel : IValidatableObject
 
     public bool ValueChanged { get; set; } = false;
 
+    /// <summary>
+    /// The new expiration date (UTC), or empty to remove it. Only used when
+    /// <see cref="ExpiresAtChanged"/> is true.
+    /// </summary>
+    public DateTime? ExpiresAt { get; set; }
+
+    /// <summary>
+    /// Tells the server that the caller wants to set or remove the expiration date. When this is false
+    /// or left out, the saved date is kept as it is, so older clients that do not know about
+    /// expiration cannot remove it by accident.
+    /// </summary>
+    public bool ExpiresAtChanged { get; set; } = false;
+
     public Secret ToSecret(Secret secret)
     {
         secret.Key = Key;

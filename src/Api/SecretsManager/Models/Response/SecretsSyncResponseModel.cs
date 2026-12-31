@@ -12,11 +12,13 @@ public class SecretsSyncResponseModel : ResponseModel
     public bool HasChanges { get; set; }
     public ListResponseModel<BaseSecretResponseModel>? Secrets { get; set; }
 
-    public SecretsSyncResponseModel(bool hasChanges, IEnumerable<Secret>? secrets, string obj = _objectName)
+    public SecretsSyncResponseModel(bool hasChanges, IEnumerable<Secret>? secrets, bool includeExpiration,
+        string obj = _objectName)
         : base(obj)
     {
         Secrets = secrets != null
-            ? new ListResponseModel<BaseSecretResponseModel>(secrets.Select(s => new BaseSecretResponseModel(s)))
+            ? new ListResponseModel<BaseSecretResponseModel>(
+                secrets.Select(s => new BaseSecretResponseModel(s, includeExpiration)))
             : null;
         HasChanges = hasChanges;
     }

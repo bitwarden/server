@@ -6,7 +6,8 @@ public class SecretResponseModel : BaseSecretResponseModel
 {
     private const string _objectName = "secret";
 
-    public SecretResponseModel(Secret secret, bool read, bool write) : base(secret, _objectName)
+    public SecretResponseModel(Secret secret, bool read, bool write, bool includeExpiration)
+        : base(secret, includeExpiration, _objectName)
     {
         Read = read;
         Write = write;

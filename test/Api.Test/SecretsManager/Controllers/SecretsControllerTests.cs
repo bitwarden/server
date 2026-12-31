@@ -2,23 +2,27 @@
 using Bit.Api.SecretsManager.Controllers;
 using Bit.Api.SecretsManager.Models.Request;
 using Bit.Api.Test.SecretsManager.Enums;
+using Bit.Core;
 using Bit.Core.Auth.Identity;
 using Bit.Core.Context;
 using Bit.Core.Enums;
 using Bit.Core.Exceptions;
 using Bit.Core.SecretsManager.Commands.Secrets.Interfaces;
 using Bit.Core.SecretsManager.Entities;
+using Bit.Core.SecretsManager.Enums;
 using Bit.Core.SecretsManager.Models.Data;
 using Bit.Core.SecretsManager.Models.Data.AccessPolicyUpdates;
 using Bit.Core.SecretsManager.Queries.AccessPolicies.Interfaces;
 using Bit.Core.SecretsManager.Queries.Interfaces;
 using Bit.Core.SecretsManager.Queries.Secrets.Interfaces;
 using Bit.Core.SecretsManager.Repositories;
+using Bit.Core.SecretsManager.Utilities;
 using Bit.Core.Services;
 using Bit.Core.Test.SecretsManager.AutoFixture.SecretsFixture;
 using Bit.Test.Common.AutoFixture;
 using Bit.Test.Common.AutoFixture.Attributes;
 using Bit.Test.Common.Helpers;
+using Bitwarden.Server.Sdk.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using NSubstitute;
@@ -552,6 +556,324 @@ public class SecretsControllerTests
         Assert.NotNull(result.Secrets);
         Assert.NotEmpty(result.Secrets.Data);
     }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateSecret_WithFutureExpiresAt_SavesDateAndLogsExpirationEvent(
+        SutProvider<SecretsController> sutProvider, SecretCreateRequestModel data, Guid organizationId, Guid userId)
+    {
+        var expiresAt = DateTime.UtcNow.AddDays(60);
+        data.ExpiresAt = expiresAt;
+        data = SetupSecretCreateRequest(sutProvider, data, organizationId);
+        SetControllerUser(sutProvider, userId);
+        EnableSecretExpiration(sutProvider);
+
+        var result = await sutProvider.Sut.CreateAsync(organizationId, data);
+
+        await sutProvider.GetDependency<ICreateSecretCommand>().Received(1)
+            .CreateAsync(Arg.Is<Secret>(s => s.ExpiresAt == expiresAt), null);
+        await AssertExpirationEventLoggedAsync(sutProvider, userId);
+        Assert.Equal(expiresAt, result.ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.Active, result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateSecret_WithoutExpiresAt_DoesNotLogExpirationEvent(
+        SutProvider<SecretsController> sutProvider, SecretCreateRequestModel data, Guid organizationId, Guid userId)
+    {
+        data.ExpiresAt = null;
+        data = SetupSecretCreateRequest(sutProvider, data, organizationId);
+        SetControllerUser(sutProvider, userId);
+        EnableSecretExpiration(sutProvider);
+
+        var result = await sutProvider.Sut.CreateAsync(organizationId, data);
+
+        await sutProvider.GetDependency<ICreateSecretCommand>().Received(1)
+            .CreateAsync(Arg.Is<Secret>(s => s.ExpiresAt == null), null);
+        await AssertExpirationEventNotLoggedAsync(sutProvider);
+        Assert.Null(result.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task CreateSecret_WithPastExpiresAt_ThrowsBadRequest(
+        SutProvider<SecretsController> sutProvider, SecretCreateRequestModel data, Guid organizationId, Guid userId)
+    {
+        data.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        data = SetupSecretCreateRequest(sutProvider, data, organizationId);
+        SetControllerUser(sutProvider, userId);
+        EnableSecretExpiration(sutProvider);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.CreateAsync(organizationId, data));
+
+        Assert.Equal("Expiration date must be in the future.", exception.Message);
+        await sutProvider.GetDependency<ICreateSecretCommand>().DidNotReceiveWithAnyArgs()
+            .CreateAsync(Arg.Any<Secret>(), Arg.Any<SecretAccessPoliciesUpdates>());
+    }
+
+    [Theory]
+    [BitAutoData(-1)]
+    [BitAutoData(60)]
+    public async Task CreateSecret_FlagOff_IgnoresExpiresAt(int daysFromNow,
+        SutProvider<SecretsController> sutProvider, SecretCreateRequestModel data, Guid organizationId, Guid userId)
+    {
+        data.ExpiresAt = DateTime.UtcNow.AddDays(daysFromNow);
+        data = SetupSecretCreateRequest(sutProvider, data, organizationId);
+        SetControllerUser(sutProvider, userId);
+
+        var result = await sutProvider.Sut.CreateAsync(organizationId, data);
+
+        await sutProvider.GetDependency<ICreateSecretCommand>().Received(1)
+            .CreateAsync(Arg.Is<Secret>(s => s.ExpiresAt == null), null);
+        await AssertExpirationEventNotLoggedAsync(sutProvider);
+        Assert.Null(result.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSecret_SetExpiresAt_SavesDateAndLogsExpirationEvent(
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        var expiresAt = DateTime.UtcNow.AddDays(10);
+        currentSecret.ExpiresAt = null;
+        data.ExpiresAt = expiresAt;
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        var result = await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == expiresAt), null, Arg.Any<bool>());
+        await AssertExpirationEventLoggedAsync(sutProvider, userId);
+        await sutProvider.GetDependency<IEventService>().Received(1).LogUserSecretsEventAsync(userId,
+            Arg.Any<IEnumerable<Secret>>(), EventType.Secret_Edited, Arg.Any<DateTime?>());
+        Assert.Equal(expiresAt, result.ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.ExpiringSoon, result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSecret_ChangeExpiresAt_SavesDateAndLogsExpirationEvent(
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        var expiresAt = DateTime.UtcNow.AddDays(120);
+        currentSecret.ExpiresAt = DateTime.UtcNow.AddDays(10);
+        data.ExpiresAt = expiresAt;
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == expiresAt), null, Arg.Any<bool>());
+        await AssertExpirationEventLoggedAsync(sutProvider, userId);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSecret_ClearExpiresAt_RemovesDateAndLogsExpirationEvent(
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        currentSecret.ExpiresAt = DateTime.UtcNow.AddDays(10);
+        data.ExpiresAt = null;
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        var result = await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == null), null, Arg.Any<bool>());
+        await AssertExpirationEventLoggedAsync(sutProvider, userId);
+        Assert.Null(result.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData(-30)]
+    [BitAutoData(30)]
+    public async Task UpdateSecret_ExpiresAtChangedFalse_KeepsSavedDateAndDoesNotLogExpirationEvent(
+        int sentDaysFromNow, SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data,
+        Secret currentSecret, Guid userId)
+    {
+        var savedDate = DateTime.UtcNow.AddDays(10);
+        currentSecret.ExpiresAt = savedDate;
+        // Whatever date is sent, even one in the past, it is not looked at without the "changed" marker.
+        data.ExpiresAt = DateTime.UtcNow.AddDays(sentDaysFromNow);
+        data.ExpiresAtChanged = false;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == savedDate), null, Arg.Any<bool>());
+        await AssertExpirationEventNotLoggedAsync(sutProvider);
+    }
+
+    [Theory]
+    [BitAutoData(-30)]
+    [BitAutoData(30)]
+    public async Task UpdateSecret_SameExpiresAtSentAsChanged_DoesNotLogExpirationEvent(int savedDaysFromNow,
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        // Covers an already expired secret too: sending back its old date is not a new date,
+        // so the edit still goes through.
+        var savedDate = DateTime.UtcNow.AddDays(savedDaysFromNow);
+        currentSecret.ExpiresAt = savedDate;
+        data.ExpiresAt = savedDate;
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == savedDate), null, Arg.Any<bool>());
+        await AssertExpirationEventNotLoggedAsync(sutProvider);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSecret_ExpiredSecretWithoutExpirationChange_Succeeds(
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        var expiredOn = DateTime.UtcNow.AddDays(-45);
+        currentSecret.ExpiresAt = expiredOn;
+        data.ExpiresAt = null;
+        data.ExpiresAtChanged = false;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        var result = await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == expiredOn && s.Value == data.Value), null,
+                Arg.Any<bool>());
+        Assert.Equal(expiredOn, result.ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.Expired, result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task UpdateSecret_NewPastExpiresAt_ThrowsBadRequest(
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        currentSecret.ExpiresAt = DateTime.UtcNow.AddDays(10);
+        data.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: true);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data));
+
+        Assert.Equal("Expiration date must be in the future.", exception.Message);
+        await sutProvider.GetDependency<IUpdateSecretCommand>().DidNotReceiveWithAnyArgs()
+            .UpdateAsync(Arg.Any<Secret>(), Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<bool>());
+    }
+
+    [Theory]
+    [BitAutoData(-30)]
+    [BitAutoData(30)]
+    public async Task UpdateSecret_FlagOff_KeepsSavedDateAndReturnsNone(int sentDaysFromNow,
+        SutProvider<SecretsController> sutProvider, SecretUpdateRequestModel data, Secret currentSecret, Guid userId)
+    {
+        var savedDate = DateTime.UtcNow.AddDays(10);
+        currentSecret.ExpiresAt = savedDate;
+        data.ExpiresAt = DateTime.UtcNow.AddDays(sentDaysFromNow);
+        data.ExpiresAtChanged = true;
+        data = SetupSecretExpirationUpdate(sutProvider, data, currentSecret, userId, flagOn: false);
+
+        var result = await sutProvider.Sut.UpdateSecretAsync(currentSecret.Id, data);
+
+        await sutProvider.GetDependency<IUpdateSecretCommand>().Received(1)
+            .UpdateAsync(Arg.Is<Secret>(s => s.ExpiresAt == savedDate), null, Arg.Any<bool>());
+        await AssertExpirationEventNotLoggedAsync(sutProvider);
+        Assert.Null(result.ExpiresAt);
+        Assert.Null(result.ExpirationStatus);
+    }
+
+    [Theory]
+    [BitAutoData(true)]
+    [BitAutoData(false)]
+    public async Task GetSecretsByOrganization_ReturnsExpirationStatusForEachSecret(bool flagOn,
+        SutProvider<SecretsController> sutProvider, Guid organizationId, Guid userId, Secret noDate, Secret active,
+        Secret expiringSoon, Secret expired)
+    {
+        noDate.ExpiresAt = null;
+        active.ExpiresAt = DateTime.UtcNow.AddDays(SecretExpiration.ExpiringSoonThresholdDays + 5);
+        expiringSoon.ExpiresAt = DateTime.UtcNow.AddDays(SecretExpiration.ExpiringSoonThresholdDays - 5);
+        expired.ExpiresAt = DateTime.UtcNow.AddDays(-5);
+        var secrets = new[] { noDate, active, expiringSoon, expired };
+        // The test data gives every secret the same id, so each one gets its own here.
+        foreach (var secret in secrets)
+        {
+            secret.Id = Guid.NewGuid();
+        }
+
+        sutProvider.GetDependency<ICurrentContext>().AccessSecretsManager(default).ReturnsForAnyArgs(true);
+        sutProvider.GetDependency<IUserService>().GetProperUserId(default).ReturnsForAnyArgs(userId);
+        sutProvider.GetDependency<ISecretRepository>().GetManyDetailsByOrganizationIdAsync(default, default, default)
+            .ReturnsForAnyArgs(secrets.Select(s => new SecretPermissionDetails { Secret = s, Read = true, Write = true }));
+        if (flagOn)
+        {
+            EnableSecretExpiration(sutProvider);
+        }
+
+        var result = (await sutProvider.Sut.ListByOrganizationAsync(organizationId)).Secrets.ToDictionary(s => s.Id);
+
+        if (!flagOn)
+        {
+            Assert.All(result.Values, s =>
+            {
+                Assert.Null(s.ExpiresAt);
+                Assert.Null(s.ExpirationStatus);
+            });
+            return;
+        }
+
+        Assert.Null(result[noDate.Id].ExpiresAt);
+        Assert.Null(result[noDate.Id].ExpirationStatus);
+        Assert.Equal(active.ExpiresAt, result[active.Id].ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.Active, result[active.Id].ExpirationStatus);
+        Assert.Equal(expiringSoon.ExpiresAt, result[expiringSoon.Id].ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.ExpiringSoon, result[expiringSoon.Id].ExpirationStatus);
+        Assert.Equal(expired.ExpiresAt, result[expired.Id].ExpiresAt);
+        Assert.Equal(SecretExpirationStatus.Expired, result[expired.Id].ExpirationStatus);
+    }
+
+    private static void EnableSecretExpiration(SutProvider<SecretsController> sutProvider) =>
+        sutProvider.GetDependency<IFeatureService>().IsEnabled(FeatureFlagKeys.SecretExpiration).Returns(true);
+
+    private static SecretUpdateRequestModel SetupSecretExpirationUpdate(SutProvider<SecretsController> sutProvider,
+        SecretUpdateRequestModel data, Secret currentSecret, Guid userId, bool flagOn)
+    {
+        data = SetupSecretUpdateRequest(data);
+        SetControllerUser(sutProvider, userId);
+        if (flagOn)
+        {
+            EnableSecretExpiration(sutProvider);
+        }
+
+        sutProvider.GetDependency<IAuthorizationService>()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Secret>(),
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>()).ReturnsForAnyArgs(AuthorizationResult.Success());
+        sutProvider.GetDependency<ISecretRepository>().GetByIdAsync(currentSecret.Id)
+            .ReturnsForAnyArgs(currentSecret);
+        // Hand back the secret the controller asked to save, so the response shows what was sent on.
+        sutProvider.GetDependency<IUpdateSecretCommand>()
+            .UpdateAsync(Arg.Any<Secret>(), Arg.Any<SecretAccessPoliciesUpdates>(), Arg.Any<bool>())
+            .Returns(callInfo => callInfo.Arg<Secret>());
+        return data;
+    }
+
+    private static Task AssertExpirationEventLoggedAsync(SutProvider<SecretsController> sutProvider, Guid userId) =>
+        sutProvider.GetDependency<IEventService>().Received(1).LogUserSecretsEventAsync(userId,
+            Arg.Any<IEnumerable<Secret>>(), EventType.Secret_ExpirationChanged, Arg.Any<DateTime?>());
+
+    private static Task AssertExpirationEventNotLoggedAsync(SutProvider<SecretsController> sutProvider) =>
+        sutProvider.GetDependency<IEventService>().DidNotReceive().LogUserSecretsEventAsync(Arg.Any<Guid>(),
+            Arg.Any<IEnumerable<Secret>>(), EventType.Secret_ExpirationChanged, Arg.Any<DateTime?>());
 
     private static (List<Guid> Ids, GetSecretsRequestModel request) BuildGetSecretsRequestModel(
         IEnumerable<Secret> data)

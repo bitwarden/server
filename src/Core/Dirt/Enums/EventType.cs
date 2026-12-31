@@ -145,6 +145,7 @@ public enum EventType : int
     Secret_Deleted = 2103,
     Secret_Permanently_Deleted = 2104,
     Secret_Restored = 2105,
+    Secret_ExpirationChanged = 2106,
 
     Project_Retrieved = 2200,
     Project_Created = 2201,

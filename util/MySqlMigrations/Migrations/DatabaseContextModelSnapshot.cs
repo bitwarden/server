@@ -3339,6 +3339,9 @@ namespace Bit.MySqlMigrations.Migrations
                     b.Property<DateTime?>("DeletedDate")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Key")
                         .HasColumnType("longtext");
 

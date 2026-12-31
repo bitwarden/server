@@ -22,6 +22,11 @@ public class Secret : ITableObject<Guid>
 
     public DateTime? DeletedDate { get; set; }
 
+    /// <summary>
+    /// Optional date (UTC) after which the secret is considered expired. Stored as plain text, not encrypted.
+    /// </summary>
+    public DateTime? ExpiresAt { get; set; }
+
     public ICollection<Project>? Projects { get; set; }
 
     public void SetNewId()
