@@ -3,7 +3,7 @@
 namespace Bit.Seeder.Options;
 
 /// <summary>
-/// Options for seeding a provider, its admin and its client organizations.
+/// Options for seeding a provider, its admin (if its type has one) and its client organizations.
 /// </summary>
 public record ProviderOptions
 {
@@ -13,7 +13,7 @@ public record ProviderOptions
     public required string Name { get; init; }
 
     /// <summary>
-    /// Email domain of the admin, whose email is "admin@{Domain}". Each client's domain is "client{n}.{Domain}".
+    /// Base email domain. The admin's email is "admin@{Domain}", and each client's domain is "client{n}.{Domain}".
     /// </summary>
     public required string Domain { get; init; }
 

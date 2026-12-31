@@ -3,6 +3,7 @@ using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
 using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
 using Bit.Infrastructure.EntityFramework.Billing.Models;
+using Bit.Seeder.Factories;
 using Bit.Seeder.Options;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.IntegrationTest.Fixtures.Hosts;
@@ -109,6 +110,41 @@ public class ProviderRecipeTests(
                 (PlanType.EnterpriseMonthly, OrganizationStatusType.Managed)
             ],
             organizations.Select(o => (o.PlanType, o.Status)));
+    }
+
+    [Fact]
+    public async Task SeedAsync_Reseller_WritesCreatedProviderWithoutBillingOrAdmin()
+    {
+        var result = await factory.SeedProviderAsync(UniqueOptions() with { Type = ProviderType.Reseller });
+
+        var provider = await factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == result.ProviderId));
+        Assert.Equal(
+            (ProviderType.Reseller, ProviderStatusType.Created, null),
+            (provider.Type, provider.Status, provider.Gateway));
+        Assert.Empty(await ReadPlansAsync(result.ProviderId));
+        Assert.False(await factory.Data.ReadAsync(db =>
+            db.ProviderUsers.AnyAsync(pu => pu.ProviderId == result.ProviderId)));
+        Assert.Null(result.AdminEmail);
+    }
+
+    [Fact]
+    public async Task SeedAsync_ResellerWithClients_LinksUnchangedOrganizationsWithoutKey()
+    {
+        var options = UniqueOptions() with { Type = ProviderType.Reseller, Clients = 2 };
+
+        var result = await factory.SeedProviderAsync(options);
+
+        var linkKeys = await factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.Where(po => po.ProviderId == result.ProviderId).Select(po => po.Key).ToListAsync());
+        Assert.Equal([null, null], linkKeys);
+
+        var organizations = await ReadClientsAsync(result.ProviderId);
+        Assert.Equal(
+            [
+                (PlanType.EnterpriseAnnually, OrganizationStatusType.Created, BillingEmailSeeder.DeriveBillingEmail($"client1.{options.Domain}")),
+                (PlanType.EnterpriseAnnually, OrganizationStatusType.Created, BillingEmailSeeder.DeriveBillingEmail($"client2.{options.Domain}"))
+            ],
+            organizations.Select(o => (o.PlanType, o.Status, o.BillingEmail)));
     }
 
     [Fact]

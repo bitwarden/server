@@ -7,7 +7,9 @@ public class ProviderArgsTests
 {
     public static TheoryData<SeatOptionCase> SeatOptionsWithoutPlan() => new()
     {
-        new() { Type = "business-unit", TeamsSeats = 25, Expected = "--teams-seats applies only to --type msp" }
+        new() { Type = "business-unit", TeamsSeats = 25, Expected = "--teams-seats applies only to --type msp" },
+        new() { Type = "reseller", TeamsSeats = 25, Expected = "--teams-seats applies only to --type msp" },
+        new() { Type = "reseller", EnterpriseSeats = 40, Expected = "--enterprise-seats does not apply to --type reseller" }
     };
 
     [Theory]
@@ -19,7 +21,8 @@ public class ProviderArgsTests
             Name = "Acme",
             Domain = "acme.example",
             Type = seatOption.Type,
-            TeamsSeats = seatOption.TeamsSeats
+            TeamsSeats = seatOption.TeamsSeats,
+            EnterpriseSeats = seatOption.EnterpriseSeats
         };
 
         var ex = Assert.Throws<ArgumentException>(args.Validate);
@@ -47,6 +50,7 @@ public class ProviderArgsTests
     {
         public required string Type { get; init; }
         public int? TeamsSeats { get; init; }
+        public int? EnterpriseSeats { get; init; }
         public required string Expected { get; init; }
     }
 }

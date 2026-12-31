@@ -4,7 +4,7 @@ using CommandDotNet;
 
 namespace Bit.SeederUtility.Commands;
 
-[Command("provider", Description = "Seed a Managed Service Provider or a Business Unit, with an admin who can log in")]
+[Command("provider", Description = "Seed a Managed Service Provider or Business Unit with an admin who can log in, or a Reseller")]
 public class ProviderCommand
 {
     [DefaultCommand]
@@ -19,8 +19,16 @@ public class ProviderCommand
             var result = await deps.CreateProviderRecipe().SeedAsync(args.ToOptions());
 
             ConsoleOutput.PrintRow("Provider", result.ProviderId);
-            ConsoleOutput.PrintRow("Admin", result.AdminEmail);
-            ConsoleOutput.PrintRow("Password", result.Password);
+            if (result.AdminEmail is not null)
+            {
+                ConsoleOutput.PrintRow("Admin", result.AdminEmail);
+            }
+
+            if (result.AdminEmail is not null || result.Clients.Count > 0)
+            {
+                ConsoleOutput.PrintRow("Password", result.Password);
+            }
+
             foreach (var client in result.Clients)
             {
                 ConsoleOutput.PrintRow("Client", $"{client.OrganizationId} {client.OwnerEmail}");

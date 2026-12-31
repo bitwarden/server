@@ -1,4 +1,5 @@
-﻿using Bit.Core.Enums;
+﻿using Bit.Core.Billing.Extensions;
+using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.Seeder.Models;
 using Bit.Seeder.Services;
@@ -23,8 +24,8 @@ internal static class ProviderSeeder
             Enabled = seed.Enabled,
             UseEvents = seed.UseEvents,
             // Unlike User and Organization, Provider carries a gateway default — preserve it when
-            // the caller supplies none, or seeded providers lose their billing surface.
-            Gateway = seed.Gateway ?? GatewayType.Stripe,
+            // the caller supplies none, or seeded providers lose their billing surface. A Reseller has none.
+            Gateway = seed.Gateway ?? (seed.Type.IsStripeSupported() ? GatewayType.Stripe : null),
             GatewayCustomerId = seed.GatewayCustomerId,
             GatewaySubscriptionId = seed.GatewaySubscriptionId
         };

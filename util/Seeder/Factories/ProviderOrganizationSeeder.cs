@@ -23,4 +23,18 @@ internal static class ProviderOrganizationSeeder
             Key = RustSdkService.WrapSymmetricKey(organizationKey, providerKey)
         };
     }
+
+    /// <summary>
+    /// Creates the link between a Reseller and a client organization. It has no key because a Reseller has no access to
+    /// its clients' Vault Data.
+    /// </summary>
+    internal static ProviderOrganization CreateWithoutKey(Provider provider, Organization organization)
+    {
+        return new ProviderOrganization
+        {
+            Id = CombGuid.Generate(),
+            ProviderId = provider.Id,
+            OrganizationId = organization.Id
+        };
+    }
 }

@@ -10,12 +10,13 @@ using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
+using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 
 namespace Bit.Seeder.Recipes;
 
 /// <summary>
-/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with a confirmed Provider Admin and
-/// optional clients.
+/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with a confirmed Provider Admin, or a
+/// Reseller, which has no members. Each can have clients.
 /// </summary>
 /// <remarks>
 /// Each client organization and each repository save commits separately. A failure partway through can leave client
@@ -35,9 +36,10 @@ public class ProviderRecipe(
     private const int _ciphersPerClient = 10;
 
     /// <summary>
-    /// Seeds the provider, its admin, its plans and its clients. An MSP has a Teams (Monthly) and an Enterprise
-    /// (Monthly) plan, and its clients alternate between them starting with Teams. A Business Unit and all its clients
-    /// have only Enterprise (Monthly). Makes no Stripe calls.
+    /// Seeds the provider and its clients, plus an admin and plans for every type except Reseller. An MSP has a Teams
+    /// (Monthly) and an Enterprise (Monthly) plan, and its clients alternate between them starting with Teams. A
+    /// Business Unit and all its clients have only Enterprise (Monthly). A Reseller's clients keep their own billing on
+    /// Enterprise (Annually). Makes no Stripe calls.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The instance is self-hosted, or a user already has the email of the admin or of a member of the first client.
@@ -60,7 +62,7 @@ public class ProviderRecipe(
             [
                 (PlanType.EnterpriseMonthly, options.EnterpriseSeatMinimum)
             ]),
-            ProviderType.Reseller => throw new InvalidOperationException("Seeding a Reseller is not supported.")
+            ProviderType.Reseller => SeedResellerAsync(options, password)
         });
     }
 
@@ -107,11 +109,33 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.Create(provider, client.Organization, client.OrganizationKey, providerKey));
         }
 
-        return new ProviderSeedResult(
-            provider.Id,
-            admin.Email,
-            password,
-            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
+        return ToResult(provider, admin.Email, password, clients);
+    }
+
+    private async Task<ProviderSeedResult> SeedResellerAsync(ProviderOptions options, string password)
+    {
+        // Clients come first so that a collision on the first one leaves the database unchanged.
+        var clients = await SeedClientsAsync(options, password, [PlanType.EnterpriseAnnually]);
+
+        var provider = ProviderSeeder.Create(
+            new ProviderSeed
+            {
+                Name = options.Name,
+                Domain = options.Domain,
+                Type = options.Type,
+                Status = ProviderStatusType.Created,
+                UseEvents = true
+            },
+            deps.ManglerService);
+        await providerRepository.CreateAsync(provider);
+
+        foreach (var client in clients)
+        {
+            await providerOrganizationRepository.CreateAsync(
+                ProviderOrganizationSeeder.CreateWithoutKey(provider, client.Organization));
+        }
+
+        return ToResult(provider, adminEmail: null, password, clients);
     }
 
     private async Task<List<SeededClient>> SeedClientsAsync(
@@ -141,6 +165,14 @@ public class ProviderRecipe(
 
         return clients;
     }
+
+    private static ProviderSeedResult ToResult(
+        Provider provider, string? adminEmail, string password, List<SeededClient> clients) =>
+        new(
+            provider.Id,
+            adminEmail,
+            password,
+            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
 
     private static int SumSeats(List<SeededClient> clients, PlanType planType) =>
         clients.Where(c => c.Organization.PlanType == planType).Sum(c => c.Organization.Seats ?? 0);

@@ -15,19 +15,19 @@ public class ProviderArgs : IArgumentModel
     [Option('n', "name", Description = "Name of provider")]
     public required string Name { get; set; }
 
-    [Option('d', "domain", Description = "Email domain for the admin, whose email is admin@<domain>. Must end with .example")]
+    [Option('d', "domain", Description = "Email domain. The admin's email is admin@<domain>, and each client's domain is client<n>.<domain>. Must end with .example")]
     public required string Domain { get; set; }
 
-    [Option("type", Description = "Provider type: msp or business-unit")]
+    [Option("type", Description = "Provider type: msp, business-unit, or reseller. A reseller has no admin and no plans.")]
     public string Type { get; set; } = "msp";
 
     [Option("teams-seats", Description = "Seat minimum of the Teams (Monthly) plan (default: 10). Only valid with --type msp.")]
     public int? TeamsSeats { get; set; }
 
-    [Option("enterprise-seats", Description = "Seat minimum of the Enterprise (Monthly) plan (default: 10)")]
+    [Option("enterprise-seats", Description = "Seat minimum of the Enterprise (Monthly) plan (default: 10). Not valid with --type reseller.")]
     public int? EnterpriseSeats { get; set; }
 
-    [Option("clients", Description = "Number of client organizations to create (default: 0). An MSP's clients alternate between Teams and Enterprise; a Business Unit's are all Enterprise.")]
+    [Option("clients", Description = "Number of client organizations to create (default: 0). An MSP's clients alternate between Teams and Enterprise; a Business Unit's or Reseller's are all Enterprise.")]
     public int? Clients { get; set; }
 
     [Option("password", Description = "Password for the admin and every client member (default: asdfasdfasdf)")]
@@ -49,6 +49,11 @@ public class ProviderArgs : IArgumentModel
         {
             throw new ArgumentException(
                 "--teams-seats applies only to --type msp. No other type has a Teams (Monthly) plan.");
+        }
+
+        if (EnterpriseSeats is not null && type == ProviderType.Reseller)
+        {
+            throw new ArgumentException("--enterprise-seats does not apply to --type reseller, which has no plans.");
         }
 
         if (TeamsSeats <= 0 || EnterpriseSeats <= 0)
@@ -77,6 +82,7 @@ public class ProviderArgs : IArgumentModel
     {
         "msp" => ProviderType.Msp,
         "business-unit" => ProviderType.BusinessUnit,
-        _ => throw new ArgumentException($"Unknown provider type '{type}'. Use: msp or business-unit")
+        "reseller" => ProviderType.Reseller,
+        _ => throw new ArgumentException($"Unknown provider type '{type}'. Use: msp, business-unit, or reseller")
     };
 }
