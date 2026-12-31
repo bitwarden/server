@@ -117,10 +117,6 @@ public class WebAuthnController : Controller
         }
 
         var credential = await _createWebAuthnLoginCredentialCommand.CreateWebAuthnLoginCredentialAsync(user, model.Name, tokenable.Options, model.DeviceResponse, model.SupportsPrf, model.EncryptedUserKey, model.EncryptedPublicKey, model.EncryptedPrivateKey);
-        if (credential == null)
-        {
-            throw new BadRequestException("Unable to complete WebAuthn registration.");
-        }
 
         return new WebAuthnCredentialResponseModel(credential, _globalSettings.WebAuthn);
     }
