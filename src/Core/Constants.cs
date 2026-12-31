@@ -250,6 +250,7 @@ public static partial class FeatureFlagKeys
     public const string P521Passkeys = "p521-passkeys";
     public const string MlDsaPasskeys = "ml-dsa-passkeys";
     public const string PostQuantumE2eCryptoM1 = "post-quantum-e2e-crypto-m1";
+    public const string PostQuantumMigrateExistingUsers = "post-quantum-migrate-existing-users";
 
     /* Mobile Team */
     public const string AndroidImportLoginsFlow = "import-logins-flow";
@@ -354,7 +355,7 @@ public static partial class FeatureFlagKeys
     public const string PamAccessConnector = "pm-42354-rotation-daemon";
 
     /// <summary>
-    /// Releases the Privileged Controls Coverage page: the <c>organizations/{orgId}/pam/governance</c> reads and the
+    /// Releases the Privileged Controls Coverage page: the <c>organizations/{orgId}/governance-coverage</c> reads and the
     /// web page that shows them. Off by default; while off, the routes return 404. Turned on at launch.
     /// </summary>
     public const string PamGovernanceCoverage = "pam-115-governance-coverage";

@@ -24,11 +24,12 @@ namespace Bit.Services.Pam.IntegrationTest;
 public class GovernanceEndpointsTests(ApiApplicationFactory factory)
     : AccessRuleIntegrationTestBase(factory, "pam-governance")
 {
-    private string GovernanceUrl => $"organizations/{Organization.Id}/pam/governance";
+    private string GovernanceUrl => $"organizations/{Organization.Id}/governance-coverage";
 
     public static TheoryData<string> Routes => new()
     {
         "summary",
+        "gating-gaps",
     };
 
     public override async Task InitializeAsync()
@@ -78,7 +79,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         return cipher;
     }
 
-    private async Task CreateRuleAsync(bool enabled, params Guid[] collectionIds)
+    private async Task<Guid> CreateRuleAsync(bool enabled, params Guid[] collectionIds)
     {
         var response = await Client.PostAsJsonAsync($"organizations/{Organization.Id}/access-rules", new
         {
@@ -88,6 +89,7 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
             collections = collectionIds,
         });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
     }
 
     private static void AssertCounts(JsonNode? node, params (string Name, int Value)[] expected)
@@ -308,5 +310,72 @@ public class GovernanceEndpointsTests(ApiApplicationFactory factory)
         AssertCounts(summary["collections"], ("total", 2), ("gated", 0), ("ungated", 2));
         AssertCounts(summary["items"], ("total", 1), ("gated", 0), ("ungated", 1), ("gapped", 0));
         AssertCounts(summary["rules"], ("enabled", 0));
+    }
+
+    [Fact]
+    public async Task GatingGaps_EmptyOrganization_IsAnEmptyList()
+    {
+        var response = await GetJsonAsync("gating-gaps");
+
+        Assert.Equal("list", response["object"]!.GetValue<string>());
+        Assert.Empty(response["data"]!.AsArray());
+        Assert.Null(response["continuationToken"]);
+    }
+
+    [Fact]
+    public async Task GatingGaps_OverRealRows_ListsOnlyTheGappedItems_AsIds()
+    {
+        var gated = await CreateCollectionAsync();
+        var bare = await CreateCollectionAsync();
+        var myItems = await CreateCollectionAsync(CollectionType.DefaultUserCollection);
+        var ruleId = await CreateRuleAsync(enabled: true, gated.Id);
+
+        await CreateCipherAsync(gated.Id);
+        await CreateCipherAsync(bare.Id);
+        await CreateCipherAsync(myItems.Id);
+        var throughShared = await CreateCipherAsync(gated.Id, bare.Id);
+        var throughMyItems = await CreateCipherAsync(gated.Id, myItems.Id);
+        var trashed = await CreateCipherAsync(gated.Id, bare.Id);
+        await Factory.GetService<ICipherRepository>()
+            .SoftDeleteByIdsOrganizationIdAsync([trashed.Id], Organization.Id);
+
+        var response = await GetJsonAsync("gating-gaps");
+
+        var gaps = response["data"]!.AsArray().Select(g => g!.AsObject()).ToList();
+        Assert.Equal(
+            new[] { throughShared.Id, throughMyItems.Id }.Order(),
+            gaps.Select(g => g["cipherId"]!.GetValue<Guid>()).Order());
+        Assert.All(gaps, gap =>
+        {
+            Assert.Equal(
+                ["cipherId", "gatedCollectionIds", "gatingRuleIds", "object", "ungatedCollectionIds"],
+                gap.Select(p => p.Key).Order(StringComparer.Ordinal));
+            Assert.Equal(gated.Id, Assert.Single(gap["gatedCollectionIds"]!.AsArray())!.GetValue<Guid>());
+            Assert.Equal(ruleId, Assert.Single(gap["gatingRuleIds"]!.AsArray())!.GetValue<Guid>());
+        });
+
+        var ungatedByCipher = gaps.ToDictionary(
+            g => g["cipherId"]!.GetValue<Guid>(),
+            g => Assert.Single(g["ungatedCollectionIds"]!.AsArray())!.GetValue<Guid>());
+        Assert.Equal(bare.Id, ungatedByCipher[throughShared.Id]);
+        Assert.Equal(myItems.Id, ungatedByCipher[throughMyItems.Id]);
+    }
+
+    [Fact]
+    public async Task GatingGaps_ItemsOnlyInDefaultUserCollections_IsAnEmptyList()
+    {
+        var gatedMyItems = await CreateCollectionAsync(CollectionType.DefaultUserCollection);
+        var bareMyItems = await CreateCollectionAsync(CollectionType.DefaultUserCollection);
+        await CreateRuleAsync(enabled: true, gatedMyItems.Id);
+
+        await CreateCipherAsync(gatedMyItems.Id);
+        await CreateCipherAsync(bareMyItems.Id);
+        await CreateCipherAsync(gatedMyItems.Id, bareMyItems.Id); // gated and ungated, but in no shared collection
+
+        var response = await GetJsonAsync("gating-gaps");
+        var summary = await GetJsonAsync("summary");
+
+        Assert.Empty(response["data"]!.AsArray());
+        AssertCounts(summary["items"], ("total", 0), ("gated", 0), ("ungated", 0), ("gapped", 0));
     }
 }

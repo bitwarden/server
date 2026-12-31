@@ -105,6 +105,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddScoped<IGovernanceInventoryLoader, GovernanceInventoryLoader>();
         services.TryAddScoped<IGetGovernanceSummaryQuery, GetGovernanceSummaryQuery>();
+        services.TryAddScoped<IListGatingGapsQuery, ListGatingGapsQuery>();
 
         return services;
     }

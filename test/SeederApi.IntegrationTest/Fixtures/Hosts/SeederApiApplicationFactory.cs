@@ -10,7 +10,9 @@ using Bit.Core.Platform.PushRegistration.Internal;
 using Bit.Core.Repositories;
 using Bit.Core.Services;
 using Bit.Infrastructure.EntityFramework.Repositories;
+using Bit.Seeder.Models;
 using Bit.Seeder.Options;
+using Bit.Seeder.Recipes;
 using Bit.Seeder.Scenes;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
@@ -226,6 +228,15 @@ public class SeederApiApplicationFactory : IAsyncLifetime
         });
 
         return result.GetProperty("folderId").GetGuid();
+    }
+
+    /// <summary>
+    /// Seeds a provider and its admin through <see cref="ProviderRecipe"/>.
+    /// </summary>
+    internal async Task<ProviderSeedResult> SeedProviderAsync(ProviderOptions options)
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await ActivatorUtilities.CreateInstance<ProviderRecipe>(scope.ServiceProvider).SeedAsync(options);
     }
 
     /// <summary>

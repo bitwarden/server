@@ -13,7 +13,7 @@ dotnet build
 dotnet run -- <command> [options]
 ```
 
-**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
+**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For the `provider` command the admin email is `admin@<domain>`. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
 
 ## Commands
 
@@ -90,6 +90,16 @@ Add `--self-hosted` when targeting a self-hosted instance; without it, premium s
 Use `--account-age-days N` to backdate the account's `CreationDate` by `N` days (default `0` = today) for scenarios that depend on account age. Only `CreationDate` is backdated; the revision dates stay at the seed time.
 
 Add `--stripe-billing` to `--subscription premium` for a premium user with a real Stripe subscription — see [Stripe billing](#stripe-billing) below.
+
+### `provider` - Seed a Managed Service Provider
+
+Creates a provider that has completed setup, with a confirmed Provider Admin who can log in to the Provider Portal. The provider has a Teams (Monthly) and an Enterprise (Monthly) plan and no clients. The command makes no Stripe calls, so the provider has no Stripe customer or subscription.
+
+```bash
+dotnet run -- provider --name "Acme MSP" --domain acme-msp.example --mangle
+```
+
+Each plan's seat minimum defaults to 10. Set them with `--teams-seats` and `--enterprise-seats`.
 
 ### `preset` - Fixture-Based Seeding
 

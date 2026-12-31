@@ -11,8 +11,8 @@ internal static class SeederEnvironmentGuardExtensions
         if (globalSettings.SelfHosted)
         {
             throw new InvalidOperationException(
-                $"{subject} cannot exist on a self-hosted instance, but this Seeder API is running in self-hosted mode " +
-                "('globalSettings:selfHosted' is true). Target a cloud Seeder API.");
+                $"{subject} cannot exist on a self-hosted instance, but the Seeder is running in self-hosted mode " +
+                "('globalSettings:selfHosted' is true). Run it against a cloud instance.");
         }
     }
 

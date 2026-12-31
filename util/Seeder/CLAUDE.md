@@ -136,12 +136,12 @@ New files under `Data/` belong in the matching subfolder (`Distributions/`, `Enu
 
 Recipes follow strict rules:
 
-1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need.
-2. A Recipe SHALL have one public entry-point name: `Seed()` when synchronous, `SeedAsync()` when it returns `Task`/`Task<T>`. Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) are async; the direct-to-database Recipes (`CollectionsRecipe`, `GroupsRecipe`, `OrganizationDomainRecipe`, `OrganizationWithUsersRecipe`) remain synchronous.
+1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need. `ProviderRecipe` saves through repositories, so it takes those repositories and the services it needs.
+2. A Recipe SHALL have one public entry-point name: `Seed()` when synchronous, `SeedAsync()` when it returns `Task`/`Task<T>`. Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) and `ProviderRecipe` are async; the direct-to-database Recipes (`CollectionsRecipe`, `GroupsRecipe`, `OrganizationDomainRecipe`, `OrganizationWithUsersRecipe`) remain synchronous.
 3. A Recipe MUST produce one cohesive result
 4. A Recipe MAY overload that entry point with different parameters
 5. A Recipe SHALL use private helper methods for internal steps
-6. A Recipe SHALL use BulkCopy for performance when creating multiple entities
+6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception: it writes a handful of rows
 7. A Pipeline-backed Recipe SHALL create entities through `RecipeOrchestrator` steps, which compose Factories
 8. A Recipe SHALL NOT expose implementation details as public methods
 
