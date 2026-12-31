@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Security.Claims;
+using System.Text;
 using AutoFixture;
 using Bit.Core.AdminConsole.Context;
 using Bit.Core.AdminConsole.Enums.Provider;
@@ -268,23 +269,23 @@ public class CoreHelpersTests
     [Theory, BitAutoData, UserCustomize]
     public void BuildIdentityClaims_BaseClaims_Success(User user, bool isPremium)
     {
-        var expected = new Dictionary<string, string>
+        var expected = new[]
         {
-            { "premium", isPremium ? "true" : "false" },
-            { JwtClaimTypes.Email, user.Email },
-            { JwtClaimTypes.EmailVerified, user.EmailVerified ? "true" : "false" },
-            { JwtClaimTypes.Name, user.Name },
-            { "sstamp", user.SecurityStamp },
-        }.ToList();
+            ("premium", isPremium ? "true" : "false", ClaimValueTypes.Boolean),
+            (JwtClaimTypes.Email, user.Email, ClaimValueTypes.String),
+            (JwtClaimTypes.EmailVerified, user.EmailVerified ? "true" : "false", ClaimValueTypes.Boolean),
+            (JwtClaimTypes.Name, user.Name, ClaimValueTypes.String),
+            ("sstamp", user.SecurityStamp, ClaimValueTypes.String),
+        };
 
         var actual = CoreHelpers.BuildIdentityClaims(user, Array.Empty<CurrentContextOrganization>(),
             Array.Empty<CurrentContextProvider>(), isPremium);
 
-        foreach (var claim in expected)
+        foreach (var (type, value, valueType) in expected)
         {
-            Assert.Contains(claim, actual);
+            Assert.Contains(actual, claim => claim.Type == type && claim.Value == value && claim.ValueType == valueType);
         }
-        Assert.Equal(expected.Count, actual.Count);
+        Assert.Equal(expected.Length, actual.Count);
     }
 
     [Theory, BitAutoData, UserCustomize]
@@ -296,10 +297,10 @@ public class CoreHelpersTests
             var org = fixture.Create<CurrentContextOrganization>();
             org.Type = organizationUserType;
 
-            var expected = new KeyValuePair<string, string>($"org{organizationUserType.ToString().ToLower()}", org.Id.ToString());
+            var expected = $"org{organizationUserType.ToString().ToLower()}";
             var actual = CoreHelpers.BuildIdentityClaims(user, new[] { org }, Array.Empty<CurrentContextProvider>(), false);
 
-            Assert.Contains(expected, actual);
+            Assert.Contains(actual, claim => claim.Type == expected && claim.Value == org.Id.ToString());
         }
     }
 
@@ -312,15 +313,13 @@ public class CoreHelpersTests
         var actual = CoreHelpers.BuildIdentityClaims(user, new[] { org }, Array.Empty<CurrentContextProvider>(), false);
         foreach (var (permitted, claimName) in org.Permissions.ClaimsMap)
         {
-            var claim = new KeyValuePair<string, string>(claimName, org.Id.ToString());
             if (permitted)
             {
-
-                Assert.Contains(claim, actual);
+                Assert.Contains(actual, claim => claim.Type == claimName && claim.Value == org.Id.ToString());
             }
             else
             {
-                Assert.DoesNotContain(claim, actual);
+                Assert.DoesNotContain(actual, claim => claim.Type == claimName && claim.Value == org.Id.ToString());
             }
         }
     }
@@ -335,8 +334,8 @@ public class CoreHelpersTests
         var actual = CoreHelpers.BuildIdentityClaims(user, [orgWithAccess, orgWithoutAccess],
             Array.Empty<CurrentContextProvider>(), false);
 
-        Assert.Contains(new KeyValuePair<string, string>("accesssecretsmanager", orgWithAccess.Id.ToString()), actual);
-        Assert.DoesNotContain(new KeyValuePair<string, string>("accesssecretsmanager", orgWithoutAccess.Id.ToString()), actual);
+        Assert.Contains(actual, claim => claim.Type == "accesssecretsmanager" && claim.Value == orgWithAccess.Id.ToString());
+        Assert.DoesNotContain(actual, claim => claim.Type == "accesssecretsmanager" && claim.Value == orgWithoutAccess.Id.ToString());
     }
 
     [Theory, BitAutoData, UserCustomize]
@@ -349,8 +348,8 @@ public class CoreHelpersTests
         var actual = CoreHelpers.BuildIdentityClaims(user, [orgWithAccess, orgWithoutAccess],
             Array.Empty<CurrentContextProvider>(), false);
 
-        Assert.Contains(new KeyValuePair<string, string>("accesspam", orgWithAccess.Id.ToString()), actual);
-        Assert.DoesNotContain(new KeyValuePair<string, string>("accesspam", orgWithoutAccess.Id.ToString()), actual);
+        Assert.Contains(actual, claim => claim.Type == "accesspam" && claim.Value == orgWithAccess.Id.ToString());
+        Assert.DoesNotContain(actual, claim => claim.Type == "accesspam" && claim.Value == orgWithoutAccess.Id.ToString());
     }
 
     [Theory, BitAutoData, UserCustomize]
@@ -390,9 +389,9 @@ public class CoreHelpersTests
         }
 
         var actual = CoreHelpers.BuildIdentityClaims(user, Array.Empty<CurrentContextOrganization>(), providers, false);
-        foreach (var claim in claims)
+        foreach (var (type, value) in claims)
         {
-            Assert.Contains(claim, actual);
+            Assert.Contains(actual, claim => claim.Type == type && claim.Value == value);
         }
     }
 

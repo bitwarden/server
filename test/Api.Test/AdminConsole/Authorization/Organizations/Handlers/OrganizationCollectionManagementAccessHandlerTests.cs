@@ -224,8 +224,7 @@ public class OrganizationCollectionManagementAccessHandlerTests
 
     private static ClaimsPrincipal BuildClaimsPrincipal(User user, CurrentContextOrganization organization)
     {
-        var claims = CoreHelpers.BuildIdentityClaims(user, [organization], [], false)
-            .Select(c => new Claim(c.Key, c.Value));
+        var claims = CoreHelpers.BuildIdentityClaims(user, [organization], [], false);
 
         var claimsPrincipal = new ClaimsPrincipal();
         claimsPrincipal.AddIdentities([new ClaimsIdentity(claims)]);
