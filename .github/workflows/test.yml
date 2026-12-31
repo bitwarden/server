@@ -50,8 +50,10 @@ jobs:
       - name: Cache cargo registry
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The Rust crate is not at the repository root, so the action cannot find it by default.
-          workspaces: "util/RustSdk/rust -> target"
+          # Rust crates are not at the repository root, so the action cannot find them by default.
+          workspaces: |
+            util/RustSdk/rust -> target
+            src/EncStringParser/rust -> target
 
       - name: Print environment
         run: |
@@ -59,6 +61,12 @@ jobs:
           nuget help | grep Version
           echo "GitHub ref: $GITHUB_REF"
           echo "GitHub event: $GITHUB_EVENT"
+
+      # EncStringParser is not referenced by any test project yet, so `dotnet test` does not pull
+      # it in transitively. Build it explicitly so CI exercises the cargo build and uniffi binding
+      # generation.
+      - name: Build EncStringParser
+        run: dotnet build src/EncStringParser
 
       # Exclude the EF migration assemblies from coverage: coverage of generated migration code has
       # no value, and instrumenting their millions of lines adds many minutes to the test run.

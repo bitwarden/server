@@ -1,0 +1,4 @@
+[toolchain]
+# Must satisfy the rust-version in bitwarden-enc-string-parser and its deps (currently 1.94.0).
+# Pinned to a known-good version rather than left to rustup default.
+channel = "1.99.0"
