@@ -37,6 +37,8 @@ dotnet run -- organization -n PolicyOrg -u 1 -d policy.example --policy singleOr
 
 Additional flags include `--region`, `--kdf-iterations`, and `--plan-type`. Run `dotnet run -- organization --help` for the full list.
 
+`--limit-collection-creation`, `--limit-collection-deletion`, `--limit-item-deletion` and `--allow-admin-collection-access` turn on the org's collection management settings, on any plan. Presets can set the same on their `organization` block; see [presets.md](../Seeder/Seeds/docs/presets.md#organization-blocks).
+
 `--region` only changes generated vault items, so it needs `-c`. It sets the name locale for login usernames, the card brands, and identity names, titles, addresses, country code and SSN format. It does not change the item mix or which companies logins use. The default is `Global`.
 
 Add `--use-pam` for an org subscribed to Privileged Access Management. No plan turns PAM on by default, so this flag is the only way to get it, and every member the run seeds is created with `AccessPam = 1`. Presets can do the same with `"usePam": true` on the preset's `organization` block.
@@ -145,7 +147,7 @@ Org presets accept `--mangle` (per-run unique IDs, emails, and identifiers, so y
 
 Provider presets accept `--mangle`, `--org-name` (override the provider name) and `--owner-email` (override the admin login email), but not `--stripe-billing` or `--no-data-protection`. They fail on a self-hosted instance, where providers cannot exist.
 
-Pass `--no-data-protection` (on `organization`, `individual` or an org or individual `preset`; SQL Server only) when another server will read the database, for example a shared DEV environment. Without it, `User.Key` and `User.MasterPassword` are protected with this machine's data-protection keys, so the seeded users can only log in on a server that holds the same keys. Use it only against DEV/QA databases that hold seeded accounts.
+Pass `--no-data-protection` (on `organization`, `individual` or an org or individual `preset`; SQL Server only) when another server will read the database, for example a shared DEV environment. Without it, `User.Key` and `User.MasterPassword` are protected with this machine's data-protection keys, so the seeded users can only log in on a server that holds the same keys. With it, the server protects the values the next time it saves the user. Use it only against DEV/QA databases that hold seeded accounts.
 
 For the full preset catalog, see [presets.md](../Seeder/Seeds/docs/presets.md).
 

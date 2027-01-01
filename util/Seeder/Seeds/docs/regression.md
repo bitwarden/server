@@ -152,6 +152,14 @@ The seeder prints these after `features.local-sso`. The org GUID is new every se
 
 No SSO API restart for a freshly seeded org — `DynamicAuthenticationSchemeProvider` caches per org GUID and resolves new ones lazily from the database.
 
+## Comparing step performance
+
+To measure what a change does to a step's speed, compare two worktrees.
+
+1. Create a baseline and an optimized worktree under `.worktrees/`. Add the same `Stopwatch` timing to `RecipeExecutor.ExecuteAsync()` in both, and make the change only in the optimized one.
+2. Seed the same preset at least three times in each, with `--mangle`. Discard the first run of each, which includes JIT warmup.
+3. Compare the times step by step.
+
 ## Known non-regressions
 
 Do not chase these.

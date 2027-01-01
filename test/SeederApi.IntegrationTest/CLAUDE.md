@@ -1,61 +1,66 @@
-# SeederApi Integration Tests - Claude Code Configuration
+# SeederApi integration tests
 
-Tests for `util/Seeder`, `util/SeederApi`, `util/SeederUtility` and `util/RustSdk`. Read `test/INTEGRATION_TEST.md` before adding or changing a test that starts the SeederApi host. `util/Seeder/CLAUDE.md` describes the code under test.
+This file holds the rules for testing `util/Seeder`, `util/SeederApi`, `util/SeederUtility` and `util/RustSdk`. Read `test/INTEGRATION_TEST.md` before you add or change a test that starts the SeederApi host.
+
+## Exceptions to the repository's test rules
+
+These rules replace what `.claude/CLAUDE.md`, `test/INTEGRATION_TEST.md` and the `writing-server-code` skill say:
+
+- **Not every feature gets a test.** [Which tests to write](#which-tests-to-write) and [Scene tests](#scene-tests) say which do.
+- **Name a new test class after the class it tests** (`CreateRosterStepTests`), and keep all of that class's tests in one file. In `Controllers/` and `Utilities/`, name it after the scenario. Older names vary; leave them.
+- **Don't use `SutProvider` or `BitAutoData`.** Build the type under test directly, and use `Substitute.For<T>()` where a dependency needs a double.
+- **A fixture implements `IAsyncLifetime`.** xUnit 2.6.6 never disposes a class fixture that implements only `IAsyncDisposable`, which the samples show.
+- **Keep the hand-built `DbContextOptions` registration** in `SeederApiApplicationFactory`. The `AddDbContext` sample fails about a tenth of this suite with "Value could not be protected."
+- **Each host configuration gets its own parameterless fixture** in `Fixtures/Hosts/`, derived from `SeederApiApplicationFactory`, not one factory class for the project.
 
 ## Where a test goes
 
-Put each test in the folder named after the top-level source folder of the code it tests (a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`). Only shared test infrastructure belongs at the project root.
+Put a test in the folder named after the top-level source folder of the code it tests: a test of `util/Seeder/Steps/CreateCiphersStep.cs` goes in `Steps/`. Only shared test infrastructure goes at the project root. Three folders are exceptions:
 
-Three folders predate this rule and keep their names: `Cli/` holds the `util/SeederUtility` argument tests, `Crypto/` holds the `util/RustSdk` tests, and `DensityModel/` holds the density tests for steps and distributions. Add to them instead of starting a second home.
+- `Cli/`: `util/SeederUtility` arguments
+- `Crypto/`: `util/RustSdk`
+- `DensityModel/`: how steps and distributions behave with a density profile
 
 ## Which tests to write
 
-- Test each rule once, at the type that owns it. When several callers share a rule, do not test it again through each caller; test only the logic a caller adds.
-- Call the method that owns the behaviour. Do not build a recipe, options object or preset only to reach it.
-- Pin a computed value with one exact assertion on the method that computes it, not with a pair of pass/fail boundary tests.
-- Do not test that an option maps to a property, that a value is copied to an entity, or that a default stays null, unless no other test fails when that default changes.
-- A Theory row must change an input the code reads. A rejection Theory asserts each row's message, so a method that always throws cannot pass.
-- When a Theory row needs more than two inputs, supply the rows from a `public static TheoryData<T>` member through `[MemberData]`, with a small case record whose properties name each input, instead of positional `[InlineData]`.
+- Test each rule once, at the type that owns it. Test a caller only for the logic it adds.
+- Call the method that owns the behaviour. Don't build a recipe, options object or preset only to reach it.
+- Pin a computed value with one exact assertion, not a pair of pass and fail boundary tests.
+- Don't test that an option maps to a property or that a value is copied to an entity. Test a default only when other code depends on it and no other test would fail if it changed.
+- A Theory row must change an input the code reads. A rejection Theory asserts each row's message, so a method that always throws can't pass.
+- When a Theory row needs more than two inputs, use `[MemberData]` with a `TheoryData<T>` of a small case record. Older `[InlineData]` rows break this rule; leave them.
 
 ## Scene tests
 
-Scenes are a test harness. Automated test runners call them to set up data. They are not end-user product endpoints, so do not test them like one.
+Automated test runners call scenes to set up data. Scenes are not product endpoints, so don't test them like one.
 
-Add a test to `Scenes/` only when the scene is complex or at risk of breaking: it computes or derives values, or it writes several entities that must agree with each other. Every other scene goes without a test.
+Test a scene only when it computes or derives values, or writes several entities that must agree. Every other scene gets no test.
 
-Do not write:
+Don't test that a scene throws or returns an error status for bad input, including an organization on the wrong plan or hosting mode. A rejection test is allowed in three cases, and it asserts what was left untouched, not only the status:
 
-- A test that asserts a request property was copied to an entity or to the response.
-- A test that asserts a scene throws, or returns an error status, for bad input. This covers missing, malformed or unknown values, and an organization on the wrong plan or hosting mode.
-
-A rejection test is allowed in three cases, and it must assert what was left untouched, not only the status:
-
-- The scene writes several entities, and the test proves none of them were written.
-- The request crosses organizations, such as a project, member or key from another organization.
+- The scene writes several entities, and the test proves that none were written.
+- The request crosses organizations, such as a key from another organization.
 - The scene would bill an account that must not be billed.
 
 ## Fixtures
 
-- A test that sends requests to the SeederApi takes a fixture from `Fixtures/Hosts/` through `IClassFixture<T>`.
-- A host with different configuration gets a new parameterless fixture there.
-- A write becomes an intent method on `SeederApiApplicationFactory`. Reads follow the next section.
-- Seed and post scenes through the fixture's methods (`PostSceneAsync`, `PostSceneRequestAsync`). A test class creates its own `HttpClient` only for a request the fixture has no method for, such as `DELETE /seed/{playId}`.
-- A fixture implements `IAsyncLifetime`. xUnit 2.6.6 never disposes a class fixture that implements only `IAsyncDisposable`, which is what the samples in `test/INTEGRATION_TEST.md` show.
-- Keep the hand-built `DbContextOptions` registration in `SeederApiApplicationFactory`. The `AddDbContext` recipe in `test/INTEGRATION_TEST.md` fails about a tenth of this suite with "Value could not be protected."
+- A test that sends requests takes a fixture from `Fixtures/Hosts/` through `IClassFixture<T>`.
+- Seed and post through the fixture's methods (`PostSceneAsync`, `PostSceneRequestAsync`). Create an `HttpClient` only for a request they don't cover, such as `DELETE /seed/{playId}`.
+- A write is an intent method on `SeederApiApplicationFactory`.
 
 ## Reading seeded rows
 
-The SeederApi writes database rows and has almost no read API, so its tests read the database. This is a written exception to the `DbContext` rule in `test/INTEGRATION_TEST.md`.
-
-- Read through `factory.Data.ReadAsync(db => …)`. Write the query inline, and extract a private method in the test class when the class uses the same read twice.
-- Return loaded results. Materialize inside the callback (`SingleAsync`, `AnyAsync`, `ToListAsync`) and `Include` any navigation the test asserts on, because the context is gone when the callback returns.
-- Do not add a read to the fixture. `SeededDataSource` holds a named read only when it has logic, goes through `POST /query`, or needs a host service, as the invite-link read does to get `Code` back unprotected. Use `POST /query` when an `IQuery` already covers the read.
-- Never write through `ReadAsync`. A write is an intent method on `SeederApiApplicationFactory`. `SaveChanges` throws inside the callback, but `ExecuteUpdate`, `ExecuteDelete` and raw SQL bypass that guard, so do not call them.
+The SeederApi has almost no read API, so its tests read the database. Use `POST /query` when an `IQuery` already covers the read. Otherwise use `ReadAsync`:
 
 ```csharp
 var provider = await _factory.Data.ReadAsync(db => db.Providers.SingleAsync(p => p.Id == providerId));
 ```
 
+- Write the query inline. When a class needs the same read twice, extract a private method in that class.
+- Load results inside the callback (`SingleAsync`, `AnyAsync`, `ToListAsync`), and `Include` any navigation the test asserts on. The context is gone when the callback returns.
+- Add a named read to `SeededDataSource` only when it has logic, goes through `POST /query`, or needs a host service.
+- Never write in the callback. `SaveChanges` throws there, but `ExecuteUpdate`, `ExecuteDelete` and raw SQL get past that guard.
+
 ## Style
 
-- Put the opening and closing tags of an XML doc `<summary>` on their own lines, never on a line with its text.
+In C# XML doc comments, put the opening and closing `<summary>` tags on their own lines.

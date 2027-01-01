@@ -33,11 +33,11 @@ The `bws` check in regression.md's `CreateMachineAccountsStep` row needs the Sec
 
 ## Seeder documentation
 
-Open each document when its row says; read `util/Seeder/CLAUDE.md` and regression.md before any seed.
+Open each document when its row says; read `util/Seeder/README.md` and regression.md before any seed.
 
 | Source                                                     | Open it when                                                                                                      |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `util/Seeder/CLAUDE.md`                                    | At the start: pipeline, step order, the regression rule                                                           |
+| `util/Seeder/README.md`                                    | At the start: pipeline and step order                                                                             |
 | `util/Seeder/Seeds/docs/regression.md`                     | Picking what to seed (changed path, preset, assertion), the Preflight services, Known non-regressions, SSO wiring |
 | `util/Seeder/Seeds/docs/verification.md`                   | Writing SQL: Q1 to Q13 and the expected values per preset                                                         |
 | `util/Seeder/Seeds/docs/access-shape.md`, `presets.md`     | The change touches `accessShape` or the preset catalog                                                            |

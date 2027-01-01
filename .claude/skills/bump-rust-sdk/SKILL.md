@@ -73,13 +73,15 @@ ships the same commit, so the open-source tarball's embedded SHA is authoritativ
    Protected Data is decryptable in the web client:
    ```bash
    cd util/SeederUtility
-   dotnet run -- organization -n SdkBumpTest -d sdk-bump-test.example -u 3 -c 10 -g 5 -o Traditional -m
-   # or a preset:  dotnet run -- seed --preset dunder-mifflin-enterprise-full --mangle
+   dotnet run -- organization -n SdkBumpTest -d sdk-bump-test.example -u 3 -c 10 -g 5 -o Traditional --mangle
+   # or a preset:  dotnet run -- preset --name qa.dunder-mifflin-enterprise-full --mangle
 
-   # SeederApi HTTP alternative — start `dotnet run` in util/SeederApi, then:
-   curl -X POST localhost:5000/seed -H 'X-Play-Id: sdk-bump-test' -H 'Content-Type: application/json' \
+   # SeederApi HTTP alternative — start `dotnet run` in util/SeederApi, and set SEEDER_USER and SEEDER_PASSWORD
+   # as the Authentication section of util/SeederApi/README.md describes, then:
+   curl -X POST localhost:5047/seed -u "$SEEDER_USER:$SEEDER_PASSWORD" \
+     -H 'X-Play-Id: sdk-bump-test' -H 'Content-Type: application/json' \
      -d '{"template":"SingleUserScene","arguments":{"email":"test@example.com","password":"<8+ char pwd>"}}'
-   curl -X DELETE localhost:5000/seed/sdk-bump-test   # cleanup
+   curl -X DELETE localhost:5047/seed/sdk-bump-test -u "$SEEDER_USER:$SEEDER_PASSWORD"   # cleanup
    ```
    Pass = seeded users log in with the fake master password (see `util/SeederUtility/README.md`),
    ciphers are decryptable in the web vault, no Seeder errors, and cleanup deletes all tracked entities.
