@@ -3,11 +3,14 @@
 
 using Bit.Api.AdminConsole.Authorization;
 using Bit.Api.AdminConsole.Authorization.Collections;
+using Bit.Api.AdminConsole.Authorization.Groups;
 using Bit.Api.AdminConsole.Authorization.Requirements;
 using Bit.Api.AdminConsole.Models.Request;
 using Bit.Api.AdminConsole.Models.Response;
 using Bit.Api.Models.Response;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
+using Bit.Core.AdminConsole.OrganizationFeatures.Groups;
 using Bit.Core.AdminConsole.OrganizationFeatures.Groups.Interfaces;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.AdminConsole.Services;
@@ -35,6 +38,8 @@ public class GroupsController : Controller
     private readonly IUserService _userService;
     private readonly IOrganizationUserRepository _organizationUserRepository;
     private readonly ICollectionRepository _collectionRepository;
+    private readonly IGroupsAuthorizationService _groupsAuthorizationService;
+    private readonly Bitwarden.Server.Sdk.Features.IFeatureService _featureService;
 
     public GroupsController(
         IGroupRepository groupRepository,
@@ -47,7 +52,9 @@ public class GroupsController : Controller
         IOrganizationAbilityCacheService organizationAbilityCacheService,
         IUserService userService,
         IOrganizationUserRepository organizationUserRepository,
-        ICollectionRepository collectionRepository)
+        ICollectionRepository collectionRepository,
+        IGroupsAuthorizationService groupsAuthorizationService,
+        Bitwarden.Server.Sdk.Features.IFeatureService featureService)
     {
         _groupRepository = groupRepository;
         _groupService = groupService;
@@ -60,6 +67,8 @@ public class GroupsController : Controller
         _userService = userService;
         _organizationUserRepository = organizationUserRepository;
         _collectionRepository = collectionRepository;
+        _groupsAuthorizationService = groupsAuthorizationService;
+        _featureService = featureService;
     }
 
     [HttpGet("{id}")]
@@ -124,8 +133,17 @@ public class GroupsController : Controller
     [Authorize<ManageGroupsRequirement>]
     public async Task<GroupResponseModel> Post([FromRoute] Guid orgId, [FromBody] GroupRequestModel model)
     {
+        if (_featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices))
+        {
+            var error = await _groupsAuthorizationService.AuthorizeCreateAsync(
+                orgId, model.Collections?.Select(c => c.Id).ToList() ?? []);
+            if (error is not null)
+            {
+                throw error.ToException();
+            }
+        }
         // Check the user has permission to grant access to the collections for the new group
-        if (model.Collections?.Any() == true)
+        else if (model.Collections?.Any() == true)
         {
             var collections = await _collectionRepository.GetManyByManyIdsAsync(model.Collections.Select(a => a.Id));
             var authorized =
@@ -148,6 +166,11 @@ public class GroupsController : Controller
     [Authorize<ManageGroupsRequirement>]
     public async Task<GroupResponseModel> Put([FromRoute] Guid orgId, Guid id, [FromBody] GroupRequestModel model)
     {
+        if (_featureService.IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices))
+        {
+            return await PutVNextAsync(orgId, id, model);
+        }
+
         var (group, currentAccess) = await _groupRepository.GetByIdWithCollectionsAsync(id);
         if (group == null || group.OrganizationId != orgId)
         {
@@ -255,5 +278,30 @@ public class GroupsController : Controller
         }
 
         await _groupService.DeleteUserAsync(group, orgUserId);
+    }
+
+    private async Task<GroupResponseModel> PutVNextAsync(Guid orgId, Guid id, GroupRequestModel model)
+    {
+        var group = await _groupRepository.GetByIdAsync(id);
+        if (group == null)
+        {
+            throw new NotFoundException();
+        }
+
+        var authorizationResult = await _groupsAuthorizationService.AuthorizeUpdateAsync(
+            orgId,
+            group,
+            model.Collections.Select(c => c.ToSelectionReadOnly()).ToList(),
+            model.Users?.ToList() ?? []);
+        if (authorizationResult.IsError)
+        {
+            throw authorizationResult.AsError.ToException();
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(orgId);
+
+        await _updateGroupCommand.UpdateGroupAsync(
+            model.ToGroup(group), organization, authorizationResult.AsSuccess, model.Users);
+        return new GroupResponseModel(group);
     }
 }

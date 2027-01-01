@@ -1,7 +1,9 @@
 ﻿using System.Security.Claims;
 using Bit.Api.AdminConsole.Authorization.Collections;
+using Bit.Api.AdminConsole.Authorization.Groups;
 using Bit.Api.AdminConsole.Controllers;
 using Bit.Api.AdminConsole.Models.Request;
+using Bit.Core;
 using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.OrganizationFeatures.Groups.Interfaces;
@@ -287,4 +289,48 @@ public class GroupsControllerTests
         await sutProvider.GetDependency<ICreateGroupCommand>().DidNotReceiveWithAnyArgs()
             .CreateGroupAsync(default, default, default, default);
     }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Post_WithNewAuthorizationEnabled_Authorized_Success(Organization organization,
+        GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
+    {
+        EnableNewAuthorization(sutProvider);
+        sutProvider.GetDependency<IOrganizationRepository>().GetByIdAsync(organization.Id).Returns(organization);
+        var postedCollectionIds = groupRequestModel.Collections.Select(c => c.Id).ToList();
+        sutProvider.GetDependency<IGroupsAuthorizationService>()
+            .AuthorizeCreateAsync(organization.Id,
+                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(postedCollectionIds)))
+            .ReturnsNull();
+
+        await sutProvider.Sut.Post(organization.Id, groupRequestModel);
+
+        await sutProvider.GetDependency<ICreateGroupCommand>().Received(1).CreateGroupAsync(
+            Arg.Is<Group>(g => g.OrganizationId == organization.Id && g.Name == groupRequestModel.Name),
+            organization,
+            Arg.Is<ICollection<CollectionAccessSelection>>(access =>
+                access.Select(a => a.Id).SequenceEqual(postedCollectionIds)),
+            groupRequestModel.Users);
+    }
+
+    [Theory]
+    [BitAutoData]
+    public async Task Post_WithNewAuthorizationEnabled_NotAuthorized_Throws(Organization organization,
+        GroupRequestModel groupRequestModel, SutProvider<GroupsController> sutProvider)
+    {
+        EnableNewAuthorization(sutProvider);
+        sutProvider.GetDependency<IGroupsAuthorizationService>()
+            .AuthorizeCreateAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(new GroupSaveNotAuthorized());
+
+        await Assert.ThrowsAsync<NotFoundException>(() => sutProvider.Sut.Post(organization.Id, groupRequestModel));
+
+        await sutProvider.GetDependency<ICreateGroupCommand>().DidNotReceiveWithAnyArgs()
+            .CreateGroupAsync(default, default, default, default);
+    }
+
+    private static void EnableNewAuthorization(SutProvider<GroupsController> sutProvider) =>
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
+            .Returns(true);
 }
