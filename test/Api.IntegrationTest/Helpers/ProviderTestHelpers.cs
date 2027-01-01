@@ -74,4 +74,21 @@ public static class ProviderTestHelpers
             Type = providerUserType
         });
     }
+
+    /// <summary>
+    /// Creates a new User account and adds it to a new provider linked to the organization.
+    /// </summary>
+    /// <returns>The email of the new user</returns>
+    public static async Task<string> CreateProviderUserWithAccountAsync(
+        ApiApplicationFactory factory,
+        Guid organizationId,
+        ProviderType providerType,
+        ProviderUserType providerUserType)
+    {
+        var email = $"integration-test{Guid.NewGuid()}@bitwarden.com";
+        await factory.LoginWithNewAccount(email);
+        var provider = await CreateProviderAndLinkToOrganizationAsync(factory, organizationId, providerType);
+        await CreateProviderUserAsync(factory, provider.Id, email, providerUserType);
+        return email;
+    }
 }

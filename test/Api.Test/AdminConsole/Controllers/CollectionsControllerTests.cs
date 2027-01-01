@@ -710,6 +710,101 @@ public class CollectionsControllerTests
     }
 
     [Theory, BitAutoData]
+    public async Task PostBulkCollectionAccess_WithNewAuthorizationEnabled_Success(
+        List<Collection> collections, Organization organization, SutProvider<CollectionsController> sutProvider)
+    {
+        collections.ForEach(c => c.OrganizationId = organization.Id);
+        var userId = Guid.NewGuid();
+        var groupId = Guid.NewGuid();
+        var model = BulkAccessModel(collections, userId, groupId);
+        IReadOnlySet<Guid> allCollectionIds = collections.Select(c => c.Id).ToHashSet();
+
+        ArrangeBulkCollectionAccessWithNewAuthorization(sutProvider, collections, model);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyUserAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(allCollectionIds);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyGroupAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(allCollectionIds);
+
+        await sutProvider.Sut.PostBulkCollectionAccess(organization.Id, model);
+
+        await sutProvider.GetDependency<IBulkAddCollectionAccessCommand>().Received(1)
+            .AddAccessAsync(
+                Arg.Is<ICollection<Collection>>(c => c.SequenceEqual(collections)),
+                Arg.Is<ICollection<CollectionAccessSelection>>(u => u.All(c => c.Id == userId && c.Manage)),
+                Arg.Is<ICollection<CollectionAccessSelection>>(g => g.All(c => c.Id == groupId && c.ReadOnly)));
+        await sutProvider.GetDependency<IAuthorizationService>().DidNotReceiveWithAnyArgs()
+            .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<IEnumerable<Collection>>(),
+                Arg.Any<IEnumerable<IAuthorizationRequirement>>());
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostBulkCollectionAccess_WithNewAuthorizationEnabled_UserAccessUnauthorizedForOneCollection_Throws(
+        List<Collection> collections, Organization organization, SutProvider<CollectionsController> sutProvider)
+    {
+        collections.ForEach(c => c.OrganizationId = organization.Id);
+        var model = BulkAccessModel(collections, Guid.NewGuid(), Guid.NewGuid());
+        IReadOnlySet<Guid> allCollectionIds = collections.Select(c => c.Id).ToHashSet();
+        IReadOnlySet<Guid> authorizedForUserAccess = collections.Skip(1).Select(c => c.Id).ToHashSet();
+
+        ArrangeBulkCollectionAccessWithNewAuthorization(sutProvider, collections, model);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyUserAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(authorizedForUserAccess);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyGroupAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(allCollectionIds);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.PostBulkCollectionAccess(organization.Id, model));
+        await sutProvider.GetDependency<IBulkAddCollectionAccessCommand>().DidNotReceiveWithAnyArgs()
+            .AddAccessAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostBulkCollectionAccess_WithNewAuthorizationEnabled_GroupAccessUnauthorizedForOneCollection_Throws(
+        List<Collection> collections, Organization organization, SutProvider<CollectionsController> sutProvider)
+    {
+        collections.ForEach(c => c.OrganizationId = organization.Id);
+        var model = BulkAccessModel(collections, Guid.NewGuid(), Guid.NewGuid());
+        IReadOnlySet<Guid> allCollectionIds = collections.Select(c => c.Id).ToHashSet();
+        IReadOnlySet<Guid> authorizedForGroupAccess = collections.Skip(1).Select(c => c.Id).ToHashSet();
+
+        ArrangeBulkCollectionAccessWithNewAuthorization(sutProvider, collections, model);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyUserAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(allCollectionIds);
+        sutProvider.GetDependency<ICollectionAuthorizationService>()
+            .AuthorizeModifyGroupAccessAsync(organization.Id, Arg.Any<IReadOnlyCollection<Guid>>())
+            .Returns(authorizedForGroupAccess);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.PostBulkCollectionAccess(organization.Id, model));
+        await sutProvider.GetDependency<IBulkAddCollectionAccessCommand>().DidNotReceiveWithAnyArgs()
+            .AddAccessAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
+    public async Task PostBulkCollectionAccess_WithNewAuthorizationEnabled_NoCollections_ThrowsNotFound(
+        Organization organization, SutProvider<CollectionsController> sutProvider)
+    {
+        var collections = new List<Collection>();
+        var model = BulkAccessModel(collections, Guid.NewGuid(), Guid.NewGuid());
+
+        ArrangeBulkCollectionAccessWithNewAuthorization(sutProvider, collections, model);
+
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => sutProvider.Sut.PostBulkCollectionAccess(organization.Id, model));
+        await sutProvider.GetDependency<ICollectionAuthorizationService>().DidNotReceiveWithAnyArgs()
+            .AuthorizeModifyUserAccessAsync(default, default);
+        await sutProvider.GetDependency<ICollectionAuthorizationService>().DidNotReceiveWithAnyArgs()
+            .AuthorizeModifyGroupAccessAsync(default, default);
+        await sutProvider.GetDependency<IBulkAddCollectionAccessCommand>().DidNotReceiveWithAnyArgs()
+            .AddAccessAsync(default, default, default);
+    }
+
+    [Theory, BitAutoData]
     public async Task Put_With_NonNullName_DoesNotPreserveExistingName(Collection existingCollection, UpdateCollectionRequestModel collectionRequest,
         SutProvider<CollectionsController> sutProvider)
     {
@@ -913,5 +1008,26 @@ public class CollectionsControllerTests
         await sutProvider.GetDependency<IProviderService>()
             .DidNotReceive()
             .LogProviderAccessToOrganizationAsync(Arg.Any<Guid>());
+    }
+
+    private static BulkCollectionAccessRequestModel BulkAccessModel(IEnumerable<Collection> collections,
+        Guid userId, Guid groupId) =>
+        new()
+        {
+            CollectionIds = collections.Select(c => c.Id).ToList(),
+            Users = new[] { new SelectionReadOnlyRequestModel { Id = userId, Manage = true } },
+            Groups = new[] { new SelectionReadOnlyRequestModel { Id = groupId, ReadOnly = true } },
+        };
+
+    private static void ArrangeBulkCollectionAccessWithNewAuthorization(
+        SutProvider<CollectionsController> sutProvider, List<Collection> collections,
+        BulkCollectionAccessRequestModel model)
+    {
+        sutProvider.GetDependency<ICollectionRepository>()
+            .GetManyByManyIdsAsync(model.CollectionIds)
+            .Returns(collections);
+        sutProvider.GetDependency<Bitwarden.Server.Sdk.Features.IFeatureService>()
+            .IsEnabled(FeatureFlagKeys.CollectionAuthorizationServices)
+            .Returns(true);
     }
 }

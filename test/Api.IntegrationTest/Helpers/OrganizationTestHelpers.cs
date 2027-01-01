@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using Bit.Api.IntegrationTest.Factories;
+using Bit.Core.AdminConsole.AbilitiesCache;
 using Bit.Core.AdminConsole.Entities;
 using Bit.Core.AdminConsole.Enums;
 using Bit.Core.AdminConsole.OrganizationFeatures.Organizations;
@@ -200,6 +201,29 @@ public static class OrganizationTestHelpers
 
         await collectionRepository.CreateAsync(collection, groups, users);
         return collection;
+    }
+
+    /// <summary>
+    /// Enables the Organization Data Ownership policy and creates the member's default collection.
+    /// Only supports one default collection per organization.
+    /// </summary>
+    public static async Task<Collection> CreateDefaultCollectionAsync(
+        ApiApplicationFactory factory, Guid organizationId, Guid organizationUserId)
+    {
+        await EnableOrganizationDataOwnershipPolicyAsync(factory, organizationId);
+        var collectionRepository = factory.GetService<ICollectionRepository>();
+        await collectionRepository.CreateDefaultCollectionsAsync(organizationId, [organizationUserId], "My Items");
+        return (await collectionRepository.GetManyByOrganizationIdAsync(organizationId))
+            .Single(c => c.Type == CollectionType.DefaultUserCollection);
+    }
+
+    /// <summary>
+    /// Saves the organization and refreshes its cached ability.
+    /// </summary>
+    public static async Task SaveOrganizationAsync(ApiApplicationFactory factory, Organization organization)
+    {
+        await factory.GetService<IOrganizationRepository>().ReplaceAsync(organization);
+        await factory.GetService<IOrganizationAbilityCacheService>().UpsertOrganizationAbilityAsync(organization);
     }
 
     /// <summary>
