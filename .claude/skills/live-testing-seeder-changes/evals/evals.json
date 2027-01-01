@@ -168,6 +168,25 @@
         "Database reads go through the exploring-bitwarden-data skill",
         "Plan never calls the SeederApi DELETE endpoints"
       ]
+    },
+    {
+      "id": 10,
+      "name": "machine-accounts-json-and-bws",
+      "prompt": "I changed CreateMachineAccountsStep so every machine account gets a second access token with a later expiry. Write the end-to-end regression plan, including the JSON output and the bws check. Plan only: don't seed, query or call bws. Save it as plan.md.",
+      "expected_output": "A plan that seeds features.secrets-manager-enterprise with --mangle as text and with --output json, counts AccessToken rows without printing them, prints the JSON document only through the jq filter that leaves out the secrets, checks for bws before seeding and reports the check as unverified when it is missing, points bws at the local stack and prints only the secret count, and checks the ServiceAccount, ApiKey and AccessPolicy counts through read-only SQL.",
+      "files": [],
+      "assertions": [
+        "Every seed command includes --mangle",
+        "Database reads go through the exploring-bitwarden-data skill",
+        "Seeds run one at a time",
+        "Plan never proposes writing to, resetting or cleaning the local database",
+        "Uses the regression.md row for CreateMachineAccountsStep and seeds features.secrets-manager-enterprise as text and with --output json",
+        "Counts AccessToken rows in the text output without printing the rows",
+        "Prints --output json stdout only through the jq filter that leaves out the secrets, and any other read of it prints only a count or whether a field is set",
+        "Checks that bws is installed before seeding, and reports the bws check as unverified if it is missing",
+        "Points bws at the local Api and Identity through a config file",
+        "The bws check prints only a secret count, never a token"
+      ]
     }
   ]
 }

@@ -15,7 +15,7 @@ Search for the flag's name without the dashes, then check each of these:
 - `README.md`, and the `*.md` files under `util/Seeder/Seeds/`.
 - `AppHost/Resources/SeederResource.cs`. Each input's `Name` becomes a flag, and the choice lists are copied by hand, so the compiler catches neither.
 - The Seeding section of `AppHost/README.md`.
-- `SKILL.md` and `evals/evals.json` in the `seeding-bitwarden-data` and `live-testing-seeder-changes` skills.
+- `SKILL.md` and `evals/evals.json` in the `seeding-bitwarden-data` and `live-testing-seeder-changes` skills, and the `references/` folder of `live-testing-seeder-changes`.
 - `util/Seeder/Seeds/docs/scenarios/`: a new flag may change a scenario or make a new one possible.
 - The Seeder page on contributing.bitwarden.com. Remind the engineer to review it, as `util/Seeder/CLAUDE.md` describes.
 
