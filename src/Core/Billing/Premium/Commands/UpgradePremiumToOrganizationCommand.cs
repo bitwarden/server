@@ -297,7 +297,8 @@ public class UpgradePremiumToOrganizationCommand(
                 [MetadataKeys.OrganizationId] = organizationId.ToString(),
                 [MetadataKeys.UserId] = string.Empty // Remove userId to unlink the subscription from User
             },
-            PaymentBehavior = usingPayPal ? PaymentBehavior.DefaultIncomplete : null
+            PaymentBehavior = usingPayPal ? PaymentBehavior.DefaultIncomplete : null,
+            Expand = ["latest_invoice"]
         };
 
         // Update the subscription in Stripe
@@ -374,6 +375,12 @@ public class UpgradePremiumToOrganizationCommand(
 
     private async Task PayInvoiceUsingPayPalAsync(Subscription subscription, Guid organizationId)
     {
+        // Stripe rejects any update to a paid invoice, and there is nothing left to collect
+        if (subscription.LatestInvoice is { Status: InvoiceStatus.Paid })
+        {
+            return;
+        }
+
         var invoice = await stripeAdapter.UpdateInvoiceAsync(subscription.LatestInvoiceId,
             new InvoiceUpdateOptions { AutoAdvance = false, Expand = ["customer"] });
 
