@@ -21,12 +21,12 @@ If it is not, stop: tell the developer to install it (`claude plugin install pla
 - Run the seeds, queries and browser checks yourself. Hand the developer a command only when the permission system blocks it.
 - Pass `--mangle` on every seed, so runs stay additive and a preset can be re-seeded.
 - The CLI prints the org ApiKey row and any AccessToken rows on stdout. Redirect stdout and stderr to separate temp files, read stdout only through the step 2 recipe, which hides those rows and masks any key-length token, and delete both files. Everything else it prints is mock data, including the master password, which is the documented default. Never print `--output json` stdout: it holds password hashes, decrypted keys and tokens that the step 2 grep does not reliably mask. Read it only as [references/cli-seeding.md](references/cli-seeding.md) describes.
-- Vault console and network output holds `access_token` URLs from the SignalR hub. Never print `browser_console_messages` or `browser_network_requests` output inline. Pass each a relative `filename:`, because the Playwright MCP refuses paths outside its allowed roots and `$RUN` is outside them. It writes the file at the root of the workspace the session started in, which can be above the checkout. Move the file into `$RUN` at once and read it only through `grep -v 'access_token'`. `.playwright-mcp/*.log` holds the same output; never `Read` or `cat` it, and step 9 deletes it.
+- Vault console and network output holds `access_token` URLs from the SignalR hub. Never print `browser_console_messages` or `browser_network_requests` output inline. Pass each `filename: .playwright-mcp/<name>.txt`, because the Playwright MCP refuses paths outside its allowed roots and `$RUN` is outside them. That folder sits at the root of the workspace the session started in, which can be above the checkout. Move the file into `$RUN` at once and read it only through `grep -v 'access_token'`. `.playwright-mcp/*.log` holds the same output; never `Read` or `cat` it, and step 9 deletes it.
 - Files under `dev/` (`.env`, `authsources.php`, `saml20-sp-remote.php`, `secrets.json`) are the developer's and gitignored. Never print values from them to the console. Show the edit; the developer applies it.
 - When reading user-secrets or a connection string, parse the one key you need with `sed -nE`; on a miss print `<not found>`, never the value. Never run `dotnet user-secrets list` unfiltered.
 - `BulkCommitter` has no transaction, so never kill a seed mid-commit. Give every `dotnet run`, `dotnet build` and `dotnet test` a 10-minute timeout: the first build compiles the Rust SDK, and the 2-minute default would kill a long seed.
 - Copy GUIDs from tool output; never retype them.
-- Keep every temp file in one folder, `RUN="${TMPDIR:-/tmp}/seeder-run"; mkdir -p "$RUN"; chmod 700 "$RUN"`. Set it at the top of each command, because shell state does not persist between calls. Before the first command, check whether that folder exists. If it does, it belongs to another run: leave it alone and use `seeder-run-<ticket or timestamp>` in its place in every command. Step 9 deletes it with one `rm -rf`, so no glob can abort the cleanup. Run scripts and loops under `bash`: the session shell may be zsh, where an unmatched glob aborts the whole command and an unquoted variable is not split into words.
+- Keep every temp file in one folder, `RUN="${TMPDIR:-/tmp}/<run-dir>"; mkdir -p "$RUN"; chmod 700 "$RUN"`. `<run-dir>` is `seeder-run`. If that folder exists before the first command, it belongs to another run: leave it alone and use `seeder-run-<ticket or timestamp>`. Choose the name once and use it in every command. Set `RUN` at the top of each command, because shell state does not persist between calls. Step 9 deletes it with one `rm -rf`, so no glob can abort the cleanup. Run scripts and loops under `bash`: the session shell may be zsh, where an unmatched glob aborts the whole command and an unquoted variable is not split into words.
 
 ## Seeder documentation
 
@@ -54,7 +54,7 @@ Open each document when its row says; read `util/Seeder/README.md` and regressio
 ### 2. Seed one preset at a time
 
 ```bash
-RUN="${TMPDIR:-/tmp}/seeder-run"; mkdir -p "$RUN"; chmod 700 "$RUN"
+RUN="${TMPDIR:-/tmp}/<run-dir>"; mkdir -p "$RUN"; chmod 700 "$RUN"
 dotnet run --project util/SeederUtility -- preset --name <name> --mangle > "$RUN/seed-<id>.out" 2> "$RUN/seed-<id>.err"; echo "exit=$?"
 grep -viE 'apikey|accesstoken' "$RUN/seed-<id>.out" | sed -E 's/[A-Za-z0-9]{30,}/<redacted>/g'
 grep -c 'AccessToken' "$RUN/seed-<id>.out"   # the count only, never the rows
