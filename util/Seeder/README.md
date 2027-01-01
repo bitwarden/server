@@ -54,7 +54,11 @@ The Seeder is organized around six core patterns, each with a specific responsib
 
 **When to use:** New bulk operations, especially with presets. Provides ultimate flexibility.
 
-**Flow**: Preset JSON → Loader → Builder → Steps (sync or async) → Executor → Context → BulkCommitter → post-commit steps
+**Flow**: Preset JSON or options → RecipeOrchestrator → PresetLoader (presets only) → RecipeBuilder → steps (sync or async) → RecipeExecutor → SeederContext → BulkCommitter → post-commit steps
+
+Provider presets don't use the Pipeline. `ProviderRecipe` reads them.
+
+BulkCopy bypasses the repository decorators that record `PlayItem` rows, so `BulkCommitter` writes those rows itself when a play ID is set.
 
 **Why this architecture wins**:
 
@@ -62,8 +66,11 @@ The Seeder is organized around six core patterns, each with a specific responsib
 - **Mix & Match**: Fixtures + generation in one preset
 - **Extensible**: Add entity types via new step implementations
 
-**Phase order (org)**: Org → OrgApiKey → Policies → ClaimedDomains → Roster → Owner (conditional) → Generator (conditional) → Users → Groups → Collections → Folders → Ciphers → CipherAttachments → CipherCollections → CipherFolders → CipherFavorites → Secrets → MachineAccounts → SecretsManagerGrants → DefaultCollections → PersonalCiphers
-**Phase order (individual)**: IndividualUser → NamedFolders → Generator → Folders → Ciphers → CipherAttachments → FolderAssignments → FavoriteAssignments
+**Step order**: steps run in the order the builder registers them.
+
+- **Organization presets**: `OrganizationPresetRegistrations.InStepOrder` orders the blocks, and the builder calls inside each `Register` order the steps in a block. `PresetLoader` adds the Stripe step last.
+- **Individual presets**: `PresetLoader` sets the order.
+- **The `organization` and `individual` commands**: `RecipeOrchestrator` sets the order.
 
 **Files**: `Pipeline/` folder
 
@@ -96,8 +103,9 @@ The Seeder is organized around six core patterns, each with a specific responsib
 - Use BulkCopy for performance optimization
 - Interact with database directly
 - Compose Factories for individual entity creation
-- **SHALL have a single public entry point** that executes the complete recipe — `Seed()` if synchronous, `SeedAsync()` if it returns a Task
-- Use method parameters (with defaults) for variations, not separate methods
+- **SHALL have one public entry-point name** that executes the complete recipe: `Seed()` if synchronous, `SeedAsync()` if it returns a Task. Overload it for a different input, as `OrganizationRecipe` does for a preset name and for options. Everything else stays private
+- Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) take one `SeederDependencies` and create entities through `RecipeOrchestrator` steps. The direct-to-database Recipes take a `DatabaseContext` and the services they need
+- `ProviderRecipe` seeds its clients through `OrganizationRecipe`. It saves the provider and its members through repositories instead of BulkCopy, because they are only a few rows
 
 **Naming:** `{DomainConcept}Recipe`, with `Seed()` when synchronous or `SeedAsync()` when async. Sharing the `SeedAsync()` name with Scenes is fine — the type suffix distinguishes the patterns.
 
@@ -168,7 +176,10 @@ Context-aware string mangling for test isolation. Adds a unique id to emails as 
 The seeder uses FFI calls to the Rust SDK for cryptographically correct encryption:
 
 ```
-CipherViewDto → encrypt_fields (field-level encryption via bitwarden_crypto) → EncryptedCipherDto → Server Format
+SeedVaultItem → CipherSeed.FromSeedItem() → {Type}CipherSeeder.Create() → CipherViewDto
+CipherViewDto → encrypt_fields, or encrypt_fields_with_cipher_key for an item with its own key → EncryptedCipherDto → Server Format
 ```
+
+`[EncryptProperty]` attributes choose the fields to encrypt. `Factories/CipherEncryption.cs` and `Models/EncryptedCipherDtoExtensions.cs` hold the code every path shares.
 
 This ensures seeded data can be decrypted and displayed in the actual Bitwarden clients.
