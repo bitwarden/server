@@ -1,8 +1,10 @@
 ﻿using System.Text.Json;
+using AutoMapper;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Organizations.Services;
 using Bit.Core.Billing.Services;
+using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Platform.Mail.Delivery;
 using Bit.Core.Platform.Push;
@@ -14,12 +16,14 @@ using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.Seeder.Recipes;
 using Bit.Seeder.Scenes;
+using Bit.Seeder.Services;
 using Bit.SeederApi.Models.Request;
 using Bit.SeederApi.Models.Response;
 using Bit.SeederApi.Services;
 using Bit.Test.Common.Helpers;
 using Duende.IdentityModel.Client;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
@@ -231,12 +235,22 @@ public class SeederApiApplicationFactory : IAsyncLifetime
     }
 
     /// <summary>
-    /// Seeds a provider and its admin through <see cref="ProviderRecipe"/>.
+    /// Seeds a provider, its admin and its clients through <see cref="ProviderRecipe"/>.
     /// </summary>
     internal async Task<ProviderSeedResult> SeedProviderAsync(ProviderOptions options)
     {
         using var scope = _factory.Services.CreateScope();
-        return await ActivatorUtilities.CreateInstance<ProviderRecipe>(scope.ServiceProvider).SeedAsync(options);
+        var services = scope.ServiceProvider;
+        var deps = new SeederDependencies(
+            services.GetRequiredService<DatabaseContext>(),
+            services.GetRequiredService<IMapper>(),
+            services.GetRequiredService<IPasswordHasher<User>>(),
+            services.GetRequiredService<IManglerService>(),
+            services.GetRequiredService<Func<ILicensingService>>(),
+            services.GetRequiredService<IAttachmentStorageService>(),
+            services.GetRequiredService<ISeederLicenseSigner>(),
+            services.GetRequiredService<ILoggerFactory>());
+        return await ActivatorUtilities.CreateInstance<ProviderRecipe>(services, deps).SeedAsync(options);
     }
 
     /// <summary>

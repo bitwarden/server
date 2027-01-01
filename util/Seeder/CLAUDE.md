@@ -50,7 +50,7 @@ The Pipeline composes steps for both fixture-based and generated seeding.
 - **SeederContext**: Shared mutable state bag (NOT thread-safe)
 - **RecipeExecutor**: Awaits steps sequentially, captures statistics, commits via BulkCommitter, then runs any post-commit steps
 - **RecipeOrchestrator**: Orchestrates recipe building and execution (from presets or options)
-- **SeederDependencies** (`Options/`): one record of the infrastructure services that `OrganizationRecipe`, `IndividualUserRecipe`, and the Orchestrator take instead of loose parameters. `ILicensingService` and the two Stripe billing services are factories: `LicensingService` throws on construction when the licensing certificate cannot be loaded, and only commands that opt into billing should build the billing DI graph. The CLI builds the record via `SeederServiceFactory.Create(...).ToDependencies()`. Add new optional services as `init` properties rather than growing the positional list.
+- **SeederDependencies** (`Options/`): one record of the infrastructure services that `OrganizationRecipe`, `IndividualUserRecipe`, `ProviderRecipe`, and the Orchestrator take instead of loose parameters. `ILicensingService` and the two Stripe billing services are factories: `LicensingService` throws on construction when the licensing certificate cannot be loaded, and only commands that opt into billing should build the billing DI graph. The CLI builds the record via `SeederServiceFactory.Create(...).ToDependencies()`. Add new optional services as `init` properties rather than growing the positional list.
 - **Play tracking**: BulkCopy bypasses the repository decorators that record `PlayItem` rows. When `SeederDependencies.PlayId` is set, `BulkCommitter` inserts them itself, right after the organization and the users, so a commit that fails later still leaves a play that can be deleted. `PresetScene` sets it; the CLI doesn't.
 - **Unmangled repeats**: with mangling off, `BulkCommitter` throws before its first insert when a seeded email already exists.
 
@@ -136,12 +136,12 @@ New files under `Data/` belong in the matching subfolder (`Distributions/`, `Enu
 
 Recipes follow strict rules:
 
-1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need. `ProviderRecipe` saves through repositories, so it takes those repositories and the services it needs.
+1. A Pipeline-backed Recipe SHALL accept `SeederDependencies` as its single constructor parameter. The direct-to-database Recipes take `DatabaseContext` and the services they need. `ProviderRecipe` seeds its clients through `OrganizationRecipe` and saves the provider through repositories, so it takes `SeederDependencies`, those repositories and `IGlobalSettings`.
 2. A Recipe SHALL have one public entry-point name: `Seed()` when synchronous, `SeedAsync()` when it returns `Task`/`Task<T>`. Pipeline-backed Recipes (`OrganizationRecipe`, `IndividualUserRecipe`) and `ProviderRecipe` are async; the direct-to-database Recipes (`CollectionsRecipe`, `GroupsRecipe`, `OrganizationDomainRecipe`, `OrganizationWithUsersRecipe`) remain synchronous.
 3. A Recipe MUST produce one cohesive result
 4. A Recipe MAY overload that entry point with different parameters
 5. A Recipe SHALL use private helper methods for internal steps
-6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception: it writes a handful of rows
+6. A Recipe SHALL use BulkCopy for performance when creating multiple entities. `ProviderRecipe` is the exception for the provider's own rows, which are a handful; its clients go through `OrganizationRecipe`
 7. A Pipeline-backed Recipe SHALL create entities through `RecipeOrchestrator` steps, which compose Factories
 8. A Recipe SHALL NOT expose implementation details as public methods
 

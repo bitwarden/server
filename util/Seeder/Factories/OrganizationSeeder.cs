@@ -1,9 +1,12 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.Billing.Enums;
 using Bit.Core.Entities;
 using Bit.Core.Enums;
 using Bit.Core.Utilities;
 using Bit.Seeder.Models;
 using Bit.Seeder.Services;
+using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
+
 namespace Bit.Seeder.Factories;
 
 internal static class OrganizationSeeder
@@ -76,6 +79,45 @@ internal static class OrganizationExtensions
         organizationUser.AccessPam = organization.UsePam;
         organizationUser.AccessSecretsManager = organization.SmSeats.HasValue;
         return organizationUser;
+    }
+
+    /// <summary>
+    /// Converts the organization into a client managed by the provider on <paramref name="managedPlanType"/>, with the
+    /// same entity changes as <c>ProviderBillingService.AddExistingOrganization</c>.
+    /// </summary>
+    internal static void ConvertToManagedClient(
+        this Organization organization, Provider provider, PlanType managedPlanType)
+    {
+        var plan = new Organization();
+        PlanFeatures.Apply(plan, managedPlanType);
+
+        organization.Plan = plan.Plan;
+        organization.PlanType = plan.PlanType;
+        organization.MaxCollections = plan.MaxCollections;
+        organization.MaxStorageGb = plan.MaxStorageGb;
+        organization.UsePolicies = plan.UsePolicies;
+        organization.UseMyItems = plan.UseMyItems;
+        organization.UseSso = plan.UseSso;
+        organization.UseOrganizationDomains = plan.UseOrganizationDomains;
+        organization.UseGroups = plan.UseGroups;
+        organization.UseEvents = plan.UseEvents;
+        organization.UseDirectory = plan.UseDirectory;
+        organization.UseTotp = plan.UseTotp;
+        organization.Use2fa = plan.Use2fa;
+        organization.UseApi = plan.UseApi;
+        organization.UseResetPassword = plan.UseResetPassword;
+        organization.SelfHost = plan.SelfHost;
+        organization.UsersGetPremium = plan.UsersGetPremium;
+        organization.UseCustomPermissions = plan.UseCustomPermissions;
+        organization.UseScim = plan.UseScim;
+        organization.UseRiskInsights = plan.UseRiskInsights;
+        organization.UseKeyConnector = plan.UseKeyConnector;
+
+        organization.BillingEmail = provider.BillingEmail!;
+        organization.GatewaySubscriptionId = null;
+        organization.ExpirationDate = null;
+        organization.MaxAutoscaleSeats = null;
+        organization.Status = OrganizationStatusType.Managed;
     }
 
     private static OrganizationUser CreateConfirmed(

@@ -1,7 +1,7 @@
 ﻿namespace Bit.Seeder.Options;
 
 /// <summary>
-/// Options for seeding a Managed Service Provider and its admin.
+/// Options for seeding a Managed Service Provider, its admin and its client organizations.
 /// </summary>
 public record ProviderOptions
 {
@@ -11,7 +11,7 @@ public record ProviderOptions
     public required string Name { get; init; }
 
     /// <summary>
-    /// Email domain of the admin, whose email is "admin@{Domain}".
+    /// Email domain of the admin, whose email is "admin@{Domain}". Each client's domain is "client{n}.{Domain}".
     /// </summary>
     public required string Domain { get; init; }
 
@@ -26,7 +26,12 @@ public record ProviderOptions
     public required int EnterpriseSeatMinimum { get; init; }
 
     /// <summary>
-    /// Password for the admin. Defaults to "asdfasdfasdf" if not specified.
+    /// Number of client organizations to seed and link to the provider.
+    /// </summary>
+    public int Clients { get; init; }
+
+    /// <summary>
+    /// Password for the admin and every client member. Defaults to "asdfasdfasdf" if not specified.
     /// </summary>
     public string? Password { get; init; }
 }

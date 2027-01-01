@@ -21,6 +21,10 @@ public class ProviderCommand
             ConsoleOutput.PrintRow("Provider", result.ProviderId);
             ConsoleOutput.PrintRow("Admin", result.AdminEmail);
             ConsoleOutput.PrintRow("Password", result.Password);
+            foreach (var client in result.Clients)
+            {
+                ConsoleOutput.PrintRow("Client", $"{client.OrganizationId} {client.OwnerEmail}");
+            }
 
             ConsoleOutput.PrintMangleMap(deps);
         }
