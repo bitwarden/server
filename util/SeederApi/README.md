@@ -10,21 +10,12 @@ development workflows, and automated test environments.
 
 ## Architecture
 
-The SeederApi consists of three main components:
-
-1. **Controllers** - HTTP endpoints for seeding, querying, and managing test data
-2. **Services** - Business logic for scene and query execution
-3. **Models** - Request/response models for API communication
-4. **Jobs** - Scheduled jobs run through JobsHostedService.
-
-### Key Components
-
-- **SeedController** (`/seed`) - Creates and destroys seeded test data
-- **QueryController** (`/query`) - Executes read-only queries against existing data
-- **InfoController** (`/alive`, `/version`) - Health check and version information
-- **SceneService** - Manages scene execution and cleanup with play ID tracking
-- **QueryService** - Executes read-only query operations
-- **Cleanup Job** - Executes every 15 minutes to delete old play data.
+- **`SeedController`** (`/seed`): runs scenes and deletes seeded data
+- **`QueryController`** (`/query`): runs read-only queries
+- **`InfoController`** (`/alive`): health check
+- **`SceneExecutor`** and **`QueryExecutor`**: find a scene or query by name and run it
+- **`DestroySceneCommand`**: deletes the data tracked under a play ID
+- **`DeleteOldPlayDataJob`**: runs every 15 minutes and deletes play data older than one day
 
 ## How To Use
 
@@ -35,15 +26,27 @@ cd util/SeederApi
 dotnet run
 ```
 
-The API will start on the configured port (typically `http://localhost:5000`).
+The API starts on `http://localhost:5047`. To run it in self-hosted mode on `http://localhost:5048`, use `dotnet run --launch-profile SeederApi-SelfHost`.
+
+### Authentication
+
+Every `/seed` and `/query` request needs Basic authentication. Without a configured account, the SeederApi returns HTTP 401.
+
+Add an account under `seederSettings.accounts` in `dev/secrets.json`, as `dev/secrets.json.example` shows, then run `setup_secrets.ps1` from `dev/` to copy it to user secrets. The examples below read the account from `SEEDER_USER` and `SEEDER_PASSWORD`:
+
+```bash
+export SEEDER_USER='<your SeederApi username>'
+export SEEDER_PASSWORD='<your SeederApi password>'
+```
 
 ### Seeding Data
 
 Send a POST request to `/seed` with a scene template name and optional arguments. Include the `X-Play-Id` header to
-track the seeded data for later cleanup. You need to set the password argument to a master password for the mock user account that is at least 8-characters. You should always use an email address with a top-level domain of example.com (see RFC 2606 — guaranteed unresolvable for more details).
+track the seeded data for later cleanup. Set `password` to a master password of at least 8 characters. Always use an `example.com` email address, a domain that RFC 2606 reserves for examples.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -60,14 +63,19 @@ curl -X POST http://localhost:5000/seed \
 ```json
 {
   "mangleMap": {
-    "test@example.com": "test+1854b016@example.com",
-    "42bcf05d-7ad0-4e27-8b53-b3b700acc664": "42bcf05d-7ad0-4e27-8b53-b3b700acc664"
+    "test@example.com": "test+1854b016@example.com"
   },
-  "result": null
+  "result": {
+    "userId": "42bcf05d-7ad0-4e27-8b53-b3b700acc664",
+    "kdf": "PBKDF2_SHA256",
+    "kdfIterations": 5000,
+    "decryptedKeyB64": "<the user's decrypted key>",
+    "apiKey": "<the user's API key>"
+  }
 }
 ```
 
-The `result` contains the data returned by the scene, and `mangleMap` contains ID mappings if ID mangling is enabled.
+The `result` contains the data returned by the scene, shortened here. `mangleMap` maps each original value, such as an email address, to its mangled one.
 Use the `X-Play-Id` header value to later destroy the seeded data.
 
 ### Preset Seed Times
@@ -91,7 +99,8 @@ Use the `X-Play-Id` header value to later destroy the seeded data.
 Send a POST request to `/query` to execute read-only queries:
 
 ```bash
-curl -X POST http://localhost:5000/query \
+curl -X POST http://localhost:5047/query \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "EmergencyAccessInviteQuery",
@@ -104,7 +113,9 @@ curl -X POST http://localhost:5000/query \
 **Response:**
 
 ```json
-["/accept-emergency?..."]
+{
+  "urls": ["/accept-emergency?..."]
+}
 ```
 
 ### Destroying Seeded Data
@@ -114,23 +125,26 @@ curl -X POST http://localhost:5000/query \
 Use the same play ID value you provided in the `X-Play-Id` header:
 
 ```bash
-curl -X DELETE http://localhost:5000/seed/test-run-123
+curl -X DELETE http://localhost:5047/seed/test-run-123 \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD"
 ```
 
 #### Delete Multiple by Play IDs
 
 ```bash
-curl -X DELETE http://localhost:5000/seed/batch \
+curl -X DELETE http://localhost:5047/seed/batch \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '["test-run-123", "test-run-456"]'
 ```
 
-#### Delete All Seeded Data
+#### Delete Old Seeded Data
 
 Deletes seeded data tagged with a play ID older than the provided date. Date is optional and defaults to 1 day prior to the current time of the request.
 
 ```bash
-curl -X DELETE http://localhost:5000/seed \
+curl -X DELETE http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '"2026-03-23T10:45:47.0690009-10:00"'
 ```
@@ -143,10 +157,10 @@ A scheduled job runs every fifteen minutes that deletes data tagged with a play 
 
 ```bash
 # Check if API is alive
-curl http://localhost:5000/alive
+curl http://localhost:5047/alive
 
 # Get API version
-curl http://localhost:5000/version
+curl http://localhost:5047/version
 ```
 
 ## Creating Scenes and Queries
@@ -160,13 +174,13 @@ The SeederApi uses the standard Bitwarden configuration system:
 
 - `appsettings.json` - Base configuration
 - `appsettings.Development.json` - Development overrides
-- `dev/secrets.json` - Local secrets (database connection strings, etc.)
-- User Secrets ID: `bitwarden-seeder-api`
+- User secrets, ID `bitwarden-seeder-api` - Local secrets (database connection strings, etc.). `dev/setup_secrets.ps1` copies them from `dev/secrets.json`.
 
 ### Required Settings
 
 The SeederApi requires the following configuration:
 
+- **Accounts** - At least one username and password under `seederSettings.accounts`; see [Authentication](#authentication)
 - **Database Connection** - Connection string to the Bitwarden database
 - **Global Settings** - Standard Bitwarden `GlobalSettings` configuration
 - **Distributed Cache** - Required for queries that read codes from the persistent distributed cache (e.g.
@@ -209,25 +223,15 @@ entities to be deleted after using the PlayId.
 -H "X-Play-Id: your-unique-identifier"
 ```
 
-The play ID can be any string that uniquely identifies your test run or session. Common patterns:
+The play ID can be any string of up to 256 characters that uniquely identifies your test run or session.
 
 ### How Play ID Tracking Works
 
-When `TestPlayIdTrackingEnabled` is enabled in GlobalSettings, the `PlayIdMiddleware`
-(see `src/SharedWeb/Utilities/PlayIdMiddleware.cs:7-23`) automatically:
+When `globalSettings:testPlayIdTrackingEnabled` is on, as it is in the SeederApi's `appsettings.json`, [`PlayIdMiddleware`](../../src/SharedWeb/Utilities/PlayIdMiddleware.cs) reads the `X-Play-Id` header and sets the play ID in `PlayIdService` for the request. The server then adds a row to the `PlayItem` table for each user, organization and provider that the request creates.
 
-1. **Extracts** the `X-Play-Id` header from incoming requests
-2. **Sets** the play ID in the `PlayIdService` for the request scope
-3. **Tracks** all entities (users, organizations, etc.) created during the request
-4. **Associates** them with the play ID in the `PlayItem` table
-5. **Enables** complete cleanup via the delete endpoints
+The [delete endpoints](#destroying-seeded-data) use those rows to delete the play's users, organizations and providers, and the rows that cascade from them. Attachment blobs, Stripe customers and migration cohorts stay.
 
-This tracking works for **any API request** that includes the `X-Play-Id` header, not just SeederApi endpoints. This means
-you can track entities created through:
-
-- **Scene executions** - Data seeded via `/seed` endpoint
-- **Regular API operations** - Users signing up, creating organizations, inviting members, etc.
-- **Integration tests** - Any HTTP requests to the Bitwarden API during test execution
+Tracking isn't limited to `/seed`. Api, Identity, Events and Scim track any request that sends the header when the setting is on for them, so a play can also include a user who signed up or an organization that was created during an integration test.
 
 `PresetScene` tracks the organization, or the provider and its client organizations, and every user of the preset it seeds, including Invited and Staged members. Deleting the play removes their database rows, but the preset's attachment blobs stay in attachment storage.
 
@@ -239,9 +243,13 @@ Without the `X-Play-Id` header, entities will not be tracked and cannot be clean
 > The SeederApi is intended for **development and testing environments only**. Never deploy this API to production
 > environments.
 
-The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, the decrypted provider key and client organization keys, the organization API key, and every seeded Secrets Manager access token. Send the request over a Secure Channel, and don't log the response body.
+Scene responses can hold credentials and decrypted keys. For example, `SingleUserScene` returns `decryptedKeyB64`, and `SingleOrganizationScene` returns `organizationKeyB64`. Send every request over a Secure Channel, and don't log response bodies.
+
+The `PresetScene` response holds the master password hash and decrypted user key of every seeded user, the decrypted organization key, the decrypted provider key and client organization keys, the organization API key, and every seeded Secrets Manager access token.
 
 ## Scene Reference
+
+This section doesn't cover every scene. For the rest, see the `Request` class of each scene in [`util/Seeder/Scenes`](../Seeder/Scenes).
 
 <details>
 <summary>Seeding a Preset</summary>
@@ -254,7 +262,8 @@ The `PresetScene` response holds the master password hash and decrypted user key
 - `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to the preset's own value, or 5,000 when it has none.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -291,7 +300,8 @@ Enum fields (`planType`, `gateway`) must be sent as their **numeric value**. In 
 below, `planType: 0` is `Free` and `gateway: 0` is `Stripe`.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -340,7 +350,8 @@ such a policy is on.
 > policy rules or side effects, so the caller sets up any other state the policy needs.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -356,27 +367,33 @@ curl -X POST http://localhost:5000/seed \
 </details>
 
 <details>
-<summary>Seeding a User with Billing Gateway Identity</summary>
+<summary>Seeding a User</summary>
 
 `SingleUserScene` seeds a standalone user. Beyond `email` and `password`, the request accepts:
 
 - `premium` — when true, marks the account premium (enables 1 GB storage and sets a premium expiration).
+- `emailVerified`: marks the email as verified. `premium` does this too.
+- `selfHosted`: with `premium`, also writes the user's premium license file. A cloud SeederApi rejects the two together.
 - `gateway`, `gatewayCustomerId`, `gatewaySubscriptionId` — billing gateway identity, so the seeded user resembles a
-  real premium cloud user linked to a Stripe (or other gateway) customer/subscription. Any field left unset leaves the
-  user's existing value unchanged.
+  real premium cloud user linked to a Stripe (or other gateway) customer/subscription.
 - `kdfIterations`: PBKDF2 iteration count, from 5,000 to 2,000,000. Defaults to 5,000 for fast seeding; use 600,000
   for production-realistic logins.
 - `enrollInEmail2Fa` — when true, enrolls the user in email two-factor authentication, delivered to the (mangled)
-  account email. The response includes `twoFactorRecoveryCode` so the recovery login flow can be tested.
+  account email.
+- `enrollInAuthenticator2Fa`: enrolls the user in authenticator app two-factor authentication. The response includes `authenticatorKey`.
+- `enrollInYubiKey2Fa`: enrolls the user in YubiKey two-factor authentication. The response includes `yubiKeyId`. Without `premium`, the YubiKey is stored and listed but can't be used to log in, like a user whose premium has lapsed.
 - `corruptPrivateKey` — when true, stores an undecryptable private key. The web Data Recovery tool only flags it
   when the user also has at least one personal cipher (seed one with `UserLoginCipherScene`).
 - `accountAgeDays` — backdates the account's creation date by this many days. Defaults to 0 (created now). Accounts
   under 24 hours old skip new device verification, so set 1 or more to test it.
 
+Enrolling in any two-factor method also returns `twoFactorRecoveryCode`, so the recovery login flow can be tested.
+
 Enum fields (`gateway`) must be sent as their **numeric value**. In the example below, `gateway: 0` is `Stripe`.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -415,7 +432,8 @@ Like the change-KDF endpoint, the scene keeps the security stamp, so a logged-in
 push notification, so the client sees the new settings after its next sync (or on its next login).
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -456,7 +474,8 @@ or an end date without the Trial group, returns HTTP 400.
 Create a user, give it 5 days left, then move the same account to an ended trial:
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -467,7 +486,8 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -478,7 +498,8 @@ curl -X POST http://localhost:5000/seed \
     }
   }'
 
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -505,7 +526,8 @@ To see seeded rules in the web vault, the organization must have `usePam: true` 
 below, `planType: 20` is `EnterpriseAnnually`.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "SingleOrganizationScene",
@@ -545,7 +567,8 @@ Any other value is accepted by the seeder, but the edit form displays it snapped
 if an admin saves the rule there.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "OrganizationAccessRuleScene",
@@ -612,7 +635,8 @@ A requester can hold only one open or approved request, or one live lease, per c
 requester, use one cipher per state.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "OrganizationHumanApprovalAccessRequestScene",
@@ -663,7 +687,8 @@ The scenes validate with the shared Seeder guards (organization, cipher) and do 
 the caller sets the rest up.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "OrganizationManagedCredentialScene",
@@ -700,7 +725,8 @@ differs from the SeederApi's configured one. The secret is a credential: it exis
 stored on the server, so do not log it.
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{
     "template": "OrganizationInviteLinkScene",
@@ -737,7 +763,8 @@ also refuses a provider-managed client, which its provider bills. The arguments 
 |                                  | `card`, `address` (default `visa`, `us`) | Test card and billing address. An address with a tax ID is refused. |
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
@@ -765,7 +792,8 @@ curl -X POST http://localhost:5000/seed \
 ```
 
 ```bash
-curl -X POST http://localhost:5000/seed \
+curl -X POST http://localhost:5047/seed \
+  -u "$SEEDER_USER:$SEEDER_PASSWORD" \
   -H "Content-Type: application/json" \
   -H "X-Play-Id: test-run-123" \
   -d '{
