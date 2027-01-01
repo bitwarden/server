@@ -1,4 +1,5 @@
 ﻿using Bit.Core.AdminConsole.Entities;
+using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Providers.Repositories;
@@ -9,11 +10,13 @@ using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
+using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 
 namespace Bit.Seeder.Recipes;
 
 /// <summary>
-/// Seeds a Managed Service Provider that has completed setup, with a confirmed Provider Admin and optional clients.
+/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with a confirmed Provider Admin, or a
+/// Reseller, which has no members. Each can have clients.
 /// </summary>
 /// <remarks>
 /// Each client organization and each repository save commits separately. A failure partway through can leave client
@@ -33,8 +36,10 @@ public class ProviderRecipe(
     private const int _ciphersPerClient = 10;
 
     /// <summary>
-    /// Seeds the provider, its admin, its Teams (Monthly) and Enterprise (Monthly) plans, and its clients, which
-    /// alternate between those plans starting with Teams. Makes no Stripe calls.
+    /// Seeds the provider and its clients, plus an admin and plans for every type except Reseller. An MSP has a Teams
+    /// (Monthly) and an Enterprise (Monthly) plan, and its clients alternate between them starting with Teams. A
+    /// Business Unit and all its clients have only Enterprise (Monthly). A Reseller's clients keep their own billing on
+    /// Enterprise (Annually). Makes no Stripe calls.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// The instance is self-hosted, or a user already has the email of the admin or of a member of the first client.
@@ -45,6 +50,25 @@ public class ProviderRecipe(
         globalSettings.ThrowIfSelfHosted("Providers");
 
         var password = options.Password ?? UserSeeder.DefaultPassword;
+
+        return await (options.Type switch
+        {
+            ProviderType.Msp => SeedBillableAsync(options, password,
+            [
+                (PlanType.TeamsMonthly, options.TeamsSeatMinimum),
+                (PlanType.EnterpriseMonthly, options.EnterpriseSeatMinimum)
+            ]),
+            ProviderType.BusinessUnit => SeedBillableAsync(options, password,
+            [
+                (PlanType.EnterpriseMonthly, options.EnterpriseSeatMinimum)
+            ]),
+            ProviderType.Reseller => SeedResellerAsync(options, password)
+        });
+    }
+
+    private async Task<ProviderSeedResult> SeedBillableAsync(
+        ProviderOptions options, string password, (PlanType PlanType, int SeatMinimum)[] plans)
+    {
         var (admin, _) = UserSeeder.Create(
             new UserSeed { Email = $"admin@{options.Domain}", Password = password },
             deps.PasswordHasher,
@@ -58,15 +82,11 @@ public class ProviderRecipe(
         }
 
         // Clients come first so that a collision on the first one leaves the database unchanged.
-        var clients = await SeedClientsAsync(options, password);
+        var clients = await SeedClientsAsync(options, password, [.. plans.Select(p => p.PlanType)]);
 
         var provider = ProviderSeeder.Create(
-            new ProviderSeed { Name = options.Name, Domain = options.Domain, UseEvents = true },
+            new ProviderSeed { Name = options.Name, Domain = options.Domain, Type = options.Type, UseEvents = true },
             deps.ManglerService);
-        var teamsPlan = ProviderPlanSeeder.Create(
-            provider, PlanType.TeamsMonthly, options.TeamsSeatMinimum, SumSeats(clients, PlanType.TeamsMonthly));
-        var enterprisePlan = ProviderPlanSeeder.Create(
-            provider, PlanType.EnterpriseMonthly, options.EnterpriseSeatMinimum, SumSeats(clients, PlanType.EnterpriseMonthly));
         var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
 
         // Saving a User replaces its ID, so the membership has to be built after this line.
@@ -75,8 +95,11 @@ public class ProviderRecipe(
 
         await providerRepository.CreateAsync(provider);
         await providerUserRepository.CreateAsync(providerUser);
-        await providerPlanRepository.CreateAsync(teamsPlan);
-        await providerPlanRepository.CreateAsync(enterprisePlan);
+        foreach (var (planType, seatMinimum) in plans)
+        {
+            await providerPlanRepository.CreateAsync(
+                ProviderPlanSeeder.Create(provider, planType, seatMinimum, SumSeats(clients, planType)));
+        }
 
         foreach (var client in clients)
         {
@@ -86,14 +109,37 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.Create(provider, client.Organization, client.OrganizationKey, providerKey));
         }
 
-        return new ProviderSeedResult(
-            provider.Id,
-            admin.Email,
-            password,
-            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
+        return ToResult(provider, admin.Email, password, clients);
     }
 
-    private async Task<List<SeededClient>> SeedClientsAsync(ProviderOptions options, string password)
+    private async Task<ProviderSeedResult> SeedResellerAsync(ProviderOptions options, string password)
+    {
+        // Clients come first so that a collision on the first one leaves the database unchanged.
+        var clients = await SeedClientsAsync(options, password, [PlanType.EnterpriseAnnually]);
+
+        var provider = ProviderSeeder.Create(
+            new ProviderSeed
+            {
+                Name = options.Name,
+                Domain = options.Domain,
+                Type = options.Type,
+                Status = ProviderStatusType.Created,
+                UseEvents = true
+            },
+            deps.ManglerService);
+        await providerRepository.CreateAsync(provider);
+
+        foreach (var client in clients)
+        {
+            await providerOrganizationRepository.CreateAsync(
+                ProviderOrganizationSeeder.CreateWithoutKey(provider, client.Organization));
+        }
+
+        return ToResult(provider, adminEmail: null, password, clients);
+    }
+
+    private async Task<List<SeededClient>> SeedClientsAsync(
+        ProviderOptions options, string password, PlanType[] planTypes)
     {
         var organizationRecipe = new OrganizationRecipe(deps);
         var clients = new List<SeededClient>();
@@ -106,7 +152,7 @@ public class ProviderRecipe(
                 Domain = $"client{number}.{options.Domain}",
                 Users = _usersPerClient,
                 Ciphers = _ciphersPerClient,
-                PlanType = number % 2 == 1 ? PlanType.TeamsMonthly : PlanType.EnterpriseMonthly,
+                PlanType = planTypes[(number - 1) % planTypes.Length],
                 Password = password
             });
             var organization = await organizationRepository.GetByIdAsync(seeded.OrganizationId)
@@ -119,6 +165,14 @@ public class ProviderRecipe(
 
         return clients;
     }
+
+    private static ProviderSeedResult ToResult(
+        Provider provider, string? adminEmail, string password, List<SeededClient> clients) =>
+        new(
+            provider.Id,
+            adminEmail,
+            password,
+            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
 
     private static int SumSeats(List<SeededClient> clients, PlanType planType) =>
         clients.Where(c => c.Organization.PlanType == planType).Sum(c => c.Organization.Seats ?? 0);

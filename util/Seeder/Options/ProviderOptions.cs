@@ -1,7 +1,9 @@
-﻿namespace Bit.Seeder.Options;
+﻿using Bit.Core.AdminConsole.Enums.Provider;
+
+namespace Bit.Seeder.Options;
 
 /// <summary>
-/// Options for seeding a Managed Service Provider, its admin and its client organizations.
+/// Options for seeding a provider, its admin (if its type has one) and its client organizations.
 /// </summary>
 public record ProviderOptions
 {
@@ -11,17 +13,22 @@ public record ProviderOptions
     public required string Name { get; init; }
 
     /// <summary>
-    /// Email domain of the admin, whose email is "admin@{Domain}". Each client's domain is "client{n}.{Domain}".
+    /// Base email domain. The admin's email is "admin@{Domain}", and each client's domain is "client{n}.{Domain}".
     /// </summary>
     public required string Domain { get; init; }
 
     /// <summary>
-    /// Seat minimum of the Teams (Monthly) plan.
+    /// Determines the provider's plans and the plan of each client.
+    /// </summary>
+    public required ProviderType Type { get; init; }
+
+    /// <summary>
+    /// Seat minimum of the Teams (Monthly) plan. Used only for an MSP.
     /// </summary>
     public required int TeamsSeatMinimum { get; init; }
 
     /// <summary>
-    /// Seat minimum of the Enterprise (Monthly) plan.
+    /// Seat minimum of the Enterprise (Monthly) plan. Used for an MSP and a Business Unit.
     /// </summary>
     public required int EnterpriseSeatMinimum { get; init; }
 

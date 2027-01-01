@@ -41,7 +41,7 @@ internal record ProviderSeed
     public bool UseEvents { get; init; }
 
     /// <summary>
-    /// Null keeps the factory default of Stripe.
+    /// Null keeps the factory default: Stripe, or no gateway for a Reseller.
     /// </summary>
     public GatewayType? Gateway { get; init; }
 
