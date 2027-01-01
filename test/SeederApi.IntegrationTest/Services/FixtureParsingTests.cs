@@ -19,7 +19,7 @@ public sealed class FixtureParsingTests
     {
         var preset = _reader.Read<SeedPreset>("presets.individual.encryption-modes");
 
-        Assert.True(preset.IsIndividual);
+        Assert.Equal(PresetKind.Individual, preset.Kind);
         Assert.Equal("encryption-modes", preset.Ciphers?.Fixture);
 
         var ciphers = _reader.Read<SeedFile>("ciphers.encryption-modes");
@@ -31,7 +31,7 @@ public sealed class FixtureParsingTests
     {
         var preset = _reader.Read<SeedPreset>("presets.qa.paper-trail-partners-team");
 
-        Assert.False(preset.IsIndividual);
+        Assert.Equal(PresetKind.Organization, preset.Kind);
         Assert.Equal("paper-trail-partners", preset.Organization?.Fixture);
         Assert.Equal("teams-annually", preset.Organization?.PlanType);
         Assert.Equal("paper-trail-partners", preset.Roster?.Fixture);
@@ -85,7 +85,7 @@ public sealed class FixtureParsingTests
     {
         var preset = _reader.Read<SeedPreset>("presets.dev.playground");
 
-        Assert.False(preset.IsIndividual);
+        Assert.Equal(PresetKind.Organization, preset.Kind);
         Assert.Equal("dev-org", preset.Organization?.Fixture);
         Assert.Equal("dev-roles", preset.Roster?.Fixture);
         Assert.Equal("dev-playground", preset.Ciphers?.Fixture);

@@ -11,6 +11,8 @@ using Bit.Seeder.Extensions;
 using Bit.Seeder.Factories;
 using Bit.Seeder.Models;
 using Bit.Seeder.Options;
+using Bit.Seeder.Pipeline;
+using Bit.Seeder.Services;
 using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 
 namespace Bit.Seeder.Recipes;
@@ -35,6 +37,47 @@ public class ProviderRecipe(
 {
     private const int _usersPerClient = 5;
     private const int _ciphersPerClient = 10;
+
+    /// <summary>
+    /// Seeds a provider from an embedded preset.
+    /// </summary>
+    /// <param name="presetName">Name of the embedded preset (e.g., "provider.msp")</param>
+    /// <param name="password">Optional password for all seeded accounts</param>
+    /// <param name="kdfIterations">Optional KDF iteration count override</param>
+    /// <param name="providerName">Optional provider name override</param>
+    /// <param name="adminEmail">Optional admin email override. Replaces the default <c>admin@&lt;domain&gt;</c> when provided.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The preset is not a valid provider preset, the instance is self-hosted, or a user already has the email of a
+    /// provider member or of a member of the first client. Nothing is written in any of these cases.
+    /// </exception>
+    public async Task<ProviderSeedResult> SeedAsync(
+        string presetName,
+        string? password = null,
+        int? kdfIterations = null,
+        string? providerName = null,
+        string? adminEmail = null)
+    {
+        var reader = new SeedReader();
+        var preset = reader.Read<SeedPreset>($"presets.{presetName}");
+        PresetValidator.Validate(preset, presetName, reader);
+
+        if (preset.Provider is not { } provider)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' is not a provider preset. Use OrganizationRecipe or IndividualUserRecipe instead.");
+        }
+
+        return await SeedAsync(new ProviderOptions
+        {
+            Name = string.IsNullOrWhiteSpace(providerName) ? provider.Name : providerName,
+            Domain = provider.Domain,
+            Type = ProviderTypeParser.Parse(provider.Type),
+            Clients = provider.Clients,
+            AdminEmail = adminEmail,
+            KdfIterations = kdfIterations ?? preset.KdfIterations ?? UserSeed.DefaultKdfIterations,
+            Password = password
+        });
+    }
 
     /// <summary>
     /// Seeds the provider and its clients, plus members and plans for every type except Reseller. An MSP has a Teams
@@ -97,7 +140,7 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.Create(provider, client.Organization, client.OrganizationKey, providerKey));
         }
 
-        return ToResult(provider, members, password, clients);
+        return ToResult(provider, providerKey, members, password, clients);
     }
 
     private async Task<ProviderSeedResult> SeedResellerAsync(ProviderOptions options, string password)
@@ -123,32 +166,36 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.CreateWithoutKey(provider, client.Organization));
         }
 
-        return ToResult(provider, members: [], password, clients);
+        return ToResult(provider, providerKey: null, members: [], password, clients);
     }
 
     private List<SeededMember> CreateMembers(ProviderOptions options, string password)
     {
-        (string Login, ProviderUserType Type)[] roster =
+        var adminEmail = string.IsNullOrWhiteSpace(options.AdminEmail) ? $"admin@{options.Domain}" : options.AdminEmail;
+        (string Email, ProviderUserType Type)[] roster =
         [
-            ("admin", ProviderUserType.ProviderAdmin),
-            .. Enumerable.Range(1, options.ExtraAdmins).Select(n => ($"admin{n}", ProviderUserType.ProviderAdmin)),
-            .. Enumerable.Range(1, options.ServiceUsers).Select(n => ($"service-user{n}", ProviderUserType.ServiceUser))
+            (adminEmail, ProviderUserType.ProviderAdmin),
+            .. Enumerable.Range(1, options.ExtraAdmins)
+                .Select(n => ($"admin{n}@{options.Domain}", ProviderUserType.ProviderAdmin)),
+            .. Enumerable.Range(1, options.ServiceUsers)
+                .Select(n => ($"service-user{n}@{options.Domain}", ProviderUserType.ServiceUser))
         ];
 
         return
         [
             .. roster.Select((member, index) =>
             {
-                var (user, _) = UserSeeder.Create(
+                var (user, keys) = UserSeeder.Create(
                     new UserSeed
                     {
-                        Email = $"{member.Login}@{options.Domain}",
+                        Email = member.Email,
                         Password = password,
+                        KdfIterations = options.KdfIterations,
                         PoolIndex = (uint)index
                     },
                     deps.PasswordHasher,
                     deps.ManglerService);
-                return new SeededMember(user, member.Type);
+                return new SeededMember(user, keys, member.Type);
             })
         ];
     }
@@ -160,13 +207,14 @@ public class ProviderRecipe(
         {
             throw new InvalidOperationException(
                 "A User with a provider member's email already exists in the database, so no rows were inserted. " +
-                "Use another --domain, or add --mangle to make every run unique.");
+                "To seed the provider again, turn on mangling: --mangle on the command line, or \"mangle\": true in the " +
+                "scene request.");
         }
     }
 
     private async Task SaveMembersAsync(Provider provider, string providerKey, List<SeededMember> members)
     {
-        foreach (var (user, type) in members)
+        foreach (var (user, _, type) in members)
         {
             // Saving a User replaces its ID, so the membership has to be built after this line.
             await userRepository.CreateAsync(user);
@@ -190,6 +238,7 @@ public class ProviderRecipe(
                 Users = _usersPerClient,
                 Ciphers = _ciphersPerClient,
                 PlanType = planTypes[(number - 1) % planTypes.Length],
+                KdfIterations = options.KdfIterations,
                 Password = password
             });
             var organization = await organizationRepository.GetByIdAsync(seeded.OrganizationId)
@@ -197,24 +246,50 @@ public class ProviderRecipe(
             var organizationKey = seeded.Credentials.OrganizationKeyB64
                 ?? throw new InvalidOperationException($"Organization {seeded.OrganizationId} has no key.");
 
-            clients.Add(new SeededClient(organization, organizationKey, seeded.OwnerEmail));
+            clients.Add(new SeededClient(organization, organizationKey, seeded.OwnerEmail, seeded.Credentials.Users));
         }
 
         return clients;
     }
 
     private static ProviderSeedResult ToResult(
-        Provider provider, List<SeededMember> members, string password, List<SeededClient> clients) =>
+        Provider provider,
+        string? providerKey,
+        List<SeededMember> members,
+        string password,
+        List<SeededClient> clients) =>
         new(
             provider.Id,
             [.. members.Select(m => new ProviderMemberSeedResult(m.User.Email, m.Type))],
             password,
-            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
+            [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))],
+            SeedCredentials.ForProvider(
+                new SeededProviderKeys
+                {
+                    ProviderId = provider.Id,
+                    ProviderKeyB64 = providerKey,
+                    Clients =
+                    [
+                        .. clients.Select(c => new SeededClientKey
+                        {
+                            OrganizationId = c.Organization.Id,
+                            OrganizationKeyB64 = c.OrganizationKey
+                        })
+                    ]
+                },
+                [
+                    .. members.Select(m => SeededUserCredentials.ForUser(m.User, m.Keys)),
+                    .. clients.SelectMany(c => c.Users)
+                ]));
 
     private static int SumSeats(List<SeededClient> clients, PlanType planType) =>
         clients.Where(c => c.Organization.PlanType == planType).Sum(c => c.Organization.Seats ?? 0);
 
-    private sealed record SeededMember(User User, ProviderUserType Type);
+    private sealed record SeededMember(User User, UserKeys Keys, ProviderUserType Type);
 
-    private sealed record SeededClient(Organization Organization, string OrganizationKey, string? OwnerEmail);
+    private sealed record SeededClient(
+        Organization Organization,
+        string OrganizationKey,
+        string? OwnerEmail,
+        IReadOnlyList<SeededUserCredentials> Users);
 }

@@ -25,11 +25,11 @@ public static class PresetCatalogService
         return new AvailableSeeds(presets, fixtures);
     }
 
-    public static bool IsIndividualPreset(string presetName)
+    public static PresetKind GetKind(string presetName)
     {
         var reader = new SeedReader();
         var preset = reader.Read<SeedPreset>($"presets.{presetName}");
-        return preset.IsIndividual;
+        return preset.Kind;
     }
 }
 

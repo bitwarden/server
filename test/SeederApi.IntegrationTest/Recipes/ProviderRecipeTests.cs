@@ -1,4 +1,5 @@
-﻿using Bit.Core.AdminConsole.Enums.Provider;
+﻿using System.Security.Cryptography;
+using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Enums;
 using Bit.Infrastructure.EntityFramework.AdminConsole.Models;
@@ -106,6 +107,37 @@ public class ProviderRecipeTests(
     }
 
     [Fact]
+    public async Task SeedAsync_WithClients_ReturnsProviderKeyThatUnwrapsEachReturnedClientKey()
+    {
+        var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 2 });
+
+        var keys = result.Credentials.Provider;
+        Assert.NotNull(keys);
+        Assert.NotNull(keys.ProviderKeyB64);
+        var wrappedKeys = await factory.Data.ReadAsync(db =>
+            db.ProviderOrganizations.Where(po => po.ProviderId == result.ProviderId)
+                .ToDictionaryAsync(po => po.OrganizationId, po => po.Key));
+        Assert.Equal(2, wrappedKeys.Count);
+        Assert.Equal(
+            wrappedKeys.ToDictionary(link => link.Key, link => Unwrap(link.Value, keys.ProviderKeyB64)),
+            keys.Clients.ToDictionary(c => c.OrganizationId, c => c.OrganizationKeyB64));
+    }
+
+    [Fact]
+    public async Task SeedAsync_WithClient_ReturnsCredentialsForEverySeededUser()
+    {
+        var options = UniqueOptions() with { Clients = 1 };
+
+        var result = await factory.SeedProviderAsync(options);
+
+        var emails = await factory.Data.ReadAsync(db =>
+            db.Users.Where(u => u.Email.EndsWith(options.Domain)).Select(u => u.Email).ToListAsync());
+        Assert.Equal(
+            emails.Order(StringComparer.Ordinal),
+            result.Credentials.Users.Select(u => u.Email).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task SeedAsync_WithClients_AllocatesSummedClientSeatsPerPlan()
     {
         var result = await factory.SeedProviderAsync(UniqueOptions() with { Clients = 3 });
@@ -201,6 +233,19 @@ public class ProviderRecipeTests(
                 .Select(po => po.OrganizationId).ToListAsync());
         return await factory.Data.ReadAsync(db =>
             db.Organizations.Where(o => linkedIds.Contains(o.Id)).OrderBy(o => o.Name).ToListAsync());
+    }
+
+    /// <summary>
+    /// Decrypts an AES256-CBC-HMAC-SHA256 string ("2.iv|data|mac") that wraps a symmetric key. The first half of the
+    /// wrapping key is its encryption key.
+    /// </summary>
+    private static string Unwrap(string wrappedKey, string wrappingKeyB64)
+    {
+        var parts = wrappedKey["2.".Length..].Split('|');
+        using var aes = Aes.Create();
+        aes.Key = Convert.FromBase64String(wrappingKeyB64)[..32];
+        return Convert.ToBase64String(
+            aes.DecryptCbc(Convert.FromBase64String(parts[1]), Convert.FromBase64String(parts[0])));
     }
 
     private static ProviderOptions UniqueOptions()

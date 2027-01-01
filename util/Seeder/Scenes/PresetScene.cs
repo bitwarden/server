@@ -10,6 +10,7 @@ using Bit.Seeder.Options;
 using Bit.Seeder.Recipes;
 using Bit.Seeder.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Bit.Seeder.Scenes;
@@ -20,6 +21,8 @@ public struct PresetSceneResult
 
     public Guid? UserId { get; init; }
 
+    public Guid? ProviderId { get; init; }
+
     public string? OwnerEmail { get; init; }
 
     public int? UsersCount { get; init; }
@@ -28,7 +31,7 @@ public struct PresetSceneResult
 
     public int? CollectionsCount { get; init; }
 
-    public int CiphersCount { get; init; }
+    public int? CiphersCount { get; init; }
 
     public int? FoldersCount { get; init; }
 
@@ -36,12 +39,12 @@ public struct PresetSceneResult
 }
 
 /// <summary>
-/// Seeds one embedded preset, either an organization preset or an individual-user preset, and returns the
+/// Seeds one embedded preset, which can be an organization, individual-user or provider preset, and returns the
 /// identifiers, entity counts, login credentials and decrypted keys of what it created.
 /// </summary>
 /// <remarks>
-/// Inside a play, it also writes a <see cref="PlayItem"/> for the organization and for every seeded user,
-/// including Invited and Staged members, so that deleting the play removes them.
+/// Inside a play, it also writes a <see cref="PlayItem"/> for the provider, for each organization and for every seeded
+/// user, including Invited and Staged members, so that deleting the play removes them.
 /// </remarks>
 public class PresetScene(
     DatabaseContext db,
@@ -51,7 +54,8 @@ public class PresetScene(
     IAttachmentStorageService attachmentStorageService,
     ISeederLicenseSigner licenseSigner,
     IPlayIdService playIdService,
-    ILoggerFactory loggerFactory) : IScene<PresetScene.Request, PresetSceneResult>
+    ILoggerFactory loggerFactory,
+    IServiceProvider services) : IScene<PresetScene.Request, PresetSceneResult>
 {
     public class Request
     {
@@ -93,9 +97,12 @@ public class PresetScene(
             PlayId = playIdService.InPlay(out var playId) ? playId : null
         };
 
-        var result = PresetCatalogService.IsIndividualPreset(request.PresetName)
-            ? await SeedIndividualAsync(deps, request)
-            : await SeedOrganizationAsync(deps, request);
+        var result = await (PresetCatalogService.GetKind(request.PresetName) switch
+        {
+            PresetKind.Organization => SeedOrganizationAsync(deps, request),
+            PresetKind.Individual => SeedIndividualAsync(deps, request),
+            PresetKind.Provider => SeedProviderAsync(deps, request)
+        });
 
         return new SceneResult<PresetSceneResult>(result, mangler.GetMangleMap());
     }
@@ -128,6 +135,18 @@ public class PresetScene(
             GroupsCount = seeded.GroupsCount,
             CollectionsCount = seeded.CollectionsCount,
             CiphersCount = seeded.CiphersCount,
+            Credentials = seeded.Credentials
+        };
+    }
+
+    private async Task<PresetSceneResult> SeedProviderAsync(SeederDependencies deps, Request request)
+    {
+        var seeded = await ActivatorUtilities.CreateInstance<ProviderRecipe>(services, deps)
+            .SeedAsync(request.PresetName, request.Password, request.KdfIterations);
+
+        return new PresetSceneResult
+        {
+            ProviderId = seeded.ProviderId,
             Credentials = seeded.Credentials
         };
     }

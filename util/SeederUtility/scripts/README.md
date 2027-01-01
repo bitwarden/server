@@ -263,7 +263,7 @@ Rule out the cheaper cause first. SQL Server has no arm64 build, so on Apple Sil
 
 The workflow at `.github/workflows/build-seeded-databases.yml` supports:
 
-- **Manual dispatch**: Build a single preset + database type. Leave `preset` empty for the curated default list, or set it to `all` to build every preset. Leave `database` as `all` to build the full database matrix.
+- **Manual dispatch**: Build a single preset + database type. Leave `preset` empty for the curated default list, or set it to `all` to build every organization and individual preset. Provider presets cannot be built, because the build runs in self-hosted mode, where providers cannot exist. Leave `database` as `all` to build the full database matrix.
 - **Cron**: Every Sunday at 2am UTC, rebuilds the curated default preset list (`_DEFAULT_PRESETS`) × all database types
 
 The workflow uses a matrix strategy (`preset × database`) with `fail-fast: false`.

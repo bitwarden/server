@@ -21,7 +21,7 @@ internal static class PresetLoader
     /// When set, adds real Stripe test-environment billing. Organization presets only — individual presets
     /// ignore it, and the CLI rejects the combination before reaching here.
     /// </param>
-    /// <exception cref="InvalidOperationException">Thrown when preset lacks organization configuration</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the preset is invalid or seeds a provider</exception>
     internal static void RegisterRecipe(
         string presetName,
         ISeedReader reader,
@@ -30,6 +30,12 @@ internal static class PresetLoader
     {
         var preset = reader.Read<SeedPreset>($"presets.{presetName}");
         PresetValidator.Validate(preset, presetName, reader);
+
+        if (preset.Provider is not null)
+        {
+            throw new InvalidOperationException(
+                $"Preset '{presetName}' is a provider preset. Use ProviderRecipe instead.");
+        }
 
         if (preset.Organization is { } organization)
         {

@@ -1,4 +1,5 @@
-﻿using Bit.Seeder.Pipeline;
+﻿using Bit.Seeder.Models;
+using Bit.Seeder.Pipeline;
 using Bit.Seeder.Services;
 using Xunit;
 
@@ -8,13 +9,17 @@ public class PresetLoaderTests
 {
     private const string _presetPrefix = "presets.";
 
-    public static TheoryData<string> EmbeddedPresetNames() => new(
+    /// <summary>
+    /// Leaves out provider presets, which don't use the pipeline.
+    /// </summary>
+    public static TheoryData<string> PipelinePresetNames() => new(
         new SeedReader().ListAvailable()
             .Where(name => name.StartsWith(_presetPrefix))
-            .Select(name => name[_presetPrefix.Length..]));
+            .Select(name => name[_presetPrefix.Length..])
+            .Where(name => PresetCatalogService.GetKind(name) != PresetKind.Provider));
 
     [Theory]
-    [MemberData(nameof(EmbeddedPresetNames))]
+    [MemberData(nameof(PipelinePresetNames))]
     public void EmbeddedPreset_RegistersRecipe(string presetName)
     {
         var services = new ServiceCollection();

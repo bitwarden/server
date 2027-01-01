@@ -24,22 +24,15 @@ public class PresetCommand
                 return;
             }
 
-            if (IsIndividualPreset(args.Name!))
-            {
-                if (args.StripeBilling)
-                {
-                    throw new ArgumentException(
-                        $"--stripe-billing is not supported for individual preset '{args.Name}'. " +
-                        "Only organization presets can be billed; for a billed premium user, run " +
-                        "'individual --subscription premium --stripe-billing'.");
-                }
+            var kind = PresetCatalogService.GetKind(args.Name!);
+            args.ValidateFor(kind);
 
-                await RunIndividualPresetAsync(args);
-            }
-            else
+            await (kind switch
             {
-                await RunOrganizationPresetAsync(args);
-            }
+                PresetKind.Organization => RunOrganizationPresetAsync(args),
+                PresetKind.Individual => RunIndividualPresetAsync(args),
+                PresetKind.Provider => RunProviderPresetAsync(args)
+            });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -150,45 +143,59 @@ public class PresetCommand
         ConsoleOutput.PrintCountRow("Ciphers", result.CiphersCount);
     }
 
+    private static async Task RunProviderPresetAsync(PresetArgs args)
+    {
+        using var deps = SeederServiceFactory.Create(new SeederServiceOptions { EnableMangling = args.Mangle, DisableDataProtection = false });
+
+        await Console.Error.WriteLineAsync($"Seeding provider from preset '{args.Name}'...");
+        var result = await deps.CreateProviderRecipe().SeedAsync(
+            args.Name!, args.Password, args.KdfIterations, args.OrgName, args.OwnerEmail);
+
+        if (args.GetOutputFormat() == OutputFormat.Json)
+        {
+            ConsoleOutput.PrintCredentialsJson(result.Credentials);
+        }
+        else
+        {
+            ConsoleOutput.PrintProviderSummary(result);
+        }
+
+        ConsoleOutput.PrintMangleMap(deps);
+    }
+
     private static void PrintAvailablePresets(OutputFormat format = OutputFormat.Text)
     {
         var available = PresetCatalogService.ListAvailable();
-
-        var orgPresets = new List<string>();
-        var individualPresets = new List<string>();
-
-        foreach (var presetName in available.Presets)
-        {
-            if (IsIndividualPreset(presetName))
-            {
-                individualPresets.Add(presetName);
-            }
-            else
-            {
-                orgPresets.Add(presetName);
-            }
-        }
+        var presetsByKind = available.Presets.ToLookup(PresetCatalogService.GetKind);
 
         if (format == OutputFormat.Json)
         {
             var output = new
             {
-                organization = orgPresets,
-                individual = individualPresets,
+                organization = presetsByKind[PresetKind.Organization],
+                individual = presetsByKind[PresetKind.Individual],
+                provider = presetsByKind[PresetKind.Provider]
             };
             Console.WriteLine(JsonSerializer.Serialize(output, new JsonSerializerOptions { WriteIndented = true }));
             return;
         }
 
         Console.WriteLine("Organization Presets:");
-        foreach (var preset in orgPresets)
+        foreach (var preset in presetsByKind[PresetKind.Organization])
         {
             Console.WriteLine($"  - {preset}");
         }
         Console.WriteLine();
 
         Console.WriteLine("Individual User Presets:");
-        foreach (var preset in individualPresets)
+        foreach (var preset in presetsByKind[PresetKind.Individual])
+        {
+            Console.WriteLine($"  - {preset}");
+        }
+        Console.WriteLine();
+
+        Console.WriteLine("Provider Presets:");
+        foreach (var preset in presetsByKind[PresetKind.Provider])
         {
             Console.WriteLine($"  - {preset}");
         }
@@ -214,7 +221,4 @@ public class PresetCommand
         Console.WriteLine();
         Console.WriteLine("Use: SeederUtility preset --name <name>");
     }
-
-    private static bool IsIndividualPreset(string presetName) =>
-        PresetCatalogService.IsIndividualPreset(presetName);
 }

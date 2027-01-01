@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Seeder.Models;
 using Bit.SeederUtility.Configuration;
 
@@ -20,6 +21,30 @@ internal static class ConsoleOutput
         if (count > 0)
         {
             PrintRow(label, count);
+        }
+    }
+
+    internal static void PrintProviderSummary(ProviderSeedResult result)
+    {
+        PrintRow("Provider", result.ProviderId);
+        foreach (var member in result.Members)
+        {
+            var label = member.Type switch
+            {
+                ProviderUserType.ProviderAdmin => "Admin",
+                ProviderUserType.ServiceUser => "Service user"
+            };
+            PrintRow(label, member.Email);
+        }
+
+        if (result.Members.Count > 0 || result.Clients.Count > 0)
+        {
+            PrintRow("Password", result.Password);
+        }
+
+        foreach (var client in result.Clients)
+        {
+            PrintRow("Client", $"{client.OrganizationId} {client.OwnerEmail}");
         }
     }
 

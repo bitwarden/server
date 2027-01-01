@@ -25,7 +25,13 @@ internal record SeedPreset
     public List<SeedFavoriteAssignment>? FavoriteAssignments { get; init; }
     public List<SeedSecretsManagerGrant>? SecretsManagerGrants { get; init; }
     public SeedPresetIndividualUser? User { get; init; }
-    internal bool IsIndividual => User is not null;
+    public SeedPresetProvider? Provider { get; init; }
+    internal PresetKind Kind => this switch
+    {
+        { Provider: not null } => PresetKind.Provider,
+        { User: not null } => PresetKind.Individual,
+        _ => PresetKind.Organization
+    };
 }
 
 internal record SeedPresetOrganization
@@ -175,6 +181,14 @@ internal record SeedSecretsManagerGrant
     public string? MachineAccount { get; init; }
     public bool Read { get; init; } = true;
     public bool Write { get; init; }
+}
+
+internal record SeedPresetProvider
+{
+    public required string Name { get; init; }
+    public required string Domain { get; init; }
+    public required string Type { get; init; }
+    public int Clients { get; init; }
 }
 
 internal record SeedPresetIndividualUser

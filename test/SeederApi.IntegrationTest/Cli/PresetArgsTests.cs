@@ -1,4 +1,5 @@
 ﻿using Bit.Seeder.Data.Enums;
+using Bit.Seeder.Models;
 using Bit.Seeder.Options;
 using Bit.SeederUtility.Commands;
 using Xunit;
@@ -89,6 +90,28 @@ public class PresetArgsTests
         args.Validate();
     }
 
+    public static TheoryData<UnsupportedFlagCase> FlagsTheKindDoesNotSupport() =>
+    [
+        new() { Kind = PresetKind.Individual, StripeBilling = true, Expected = "--stripe-billing is not supported for individual preset 'any'" },
+        new() { Kind = PresetKind.Provider, StripeBilling = true, Expected = "--stripe-billing is not supported for provider preset 'any'" },
+        new() { Kind = PresetKind.Provider, NoDataProtection = true, Expected = "--no-data-protection is not supported for provider preset 'any'" }
+    ];
+
+    [Theory]
+    [MemberData(nameof(FlagsTheKindDoesNotSupport))]
+    public void ValidateFor_FlagTheKindDoesNotSupport_Throws(UnsupportedFlagCase flag)
+    {
+        var args = new PresetArgs
+        {
+            Name = "any",
+            StripeBilling = flag.StripeBilling,
+            NoDataProtection = flag.NoDataProtection
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => args.ValidateFor(flag.Kind));
+        Assert.Contains(flag.Expected, ex.Message);
+    }
+
     [Fact]
     public void ToStripeBillingOptions_WithoutFlag_IsNull()
     {
@@ -148,5 +171,13 @@ public class PresetArgsTests
         Assert.Equal(
             new StripeBillingProfile { Card = StripeTestCard.AmericanExpress, Address = StripeTestAddress.Alaska },
             options.Profile);
+    }
+
+    public sealed record UnsupportedFlagCase
+    {
+        public required PresetKind Kind { get; init; }
+        public bool StripeBilling { get; init; }
+        public bool NoDataProtection { get; init; }
+        public required string Expected { get; init; }
     }
 }

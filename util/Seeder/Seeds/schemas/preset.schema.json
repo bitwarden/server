@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "preset.schema.json",
   "title": "Bitwarden Seeder Preset",
-  "description": "Defines a complete seeding preset for either an organization or an individual user account.",
+  "description": "Defines a complete seeding preset for an organization, an individual user account or a provider.",
   "type": "object",
   "additionalProperties": false,
   "oneOf": [
     { "required": ["organization"] },
-    { "required": ["user"] }
+    { "required": ["user"] },
+    { "required": ["provider"] }
   ],
+  "dependentSchemas": {
+    "provider": { "propertyNames": { "enum": ["$schema", "provider", "kdfIterations"] } }
+  },
   "properties": {
     "$schema": {
       "type": "string"
@@ -974,7 +978,7 @@
     },
     "user": {
       "type": "object",
-      "description": "Individual user account configuration. Mutually exclusive with 'organization'.",
+      "description": "Individual user account configuration. Mutually exclusive with 'organization' and 'provider'.",
       "additionalProperties": false,
       "required": ["email", "premium", "maxStorageGb"],
       "properties": {
@@ -991,6 +995,35 @@
           "minimum": 0,
           "maximum": 5,
           "description": "Maximum storage in GB. Use 0 for no storage, 1-5 for premium users. Values above 5 are clamped to 5."
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "description": "Provider configuration. Mutually exclusive with 'organization' and 'user'. 'kdfIterations' is the only other setting a provider preset can have.",
+      "additionalProperties": false,
+      "required": ["name", "domain", "type"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Provider display name."
+        },
+        "domain": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Email domain, ending in .example. The admin is admin@<domain>, and each client's domain is client<n>.<domain>."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["msp", "business-unit", "reseller"],
+          "description": "Provider type. A reseller has no members and no plans."
+        },
+        "clients": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Number of client organizations, each with 6 seats and 10 vault items."
         }
       }
     }

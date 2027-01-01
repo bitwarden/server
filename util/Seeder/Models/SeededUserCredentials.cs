@@ -36,7 +36,8 @@ public record SeededUserCredentials
     public required int KdfIterations { get; init; }
 
     /// <summary>
-    /// The member's status in the organization, written as the enum member name, or null for an individual user.
+    /// The member's status in the organization, written as the enum member name, or null for a user who is
+    /// not an organization member.
     /// </summary>
     [JsonPropertyName("status")]
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -55,7 +56,7 @@ public record SeededUserCredentials
             Status = organizationUser.Status
         };
 
-    internal static SeededUserCredentials ForIndividual(User user, UserKeys keys) =>
+    internal static SeededUserCredentials ForUser(User user, UserKeys keys) =>
         new()
         {
             Email = user.Email,
