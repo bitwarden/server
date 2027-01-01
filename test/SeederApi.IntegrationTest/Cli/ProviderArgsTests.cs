@@ -5,28 +5,32 @@ namespace Bit.SeederApi.IntegrationTest.Cli;
 
 public class ProviderArgsTests
 {
-    public static TheoryData<SeatOptionCase> SeatOptionsWithoutPlan() => new()
+    public static TheoryData<OptionCase> OptionsTheTypeDoesNotSupport() => new()
     {
         new() { Type = "business-unit", TeamsSeats = 25, Expected = "--teams-seats applies only to --type msp" },
         new() { Type = "reseller", TeamsSeats = 25, Expected = "--teams-seats applies only to --type msp" },
-        new() { Type = "reseller", EnterpriseSeats = 40, Expected = "--enterprise-seats does not apply to --type reseller" }
+        new() { Type = "reseller", EnterpriseSeats = 40, Expected = "--enterprise-seats does not apply to --type reseller" },
+        new() { Type = "reseller", ServiceUsers = 1, Expected = "--service-users and --admins do not apply to --type reseller" },
+        new() { Type = "reseller", Admins = 1, Expected = "--service-users and --admins do not apply to --type reseller" }
     };
 
     [Theory]
-    [MemberData(nameof(SeatOptionsWithoutPlan))]
-    public void Validate_SeatOptionForPlanTheTypeLacks_Throws(SeatOptionCase seatOption)
+    [MemberData(nameof(OptionsTheTypeDoesNotSupport))]
+    public void Validate_OptionTheTypeDoesNotSupport_Throws(OptionCase option)
     {
         var args = new ProviderArgs
         {
             Name = "Acme",
             Domain = "acme.example",
-            Type = seatOption.Type,
-            TeamsSeats = seatOption.TeamsSeats,
-            EnterpriseSeats = seatOption.EnterpriseSeats
+            Type = option.Type,
+            TeamsSeats = option.TeamsSeats,
+            EnterpriseSeats = option.EnterpriseSeats,
+            ServiceUsers = option.ServiceUsers,
+            Admins = option.Admins
         };
 
         var ex = Assert.Throws<ArgumentException>(args.Validate);
-        Assert.Contains(seatOption.Expected, ex.Message);
+        Assert.Contains(option.Expected, ex.Message);
     }
 
     [Fact]
@@ -46,11 +50,13 @@ public class ProviderArgsTests
         Assert.Equal((10, 10), (options.TeamsSeatMinimum, options.EnterpriseSeatMinimum));
     }
 
-    public sealed record SeatOptionCase
+    public sealed record OptionCase
     {
         public required string Type { get; init; }
         public int? TeamsSeats { get; init; }
         public int? EnterpriseSeats { get; init; }
+        public int? ServiceUsers { get; init; }
+        public int? Admins { get; init; }
         public required string Expected { get; init; }
     }
 }

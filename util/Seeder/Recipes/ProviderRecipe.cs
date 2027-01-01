@@ -3,6 +3,7 @@ using Bit.Core.AdminConsole.Enums.Provider;
 using Bit.Core.AdminConsole.Repositories;
 using Bit.Core.Billing.Enums;
 using Bit.Core.Billing.Providers.Repositories;
+using Bit.Core.Entities;
 using Bit.Core.Repositories;
 using Bit.Core.Settings;
 using Bit.RustSDK;
@@ -15,12 +16,12 @@ using Provider = Bit.Core.AdminConsole.Entities.Provider.Provider;
 namespace Bit.Seeder.Recipes;
 
 /// <summary>
-/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with a confirmed Provider Admin, or a
-/// Reseller, which has no members. Each can have clients.
+/// Seeds a Managed Service Provider or a Business Unit that has completed setup, with confirmed members, or a Reseller,
+/// which has no members. Each can have clients.
 /// </summary>
 /// <remarks>
 /// Each client organization and each repository save commits separately. A failure partway through can leave client
-/// organizations or an admin with no provider.
+/// organizations with no provider, or a provider with only some of its members, plans and clients.
 /// </remarks>
 public class ProviderRecipe(
     SeederDependencies deps,
@@ -36,14 +37,14 @@ public class ProviderRecipe(
     private const int _ciphersPerClient = 10;
 
     /// <summary>
-    /// Seeds the provider and its clients, plus an admin and plans for every type except Reseller. An MSP has a Teams
+    /// Seeds the provider and its clients, plus members and plans for every type except Reseller. An MSP has a Teams
     /// (Monthly) and an Enterprise (Monthly) plan, and its clients alternate between them starting with Teams. A
     /// Business Unit and all its clients have only Enterprise (Monthly). A Reseller's clients keep their own billing on
     /// Enterprise (Annually). Makes no Stripe calls.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The instance is self-hosted, or a user already has the email of the admin or of a member of the first client.
-    /// Nothing is written in any of these cases.
+    /// The instance is self-hosted, or a user already has the email of a provider member or of a member of the first
+    /// client. Nothing is written in any of these cases.
     /// </exception>
     public async Task<ProviderSeedResult> SeedAsync(ProviderOptions options)
     {
@@ -69,17 +70,8 @@ public class ProviderRecipe(
     private async Task<ProviderSeedResult> SeedBillableAsync(
         ProviderOptions options, string password, (PlanType PlanType, int SeatMinimum)[] plans)
     {
-        var (admin, _) = UserSeeder.Create(
-            new UserSeed { Email = $"admin@{options.Domain}", Password = password },
-            deps.PasswordHasher,
-            deps.ManglerService);
-
-        if (await userRepository.GetByEmailAsync(admin.Email) is not null)
-        {
-            throw new InvalidOperationException(
-                "A User with the admin's email already exists in the database, so no rows were inserted. " +
-                "Use another --domain, or add --mangle to make every run unique.");
-        }
+        var members = CreateMembers(options, password);
+        await ThrowIfAnyMemberExistsAsync(members);
 
         // Clients come first so that a collision on the first one leaves the database unchanged.
         var clients = await SeedClientsAsync(options, password, [.. plans.Select(p => p.PlanType)]);
@@ -89,12 +81,8 @@ public class ProviderRecipe(
             deps.ManglerService);
         var providerKey = RustSdkService.GenerateOrganizationKeys().Key;
 
-        // Saving a User replaces its ID, so the membership has to be built after this line.
-        await userRepository.CreateAsync(admin);
-        var providerUser = ProviderUserSeeder.CreateConfirmedAdmin(provider, admin, providerKey);
-
         await providerRepository.CreateAsync(provider);
-        await providerUserRepository.CreateAsync(providerUser);
+        await SaveMembersAsync(provider, providerKey, members);
         foreach (var (planType, seatMinimum) in plans)
         {
             await providerPlanRepository.CreateAsync(
@@ -109,7 +97,7 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.Create(provider, client.Organization, client.OrganizationKey, providerKey));
         }
 
-        return ToResult(provider, admin.Email, password, clients);
+        return ToResult(provider, members, password, clients);
     }
 
     private async Task<ProviderSeedResult> SeedResellerAsync(ProviderOptions options, string password)
@@ -135,7 +123,56 @@ public class ProviderRecipe(
                 ProviderOrganizationSeeder.CreateWithoutKey(provider, client.Organization));
         }
 
-        return ToResult(provider, adminEmail: null, password, clients);
+        return ToResult(provider, members: [], password, clients);
+    }
+
+    private List<SeededMember> CreateMembers(ProviderOptions options, string password)
+    {
+        (string Login, ProviderUserType Type)[] roster =
+        [
+            ("admin", ProviderUserType.ProviderAdmin),
+            .. Enumerable.Range(1, options.ExtraAdmins).Select(n => ($"admin{n}", ProviderUserType.ProviderAdmin)),
+            .. Enumerable.Range(1, options.ServiceUsers).Select(n => ($"service-user{n}", ProviderUserType.ServiceUser))
+        ];
+
+        return
+        [
+            .. roster.Select((member, index) =>
+            {
+                var (user, _) = UserSeeder.Create(
+                    new UserSeed
+                    {
+                        Email = $"{member.Login}@{options.Domain}",
+                        Password = password,
+                        PoolIndex = (uint)index
+                    },
+                    deps.PasswordHasher,
+                    deps.ManglerService);
+                return new SeededMember(user, member.Type);
+            })
+        ];
+    }
+
+    private async Task ThrowIfAnyMemberExistsAsync(List<SeededMember> members)
+    {
+        var existing = await userRepository.GetManyByEmailsAsync(members.Select(m => m.User.Email));
+        if (existing.Any())
+        {
+            throw new InvalidOperationException(
+                "A User with a provider member's email already exists in the database, so no rows were inserted. " +
+                "Use another --domain, or add --mangle to make every run unique.");
+        }
+    }
+
+    private async Task SaveMembersAsync(Provider provider, string providerKey, List<SeededMember> members)
+    {
+        foreach (var (user, type) in members)
+        {
+            // Saving a User replaces its ID, so the membership has to be built after this line.
+            await userRepository.CreateAsync(user);
+            await providerUserRepository.CreateAsync(
+                ProviderUserSeeder.CreateConfirmed(provider, user, type, providerKey));
+        }
     }
 
     private async Task<List<SeededClient>> SeedClientsAsync(
@@ -167,15 +204,17 @@ public class ProviderRecipe(
     }
 
     private static ProviderSeedResult ToResult(
-        Provider provider, string? adminEmail, string password, List<SeededClient> clients) =>
+        Provider provider, List<SeededMember> members, string password, List<SeededClient> clients) =>
         new(
             provider.Id,
-            adminEmail,
+            [.. members.Select(m => new ProviderMemberSeedResult(m.User.Email, m.Type))],
             password,
             [.. clients.Select(c => new ProviderClientSeedResult(c.Organization.Id, c.OwnerEmail))]);
 
     private static int SumSeats(List<SeededClient> clients, PlanType planType) =>
         clients.Where(c => c.Organization.PlanType == planType).Sum(c => c.Organization.Seats ?? 0);
+
+    private sealed record SeededMember(User User, ProviderUserType Type);
 
     private sealed record SeededClient(Organization Organization, string OrganizationKey, string? OwnerEmail);
 }

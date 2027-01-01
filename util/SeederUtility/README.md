@@ -13,7 +13,7 @@ dotnet build
 dotnet run -- <command> [options]
 ```
 
-**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For the `provider` command the admin email is `admin@<domain>` (a Reseller has no admin), and each client's owner email is `owner@client<n>.<domain>`. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
+**Login Credentials:** All seeded users use password `asdfasdfasdf` by default (override with `--password`). For org presets the owner email is `owner@<domain>` (override with `--owner-email`); for individual presets the email comes from the preset's `user.email` field. For the `provider` command the first admin's email is `admin@<domain>` (a Reseller has no members), and each client's owner email is `owner@client<n>.<domain>`. For the `individual` command with `--first-name`/`--last-name`, the email is `{first}.{last}@individual.example`; without names, a random Faker identity is generated and mangling is auto-enabled.
 
 ## Commands
 
@@ -93,10 +93,12 @@ Add `--stripe-billing` to `--subscription premium` for a premium user with a rea
 
 ### `provider` - Seed a Managed Service Provider, Business Unit or Reseller
 
-Creates a provider. An MSP or Business Unit has completed setup and has a confirmed Provider Admin who can log in to the Provider Portal. A Reseller has no admin and no plans, as in production. `--type` sets the kind of provider and defaults to `msp`. The provider has no clients unless you pass `--clients`. The command makes no Stripe calls, so the provider has no Stripe customer or subscription.
+Creates a provider. An MSP or Business Unit has completed setup and has a confirmed Provider Admin who can log in to the Provider Portal. A Reseller has no members and no plans, as in production. `--type` sets the kind of provider and defaults to `msp`. The provider has no clients unless you pass `--clients`. The command makes no Stripe calls, so the provider has no Stripe customer or subscription.
 
 ```bash
 dotnet run -- provider --name "Acme MSP" --domain acme-msp.example --mangle
+
+dotnet run -- provider --name "Acme MSP" --domain acme-msp.example --service-users 3 --admins 1 --mangle
 
 dotnet run -- provider --type business-unit --name "Acme BU" --domain acme-bu.example --clients 2 --mangle
 
@@ -112,6 +114,8 @@ dotnet run -- provider --type reseller --name "Acme Reseller" --domain acme-rese
 Each plan's seat minimum defaults to 10. Set them with `--teams-seats` (MSP only) and `--enterprise-seats` (MSP and Business Unit).
 
 `--clients` creates that many client organizations. An MSP or Business Unit manages its clients and their billing, while a Reseller's clients are only linked to it and keep their own billing. Each has an owner, 5 confirmed users, 6 seats and 10 vault items. The command prints each client's organization ID and owner email, and `--password` applies to the client members too.
+
+`--service-users` and `--admins` add confirmed members who can log in to the Provider Portal. Service users are `service-user1@<domain>`, `service-user2@<domain>` and so on. `--admins` counts the admins besides `admin@<domain>`, and they are `admin1@<domain>`, `admin2@<domain>` and so on. Both default to 0, use the `--password` value, and are not valid with `--type reseller`.
 
 ### `preset` - Fixture-Based Seeding
 

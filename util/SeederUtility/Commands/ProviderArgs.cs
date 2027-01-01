@@ -15,10 +15,10 @@ public class ProviderArgs : IArgumentModel
     [Option('n', "name", Description = "Name of provider")]
     public required string Name { get; set; }
 
-    [Option('d', "domain", Description = "Email domain. The admin's email is admin@<domain>, and each client's domain is client<n>.<domain>. Must end with .example")]
+    [Option('d', "domain", Description = "Email domain. The first admin's email is admin@<domain>, and each client's domain is client<n>.<domain>. Must end with .example")]
     public required string Domain { get; set; }
 
-    [Option("type", Description = "Provider type: msp, business-unit, or reseller. A reseller has no admin and no plans.")]
+    [Option("type", Description = "Provider type: msp, business-unit, or reseller. A reseller has no members and no plans.")]
     public string Type { get; set; } = "msp";
 
     [Option("teams-seats", Description = "Seat minimum of the Teams (Monthly) plan (default: 10). Only valid with --type msp.")]
@@ -30,7 +30,13 @@ public class ProviderArgs : IArgumentModel
     [Option("clients", Description = "Number of client organizations to create (default: 0). An MSP's clients alternate between Teams and Enterprise; a Business Unit's or Reseller's are all Enterprise.")]
     public int? Clients { get; set; }
 
-    [Option("password", Description = "Password for the admin and every client member (default: asdfasdfasdf)")]
+    [Option("service-users", Description = "Number of confirmed service users to create, as service-user<n>@<domain> (default: 0). Not valid with --type reseller.")]
+    public int? ServiceUsers { get; set; }
+
+    [Option("admins", Description = "Number of confirmed provider admins to create besides admin@<domain>, as admin<n>@<domain> (default: 0). Not valid with --type reseller.")]
+    public int? Admins { get; set; }
+
+    [Option("password", Description = "Password for every provider member and client member (default: asdfasdfasdf)")]
     public string? Password { get; set; }
 
     [Option("mangle", Description = "Enable mangling for test isolation")]
@@ -56,6 +62,12 @@ public class ProviderArgs : IArgumentModel
             throw new ArgumentException("--enterprise-seats does not apply to --type reseller, which has no plans.");
         }
 
+        if ((ServiceUsers ?? Admins) is not null && type == ProviderType.Reseller)
+        {
+            throw new ArgumentException(
+                "--service-users and --admins do not apply to --type reseller, which has no members.");
+        }
+
         if (TeamsSeats <= 0 || EnterpriseSeats <= 0)
         {
             throw new ArgumentException("--teams-seats and --enterprise-seats must be greater than zero.");
@@ -64,6 +76,11 @@ public class ProviderArgs : IArgumentModel
         if (Clients < 0)
         {
             throw new ArgumentException("--clients must be zero or greater.");
+        }
+
+        if (ServiceUsers < 0 || Admins < 0)
+        {
+            throw new ArgumentException("--service-users and --admins must be zero or greater.");
         }
     }
 
@@ -75,6 +92,8 @@ public class ProviderArgs : IArgumentModel
         TeamsSeatMinimum = TeamsSeats ?? _defaultSeatMinimum,
         EnterpriseSeatMinimum = EnterpriseSeats ?? _defaultSeatMinimum,
         Clients = Clients ?? 0,
+        ServiceUsers = ServiceUsers ?? 0,
+        ExtraAdmins = Admins ?? 0,
         Password = Password
     };
 
