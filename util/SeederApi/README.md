@@ -158,9 +158,6 @@ A scheduled job runs every fifteen minutes that deletes data tagged with a play 
 ```bash
 # Check if API is alive
 curl http://localhost:5047/alive
-
-# Get API version
-curl http://localhost:5047/version
 ```
 
 ## Creating Scenes and Queries
