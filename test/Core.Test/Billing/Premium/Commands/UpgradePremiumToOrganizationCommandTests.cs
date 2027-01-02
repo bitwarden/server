@@ -1316,6 +1316,83 @@ public class UpgradePremiumToOrganizationCommandTests
     }
 
     [Theory, BitAutoData]
+    public async Task Run_WithPayPalCustomer_InvoicePaidOnCreation_CompletesUpgradeWithoutCollectingPayment(User user)
+    {
+        // Arrange
+        user.Premium = true;
+        user.GatewaySubscriptionId = "sub_123";
+        user.GatewayCustomerId = "cus_123";
+
+        var currentSubscription = new Subscription
+        {
+            Id = "sub_123",
+            Items = new StripeList<SubscriptionItem>
+            {
+                Data =
+                [
+                    new SubscriptionItem { Id = "si_premium", Price = new Price { Id = "premium-annually" } }
+                ]
+            },
+            Metadata = new Dictionary<string, string>()
+        };
+
+        // Account credit, a proration below Stripe's minimum charge or a negative total leave nothing to collect
+        var updatedSubscription = new Subscription
+        {
+            Id = "sub_123",
+            LatestInvoice = new Invoice { Id = "in_123", Status = StripeConstants.InvoiceStatus.Paid }
+        };
+
+        var payPalCustomer = new Customer
+        {
+            Metadata = new Dictionary<string, string>
+            {
+                [Bit.Core.Billing.Utilities.BraintreeCustomerIdKey] = "bt_cus_123"
+            }
+        };
+
+        _stripeAdapter.GetSubscriptionAsync("sub_123").Returns(currentSubscription);
+        _pricingClient.ListPremiumPlans().Returns(CreateTestPremiumPlansList());
+        _pricingClient.GetPlanOrThrow(PlanType.FamiliesAnnually).Returns(CreateTestPlan(PlanType.FamiliesAnnually, stripePlanId: "families-annually"));
+        _stripeAdapter.UpdateCustomerAsync(Arg.Any<string>(), Arg.Any<CustomerUpdateOptions>()).Returns(payPalCustomer);
+        _stripeAdapter.UpdateSubscriptionAsync(Arg.Any<string>(), Arg.Any<SubscriptionUpdateOptions>()).Returns(updatedSubscription);
+        // Stripe rejects any update to a paid invoice
+        _stripeAdapter.UpdateInvoiceAsync("in_123", Arg.Any<InvoiceUpdateOptions>())
+            .Returns<Invoice>(_ => throw new StripeException
+            {
+                StripeError = new StripeError { Message = "This invoice is paid and cannot be updated" }
+            });
+        _organizationRepository.CreateAsync(Arg.Any<Organization>()).Returns(callInfo => Task.FromResult(callInfo.Arg<Organization>()));
+        _organizationApiKeyRepository.CreateAsync(Arg.Any<OrganizationApiKey>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationApiKey>()));
+        _organizationUserRepository.CreateAsync(Arg.Any<OrganizationUser>()).Returns(callInfo => Task.FromResult(callInfo.Arg<OrganizationUser>()));
+        _organizationAbilityCacheService.UpsertOrganizationAbilityAsync(Arg.Any<Organization>()).Returns(Task.CompletedTask);
+        _userService.SaveUserAsync(user).Returns(Task.CompletedTask);
+
+        // Act
+        var result = await _command.Run(user, "My Families", "encrypted-key", "public-key", "encrypted-private-key", null, PlanType.FamiliesAnnually, CreateTestBillingAddress());
+
+        // Assert
+        Assert.True(result.Success);
+        var organizationId = result.AsT0;
+
+        await _organizationRepository.Received(1).CreateAsync(Arg.Is<Organization>(o =>
+            o.Id == organizationId &&
+            o.GatewaySubscriptionId == "sub_123" &&
+            o.GatewayCustomerId == "cus_123"));
+        await _organizationUserRepository.Received(1).CreateAsync(Arg.Is<OrganizationUser>(ou =>
+            ou.OrganizationId == organizationId &&
+            ou.UserId == user.Id &&
+            ou.Type == OrganizationUserType.Owner));
+        await _userService.Received(1).SaveUserAsync(Arg.Is<User>(u =>
+            u.Premium == false &&
+            u.GatewaySubscriptionId == null &&
+            u.GatewayCustomerId == null));
+
+        await _stripeAdapter.DidNotReceive().UpdateInvoiceAsync(Arg.Any<string>(), Arg.Any<InvoiceUpdateOptions>());
+        await _braintreeService.DidNotReceive().PayInvoice(Arg.Any<SubscriberId>(), Arg.Any<Invoice>());
+    }
+
+    [Theory, BitAutoData]
     public async Task Run_WithPayPalCustomer_SetsDefaultIncompletePaymentBehaviorAndPaysInvoiceViaBraintree(User user)
     {
         // Arrange
@@ -1326,7 +1403,7 @@ public class UpgradePremiumToOrganizationCommandTests
         var mockSubscription = new Subscription
         {
             Id = "sub_123",
-            LatestInvoiceId = "in_123",
+            LatestInvoice = new Invoice { Id = "in_123", Status = StripeConstants.InvoiceStatus.Open },
             Items = new StripeList<SubscriptionItem>
             {
                 Data =
@@ -1368,7 +1445,9 @@ public class UpgradePremiumToOrganizationCommandTests
 
         await _stripeAdapter.Received(1).UpdateSubscriptionAsync(
             "sub_123",
-            Arg.Is<SubscriptionUpdateOptions>(opts => opts.PaymentBehavior == "default_incomplete"));
+            Arg.Is<SubscriptionUpdateOptions>(opts =>
+                opts.PaymentBehavior == "default_incomplete" &&
+                opts.Expand.Contains("latest_invoice")));
 
         await _stripeAdapter.Received(1).UpdateInvoiceAsync(
             "in_123",
